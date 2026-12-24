@@ -22,7 +22,7 @@ print("{r.value} in {r.ms:.1f} ms")
 Other tools:
 
 - `velo run --time app.velo` shows how long compiling took.
-- `velo bench app.velo app.js app.py app.cpp` compares the same program in four languages. See [Measuring speed](cli.md#measuring-speed).
+- `velo bench app.velo app.js app.py app.cpp` compares the same program in four languages. See [Measuring speed](cli.html#measuring-speed).
 
 ## 2. Give types to numbers
 
@@ -76,7 +76,7 @@ let total = extern cpp(n) {
 print(total)
 ```
 
-See [Using libraries from other languages](libraries.md#c) for C++ files and compiler flags.
+See [Using libraries from other languages](libraries.html#c) for C++ files and compiler flags.
 
 ## 6. Look at the generated code
 
@@ -84,4 +84,4 @@ See [Using libraries from other languages](libraries.md#c) for C++ files and com
 
 ## How fast is Velo?
 
-Velo compiles to JavaScript that runs on the V8 engine, which turns hot code into machine code. With types, Velo runs as fast as hand-written JavaScript. See the table in [How the compiler works](compiler.md#speed).
+Velo compiles to JavaScript that runs on the V8 engine, which turns hot code into machine code. With types, Velo runs as fast as hand-written JavaScript. See the table in [How the compiler works](compiler.html#speed).

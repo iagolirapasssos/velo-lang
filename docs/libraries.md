@@ -1,6 +1,6 @@
 # Using libraries from other languages
 
-Velo has more than 40 libraries of its own (see the [standard library](stdlib.md)). When you need something else, use a library written for JavaScript, Python or C++. This page shows how to install and use them, step by step. [Interoperability](interop.md) explains how the languages work together.
+Velo has more than 40 libraries of its own (see the [standard library](stdlib.html)). When you need something else, use a library written for JavaScript, Python or C++. This page shows how to install and use them, step by step. [Interoperability](interop.html) explains how the languages work together.
 
 ## JavaScript (npm packages)
 
