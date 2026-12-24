@@ -17,6 +17,9 @@ const userData = path.join(tmp, "user-data");
 const extDir = path.join(tmp, "extensions");
 const project = path.join(tmp, "project");
 fs.cpSync(path.join(here, "fixtures/project"), project, { recursive: true });
+// no "a new version is available" message in the middle of a test (the released versions are newer than package.json)
+fs.mkdirSync(userData, { recursive: true });
+fs.writeFileSync(path.join(userData, "settings.json"), JSON.stringify({ "workbench.checkForUpdates": false }));
 fs.copyFileSync(path.join(velo, "examples/17_ui_todo.velo"), path.join(project, "todo.velo"));
 const primary = process.platform === "darwin" ? "Meta" : "Control";
 
@@ -200,9 +203,9 @@ try {
     await evalIn(() => window.__veloStudio.editors.newUntitled({ text: "print(1)\n" }));
     await wait(300);
     const p = evalIn(() => window.__veloStudio.commands.execute("hello-test.hello"));
-    await until(() => evalIn(() => document.querySelector(".toast")?.innerText.includes("Hello from Hello Test")), "its message");
+    await until(() => evalIn(() => [...document.querySelectorAll(".toast")].some((x) => x.innerText.includes("Hello from Hello Test"))), "its message");
     await shot("10-extension");
-    await win.click(".toast .btn");
+    await win.locator(".toast", { hasText: "Hello from Hello Test" }).locator(".btn").first().click();
     await p;
     await until(async () => (await activeText()).startsWith("# written by Hello Test"), "the edit made by the extension");
     // completion from the extension and from its snippets file
