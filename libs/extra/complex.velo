@@ -1,0 +1,95 @@
+# complex.velo — complex numbers (rectangular and polar form)
+use math
+
+pub class Complex {
+  re: float = 0.0
+  im: float = 0.0
+
+  fn init(re = 0.0, im = 0.0) {
+    self.re = float(re)
+    self.im = float(im)
+  }
+
+  fn op_add(other) {
+    let o = other is Complex ? other : Complex(float(other), 0.0)
+    return Complex(self.re + o.re, self.im + o.im)
+  }
+
+  fn op_sub(other) {
+    let o = other is Complex ? other : Complex(float(other), 0.0)
+    return Complex(self.re - o.re, self.im - o.im)
+  }
+
+  fn op_mul(other) {
+    let o = other is Complex ? other : Complex(float(other), 0.0)
+    return Complex(
+      self.re * o.re - self.im * o.im,
+      self.re * o.im + self.im * o.re
+    )
+  }
+
+  fn div(other) {
+    let o = other is Complex ? other : Complex(float(other), 0.0)
+    let denom = o.re * o.re + o.im * o.im
+    if denom == 0.0 {
+      throw Error("Division by a zero complex number")
+    }
+    return Complex(
+      (self.re * o.re + self.im * o.im) / denom,
+      (self.im * o.re - self.re * o.im) / denom
+    )
+  }
+
+  fn conj() = Complex(self.re, -self.im)
+  fn neg() = Complex(-self.re, -self.im)
+  fn mag() -> float = math.hypot(self.re, self.im)
+  fn arg() -> float = math.atan2(self.im, self.re)
+
+  fn polar() {
+    return {r: self.mag(), theta: self.arg()}
+  }
+
+  fn pow(n: float) {
+    let r = self.mag()
+    if r == 0.0 { return Complex(0.0, 0.0) }
+    let theta = self.arg()
+    let rn = r ** n
+    let ang = theta * n
+    return Complex(rn * math.cos(ang), rn * math.sin(ang))
+  }
+
+  fn sqrt() = self.pow(0.5)
+
+  fn exp() {
+    let ea = math.exp(self.re)
+    return Complex(ea * math.cos(self.im), ea * math.sin(self.im))
+  }
+
+  fn is_close(other, tol: float = 1e-9) -> bool {
+    let o = other is Complex ? other : Complex(float(other), 0.0)
+    return abs(self.re - o.re) <= tol and abs(self.im - o.im) <= tol
+  }
+
+  fn op_eq(other) {
+    let o = other is Complex ? other : Complex(float(other), 0.0)
+    return self.re == o.re and self.im == o.im
+  }
+
+  fn to_str() -> str {
+    if self.im == 0.0 { return "{self.re}" }
+    if self.re == 0.0 { return "{self.im}i" }
+    let sign_str = self.im >= 0.0 ? "+" : "-"
+    return "{self.re} {sign_str} {abs(self.im)}i"
+  }
+
+  static fn from_polar(r: float, theta: float) {
+    return Complex(r * math.cos(theta), r * math.sin(theta))
+  }
+}
+
+pub let I = Complex(0.0, 1.0)
+pub let ZERO = Complex(0.0, 0.0)
+pub let ONE = Complex(1.0, 0.0)
+
+pub fn create(re = 0.0, im = 0.0) = Complex(re, im)
+pub fn from_polar(r: float, theta: float) = Complex.from_polar(r, theta)

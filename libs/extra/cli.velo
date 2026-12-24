@@ -1,0 +1,194 @@
+# cli.velo — command line arguments (flags, options and help)
+use text
+
+fn _coerce(val: str, kind: str) {
+  if kind == "int" { return int(val) }
+  if kind == "float" { return float(val) }
+  if kind == "bool" {
+    let low = text.lower(val)
+    return low == "true" or low == "1" or low == "yes" or low == "sim"
+  }
+  return val
+}
+
+# Parses arguments in the POSIX/GNU style
+# spec opcional: { options: { port: { short: "p", type: "int", default: 8080 } }, flags: { verbose: { short: "v" } } }
+pub fn parse(args, spec = nil) {
+  let opt_defs = (spec != nil and "options" in spec) ? spec["options"] : {}
+  let flag_defs = (spec != nil and "flags" in spec) ? spec["flags"] : {}
+
+  var short_to_opt = {}
+  var short_to_flag = {}
+  var options = {}
+  var flags = {}
+
+  for name, cfg in opt_defs {
+    if "short" in cfg { short_to_opt[cfg["short"]] = name }
+    if "default" in cfg { options[name] = cfg["default"] }
+  }
+  for name, cfg in flag_defs {
+    if "short" in cfg { short_to_flag[cfg["short"]] = name }
+    flags[name] = "default" in cfg ? cfg["default"] : false
+  }
+
+  var positionals = []
+  var i = 0
+  var rest_positional = false
+
+  while i < len(args) {
+    let arg = str(args[i])
+
+    if rest_positional {
+      positionals.append(arg)
+      i += 1
+      continue
+    }
+
+    if arg == "--" {
+      rest_positional = true
+      i += 1
+      continue
+    }
+
+    # Long option: --key=value, --no-flag, --key value or --flag
+    if text.starts_with(arg, "--") and len(arg) > 2 {
+      let body = arg[2:]
+      let eq = text.find(body, "=")
+      if eq >= 0 {
+        let k = body[0:eq]
+        let raw_v = body[eq + 1:]
+        let kind = (k in opt_defs and "type" in opt_defs[k]) ? opt_defs[k]["type"] : "str"
+        options[k] = _coerce(raw_v, kind)
+        i += 1
+        continue
+      }
+      if text.starts_with(body, "no-") {
+        let flag_name = body[3:]
+        flags[flag_name] = false
+        i += 1
+        continue
+      }
+      if body in opt_defs {
+        if i + 1 >= len(args) {
+          throw Error("Option --{body} needs a value")
+        }
+        let kind = "type" in opt_defs[body] ? opt_defs[body]["type"] : "str"
+        options[body] = _coerce(str(args[i + 1]), kind)
+        i += 2
+        continue
+      }
+      if body in flag_defs {
+        flags[body] = true
+        i += 1
+        continue
+      }
+      # Without a spec: if the next word does not start with '-', it is the value
+      if i + 1 < len(args) and not text.starts_with(str(args[i + 1]), "-") {
+        options[body] = str(args[i + 1])
+        i += 2
+      } else {
+        flags[body] = true
+        i += 1
+      }
+      continue
+    }
+
+    # Short option: -p 8080 or grouped flags -abc
+    if text.starts_with(arg, "-") and len(arg) > 1 {
+      let body = arg[1:]
+      if len(body) == 1 and body in short_to_opt {
+        let name = short_to_opt[body]
+        if i + 1 >= len(args) {
+          throw Error("Option -{body} (--{name}) needs a value")
+        }
+        let kind = "type" in opt_defs[name] ? opt_defs[name]["type"] : "str"
+        options[name] = _coerce(str(args[i + 1]), kind)
+        i += 2
+        continue
+      }
+      for ch in body.chars() {
+        if ch in short_to_flag {
+          flags[short_to_flag[ch]] = true
+        } else {
+          flags[ch] = true
+        }
+      }
+      i += 1
+      continue
+    }
+
+    positionals.append(arg)
+    i += 1
+  }
+
+  return {
+    flags: flags,
+    options: options,
+    positionals: positionals
+  }
+}
+
+# Declarative command line app with an automatic --help
+pub class App {
+  name: str = "app"
+  description: str = ""
+  version: str = "1.0.0"
+  opt_defs = {}
+  flag_defs = {}
+
+  fn init(name: str, description: str = "", version: str = "1.0.0") {
+    self.name = name
+    self.description = description
+    self.version = version
+    self.opt_defs = {}
+    self.flag_defs = {
+      help: {short: "h", desc: "Show this help"},
+      version: {short: "V", desc: "Show the version"}
+    }
+  }
+
+  fn option(name: str, short: str = "", type_name: str = "str", default_val = nil, desc: str = "") {
+    var cfg = {type: type_name, desc: desc}
+    if len(short) > 0 { cfg["short"] = short }
+    if default_val != nil { cfg["default"] = default_val }
+    self.opt_defs[name] = cfg
+    return self
+  }
+
+  fn flag(name: str, short: str = "", desc: str = "") {
+    var cfg = {desc: desc, default: false}
+    if len(short) > 0 { cfg["short"] = short }
+    self.flag_defs[name] = cfg
+    return self
+  }
+
+  fn parse(args) {
+    return parse(args, {options: self.opt_defs, flags: self.flag_defs})
+  }
+
+  fn help_text() -> str {
+    var lines = ["{self.name} v{self.version}"]
+    if len(self.description) > 0 {
+      lines.append(self.description)
+    }
+    lines.append("")
+    lines.append("Usage: {self.name} [options] [arguments]")
+    lines.append("")
+    lines.append("Options:")
+    for name, cfg in self.opt_defs {
+      let sh = "short" in cfg ? "-{cfg['short']}, " : "    "
+      let def_str = "default" in cfg ? " (default: {cfg['default']})" : ""
+      let desc = "desc" in cfg ? cfg["desc"] : ""
+      lines.append("  {sh}--{name} <{cfg['type']}>  {desc}{def_str}")
+    }
+    lines.append("Flags:")
+    for name, cfg in self.flag_defs {
+      let sh = "short" in cfg ? "-{cfg['short']}, " : "    "
+      let desc = "desc" in cfg ? cfg["desc"] : ""
+      lines.append("  {sh}--{name}  {desc}")
+    }
+    return text.join(lines, "\n")
+  }
+}
+
+pub fn app(name: str, description: str = "", version: str = "1.0.0") = App(name, description, version)

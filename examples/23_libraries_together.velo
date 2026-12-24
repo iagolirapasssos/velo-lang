@@ -1,0 +1,32 @@
+# Libraries working together: a quantum random number generator (qiskit), checked with
+# stats, written as an exact fraction (fraction), and turned into a report (markdown).
+# Run: velo run examples/23_libraries_together.velo
+use qiskit
+use fraction
+use markdown
+use stats
+
+# 4 qubits in superposition: each measurement gives a random number from 0 to 15
+let qc = qiskit.circuit(4)
+for q in 0..4 { qc.h(q) }
+qc.measure_all()
+print(qc.draw())
+
+let counts = qiskit.simulator().run(qc, 2000, 7).get_counts()
+var numbers = []
+for bits, n in counts {
+  for i in 0..n { numbers.append(int("0b" + bits)) }
+}
+let avg = stats.mean(numbers)
+let share_high = fraction.create(len([x for x in numbers if x >= 8]), len(numbers))
+
+let report = """
+# Quantum random numbers
+
+- Samples: **{len(numbers)}**
+- Mean: **{avg:.3f}** (a fair generator gives 7.5)
+- Standard deviation: **{stats.stdev(numbers):.3f}**
+- Share of numbers from 8 to 15: **{share_high}** (about 1/2)
+"""
+print(markdown.strip(report))
+print(markdown.to_html(report).split("\n")[0])

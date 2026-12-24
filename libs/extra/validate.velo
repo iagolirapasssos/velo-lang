@@ -1,0 +1,237 @@
+# validate.velo — data validation, schemas and Brazilian documents
+use regex
+use text
+use lists
+
+# Keeps only the digits
+pub fn only_digits(s: str) -> str {
+  var out = ""
+  for ch in s.chars() {
+    if ch >= "0" and ch <= "9" {
+      out += ch
+    }
+  }
+  return out
+}
+
+pub fn is_email(s: str) -> bool {
+  let clean = text.strip(s)
+  if len(clean) == 0 or len(clean) > 254 { return false }
+  return regex.test(r"^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$", clean)
+}
+
+pub fn is_url(s: str) -> bool {
+  let clean = text.strip(s)
+  return regex.test(r"^https?://[A-Za-z0-9.\-]+(:\d+)?(/[^\s]*)?$", clean)
+}
+
+pub fn is_ipv4(s: str) -> bool {
+  let parts = text.split(text.strip(s), ".")
+  if len(parts) != 4 { return false }
+  for p in parts {
+    if len(p) == 0 or not text.is_digit(p) { return false }
+    if len(p) > 1 and text.starts_with(p, "0") { return false }
+    let n = int(p)
+    if n < 0 or n > 255 { return false }
+  }
+  return true
+}
+
+pub fn is_uuid(s: str) -> bool {
+  return regex.test(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", text.strip(s))
+}
+
+pub fn is_hex_color(s: str) -> bool {
+  return regex.test(r"^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$", text.strip(s))
+}
+
+pub fn is_strong_password(s: str, min_length: int = 8) -> bool {
+  if len(s) < min_length { return false }
+  var has_upper = false
+  var has_lower = false
+  var has_digit = false
+  var has_symbol = false
+  for ch in s.chars() {
+    if ch >= "A" and ch <= "Z" {
+      has_upper = true
+    } else if ch >= "a" and ch <= "z" {
+      has_lower = true
+    } else if ch >= "0" and ch <= "9" {
+      has_digit = true
+    } else {
+      has_symbol = true
+    }
+  }
+  return has_upper and has_lower and has_digit and has_symbol
+}
+
+pub fn in_range(value, low, high) -> bool {
+  return value >= low and value <= high
+}
+
+# Brazilian CPF (with check digits)
+pub fn is_cpf(raw: str) -> bool {
+  let digits = only_digits(raw)
+  if len(digits) != 11 { return false }
+  # Rejects repeated digits like 00000000000
+  var all_same = true
+  for i in 1..11 {
+    if digits[i] != digits[0] {
+      all_same = false
+      break
+    }
+  }
+  if all_same { return false }
+
+  var sum1 = 0
+  for i in 0..9 {
+    sum1 += int(digits[i]) * (10 - i)
+  }
+  var d1 = (sum1 * 10) % 11
+  if d1 == 10 { d1 = 0 }
+  if d1 != int(digits[9]) { return false }
+
+  var sum2 = 0
+  for i in 0..10 {
+    sum2 += int(digits[i]) * (11 - i)
+  }
+  var d2 = (sum2 * 10) % 11
+  if d2 == 10 { d2 = 0 }
+  return d2 == int(digits[10])
+}
+
+# Brazilian CNPJ (with check digits)
+pub fn is_cnpj(raw: str) -> bool {
+  let digits = only_digits(raw)
+  if len(digits) != 14 { return false }
+  var all_same = true
+  for i in 1..14 {
+    if digits[i] != digits[0] {
+      all_same = false
+      break
+    }
+  }
+  if all_same { return false }
+
+  let w1 = [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]
+  var sum1 = 0
+  for i in 0..12 {
+    sum1 += int(digits[i]) * w1[i]
+  }
+  let r1 = sum1 % 11
+  let d1 = r1 < 2 ? 0 : 11 - r1
+  if d1 != int(digits[12]) { return false }
+
+  let w2 = [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]
+  var sum2 = 0
+  for i in 0..13 {
+    sum2 += int(digits[i]) * w2[i]
+  }
+  let r2 = sum2 % 11
+  let d2 = r2 < 2 ? 0 : 11 - r2
+  return d2 == int(digits[13])
+}
+
+pub fn is_cep(raw: str) -> bool {
+  let digits = only_digits(raw)
+  return len(digits) == 8
+}
+
+pub fn is_phone_br(raw: str) -> bool {
+  let digits = only_digits(raw)
+  if len(digits) == 10 or len(digits) == 11 {
+    let ddd = int(digits[0:2])
+    return ddd >= 11 and ddd <= 99
+  }
+  return false
+}
+
+pub fn format_cpf(raw: str) -> str {
+  let d = only_digits(raw)
+  if len(d) != 11 { return raw }
+  return "{d[0:3]}.{d[3:6]}.{d[6:9]}-{d[9:11]}"
+}
+
+pub fn format_cnpj(raw: str) -> str {
+  let d = only_digits(raw)
+  if len(d) != 14 { return raw }
+  return "{d[0:2]}.{d[2:5]}.{d[5:8]}/{d[8:12]}-{d[12:14]}"
+}
+
+pub fn format_cep(raw: str) -> str {
+  let d = only_digits(raw)
+  if len(d) != 8 { return raw }
+  return "{d[0:5]}-{d[5:8]}"
+}
+
+# Declarative map validator (Schema)
+pub class Schema {
+  rules = {}
+
+  fn init(rules = {}) {
+    self.rules = rules
+  }
+
+  fn field(name: str, spec) {
+    self.rules[name] = spec
+    return self
+  }
+
+  fn validate(data) {
+    var errors = []
+    for field_name, spec in self.rules {
+      let exists = field_name in data and data[field_name] != nil
+      let val = exists ? data[field_name] : nil
+
+      if ("required" in spec and spec["required"]) and not exists {
+        errors.append("{field_name}: required")
+        continue
+      }
+      if not exists { continue }
+
+      if "type" in spec {
+        let expected = spec["type"]
+        let actual = type(val)
+        let ok_num = expected == "num" and (actual == "int" or actual == "float")
+        if not ok_num and actual != expected {
+          errors.append("{field_name}: esperado {expected}, recebido {actual}")
+          continue
+        }
+      }
+
+      if "min" in spec and val < spec["min"] {
+        errors.append("{field_name}: minimum is {spec['min']}")
+      }
+      if "max" in spec and val > spec["max"] {
+        errors.append("{field_name}: maximum is {spec['max']}")
+      }
+      if "min_len" in spec and len(val) < spec["min_len"] {
+        errors.append("{field_name}: minimum length is {spec['min_len']}")
+      }
+      if "max_len" in spec and len(val) > spec["max_len"] {
+        errors.append("{field_name}: maximum length is {spec['max_len']}")
+      }
+      if "email" in spec and spec["email"] and not is_email(str(val)) {
+        errors.append("{field_name}: invalid e-mail")
+      }
+      if "cpf" in spec and spec["cpf"] and not is_cpf(str(val)) {
+        errors.append("{field_name}: invalid CPF")
+      }
+      if "in_list" in spec and not (val in spec["in_list"]) {
+        errors.append("{field_name}: not one of the allowed values")
+      }
+      if "pattern" in spec and not regex.test(spec["pattern"], str(val)) {
+        errors.append("{field_name}: invalid format")
+      }
+      if "custom" in spec {
+        let check = spec["custom"]
+        if not check(val) {
+          errors.append("{field_name}: failed the custom check")
+        }
+      }
+    }
+    return {ok: len(errors) == 0, errors: errors}
+  }
+}
+
+pub fn schema(rules = {}) = Schema(rules)

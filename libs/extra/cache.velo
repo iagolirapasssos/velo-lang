@@ -1,0 +1,166 @@
+# cache.velo — in-memory caches (LRUCache, TTLCache and memoize)
+use time
+use maps
+
+pub class LRUCache {
+  capacity: int = 128
+  store = {}
+  order = []
+  hits: int = 0
+  misses: int = 0
+
+  fn init(capacity: int = 128) {
+    if capacity <= 0 {
+      throw Error("LRUCache capacity must be greater than zero")
+    }
+    self.capacity = capacity
+    self.store = {}
+    self.order = []
+    self.hits = 0
+    self.misses = 0
+  }
+
+  fn _touch(key: str) {
+    let idx = self.order.index_of(key)
+    if idx >= 0 {
+      self.order.remove_at(idx)
+    }
+    self.order.append(key)
+  }
+
+  fn get(key: str, default_val = nil) {
+    if key in self.store {
+      self.hits += 1
+      self._touch(key)
+      return self.store[key]
+    }
+    self.misses += 1
+    return default_val
+  }
+
+  fn set(key: str, value) {
+    if key in self.store {
+      self.store[key] = value
+      self._touch(key)
+      return self
+    }
+    if len(self.order) >= self.capacity {
+      let oldest = self.order[0]
+      self.order.remove_at(0)
+      maps.remove(self.store, oldest)
+    }
+    self.store[key] = value
+    self.order.append(key)
+    return self
+  }
+
+  fn has(key: str) -> bool = key in self.store
+
+  fn remove(key: str) -> bool {
+    if not (key in self.store) { return false }
+    let idx = self.order.index_of(key)
+    if idx >= 0 { self.order.remove_at(idx) }
+    maps.remove(self.store, key)
+    return true
+  }
+
+  fn clear() {
+    self.store = {}
+    self.order = []
+    self.hits = 0
+    self.misses = 0
+  }
+
+  fn len() -> int = len(self.order)
+  fn keys() = self.order.copy()
+
+  fn stats() {
+    let total = self.hits + self.misses
+    let rate = total == 0 ? 0.0 : self.hits / total
+    return {
+      size: len(self.order),
+      capacity: self.capacity,
+      hits: self.hits,
+      misses: self.misses,
+      hit_rate: rate
+    }
+  }
+}
+
+pub class TTLCache {
+  default_ttl_ms: int = 60000
+  entries = {}
+
+  fn init(default_ttl_ms: int = 60000) {
+    self.default_ttl_ms = default_ttl_ms
+    self.entries = {}
+  }
+
+  fn set(key: str, value, ttl_ms = nil) {
+    let ttl = ttl_ms ?? self.default_ttl_ms
+    let expires_at = time.now() + ttl
+    self.entries[key] = {value: value, expires_at: expires_at}
+    return self
+  }
+
+  fn get(key: str, default_val = nil) {
+    if not (key in self.entries) { return default_val }
+    let item = self.entries[key]
+    if time.now() >= item["expires_at"] {
+      maps.remove(self.entries, key)
+      return default_val
+    }
+    return item["value"]
+  }
+
+  fn has(key: str) -> bool {
+    if not (key in self.entries) { return false }
+    let item = self.entries[key]
+    if time.now() >= item["expires_at"] {
+      maps.remove(self.entries, key)
+      return false
+    }
+    return true
+  }
+
+  fn prune() -> int {
+    let now_ms = time.now()
+    var removed = 0
+    var next_entries = {}
+    for k, item in self.entries {
+      if now_ms < item["expires_at"] {
+        next_entries[k] = item
+      } else {
+        removed += 1
+      }
+    }
+    self.entries = next_entries
+    return removed
+  }
+
+  fn clear() {
+    self.entries = {}
+  }
+
+  fn len() -> int {
+    self.prune()
+    return maps.size(self.entries)
+  }
+}
+
+# Memoization with an LRU limit (works as @memoize)
+pub fn memoize(f, max_size: int = 128) {
+  let lru = LRUCache(max_size)
+  return fn(...args) {
+    let key = repr(args)
+    if lru.has(key) {
+      return lru.get(key)
+    }
+    let result = f(...args)
+    lru.set(key, result)
+    return result
+  }
+}
+
+pub fn lru(capacity: int = 128) = LRUCache(capacity)
+pub fn ttl(default_ttl_ms: int = 60000) = TTLCache(default_ttl_ms)

@@ -13,7 +13,7 @@ const get = (url) => new Promise((res, rej) => http.get(url, (r) => { let b = ""
 for (const f of fs.readdirSync(path.join(root, "examples")).filter((f) => f.endsWith(".velo")).sort()) {
   const file = path.join(root, "examples", f);
   const src = fs.readFileSync(file, "utf8");
-  if (/^use (ui|g3d|dom)\b/m.test(src)) {
+  if (/^use (ui|g3d|dom)\b/m.test(src) || (/^use pygame\b/m.test(src) && /run_loop\s*\(/.test(src))) {
     const r = spawnSync(process.execPath, [cli, "check", file], { encoding: "utf8", env });
     if (r.status !== 0) { bad++; console.log("FAIL", f, r.stderr); } else console.log("ok  ", f, "(checked; runs in the browser)");
     continue;
@@ -70,12 +70,20 @@ for (const f of fs.readdirSync(path.join(root, "examples")).filter((f) => f.ends
 if (spawnSync("bun", ["--version"]).status === 0) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "velo-par-exe-"));
   fs.copyFileSync(path.join(root, "tests", "cases", "parallel.velo"), path.join(tmp, "par.velo"));
+  fs.copyFileSync(path.join(root, "tests", "cases", "velo_libs.velo"), path.join(tmp, "libs.velo"));
   const b = spawnSync(process.execPath, [cli, "build", "--exe", "par.velo"], { cwd: tmp, encoding: "utf8", timeout: 180000 });
   const exe = path.join(tmp, "dist", process.platform === "win32" ? "par.exe" : "par");
   const r = b.status === 0 ? spawnSync(exe, [], { encoding: "utf8", timeout: 60000 }) : b;
   const want = fs.readFileSync(path.join(root, "tests", "cases", "parallel.out"), "utf8").replace(/\r/g, "");
   if (r.status !== 0 || r.stdout.replace(/\r/g, "") !== want) { bad++; console.log("FAIL parallel in an executable\n" + r.stdout + r.stderr); }
   else console.log("ok   parallel in an executable");
+  // libraries written in Velo, inside an executable (the .velo-libs folder is removed to prove it)
+  const b2 = spawnSync(process.execPath, [cli, "build", "--exe", "libs.velo"], { cwd: tmp, encoding: "utf8", timeout: 180000 });
+  fs.rmSync(path.join(tmp, "dist", ".velo-libs"), { recursive: true, force: true });
+  const r2 = b2.status === 0 ? spawnSync(path.join(tmp, "dist", process.platform === "win32" ? "libs.exe" : "libs"), [], { encoding: "utf8", timeout: 60000 }) : b2;
+  const want2 = fs.readFileSync(path.join(root, "tests", "cases", "velo_libs.out"), "utf8").replace(/\r/g, "");
+  if (r2.status !== 0 || r2.stdout.replace(/\r/g, "") !== want2) { bad++; console.log("FAIL Velo libraries in an executable\n" + r2.stdout + r2.stderr); }
+  else console.log("ok   Velo libraries in an executable");
   fs.rmSync(tmp, { recursive: true, force: true });
 }
 console.log(bad ? `${bad} example(s) failed` : "all examples ran");

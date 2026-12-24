@@ -34,9 +34,24 @@ export async function importJs(spec) {
 
 export async function importVelo(rel, base) {
   if (R.modules[rel]) return R.modules[rel];
+  if (rel.startsWith("velo-lib:")) {
+    // a library that comes with Velo: compiled next to the program (.velo-libs/), or compiled now in the browser
+    const p = rel.slice(9);
+    const load = R.loadLib ? R.loadLib(p) : R.libBase ? importOut(new URL(".velo-libs/" + p + ".mjs", R.libBase).href) : Promise.reject(new Error(`use: the library ${p} is not available here`));
+    R.modules[rel] = load;
+    return load;
+  }
   if (!R.node) throw new Error(`use "${rel}": local files are only available in the terminal`);
   const u = new URL(rel + ".mjs", base);
-  return import(u.href);
+  return importOut(u.href);
+}
+// Inside an executable the compiled files are bundled in it: the launcher lists them in R.bundled
+function importOut(href) {
+  if (R.bundled && R.libBase && href.startsWith(R.libBase)) {
+    const f = R.bundled[decodeURIComponent(href.slice(R.libBase.length))];
+    if (f) return f();
+  }
+  return import(href);
 }
 
 // ---------- Python ----------

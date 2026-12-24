@@ -1,0 +1,942 @@
+# qiskit.velo — quantum computing in pure Velo
+# Follows the design of Qiskit (QuantumCircuit, Statevector, AerSimulator and quantum algorithms)
+use math
+use random
+use text
+
+# ============================================================================
+# 1. Complex numbers (for amplitudes and 2x2 unitary matrices)
+# ============================================================================
+
+pub class Complex {
+  re: float = 0.0
+  im: float = 0.0
+
+  fn init(re = 0.0, im = 0.0) {
+    self.re = float(re)
+    self.im = float(im)
+  }
+
+  fn op_add(other) {
+    let o = other is Complex ? other : Complex(float(other), 0.0)
+    return Complex(self.re + o.re, self.im + o.im)
+  }
+
+  fn op_sub(other) {
+    let o = other is Complex ? other : Complex(float(other), 0.0)
+    return Complex(self.re - o.re, self.im - o.im)
+  }
+
+  fn op_mul(other) {
+    let o = other is Complex ? other : Complex(float(other), 0.0)
+    return Complex(
+      self.re * o.re - self.im * o.im,
+      self.re * o.im + self.im * o.re
+    )
+  }
+
+  fn conj() = Complex(self.re, -self.im)
+  fn abs2() -> float = self.re * self.re + self.im * self.im
+  fn mag() -> float = math.sqrt(self.abs2())
+  fn scale(s: float) = Complex(self.re * s, self.im * s)
+
+  fn is_close(other, tol: float = 1e-9) -> bool {
+    let o = other is Complex ? other : Complex(float(other), 0.0)
+    return abs(self.re - o.re) <= tol and abs(self.im - o.im) <= tol
+  }
+
+  fn op_eq(other) {
+    let o = other is Complex ? other : Complex(float(other), 0.0)
+    return self.re == o.re and self.im == o.im
+  }
+
+  fn to_str() -> str {
+    if abs(self.im) < 1e-12 { return "{self.re:.4f}" }
+    if abs(self.re) < 1e-12 { return "{self.im:.4f}i" }
+    let sgn = self.im >= 0.0 ? "+" : "-"
+    return "{self.re:.4f}{sgn}{abs(self.im):.4f}i"
+  }
+}
+
+pub fn cpx(re = 0.0, im = 0.0) = Complex(re, im)
+pub fn cpx_exp(theta: float) = Complex(math.cos(theta), math.sin(theta))
+
+let C_ZERO = Complex(0.0, 0.0)
+let C_ONE = Complex(1.0, 0.0)
+let C_NEG = Complex(-1.0, 0.0)
+let C_I = Complex(0.0, 1.0)
+let C_NEG_I = Complex(0.0, -1.0)
+let INV_SQRT2 = 1.0 / math.sqrt(2.0)
+
+# ============================================================================
+# 2. Bit helpers (Qiskit's little-endian order: q0 is the lowest bit)
+# ============================================================================
+
+fn _pow2(n: int) -> int {
+  var r = 1
+  for _ in 0..n { r *= 2 }
+  return r
+}
+
+fn _bit_is_one(index: int, bit: int) -> bool {
+  let mask = _pow2(bit)
+  return ((index // mask) % 2) == 1
+}
+
+fn _to_bitstring(index: int, n_bits: int) -> str {
+  var out = ""
+  var q = n_bits - 1
+  while q >= 0 {
+    out += _bit_is_one(index, q) ? "1" : "0"
+    q -= 1
+  }
+  return out
+}
+
+fn _from_bitstring(bits: str) -> int {
+  var val = 0
+  for ch in bits.chars() {
+    val = val * 2 + (ch == "1" ? 1 : 0)
+  }
+  return val
+}
+
+# The 2x2 unitary [u00, u01, u10, u11] of a 1-qubit gate
+fn _gate_matrix(name: str, params) {
+  if name == "id" {
+    return [C_ONE, C_ZERO, C_ZERO, C_ONE]
+  }
+  if name == "x" {
+    return [C_ZERO, C_ONE, C_ONE, C_ZERO]
+  }
+  if name == "y" {
+    return [C_ZERO, C_NEG_I, C_I, C_ZERO]
+  }
+  if name == "z" {
+    return [C_ONE, C_ZERO, C_ZERO, C_NEG]
+  }
+  if name == "h" {
+    let h = Complex(INV_SQRT2, 0.0)
+    let nh = Complex(-INV_SQRT2, 0.0)
+    return [h, h, h, nh]
+  }
+  if name == "s" {
+    return [C_ONE, C_ZERO, C_ZERO, C_I]
+  }
+  if name == "sdg" {
+    return [C_ONE, C_ZERO, C_ZERO, C_NEG_I]
+  }
+  if name == "t" {
+    return [C_ONE, C_ZERO, C_ZERO, cpx_exp(math.pi / 4.0)]
+  }
+  if name == "tdg" {
+    return [C_ONE, C_ZERO, C_ZERO, cpx_exp(-math.pi / 4.0)]
+  }
+  if name == "sx" {
+    let a = Complex(0.5, 0.5)
+    let b = Complex(0.5, -0.5)
+    return [a, b, b, a]
+  }
+  if name == "sxdg" {
+    let a = Complex(0.5, -0.5)
+    let b = Complex(0.5, 0.5)
+    return [a, b, b, a]
+  }
+  if name == "rx" {
+    let half = float(params[0]) / 2.0
+    let c = Complex(math.cos(half), 0.0)
+    let s = Complex(0.0, -math.sin(half))
+    return [c, s, s, c]
+  }
+  if name == "ry" {
+    let half = float(params[0]) / 2.0
+    let c = Complex(math.cos(half), 0.0)
+    let s = Complex(math.sin(half), 0.0)
+    let ns = Complex(-math.sin(half), 0.0)
+    return [c, ns, s, c]
+  }
+  if name == "rz" {
+    let half = float(params[0]) / 2.0
+    return [cpx_exp(-half), C_ZERO, C_ZERO, cpx_exp(half)]
+  }
+  if name == "p" {
+    let lam = float(params[0])
+    return [C_ONE, C_ZERO, C_ZERO, cpx_exp(lam)]
+  }
+  if name == "u" {
+    let theta = float(params[0])
+    let phi = float(params[1])
+    let lam = float(params[2])
+    let c = math.cos(theta / 2.0)
+    let s = math.sin(theta / 2.0)
+    return [
+      Complex(c, 0.0),
+      cpx_exp(lam).scale(-s),
+      cpx_exp(phi).scale(s),
+      cpx_exp(phi + lam).scale(c)
+    ]
+  }
+  throw Error("Unknown quantum gate: {name}")
+}
+
+# ============================================================================
+# 3. Statevector
+# ============================================================================
+
+pub class Statevector {
+  num_qubits: int = 1
+  data = []
+
+  fn init(num_qubits: int = 1, data = nil) {
+    self.num_qubits = num_qubits
+    let dim = _pow2(num_qubits)
+    if data != nil {
+      if len(data) != dim {
+        throw Error("Statevector size ({len(data)}) is not 2^{num_qubits} ({dim})")
+      }
+      self.data = data.copy()
+    } else {
+      var amps = []
+      for i in 0..dim {
+        amps.append(i == 0 ? C_ONE : C_ZERO)
+      }
+      self.data = amps
+    }
+  }
+
+  fn copy() = Statevector(self.num_qubits, self.data)
+
+  # Applies a 2x2 unitary [u00, u01, u10, u11] to the target qubit, with optional control qubits
+  fn apply_unitary(u, target: int, controls = []) {
+    let dim = len(self.data)
+    let step = _pow2(target)
+    var i = 0
+    while i < dim {
+      if not _bit_is_one(i, target) {
+        var active = true
+        for ctrl in controls {
+          if not _bit_is_one(i, ctrl) {
+            active = false
+            break
+          }
+        }
+        if active {
+          let j = i + step
+          let a0 = self.data[i]
+          let a1 = self.data[j]
+          self.data[i] = u[0] * a0 + u[1] * a1
+          self.data[j] = u[2] * a0 + u[3] * a1
+        }
+      }
+      i += 1
+    }
+    return self
+  }
+
+  fn apply_swap(q1: int, q2: int, controls = []) {
+    if q1 == q2 { return self }
+    let dim = len(self.data)
+    let m1 = _pow2(q1)
+    let m2 = _pow2(q2)
+    var i = 0
+    while i < dim {
+      if (not _bit_is_one(i, q1)) and _bit_is_one(i, q2) {
+        var active = true
+        for ctrl in controls {
+          if not _bit_is_one(i, ctrl) {
+            active = false
+            break
+          }
+        }
+        if active {
+          let j = i + m1 - m2
+          let tmp = self.data[i]
+          self.data[i] = self.data[j]
+          self.data[j] = tmp
+        }
+      }
+      i += 1
+    }
+    return self
+  }
+
+  fn apply_rzz(theta: float, q1: int, q2: int) {
+    let same_phase = cpx_exp(-theta / 2.0)
+    let diff_phase = cpx_exp(theta / 2.0)
+    let dim = len(self.data)
+    for i in 0..dim {
+      let b1 = _bit_is_one(i, q1)
+      let b2 = _bit_is_one(i, q2)
+      let ph = (b1 == b2) ? same_phase : diff_phase
+      self.data[i] = self.data[i] * ph
+    }
+    return self
+  }
+
+  fn apply_instruction(inst) {
+    let op = inst["op"]
+    let qubits = inst["qubits"]
+    let params = inst["params"]
+
+    if op == "barrier" or op == "measure" {
+      return self
+    }
+    if op == "swap" {
+      return self.apply_swap(qubits[0], qubits[1])
+    }
+    if op == "cswap" {
+      return self.apply_swap(qubits[1], qubits[2], [qubits[0]])
+    }
+    if op == "rzz" {
+      return self.apply_rzz(float(params[0]), qubits[0], qubits[1])
+    }
+    if op == "cx" {
+      return self.apply_unitary(_gate_matrix("x", []), qubits[1], [qubits[0]])
+    }
+    if op == "cy" {
+      return self.apply_unitary(_gate_matrix("y", []), qubits[1], [qubits[0]])
+    }
+    if op == "cz" {
+      return self.apply_unitary(_gate_matrix("z", []), qubits[1], [qubits[0]])
+    }
+    if op == "ch" {
+      return self.apply_unitary(_gate_matrix("h", []), qubits[1], [qubits[0]])
+    }
+    if op == "cp" {
+      return self.apply_unitary(_gate_matrix("p", params), qubits[1], [qubits[0]])
+    }
+    if op == "crx" {
+      return self.apply_unitary(_gate_matrix("rx", params), qubits[1], [qubits[0]])
+    }
+    if op == "cry" {
+      return self.apply_unitary(_gate_matrix("ry", params), qubits[1], [qubits[0]])
+    }
+    if op == "crz" {
+      return self.apply_unitary(_gate_matrix("rz", params), qubits[1], [qubits[0]])
+    }
+    if op == "ccx" {
+      return self.apply_unitary(_gate_matrix("x", []), qubits[2], [qubits[0], qubits[1]])
+    }
+    if op == "mcx" {
+      let n = len(qubits)
+      let ctrls = qubits[0:n - 1]
+      return self.apply_unitary(_gate_matrix("x", []), qubits[n - 1], ctrls)
+    }
+    if op == "mcz" {
+      let n = len(qubits)
+      let ctrls = qubits[0:n - 1]
+      return self.apply_unitary(_gate_matrix("z", []), qubits[n - 1], ctrls)
+    }
+    # Plain 1-qubit gate
+    return self.apply_unitary(_gate_matrix(op, params), qubits[0])
+  }
+
+  fn evolve(circuit) {
+    let sv = self.copy()
+    for inst in circuit.instructions {
+      sv.apply_instruction(inst)
+    }
+    return sv
+  }
+
+  fn probabilities() {
+    return [a.abs2() for a in self.data]
+  }
+
+  fn probabilities_dict(decimals: int = 6, tol: float = 1e-10) {
+    var out = {}
+    let probs = self.probabilities()
+    for i in 0..len(probs) {
+      if probs[i] > tol {
+        let label = _to_bitstring(i, self.num_qubits)
+        out[label] = math.round(probs[i], decimals)
+      }
+    }
+    return out
+  }
+
+  # Probability of measuring 0 or 1 on one qubit
+  fn qubit_probabilities(qubit: int) {
+    var p0 = 0.0
+    var p1 = 0.0
+    for i in 0..len(self.data) {
+      let p = self.data[i].abs2()
+      if _bit_is_one(i, qubit) { p1 += p } else { p0 += p }
+    }
+    return {zero: p0, one: p1}
+  }
+
+  # Valor esperado <psi|Z_q|psi>
+  fn expectation_z(qubit: int) -> float {
+    let mp = self.qubit_probabilities(qubit)
+    return mp["zero"] - mp["one"]
+  }
+
+  # Bloch vector (x, y, z) of a 1-qubit state
+  fn bloch_vector() {
+    if self.num_qubits != 1 {
+      throw Error("bloch_vector() needs a 1-qubit state")
+    }
+    let a = self.data[0]
+    let b = self.data[1]
+    let ab = a.conj() * b
+    return {
+      x: 2.0 * ab.re,
+      y: 2.0 * ab.im,
+      z: a.abs2() - b.abs2()
+    }
+  }
+
+  # Produto interno <self|other>
+  fn inner(other) {
+    if self.num_qubits != other.num_qubits {
+      throw Error("Sizes do not match for the inner product")
+    }
+    var acc = C_ZERO
+    for i in 0..len(self.data) {
+      acc = acc + (self.data[i].conj() * other.data[i])
+    }
+    return acc
+  }
+
+  # Pure-state fidelity |<self|other>|^2
+  fn fidelity(other) -> float {
+    return self.inner(other).abs2()
+  }
+
+  fn norm() -> float {
+    var s = 0.0
+    for a in self.data { s += a.abs2() }
+    return math.sqrt(s)
+  }
+
+  fn sample_counts(shots: int = 1024, seed = nil) {
+    if seed != nil { random.seed(seed) }
+    let probs = self.probabilities()
+    var cdf = []
+    var acc = 0.0
+    for p in probs {
+      acc += p
+      cdf.append(acc)
+    }
+    var counts = {}
+    for _ in 0..shots {
+      let r = random.float()
+      var chosen = len(cdf) - 1
+      for idx in 0..len(cdf) {
+        if r <= cdf[idx] {
+          chosen = idx
+          break
+        }
+      }
+      let bits = _to_bitstring(chosen, self.num_qubits)
+      counts[bits] = (bits in counts ? counts[bits] : 0) + 1
+    }
+    return counts
+  }
+
+  fn to_dirac(tol: float = 1e-6) -> str {
+    var terms = []
+    for i in 0..len(self.data) {
+      let a = self.data[i]
+      if a.mag() > tol {
+        let ket = _to_bitstring(i, self.num_qubits)
+        terms.append("({a})|{ket}>")
+      }
+    }
+    if len(terms) == 0 { return "0" }
+    return text.join(terms, " + ")
+  }
+
+  fn to_str() -> str = self.to_dirac()
+
+  static fn from_label(bits: str) {
+    let n = len(bits)
+    let idx = _from_bitstring(bits)
+    let sv = Statevector(n)
+    sv.data[0] = C_ZERO
+    sv.data[idx] = C_ONE
+    return sv
+  }
+
+  static fn from_instruction(circuit) {
+    let sv = Statevector(circuit.num_qubits)
+    return sv.evolve(circuit)
+  }
+}
+
+# ============================================================================
+# 4. QuantumCircuit (building, composing, inverting and ASCII drawing)
+# ============================================================================
+
+pub class QuantumCircuit {
+  num_qubits: int = 1
+  num_clbits: int = 0
+  name: str = "circuit"
+  instructions = []
+
+  fn init(num_qubits: int, num_clbits: int = 0, name: str = "circuit") {
+    if num_qubits <= 0 {
+      throw Error("QuantumCircuit needs at least 1 qubit")
+    }
+    self.num_qubits = num_qubits
+    self.num_clbits = num_clbits
+    self.name = name
+    self.instructions = []
+  }
+
+  fn _check_q(q: int) {
+    if q < 0 or q >= self.num_qubits {
+      throw Error("Qubit {q} is outside 0..{self.num_qubits - 1}")
+    }
+  }
+
+  fn _check_c(c: int) {
+    if c < 0 or c >= self.num_clbits {
+      throw Error("Classical bit {c} is outside 0..{self.num_clbits - 1}")
+    }
+  }
+
+  fn _add(op: str, qubits, params = [], clbits = []) {
+    for q in qubits { self._check_q(q) }
+    for c in clbits { self._check_c(c) }
+    self.instructions.append({
+      op: op,
+      qubits: qubits,
+      params: params,
+      clbits: clbits
+    })
+    return self
+  }
+
+  # 1-qubit gates
+  fn id(q: int) = self._add("id", [q])
+  fn x(q: int) = self._add("x", [q])
+  fn y(q: int) = self._add("y", [q])
+  fn z(q: int) = self._add("z", [q])
+  fn h(q: int) = self._add("h", [q])
+  fn s(q: int) = self._add("s", [q])
+  fn sdg(q: int) = self._add("sdg", [q])
+  fn t(q: int) = self._add("t", [q])
+  fn tdg(q: int) = self._add("tdg", [q])
+  fn sx(q: int) = self._add("sx", [q])
+  fn sxdg(q: int) = self._add("sxdg", [q])
+  fn rx(theta: float, q: int) = self._add("rx", [q], [theta])
+  fn ry(theta: float, q: int) = self._add("ry", [q], [theta])
+  fn rz(theta: float, q: int) = self._add("rz", [q], [theta])
+  fn p(theta: float, q: int) = self._add("p", [q], [theta])
+  fn u(theta: float, phi: float, lam: float, q: int) = self._add("u", [q], [theta, phi, lam])
+
+  # Multi-qubit gates
+  fn cx(ctrl: int, target: int) = self._add("cx", [ctrl, target])
+  fn cnot(ctrl: int, target: int) = self._add("cx", [ctrl, target])
+  fn cy(ctrl: int, target: int) = self._add("cy", [ctrl, target])
+  fn cz(ctrl: int, target: int) = self._add("cz", [ctrl, target])
+  fn ch(ctrl: int, target: int) = self._add("ch", [ctrl, target])
+  fn cp(theta: float, ctrl: int, target: int) = self._add("cp", [ctrl, target], [theta])
+  fn crx(theta: float, ctrl: int, target: int) = self._add("crx", [ctrl, target], [theta])
+  fn cry(theta: float, ctrl: int, target: int) = self._add("cry", [ctrl, target], [theta])
+  fn crz(theta: float, ctrl: int, target: int) = self._add("crz", [ctrl, target], [theta])
+  fn swap(q1: int, q2: int) = self._add("swap", [q1, q2])
+  fn ccx(c1: int, c2: int, target: int) = self._add("ccx", [c1, c2, target])
+  fn toffoli(c1: int, c2: int, target: int) = self._add("ccx", [c1, c2, target])
+  fn cswap(ctrl: int, q1: int, q2: int) = self._add("cswap", [ctrl, q1, q2])
+  fn fredkin(ctrl: int, q1: int, q2: int) = self._add("cswap", [ctrl, q1, q2])
+  fn rzz(theta: float, q1: int, q2: int) = self._add("rzz", [q1, q2], [theta])
+
+  fn mcx(controls, target: int) {
+    var qs = controls.copy()
+    qs.append(target)
+    return self._add("mcx", qs)
+  }
+
+  fn mcz(controls, target: int) {
+    var qs = controls.copy()
+    qs.append(target)
+    return self._add("mcz", qs)
+  }
+
+  fn barrier() = self._add("barrier", [q for q in 0..self.num_qubits])
+
+  fn measure(q: int, c: int) = self._add("measure", [q], [], [c])
+
+  fn measure_all() {
+    if self.num_clbits < self.num_qubits {
+      self.num_clbits = self.num_qubits
+    }
+    self.barrier()
+    for q in 0..self.num_qubits {
+      self.measure(q, q)
+    }
+    return self
+  }
+
+  fn size() -> int {
+    var count = 0
+    for inst in self.instructions {
+      if inst["op"] != "barrier" { count += 1 }
+    }
+    return count
+  }
+
+  # Circuit depth (layers of gates that can run together)
+  fn depth() -> int {
+    var layers = [0 for _ in 0..self.num_qubits]
+    for inst in self.instructions {
+      if inst["op"] == "barrier" {
+        var m = 0
+        for l in layers { if l > m { m = l } }
+        for q in 0..self.num_qubits { layers[q] = m }
+        continue
+      }
+      var max_l = 0
+      for q in inst["qubits"] {
+        if layers[q] > max_l { max_l = layers[q] }
+      }
+      for q in inst["qubits"] {
+        layers[q] = max_l + 1
+      }
+    }
+    var best = 0
+    for l in layers { if l > best { best = l } }
+    return best
+  }
+
+  fn copy() {
+    let qc = QuantumCircuit(self.num_qubits, self.num_clbits, self.name)
+    for inst in self.instructions {
+      qc.instructions.append({
+        op: inst["op"],
+        qubits: inst["qubits"].copy(),
+        params: inst["params"].copy(),
+        clbits: inst["clbits"].copy()
+      })
+    }
+    return qc
+  }
+
+  # Appends another circuit to this one (with optional qubit mapping)
+  fn compose(other, qubits = nil) {
+    let qmap = qubits ?? [q for q in 0..other.num_qubits]
+    for inst in other.instructions {
+      let mapped_q = [qmap[q] for q in inst["qubits"]]
+      self._add(inst["op"], mapped_q, inst["params"].copy(), inst["clbits"].copy())
+    }
+    return self
+  }
+
+  # Retorna o circuito adjunto (inverso U†)
+  fn inverse() {
+    let inv = QuantumCircuit(self.num_qubits, self.num_clbits, "{self.name}_dg")
+    var idx = len(self.instructions) - 1
+    while idx >= 0 {
+      let inst = self.instructions[idx]
+      let op = inst["op"]
+      let qs = inst["qubits"].copy()
+      let ps = inst["params"].copy()
+      if op == "measure" {
+        throw Error("A circuit with measurements cannot be inverted")
+      }
+      if op == "s" {
+        inv._add("sdg", qs)
+      } else if op == "sdg" {
+        inv._add("s", qs)
+      } else if op == "t" {
+        inv._add("tdg", qs)
+      } else if op == "tdg" {
+        inv._add("t", qs)
+      } else if op == "sx" {
+        inv._add("sxdg", qs)
+      } else if op == "sxdg" {
+        inv._add("sx", qs)
+      } else if op == "rx" or op == "ry" or op == "rz" or op == "p" or op == "cp" or op == "crx" or op == "cry" or op == "crz" or op == "rzz" {
+        inv._add(op, qs, [-float(ps[0])])
+      } else if op == "u" {
+        inv._add("u", qs, [-float(ps[0]), -float(ps[2]), -float(ps[1])])
+      } else {
+        # Portas autoadjuntas (x, y, z, h, cx, cz, swap, ccx, cswap, mcx, mcz, barrier)
+        inv._add(op, qs, ps)
+      }
+      idx -= 1
+    }
+    return inv
+  }
+
+  # ASCII drawing, like Qiskit's qc.draw('text')
+  fn draw() -> str {
+    var rows = ["q_{q}: " for q in 0..self.num_qubits]
+    for inst in self.instructions {
+      let op = inst["op"]
+      let qs = inst["qubits"]
+      if op == "barrier" {
+        for q in 0..self.num_qubits { rows[q] += "─░─" }
+        continue
+      }
+      var cell = ["────" for _ in 0..self.num_qubits]
+      if op == "measure" {
+        let q = qs[0]
+        let c = inst["clbits"][0]
+        cell[q] = "[M{c}]"
+      } else if op == "cx" or op == "cz" or op == "cy" or op == "ch" or op == "cp" or op == "crx" or op == "cry" or op == "crz" {
+        let ctrl = qs[0]
+        let targ = qs[1]
+        let lo = min(ctrl, targ)
+        let hi = max(ctrl, targ)
+        for q in lo..=hi { cell[q] = "─┼──" }
+        cell[ctrl] = "─■──"
+        let lbl = op == "cx" ? "─⊕──" : "[{text.upper(op[1:])}]"
+        cell[targ] = len(lbl) < 4 ? text.pad_right(lbl, 4, "─") : lbl[0:4]
+      } else if op == "swap" {
+        let lo = min(qs[0], qs[1])
+        let hi = max(qs[0], qs[1])
+        for q in lo..=hi { cell[q] = "─┼──" }
+        cell[qs[0]] = "─×──"
+        cell[qs[1]] = "─×──"
+      } else if op == "ccx" or op == "mcx" or op == "mcz" {
+        let n = len(qs)
+        let targ = qs[n - 1]
+        var lo = targ
+        var hi = targ
+        for q in qs {
+          if q < lo { lo = q }
+          if q > hi { hi = q }
+        }
+        for q in lo..=hi { cell[q] = "─┼──" }
+        for k in 0..(n - 1) { cell[qs[k]] = "─■──" }
+        cell[targ] = op == "mcz" ? "[Z]─" : "─⊕──"
+      } else if op == "cswap" {
+        let lo = min(qs[0], min(qs[1], qs[2]))
+        let hi = max(qs[0], max(qs[1], qs[2]))
+        for q in lo..=hi { cell[q] = "─┼──" }
+        cell[qs[0]] = "─■──"
+        cell[qs[1]] = "─×──"
+        cell[qs[2]] = "─×──"
+      } else {
+        let q = qs[0]
+        let tag = "[{text.upper(op)}]"
+        cell[q] = len(tag) < 4 ? text.pad_right(tag, 4, "─") : tag[0:4]
+      }
+      for q in 0..self.num_qubits { rows[q] += cell[q] }
+    }
+    return text.join(rows, "\n")
+  }
+}
+
+# ============================================================================
+# 5. AerSimulator & Result (statevector simulator and sampling by shots)
+# ============================================================================
+
+pub class Result {
+  counts = {}
+  statevector = nil
+  shots: int = 0
+
+  fn init(counts, statevector, shots: int) {
+    self.counts = counts
+    self.statevector = statevector
+    self.shots = shots
+  }
+
+  fn get_counts() = self.counts
+  fn get_statevector() = self.statevector
+  fn probabilities() = self.statevector.probabilities_dict()
+}
+
+pub class AerSimulator {
+  method: str = "statevector"
+
+  fn init(method: str = "statevector") {
+    self.method = method
+  }
+
+  fn run(circuit, shots: int = 1024, seed = nil) {
+    let sv = Statevector.from_instruction(circuit)
+
+    # Looks for measurements that map qubits to classical bits
+    var meas = []
+    for inst in circuit.instructions {
+      if inst["op"] == "measure" {
+        meas.append({q: inst["qubits"][0], c: inst["clbits"][0]})
+      }
+    }
+
+    if len(meas) == 0 {
+      let counts = sv.sample_counts(shots, seed)
+      return Result(counts, sv, shots)
+    }
+
+    # Samples with the qubit -> classical bit mapping
+    let raw_counts = sv.sample_counts(shots, seed)
+    let n_c = circuit.num_clbits
+    var mapped = {}
+    for q_bits, cnt in raw_counts {
+      let q_idx = _from_bitstring(q_bits)
+      var c_idx = 0
+      for m in meas {
+        if _bit_is_one(q_idx, m["q"]) {
+          c_idx += _pow2(m["c"])
+        }
+      }
+      let c_str = _to_bitstring(c_idx, n_c)
+      mapped[c_str] = (c_str in mapped ? mapped[c_str] : 0) + cnt
+    }
+    return Result(mapped, sv, shots)
+  }
+}
+
+# ============================================================================
+# 6. Ready-made circuits and quantum algorithms (like qiskit.circuit.library)
+# ============================================================================
+
+# Bell states: "phi+" (|00>+|11>), "phi-" (|00>-|11>), "psi+" (|01>+|10>), "psi-" (|01>-|10>)
+pub fn bell_state(kind: str = "phi+") {
+  let qc = QuantumCircuit(2, 0, "bell_{kind}")
+  qc.h(0)
+  qc.cx(0, 1)
+  if kind == "phi-" {
+    qc.z(0)
+  } else if kind == "psi+" {
+    qc.x(1)
+  } else if kind == "psi-" {
+    qc.x(1)
+    qc.z(0)
+  }
+  return qc
+}
+
+# GHZ state of n qubits: (|00...0> + |11...1>) / sqrt(2)
+pub fn ghz_state(n: int) {
+  let qc = QuantumCircuit(n, 0, "ghz_{n}")
+  qc.h(0)
+  for q in 0..(n - 1) {
+    qc.cx(q, q + 1)
+  }
+  return qc
+}
+
+# Quantum Fourier Transform (QFT)
+pub fn qft(n: int, do_swaps: bool = true) {
+  let qc = QuantumCircuit(n, 0, "qft_{n}")
+  var j = n - 1
+  while j >= 0 {
+    qc.h(j)
+    var k = j - 1
+    while k >= 0 {
+      let angle = math.pi / float(_pow2(j - k))
+      qc.cp(angle, k, j)
+      k -= 1
+    }
+    j -= 1
+  }
+  if do_swaps {
+    for i in 0..(n // 2) {
+      qc.swap(i, n - 1 - i)
+    }
+  }
+  return qc
+}
+
+pub fn iqft(n: int, do_swaps: bool = true) = qft(n, do_swaps).inverse()
+
+# Grover search for a target bitstring (for example "101")
+pub fn grover_search(target: str, iterations = nil) {
+  let n = len(target)
+  let qc = QuantumCircuit(n, n, "grover_{target}")
+
+  # Best number of iterations: floor((pi/4) * sqrt(2^n))
+  let opt_iters = int(math.floor((math.pi / 4.0) * math.sqrt(float(_pow2(n)))))
+  let steps = iterations ?? (opt_iters < 1 ? 1 : opt_iters)
+
+  # Uniform superposition
+  for q in 0..n { qc.h(q) }
+
+  let target_idx = _from_bitstring(target)
+  let ctrls = [q for q in 0..(n - 1)]
+
+  for _ in 0..steps {
+    # 1. Phase oracle that flips the sign of |target>
+    for q in 0..n {
+      if not _bit_is_one(target_idx, q) { qc.x(q) }
+    }
+    if n == 1 {
+      qc.z(0)
+    } else {
+      qc.mcz(ctrls, n - 1)
+    }
+    for q in 0..n {
+      if not _bit_is_one(target_idx, q) { qc.x(q) }
+    }
+
+    # 2. Grover diffuser (inversion about the mean)
+    for q in 0..n {
+      qc.h(q)
+      qc.x(q)
+    }
+    if n == 1 {
+      qc.z(0)
+    } else {
+      qc.mcz(ctrls, n - 1)
+    }
+    for q in 0..n {
+      qc.x(q)
+      qc.h(q)
+    }
+  }
+
+  qc.measure_all()
+  return qc
+}
+
+# Deutsch-Jozsa algorithm (oracle_type: "constant_0", "constant_1" or "balanced")
+pub fn deutsch_jozsa(n: int, oracle_type: str = "balanced") {
+  let qc = QuantumCircuit(n + 1, n, "dj_{oracle_type}")
+  # Helper qubit in |->
+  qc.x(n)
+  for q in 0..=n { qc.h(q) }
+  qc.barrier()
+
+  if oracle_type == "constant_1" {
+    qc.x(n)
+  } else if oracle_type == "balanced" {
+    for q in 0..n { qc.cx(q, n) }
+  }
+
+  qc.barrier()
+  for q in 0..n {
+    qc.h(q)
+    qc.measure(q, q)
+  }
+  return qc
+}
+
+# Quantum teleportation (with coherent CX + CZ corrections)
+# Prepares Ry(theta)|0> -> Rz(phi) on q0 and teleports it to q2
+pub fn quantum_teleportation(theta: float = 1.23, phi: float = 0.7) {
+  let qc = QuantumCircuit(3, 0, "teleportation")
+  # Estado inicial |psi> no qubit 0
+  qc.ry(theta, 0)
+  qc.rz(phi, 0)
+  qc.barrier()
+
+  # Bell pair between Alice (q1) and Bob (q2)
+  qc.h(1)
+  qc.cx(1, 2)
+  qc.barrier()
+
+  # Bell basis on Alice's side (q0, q1)
+  qc.cx(0, 1)
+  qc.h(0)
+  qc.barrier()
+
+  # Controlled corrections on Bob's qubit (deferred measurement)
+  qc.cx(1, 2)
+  qc.cz(0, 2)
+  return qc
+}
+
+# Shortcuts
+pub fn circuit(num_qubits: int, num_clbits: int = 0, name: str = "circuit") {
+  return QuantumCircuit(num_qubits, num_clbits, name)
+}
+
+pub fn simulator(method: str = "statevector") = AerSimulator(method)

@@ -60,7 +60,7 @@ for (const [m, mod] of Object.entries(v.STD)) {
 fs.writeFileSync(path.join(root, "docs/stdlib.md"), md);
 
 // docs
-const ORDER = ["index", "getting-started", "basics", "control-flow", "functions", "collections", "classes", "pattern-matching", "errors", "async", "parallel", "memory", "modules", "interop", "libraries", "ai", "ui", "3d", "web", "stdlib", "executables", "optimizing", "cli", "compiler", "cheatsheet"];
+const ORDER = ["index", "getting-started", "basics", "control-flow", "functions", "collections", "classes", "pattern-matching", "errors", "async", "parallel", "memory", "modules", "interop", "libraries", "ai", "ui", "3d", "web", "stdlib", "velo-libs", "executables", "optimizing", "cli", "compiler", "cheatsheet"];
 const titles = {};
 for (const d of ORDER) titles[d] = fs.readFileSync(path.join(root, "docs", d + ".md"), "utf8").match(/^#\s+(.*)/m)[1];
 const renderer = new marked.Renderer();
@@ -99,9 +99,11 @@ setupChrome();
 for (const f of ["install.sh", "install.ps1"]) fs.copyFileSync(path.join(root, f), path.join(out, f));
 // velo.js for web pages, and the downloadable web example
 fs.copyFileSync(path.join(root, "web/assets/velo.js"), path.join(out, "velo.js"));
+fs.copyFileSync(path.join(root, "web/assets/velo-libs.json"), path.join(out, "velo-libs.json"));
 fs.mkdirSync(path.join(out, "downloads", "velo-web-example"), { recursive: true });
 for (const f of ["index.html", "README.txt"]) fs.copyFileSync(path.join(root, "examples/web", f), path.join(out, "downloads", "velo-web-example", f));
 fs.copyFileSync(path.join(root, "web/assets/velo.js"), path.join(out, "downloads", "velo-web-example", "velo.js"));
+fs.copyFileSync(path.join(root, "web/assets/velo-libs.json"), path.join(out, "downloads", "velo-web-example", "velo-libs.json"));
 const { spawnSync } = await import("node:child_process");
 const z = spawnSync("zip", ["-qr", "../velo-web-example.zip", "."], { cwd: path.join(out, "downloads", "velo-web-example") });
 if (z.status !== 0) console.log("zip is not installed: the example folder is published without a .zip");

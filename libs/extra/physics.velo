@@ -1,0 +1,150 @@
+# physics.velo — physical constants (SI) and classical physics formulas
+use math
+
+# Constantes fundamentais (Sistema Internacional)
+pub let G = 6.67430e-11         # Constante gravitacional (m³ kg⁻¹ s⁻²)
+pub let g_earth = 9.80665       # Standard gravity on Earth (m/s²)
+pub let c = 299792458.0         # Speed of light in vacuum (m/s)
+pub let h = 6.62607015e-34      # Planck constant (J·s)
+pub let k_B = 1.380649e-23      # Boltzmann constant (J/K)
+pub let N_A = 6.02214076e23     # Avogadro number (mol⁻¹)
+pub let R = 8.314462618         # Constante universal dos gases (J mol⁻¹ K⁻¹)
+pub let e_charge = 1.602176634e-19 # Carga elementar (C)
+pub let k_e = 8.9875517923e9    # Coulomb constant (N·m²/C²)
+pub let eps_0 = 8.8541878128e-12   # Vacuum permittivity (F/m)
+
+# --- Kinematics ---
+pub fn mru_pos(s0: float, v: float, t: float) -> float = s0 + v * t
+
+pub fn mruv_pos(s0: float, v0: float, a: float, t: float) -> float {
+  return s0 + v0 * t + 0.5 * a * t * t
+}
+
+pub fn mruv_vel(v0: float, a: float, t: float) -> float = v0 + a * t
+
+pub fn torricelli_v(v0: float, a: float, delta_s: float) -> float {
+  let v2 = v0 * v0 + 2.0 * a * delta_s
+  if v2 < 0.0 { throw Error("Negative square root in the Torricelli equation") }
+  return math.sqrt(v2)
+}
+
+pub fn free_fall_time(height: float, gravity: float = 9.80665) -> float {
+  if height < 0.0 or gravity <= 0.0 { throw Error("Invalid height or gravity") }
+  return math.sqrt(2.0 * height / gravity)
+}
+
+pub fn free_fall_velocity(height: float, gravity: float = 9.80665) -> float {
+  if height < 0.0 or gravity <= 0.0 { throw Error("Invalid height or gravity") }
+  return math.sqrt(2.0 * gravity * height)
+}
+
+# Projectile motion (angle in degrees)
+pub fn projectile(v0: float, angle_deg: float, gravity: float = 9.80665) {
+  let rad = math.radians(angle_deg)
+  let vx = v0 * math.cos(rad)
+  let vy = v0 * math.sin(rad)
+  let flight_time = (2.0 * vy) / gravity
+  let max_height = (vy * vy) / (2.0 * gravity)
+  let range_x = vx * flight_time
+  return {
+    vx: vx,
+    vy: vy,
+    flight_time: flight_time,
+    max_height: max_height,
+    range: range_x
+  }
+}
+
+# --- Dynamics, work and energy ---
+pub fn force(mass: float, acc: float) -> float = mass * acc
+pub fn weight(mass: float, gravity: float = 9.80665) -> float = mass * gravity
+pub fn momentum(mass: float, vel: float) -> float = mass * vel
+pub fn kinetic_energy(mass: float, vel: float) -> float = 0.5 * mass * vel * vel
+pub fn potential_energy(mass: float, height: float, gravity: float = 9.80665) -> float = mass * gravity * height
+pub fn elastic_energy(k: float, x: float) -> float = 0.5 * k * x * x
+pub fn work(f: float, dist: float, angle_deg: float = 0.0) -> float = f * dist * math.cos(math.radians(angle_deg))
+pub fn power(w: float, t: float) -> float {
+  if t == 0.0 { throw Error("Time cannot be zero") }
+  return w / t
+}
+
+# --- Universal gravitation ---
+pub fn gravitational_force(m1: float, m2: float, r: float) -> float {
+  if r <= 0.0 { throw Error("Distance must be positive") }
+  return G * m1 * m2 / (r * r)
+}
+
+pub fn escape_velocity(mass: float, radius: float) -> float {
+  if radius <= 0.0 { throw Error("Raio deve ser positivo") }
+  return math.sqrt(2.0 * G * mass / radius)
+}
+
+pub fn orbital_velocity(mass: float, radius: float) -> float {
+  if radius <= 0.0 { throw Error("Raio deve ser positivo") }
+  return math.sqrt(G * mass / radius)
+}
+
+# --- Eletricidade e Circuitos ---
+pub fn ohm_voltage(i: float, r: float) -> float = i * r
+pub fn ohm_current(v: float, r: float) -> float {
+  if r == 0.0 { throw Error("Resistance cannot be zero") }
+  return v / r
+}
+pub fn ohm_resistance(v: float, i: float) -> float {
+  if i == 0.0 { throw Error("Current cannot be zero") }
+  return v / i
+}
+pub fn electric_power(v: float, i: float) -> float = v * i
+pub fn rc_time_constant(r: float, cap: float) -> float = r * cap
+
+pub fn resistors_series(values) -> float {
+  var total = 0.0
+  for r in values { total += float(r) }
+  return total
+}
+
+pub fn resistors_parallel(values) -> float {
+  if len(values) == 0 { return 0.0 }
+  var inv_sum = 0.0
+  for r in values {
+    if float(r) == 0.0 { return 0.0 }
+    inv_sum += 1.0 / float(r)
+  }
+  return 1.0 / inv_sum
+}
+
+pub fn coulomb_force(q1: float, q2: float, r: float) -> float {
+  if r <= 0.0 { throw Error("Distance must be positive") }
+  return k_e * abs(q1 * q2) / (r * r)
+}
+
+# --- Waves, optics and thermodynamics ---
+pub fn wave_speed(wavelength: float, freq: float) -> float = wavelength * freq
+
+# Snell's law (refracted angle in degrees; nil for total internal reflection)
+pub fn snell_refraction(n1: float, theta1_deg: float, n2: float) {
+  let sin_t2 = (n1 / n2) * math.sin(math.radians(theta1_deg))
+  if abs(sin_t2) > 1.0 { return nil }
+  return math.degrees(math.asin(sin_t2))
+}
+
+# Thin lens equation: 1/f = 1/p + 1/p'
+pub fn thin_lens_image(focal: float, obj_dist: float) -> float {
+  let denom = (1.0 / focal) - (1.0 / obj_dist)
+  if abs(denom) < 1e-12 { throw Error("Objeto no foco: imagem no infinito") }
+  return 1.0 / denom
+}
+
+pub fn heat_sensible(mass: float, spec_heat: float, delta_t: float) -> float = mass * spec_heat * delta_t
+
+pub fn ideal_gas_pressure(moles: float, temp_k: float, volume_m3: float) -> float {
+  if volume_m3 <= 0.0 { throw Error("Volume deve ser positivo") }
+  return moles * R * temp_k / volume_m3
+}
+
+pub fn carnot_efficiency(t_cold_k: float, t_hot_k: float) -> float {
+  if t_hot_k <= 0.0 or t_cold_k < 0.0 or t_cold_k > t_hot_k {
+    throw Error("Invalid temperatures for a Carnot cycle")
+  }
+  return 1.0 - (t_cold_k / t_hot_k)
+}

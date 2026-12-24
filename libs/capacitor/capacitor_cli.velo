@@ -1,0 +1,262 @@
+# capacitor_cli.velo — Capacitor CLI and Android/iOS project generator, in pure Velo
+# Commands: init, add (android/ios), copy, update, sync, ls, doctor
+use fs
+use path
+use json
+use text
+use regex
+use os
+
+pub let CAP_VERSION = "6.0.0-velo"
+
+fn _ensure_dir(dir_path: str) {
+  if not fs.exists(dir_path) {
+    fs.mkdir(dir_path)
+  }
+}
+
+fn _write_file(file_path: str, content: str) {
+  _ensure_dir(path.dir(file_path))
+  fs.write(file_path, content)
+}
+
+fn _copy_dir_recursive(src_dir: str, dst_dir: str) -> int {
+  _ensure_dir(dst_dir)
+  var copied = 0
+  for entry in fs.list(src_dir) {
+    let src_item = path.join(src_dir, entry)
+    let dst_item = path.join(dst_dir, entry)
+    if fs.is_dir(src_item) {
+      copied += _copy_dir_recursive(src_item, dst_item)
+    } else if fs.is_file(src_item) {
+      fs.copy(src_item, dst_item)
+      copied += 1
+    }
+  }
+  return copied
+}
+
+pub fn is_valid_app_id(app_id: str) -> bool {
+  return regex.test(r"^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)+$", app_id)
+}
+
+pub fn load_config(project_dir: str) {
+  let cfg_path = path.join(project_dir, "capacitor.config.json")
+  if not fs.exists(cfg_path) {
+    throw Error("capacitor.config.json not found in {project_dir}. Run cap_init first.")
+  }
+  return json.parse(fs.read(cfg_path))
+}
+
+# ============================================================================
+# cap init
+# ============================================================================
+
+pub fn cap_init(project_dir: str, app_name: str, app_id: str, web_dir: str = "dist") {
+  if not is_valid_app_id(app_id) {
+    throw Error("Invalid appId '{app_id}'. Use reverse-DNS form, like 'com.example.app'.")
+  }
+  _ensure_dir(project_dir)
+  let cfg = {
+    appId: app_id,
+    appName: app_name,
+    webDir: web_dir,
+    bundledWebRuntime: false,
+    server: {
+      androidScheme: "https"
+    }
+  }
+  let cfg_path = path.join(project_dir, "capacitor.config.json")
+  _write_file(cfg_path, json.pretty(cfg))
+  return {ok: true, configPath: cfg_path, config: cfg}
+}
+
+# ============================================================================
+# cap add android / cap add ios
+# ============================================================================
+
+fn _scaffold_android(project_dir: str, cfg) {
+  let app_id = cfg["appId"]
+  let app_name = cfg["appName"]
+  let pkg_path = text.replace(app_id, ".", path.sep)
+  let android_dir = path.join(project_dir, "android")
+
+  if fs.exists(android_dir) {
+    throw Error("The android platform already exists in {android_dir}")
+  }
+
+  _write_file(path.join(android_dir, "settings.gradle"),
+    "rootProject.name = \"{app_name}\"\ninclude ':app'\n"
+  )
+
+  _write_file(path.join(android_dir, "build.gradle"),
+    "buildscript \{\n  repositories \{ google(); mavenCentral() \}\n  dependencies \{ classpath 'com.android.tools.build:gradle:8.5.0' \}\n\}\nallprojects \{\n  repositories \{ google(); mavenCentral() \}\n\}\n"
+  )
+
+  _write_file(path.join(android_dir, "app", "build.gradle"),
+    "plugins \{\n  id 'com.android.application'\n\}\nandroid \{\n  namespace \"{app_id}\"\n  compileSdk 35\n  defaultConfig \{\n    applicationId \"{app_id}\"\n    minSdk 23\n    targetSdk 35\n    versionCode 1\n    versionName \"1.0\"\n  \}\n\}\n"
+  )
+
+  let manifest = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n" +
+    "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\">\n" +
+    "  <uses-permission android:name=\"android.permission.INTERNET\" />\n" +
+    "  <application android:label=\"@string/app_name\" android:allowBackup=\"true\">\n" +
+    "    <activity android:name=\".MainActivity\" android:exported=\"true\">\n" +
+    "      <intent-filter>\n" +
+    "        <action android:name=\"android.intent.action.MAIN\" />\n" +
+    "        <category android:name=\"android.intent.category.LAUNCHER\" />\n" +
+    "      </intent-filter>\n" +
+    "    </activity>\n" +
+    "  </application>\n" +
+    "</manifest>\n"
+  _write_file(path.join(android_dir, "app", "src", "main", "AndroidManifest.xml"), manifest)
+
+  let main_activity = "package {app_id};\n\n" +
+    "import com.getcapacitor.BridgeActivity;\n\n" +
+    "public class MainActivity extends BridgeActivity \{\n\}\n"
+  _write_file(path.join(android_dir, "app", "src", "main", "java", pkg_path, "MainActivity.java"), main_activity)
+
+  let strings_xml = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n" +
+    "<resources>\n" +
+    "  <string name=\"app_name\">{app_name}</string>\n" +
+    "  <string name=\"title_activity_main\">{app_name}</string>\n" +
+    "  <string name=\"package_name\">{app_id}</string>\n" +
+    "</resources>\n"
+  _write_file(path.join(android_dir, "app", "src", "main", "res", "values", "strings.xml"), strings_xml)
+
+  _ensure_dir(path.join(android_dir, "app", "src", "main", "assets", "public"))
+  _write_file(path.join(android_dir, "app", "src", "main", "assets", "capacitor.config.json"), json.pretty(cfg))
+
+  return {platform: "android", path: android_dir}
+}
+
+fn _scaffold_ios(project_dir: str, cfg) {
+  let app_id = cfg["appId"]
+  let app_name = cfg["appName"]
+  let ios_dir = path.join(project_dir, "ios")
+
+  if fs.exists(ios_dir) {
+    throw Error("The ios platform already exists in {ios_dir}")
+  }
+
+  let podfile = "platform :ios, '14.0'\nuse_frameworks!\n\ntarget 'App' do\n  pod 'Capacitor', '~> 6.0'\nend\n"
+  _write_file(path.join(ios_dir, "App", "Podfile"), podfile)
+
+  let info_plist = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" +
+    "<plist version=\"1.0\">\n<dict>\n" +
+    "  <key>CFBundleDisplayName</key><string>{app_name}</string>\n" +
+    "  <key>CFBundleIdentifier</key><string>{app_id}</string>\n" +
+    "  <key>CFBundleShortVersionString</key><string>1.0</string>\n" +
+    "</dict>\n</plist>\n"
+  _write_file(path.join(ios_dir, "App", "App", "Info.plist"), info_plist)
+
+  let app_delegate = "import UIKit\nimport Capacitor\n\n@UIApplicationMain\nclass AppDelegate: UIResponder, UIApplicationDelegate \{\n  var window: UIWindow?\n\}\n"
+  _write_file(path.join(ios_dir, "App", "App", "AppDelegate.swift"), app_delegate)
+
+  _ensure_dir(path.join(ios_dir, "App", "App", "public"))
+  _write_file(path.join(ios_dir, "App", "App", "capacitor.config.json"), json.pretty(cfg))
+
+  return {platform: "ios", path: ios_dir}
+}
+
+pub fn cap_add(project_dir: str, platform: str) {
+  let cfg = load_config(project_dir)
+  let p = text.lower(platform)
+  if p == "android" { return _scaffold_android(project_dir, cfg) }
+  if p == "ios" { return _scaffold_ios(project_dir, cfg) }
+  throw Error("Unsupported platform: {platform}. Use 'android' or 'ios'.")
+}
+
+# ============================================================================
+# cap copy, cap update, cap sync
+# ============================================================================
+
+pub fn cap_copy(project_dir: str, target_platform = nil) {
+  let cfg = load_config(project_dir)
+  let web_src = path.join(project_dir, cfg["webDir"])
+  if not fs.exists(web_src) {
+    throw Error("webDir folder '{cfg['webDir']}' not found in {project_dir}")
+  }
+
+  var platforms = []
+  if target_platform != nil {
+    platforms.append(text.lower(target_platform))
+  } else {
+    if fs.exists(path.join(project_dir, "android")) { platforms.append("android") }
+    if fs.exists(path.join(project_dir, "ios")) { platforms.append("ios") }
+  }
+
+  var report = {}
+  for plat in platforms {
+    if plat == "android" {
+      let assets_dir = path.join(project_dir, "android", "app", "src", "main", "assets")
+      let n = _copy_dir_recursive(web_src, path.join(assets_dir, "public"))
+      _write_file(path.join(assets_dir, "capacitor.config.json"), json.pretty(cfg))
+      report["android"] = n
+    } else if plat == "ios" {
+      let app_dir = path.join(project_dir, "ios", "App", "App")
+      let n = _copy_dir_recursive(web_src, path.join(app_dir, "public"))
+      _write_file(path.join(app_dir, "capacitor.config.json"), json.pretty(cfg))
+      report["ios"] = n
+    }
+  }
+  return {copied: report, platforms: platforms}
+}
+
+pub fn cap_update(project_dir: str, plugin_names = []) {
+  let plugins_manifest = [
+    {pkg: "@capacitor/{text.lower(name)}", classpath: "com.capacitorjs.plugins.{text.lower(name)}.{name}Plugin"}
+    for name in plugin_names
+  ]
+  var updated = []
+  let android_assets = path.join(project_dir, "android", "app", "src", "main", "assets")
+  if fs.exists(android_assets) {
+    _write_file(path.join(android_assets, "capacitor.plugins.json"), json.pretty(plugins_manifest))
+    updated.append("android")
+  }
+  let ios_app = path.join(project_dir, "ios", "App", "App")
+  if fs.exists(ios_app) {
+    _write_file(path.join(ios_app, "capacitor.plugins.json"), json.pretty(plugins_manifest))
+    updated.append("ios")
+  }
+  return {updated: updated, pluginsCount: len(plugins_manifest)}
+}
+
+pub fn cap_sync(project_dir: str, target_platform = nil, plugin_names = []) {
+  let copy_res = cap_copy(project_dir, target_platform)
+  let upd_res = cap_update(project_dir, plugin_names)
+  return {copy: copy_res, update: upd_res}
+}
+
+# ============================================================================
+# cap ls & cap doctor
+# ============================================================================
+
+pub fn cap_ls(project_dir: str) {
+  var plats = []
+  if fs.exists(path.join(project_dir, "android")) { plats.append("android") }
+  if fs.exists(path.join(project_dir, "ios")) { plats.append("ios") }
+  return {platforms: plats}
+}
+
+pub fn cap_doctor(project_dir: str) {
+  let has_cfg = fs.exists(path.join(project_dir, "capacitor.config.json"))
+  var web_dir_ok = false
+  var app_id = ""
+  if has_cfg {
+    let cfg = load_config(project_dir)
+    app_id = cfg["appId"]
+    web_dir_ok = fs.exists(path.join(project_dir, cfg["webDir"]))
+  }
+  let plats = cap_ls(project_dir)["platforms"]
+  return {
+    version: CAP_VERSION,
+    os: os.name(),
+    arch: os.arch(),
+    configFound: has_cfg,
+    appId: app_id,
+    webDirExists: web_dir_ok,
+    platforms: plats,
+    healthy: has_cfg and web_dir_ok and len(plats) > 0
+  }
+}

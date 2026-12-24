@@ -1,0 +1,44 @@
+# A small game with the pygame library written in Velo: move the paddle, catch the stars.
+# Run: velo run examples/22_pygame_game.velo   (opens a window; arrow keys move, it also runs in the playground)
+use pygame
+use random
+
+pygame.init()
+let screen = pygame.display.set_mode([480, 360])
+pygame.display.set_caption("Catch the stars")
+let font = pygame.font.SysFont("sans-serif", 22)
+
+var paddle = pygame.Rect(200, 330, 80, 14)
+var stars = []
+var score = 0
+var missed = 0
+
+fn new_star() = {rect: pygame.Rect(random.int(10, 460), -10, 12, 12), speed: random.float(90.0, 180.0)}
+
+pygame.run_loop(fn(dt) {
+  for e in pygame.event.get() {
+    if e.type == pygame.QUIT { return false }
+  }
+  if pygame.key.is_down(pygame.K_LEFT) { paddle.x = max(0, paddle.x - int(320 * dt)) }
+  if pygame.key.is_down(pygame.K_RIGHT) { paddle.x = min(480 - paddle.w, paddle.x + int(320 * dt)) }
+  if rand() < 0.03 { stars.append(new_star()) }
+
+  screen.fill([14, 18, 30])
+  var keep = []
+  for s in stars {
+    s["rect"].y += int(s["speed"] * dt)
+    if s["rect"].colliderect(paddle) {
+      score += 1
+    } else if s["rect"].y > 360 {
+      missed += 1
+    } else {
+      keep.append(s)
+      pygame.draw.circle(screen, [255, 214, 80], s["rect"].center(), 6)
+    }
+  }
+  stars = keep
+  pygame.draw.rect(screen, [124, 92, 255], paddle, 0, 6)
+  screen.blit(font.render("Stars: {score}   Missed: {missed}", true, [235, 240, 250]), [12, 10])
+  return missed < 10
+}, 240)
+print("Game over: {score} stars")

@@ -1,0 +1,23 @@
+# qiskit_demo.velo — a tour of qiskit.velo
+use "./qiskit" as qiskit
+
+print("=== 1. Bell state (|Φ+>) ===")
+let bell = qiskit.bell_state("phi+")
+bell.measure_all()
+print(bell.draw())
+let sim = qiskit.simulator()
+let res_bell = sim.run(bell, 1024, 42)
+print("Statevector:", res_bell.get_statevector().to_dirac())
+print("Contagens (1024 shots):", res_bell.get_counts())
+
+print("\n=== 2. Grover search (3 qubits, target '101') ===")
+let grover = qiskit.grover_search("101")
+let res_g = sim.run(grover, 1024, 42)
+print("Profundidade:", grover.depth(), "| Portas:", grover.size())
+print("Contagens:", res_g.get_counts())
+
+print("\n=== 3. Quantum teleportation ===")
+let tele = qiskit.quantum_teleportation(1.23, 0.7)
+print(tele.draw())
+let sv_tele = qiskit.Statevector.from_instruction(tele)
+print("Bob's probabilities (q2):", sv_tele.qubit_probabilities(2))

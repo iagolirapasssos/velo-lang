@@ -22,7 +22,7 @@ export async function run(src, { onOut = (s) => console.log(s.replace(/\n$/, "")
     onErr(formatError(e, src, false), "error");
     return { ok: false, compileError: e };
   }
-  createRuntime({ out: (s) => onOut(s), err: (s) => onErr(s, "error"), node: null, lang, readLine: input || null, uiRoot: appRoot });
+  createRuntime({ out: (s) => onOut(s), err: (s) => onErr(s, "error"), node: null, lang, readLine: input || null, uiRoot: appRoot, loadLib: (p) => loadLib(p, release) });
   const t0 = performance.now();
   try {
     await new AsyncFunction(res.code)();
@@ -35,11 +35,29 @@ export async function run(src, { onOut = (s) => console.log(s.replace(/\n$/, "")
 }
 
 /** Does this program draw on the page (ui, g3d or dom)? */
-export const usesPage = (src) => /^\s*use\s+(ui|g3d|dom)\b/m.test(src);
+export const usesPage = (src) => /^\s*use\s+(ui|g3d|dom)\b/m.test(src) || (/^\s*use\s+pygame\b/m.test(src) && /\brun_loop\s*\(/.test(src));
 
 function mapLine(e, map) {
   const m = /<anonymous>:(\d+):\d+/.exec(String(e && e.stack));
   if (!m) return null;
   // new Function adds 2 lines before the body
   return map[+m[1] - 3] || null;
+}
+
+// Libraries written in Velo (`use qiskit`, `use pygame`, ...): compiled here, the first time a program uses one
+// The sources come from velo-libs.json, next to velo.js (or set them with setLibSources).
+let libsUrl = (() => { try { return new URL("velo-libs.json", import.meta.url).href; } catch { return null; } })();
+let libSources = null;
+export function setLibsUrl(u) { libsUrl = u; libSources = null; }
+export function setLibSources(obj) { libSources = Promise.resolve(obj); }
+async function loadLib(p, release) {
+  if (!libSources) {
+    if (!libsUrl) throw new Error(`use: Velo libraries need velo-libs.json next to velo.js`);
+    libSources = fetch(libsUrl).then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+      .catch((e) => { libSources = null; throw new Error(`use: could not load the Velo libraries from ${libsUrl} (${e.message}); put velo-libs.json next to velo.js`); });
+  }
+  const src = (await libSources)[p];
+  if (src === undefined) throw new Error(`use: library file ${p} is not in this build`);
+  const res = compile(src, { file: "libs/" + p, target: "node", checks: !release, libPath: p });
+  return import(/* @vite-ignore */ "data:text/javascript;charset=utf-8," + encodeURIComponent(res.code));
 }

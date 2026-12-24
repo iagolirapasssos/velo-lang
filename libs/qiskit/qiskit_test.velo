@@ -1,0 +1,115 @@
+# qiskit_test.velo — tests of qiskit.velo
+use test
+use math
+use text
+
+use "./qiskit" as qiskit
+
+test.run("1-qubit gates and Bloch vector", fn() {
+  # |0> -> H -> |+> has Bloch vector (1, 0, 0)
+  let qc = qiskit.circuit(1)
+  qc.h(0)
+  let sv = qiskit.Statevector.from_instruction(qc)
+  let bloch = sv.bloch_vector()
+  test.close(bloch["x"], 1.0, 1e-9)
+  test.close(bloch["y"], 0.0, 1e-9)
+  test.close(bloch["z"], 0.0, 1e-9)
+  test.close(sv.norm(), 1.0, 1e-9)
+
+  # X|0> = |1> tem <Z> = -1
+  let qc_x = qiskit.circuit(1)
+  qc_x.x(0)
+  let sv_x = qiskit.Statevector.from_instruction(qc_x)
+  test.close(sv_x.expectation_z(0), -1.0, 1e-9)
+})
+
+test.run("Bell state and entanglement", fn() {
+  let bell = qiskit.bell_state("phi+")
+  let sv = qiskit.Statevector.from_instruction(bell)
+  let probs = sv.probabilities_dict()
+  test.close(probs["00"], 0.5, 1e-6)
+  test.close(probs["11"], 0.5, 1e-6)
+  test.ok(not ("01" in probs))
+  test.ok(not ("10" in probs))
+
+  let sim = qiskit.simulator()
+  let res = sim.run(bell, 1000, 42)
+  let counts = res.get_counts()
+  test.equal(counts["00"] + counts["11"], 1000)
+})
+
+test.run("GHZ state of 4 qubits", fn() {
+  let ghz = qiskit.ghz_state(4)
+  let probs = qiskit.Statevector.from_instruction(ghz).probabilities_dict()
+  test.close(probs["0000"], 0.5, 1e-6)
+  test.close(probs["1111"], 0.5, 1e-6)
+})
+
+test.run("Circuit inverse (U * U† = I)", fn() {
+  let qc = qiskit.circuit(3)
+  qc.h(0).t(0).rx(0.7, 1).ry(1.2, 2).cx(0, 1).cz(1, 2).swap(0, 2)
+  let full = qc.copy().compose(qc.inverse())
+  let sv = qiskit.Statevector.from_instruction(full)
+  let zero = qiskit.Statevector.from_label("000")
+  test.close(sv.fidelity(zero), 1.0, 1e-9)
+})
+
+test.run("Quantum Fourier Transform (QFT + IQFT = I)", fn() {
+  let prep = qiskit.circuit(3)
+  prep.x(0).x(2) # |101>
+  let expected = qiskit.Statevector.from_instruction(prep)
+
+  let roundtrip = prep.copy().compose(qiskit.qft(3)).compose(qiskit.iqft(3))
+  let actual = qiskit.Statevector.from_instruction(roundtrip)
+  test.close(actual.fidelity(expected), 1.0, 1e-9)
+})
+
+test.run("Grover search (3 qubits, target '101')", fn() {
+  let qc = qiskit.grover_search("101")
+  let sim = qiskit.simulator()
+  let res = sim.run(qc, 1000, 7)
+  let counts = res.get_counts()
+  # With 2 iterations on 3 qubits, P("101") ≈ 94.5%
+  test.ok(counts["101"] > 880)
+})
+
+test.run("Deutsch-Jozsa (constant vs balanced)", fn() {
+  let sim = qiskit.simulator()
+
+  let dj_const = qiskit.deutsch_jozsa(3, "constant_1")
+  let c_const = sim.run(dj_const, 100, 1).get_counts()
+  test.equal(c_const["000"], 100)
+
+  let dj_bal = qiskit.deutsch_jozsa(3, "balanced")
+  let c_bal = sim.run(dj_bal, 100, 1).get_counts()
+  test.ok(not ("000" in c_bal))
+})
+
+test.run("Teleportation keeps the probabilities of q0 on q2", fn() {
+  let theta = 1.15
+  let phi = 0.65
+
+  # Original 1-qubit state
+  let orig_qc = qiskit.circuit(1)
+  orig_qc.ry(theta, 0).rz(phi, 0)
+  let orig_p = qiskit.Statevector.from_instruction(orig_qc).qubit_probabilities(0)
+
+  # Teletransporte: q2 deve ter exatamente as mesmas probabilidades marginais
+  let tele_qc = qiskit.quantum_teleportation(theta, phi)
+  let tele_sv = qiskit.Statevector.from_instruction(tele_qc)
+  let bob_p = tele_sv.qubit_probabilities(2)
+
+  test.close(bob_p["zero"], orig_p["zero"], 1e-9)
+  test.close(bob_p["one"], orig_p["one"], 1e-9)
+})
+
+test.run("ASCII drawing and circuit metrics", fn() {
+  let qc = qiskit.bell_state("phi+")
+  let art = qc.draw()
+  test.ok(text.contains(art, "[H]"))
+  test.ok(text.contains(art, "⊕"))
+  test.equal(qc.size(), 2)
+  test.equal(qc.depth(), 2)
+})
+
+test.summary()

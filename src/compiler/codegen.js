@@ -1,7 +1,7 @@
 // Velo code generator: checks the AST and compiles it to fast, modern JavaScript.
 import { VeloError } from "./lexer.js";
 import { t } from "./i18n.js";
-import { BUILTINS, STD_MODULES, JS_GLOBALS, TYPE_NAMES, JS_RESERVED } from "./names.js";
+import { BUILTINS, STD_MODULES, JS_GLOBALS, TYPE_NAMES, JS_RESERVED, VELO_LIBS } from "./names.js";
 
 const GLOBAL_SET = new Set([...BUILTINS, ...JS_GLOBALS]);
 // JavaScript classes that must be created with `new`; Velo adds it for you.
@@ -634,10 +634,16 @@ export class CodeGen {
         this.emit(`${exp}const { ${parts.join(", ")} } = ${src};`);
       } else this.emit(`${exp}const ${this.id(defName)} = ${src};`);
     };
-    if (s.lang === "std") {
+    if (s.lang === "std" && !STD_MODULES.includes(s.source.split(".")[0]) && Object.hasOwn(VELO_LIBS, s.source)) {
+      // a library written in Velo that comes with Velo (libs/)
+      const dep = "velo-lib:" + VELO_LIBS[s.source];
+      this.deps.push(dep);
+      bind(`await __v.importVelo(${JSON.stringify(dep)}, null)`);
+    } else if (s.lang === "std") {
       const name = s.source.split(".")[0];
       if (!STD_MODULES.includes(name)) {
-        const best = STD_MODULES.map((m) => [m, levenshtein(m, name)]).sort((a, b) => a[1] - b[1])[0];
+        const all = [...STD_MODULES, ...Object.keys(VELO_LIBS)];
+        const best = all.map((m) => [m, levenshtein(m, name)]).sort((a, b) => a[1] - b[1])[0];
         this.err(t("unknownModule", name) + (best && best[1] <= 2 ? " (" + t("didYouMean", best[0]) + ")" : ""), s);
       }
       if (!s.names) { const v = this.ctx.scope.lookup(defName); if (v) v.std = name; }
@@ -653,6 +659,15 @@ export class CodeGen {
       // local .velo file
       let src = s.source;
       if (!/\.velo$/.test(src)) src += ".velo";
+      if (this.opts.libPath) {
+        // inside a bundled library: the path is relative to the library file
+        const parts = this.opts.libPath.split("/").slice(0, -1);
+        for (const seg of src.split("/")) { if (seg === "..") parts.pop(); else if (seg !== ".") parts.push(seg); }
+        src = "velo-lib:" + parts.join("/");
+        this.deps.push(src);
+        bind(`await __v.importVelo(${JSON.stringify(src)}, null)`);
+        return;
+      }
       this.deps.push(src);
       bind(`await __v.importVelo(${JSON.stringify(src)}, ${this.opts.target === "web" ? "null" : "import.meta.url"})`);
     }

@@ -1,0 +1,222 @@
+# markdown.velo — Markdown to HTML, table of contents and frontmatter
+use text
+use regex
+
+pub fn escape_html(s: str) -> str {
+  var out = text.replace(s, "&", "&amp;")
+  out = text.replace(out, "<", "&lt;")
+  out = text.replace(out, ">", "&gt;")
+  out = text.replace(out, "\"", "&quot;")
+  return out
+}
+
+fn _render_inline(raw: str) -> str {
+  var s = escape_html(raw)
+  # Inline `code`
+  s = regex.replace(r"`([^`]+)`", s, "<code>$1</code>")
+  # Imagens ![alt](url)
+  s = regex.replace(r"!\[([^\]]*)\]\(([^)]+)\)", s, "<img src=\"$2\" alt=\"$1\">")
+  # Links [texto](url)
+  s = regex.replace(r"\[([^\]]+)\]\(([^)]+)\)", s, "<a href=\"$2\">$1</a>")
+  # Negrito **texto**
+  s = regex.replace(r"\*\*([^*]+)\*\*", s, "<strong>$1</strong>")
+  # Tachado ~~texto~~
+  s = regex.replace(r"~~([^~]+)~~", s, "<del>$1</del>")
+  # Italic *text*
+  s = regex.replace(r"\*([^*]+)\*", s, "<em>$1</em>")
+  return s
+}
+
+pub fn to_html(md: str) -> str {
+  let lines = text.lines(md)
+  var html = []
+  var in_code = false
+  var code_lang = ""
+  var code_buf = []
+  var in_ul = false
+  var in_ol = false
+
+  fn close_lists() {
+    if in_ul {
+      html.append("</ul>")
+      in_ul = false
+    }
+    if in_ol {
+      html.append("</ol>")
+      in_ol = false
+    }
+  }
+
+  for raw_line in lines {
+    let trimmed = text.strip(raw_line)
+
+    if text.starts_with(trimmed, "```") {
+      if not in_code {
+        close_lists()
+        in_code = true
+        code_lang = text.strip(trimmed[3:])
+        code_buf = []
+      } else {
+        let body = escape_html(text.join(code_buf, "\n"))
+        if len(code_lang) > 0 {
+          html.append("<pre><code class=\"language-{escape_html(code_lang)}\">{body}</code></pre>")
+        } else {
+          html.append("<pre><code>{body}</code></pre>")
+        }
+        in_code = false
+        code_lang = ""
+        code_buf = []
+      }
+      continue
+    }
+
+    if in_code {
+      code_buf.append(raw_line)
+      continue
+    }
+
+    if len(trimmed) == 0 {
+      close_lists()
+      continue
+    }
+
+    # Linha horizontal
+    if trimmed == "---" or trimmed == "***" or trimmed == "___" {
+      close_lists()
+      html.append("<hr>")
+      continue
+    }
+
+    # Headings (# to ######)
+    if text.starts_with(trimmed, "#") {
+      var level = 0
+      for ch in trimmed.chars() {
+        if ch == "#" { level += 1 } else { break }
+      }
+      if level >= 1 and level <= 6 and len(trimmed) > level and trimmed[level] == " " {
+        close_lists()
+        let content = text.strip(trimmed[level + 1:])
+        let id = text.slug(content)
+        html.append("<h{level} id=\"{id}\">{_render_inline(content)}</h{level}>")
+        continue
+      }
+    }
+
+    # Blockquote
+    if text.starts_with(trimmed, "> ") {
+      close_lists()
+      let content = trimmed[2:]
+      html.append("<blockquote><p>{_render_inline(content)}</p></blockquote>")
+      continue
+    }
+
+    # Bulleted list (- or *)
+    if text.starts_with(trimmed, "- ") or text.starts_with(trimmed, "* ") {
+      if in_ol {
+        html.append("</ol>")
+        in_ol = false
+      }
+      if not in_ul {
+        html.append("<ul>")
+        in_ul = true
+      }
+      html.append("<li>{_render_inline(trimmed[2:])}</li>")
+      continue
+    }
+
+    # Lista ordenada (1. item)
+    if regex.test(r"^\d+\.\s+", trimmed) {
+      if in_ul {
+        html.append("</ul>")
+        in_ul = false
+      }
+      if not in_ol {
+        html.append("<ol>")
+        in_ol = true
+      }
+      let item = regex.replace(r"^\d+\.\s+", trimmed, "")
+      html.append("<li>{_render_inline(item)}</li>")
+      continue
+    }
+
+    close_lists()
+    html.append("<p>{_render_inline(trimmed)}</p>")
+  }
+
+  close_lists()
+  if in_code {
+    let body = escape_html(text.join(code_buf, "\n"))
+    html.append("<pre><code>{body}</code></pre>")
+  }
+  return text.join(html, "\n")
+}
+
+# Table of contents (list of headings {level, text, slug})
+pub fn toc(md: str) {
+  let lines = text.lines(md)
+  var headings = []
+  var in_code = false
+  for raw_line in lines {
+    let trimmed = text.strip(raw_line)
+    if text.starts_with(trimmed, "```") {
+      in_code = not in_code
+      continue
+    }
+    if in_code { continue }
+    if text.starts_with(trimmed, "#") {
+      var level = 0
+      for ch in trimmed.chars() {
+        if ch == "#" { level += 1 } else { break }
+      }
+      if level >= 1 and level <= 6 and len(trimmed) > level and trimmed[level] == " " {
+        let title = text.strip(trimmed[level + 1:])
+        headings.append({level: level, text: title, slug: text.slug(title)})
+      }
+    }
+  }
+  return headings
+}
+
+# Removes Markdown marks and returns plain text
+pub fn strip(md: str) -> str {
+  var s = regex.replace(r"```[\s\S]*?```", md, "")
+  s = regex.replace(r"!\[([^\]]*)\]\([^)]+\)", s, "$1")
+  s = regex.replace(r"\[([^\]]+)\]\([^)]+\)", s, "$1")
+  s = regex.replace(r"^\s*#{1,6}\s+", s, "")
+  s = regex.replace(r"[*_~`>]", s, "")
+  return text.strip(s)
+}
+
+# Reads simple YAML frontmatter (--- key: value ---) at the top
+pub fn frontmatter(md: str) {
+  let lines = text.lines(md)
+  if len(lines) == 0 or text.strip(lines[0]) != "---" {
+    return {meta: {}, body: md}
+  }
+  var end_idx = -1
+  for i in 1..len(lines) {
+    if text.strip(lines[i]) == "---" {
+      end_idx = i
+      break
+    }
+  }
+  if end_idx == -1 {
+    return {meta: {}, body: md}
+  }
+  var meta = {}
+  for i in 1..end_idx {
+    let line = text.strip(lines[i])
+    if len(line) == 0 or text.starts_with(line, "#") { continue }
+    let colon = text.find(line, ":")
+    if colon > 0 {
+      let k = text.strip(line[0:colon])
+      var v = text.strip(line[colon + 1:])
+      if (text.starts_with(v, "\"") and text.ends_with(v, "\"")) or (text.starts_with(v, "'") and text.ends_with(v, "'")) {
+        v = v[1:len(v) - 1]
+      }
+      meta[k] = v
+    }
+  }
+  let body = text.join(lines[end_idx + 1:], "\n")
+  return {meta: meta, body: text.strip(body)}
+}

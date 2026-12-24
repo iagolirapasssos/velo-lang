@@ -1,0 +1,1416 @@
+# pygame.velo — the Pygame architecture rewritten in Velo
+# Modules: constantes, Color, Vector2, Vector3, Rect, Surface, draw,
+# transform, font, sprite (Sprite, Group, collisions), mask, event, key, mouse,
+# time (Clock), mixer (Sound, music) e display (Canvas HTML5 via dom + modo headless).
+
+use math
+use time as std_time
+use text
+
+# ============================================================================
+# 1. Constantes (Eventos, Teclas, Flags e Cores)
+# ============================================================================
+
+pub let QUIT = 256
+pub let KEYDOWN = 768
+pub let KEYUP = 769
+pub let MOUSEMOTION = 1024
+pub let MOUSEBUTTONDOWN = 1025
+pub let MOUSEBUTTONUP = 1026
+pub let MOUSEWHEEL = 1027
+pub let WINDOWRESIZED = 32774
+pub let USEREVENT = 32866
+
+# Surface / window flags
+pub let SRCALPHA = 65536
+pub let RESIZABLE = 16
+pub let FULLSCREEN = -2147483648
+
+# Key codes (KeyboardEvent.key names, as in Pygame)
+pub let K_UP = "ArrowUp"
+pub let K_DOWN = "ArrowDown"
+pub let K_LEFT = "ArrowLeft"
+pub let K_RIGHT = "ArrowRight"
+pub let K_SPACE = " "
+pub let K_RETURN = "Enter"
+pub let K_ESCAPE = "Escape"
+pub let K_TAB = "Tab"
+pub let K_BACKSPACE = "Backspace"
+pub let K_LSHIFT = "Shift"
+pub let K_RSHIFT = "Shift"
+pub let K_LCTRL = "Control"
+pub let K_LALT = "Alt"
+
+pub let K_0 = "0"
+pub let K_1 = "1"
+pub let K_2 = "2"
+pub let K_3 = "3"
+pub let K_4 = "4"
+pub let K_5 = "5"
+pub let K_6 = "6"
+pub let K_7 = "7"
+pub let K_8 = "8"
+pub let K_9 = "9"
+
+pub let K_a = "a"
+pub let K_b = "b"
+pub let K_c = "c"
+pub let K_d = "d"
+pub let K_e = "e"
+pub let K_f = "f"
+pub let K_g = "g"
+pub let K_h = "h"
+pub let K_i = "i"
+pub let K_j = "j"
+pub let K_k = "k"
+pub let K_l = "l"
+pub let K_m = "m"
+pub let K_n = "n"
+pub let K_o = "o"
+pub let K_p = "p"
+pub let K_q = "q"
+pub let K_r = "r"
+pub let K_s = "s"
+pub let K_t = "t"
+pub let K_u = "u"
+pub let K_v = "v"
+pub let K_w = "w"
+pub let K_x = "x"
+pub let K_y = "y"
+pub let K_z = "z"
+
+# ============================================================================
+# 2. Color (pygame.Color)
+# ============================================================================
+
+fn _clamp_byte(v) -> int {
+  let n = int(round(float(v)))
+  if n < 0 { return 0 }
+  if n > 255 { return 255 }
+  return n
+}
+
+fn _hex_byte(n: int) -> str {
+  let digits = "0123456789abcdef"
+  let v = _clamp_byte(n)
+  return "{digits[v // 16]}{digits[v % 16]}"
+}
+
+fn _parse_hex_pair(s: str) -> int {
+  let digits = "0123456789abcdef"
+  let low = text.lower(s)
+  let hi = text.find(digits, low[0])
+  let lo = text.find(digits, low[1])
+  if hi < 0 or lo < 0 { throw Error("Invalid hex color: {s}") }
+  return hi * 16 + lo
+}
+
+pub class Color {
+  r: int = 0
+  g: int = 0
+  b: int = 0
+  a: int = 255
+
+  fn init(r = 0, g = 0, b = 0, a = 255) {
+    if r is str {
+      let c = Color.from_hex(r)
+      self.r = c.r
+      self.g = c.g
+      self.b = c.b
+      self.a = c.a
+      return
+    }
+    if r is list {
+      self.r = _clamp_byte(r[0])
+      self.g = _clamp_byte(r[1])
+      self.b = _clamp_byte(r[2])
+      self.a = len(r) >= 4 ? _clamp_byte(r[3]) : 255
+      return
+    }
+    self.r = _clamp_byte(r)
+    self.g = _clamp_byte(g)
+    self.b = _clamp_byte(b)
+    self.a = _clamp_byte(a)
+  }
+
+  fn to_hex() -> str {
+    if self.a < 255 {
+      return "#{_hex_byte(self.r)}{_hex_byte(self.g)}{_hex_byte(self.b)}{_hex_byte(self.a)}"
+    }
+    return "#{_hex_byte(self.r)}{_hex_byte(self.g)}{_hex_byte(self.b)}"
+  }
+
+  fn to_css() -> str {
+    if self.a >= 255 {
+      return "rgb({self.r}, {self.g}, {self.b})"
+    }
+    let alpha = self.a / 255.0
+    return "rgba({self.r}, {self.g}, {self.b}, {alpha:.4f})"
+  }
+
+  fn normalize() {
+    return [self.r / 255.0, self.g / 255.0, self.b / 255.0, self.a / 255.0]
+  }
+
+  fn lerp(other, t: float) {
+    let o = _to_color(other)
+    let k = clamp(t, 0.0, 1.0)
+    return Color(
+      self.r + (o.r - self.r) * k,
+      self.g + (o.g - self.g) * k,
+      self.b + (o.b - self.b) * k,
+      self.a + (o.a - self.a) * k
+    )
+  }
+
+  fn correct_gamma(gamma: float) {
+    return Color(
+      ((self.r / 255.0) ** gamma) * 255.0,
+      ((self.g / 255.0) ** gamma) * 255.0,
+      ((self.b / 255.0) ** gamma) * 255.0,
+      self.a
+    )
+  }
+
+  fn op_add(other) {
+    let o = _to_color(other)
+    return Color(self.r + o.r, self.g + o.g, self.b + o.b, self.a + o.a)
+  }
+
+  fn op_sub(other) {
+    let o = _to_color(other)
+    return Color(self.r - o.r, self.g - o.g, self.b - o.b, self.a - o.a)
+  }
+
+  fn op_eq(other) {
+    let o = _to_color(other)
+    return self.r == o.r and self.g == o.g and self.b == o.b and self.a == o.a
+  }
+
+  fn to_str() -> str = "Color({self.r}, {self.g}, {self.b}, {self.a})"
+
+  static fn from_hex(hex_str: str) {
+    var h = text.strip(hex_str)
+    if text.starts_with(h, "#") { h = h[1:] }
+    if len(h) == 3 {
+      h = "{h[0]}{h[0]}{h[1]}{h[1]}{h[2]}{h[2]}"
+    }
+    if len(h) == 6 {
+      return Color(_parse_hex_pair(h[0:2]), _parse_hex_pair(h[2:4]), _parse_hex_pair(h[4:6]), 255)
+    }
+    if len(h) == 8 {
+      return Color(_parse_hex_pair(h[0:2]), _parse_hex_pair(h[2:4]), _parse_hex_pair(h[4:6]), _parse_hex_pair(h[6:8]))
+    }
+    throw Error("Invalid hex format: {hex_str}")
+  }
+}
+
+fn _to_color(c) {
+  if c is Color { return c }
+  return Color(c)
+}
+
+pub let BLACK = Color(0, 0, 0)
+pub let WHITE = Color(255, 255, 255)
+pub let RED = Color(255, 0, 0)
+pub let GREEN = Color(0, 255, 0)
+pub let BLUE = Color(0, 0, 255)
+pub let YELLOW = Color(255, 255, 0)
+pub let CYAN = Color(0, 255, 255)
+pub let MAGENTA = Color(255, 0, 255)
+pub let ORANGE = Color(255, 165, 0)
+pub let PURPLE = Color(128, 0, 128)
+pub let GRAY = Color(128, 128, 128)
+pub let DARK_GRAY = Color(40, 44, 52)
+pub let LIGHT_GRAY = Color(200, 200, 200)
+pub let TRANSPARENT = Color(0, 0, 0, 0)
+
+# ============================================================================
+# 3. Vector2 & Vector3 (pygame.math)
+# ============================================================================
+
+pub class Vector2 {
+  x: float = 0.0
+  y: float = 0.0
+
+  fn init(x = 0.0, y = 0.0) {
+    if x is list {
+      self.x = float(x[0])
+      self.y = float(x[1])
+      return
+    }
+    self.x = float(x)
+    self.y = float(y)
+  }
+
+  fn op_add(other) = Vector2(self.x + other.x, self.y + other.y)
+  fn op_sub(other) = Vector2(self.x - other.x, self.y - other.y)
+
+  fn op_mul(other) {
+    if other is Vector2 { return self.dot(other) }
+    let s = float(other)
+    return Vector2(self.x * s, self.y * s)
+  }
+
+  fn op_eq(other) = abs(self.x - other.x) < 1e-9 and abs(self.y - other.y) < 1e-9
+
+  fn length_squared() -> float = self.x * self.x + self.y * self.y
+  fn length() -> float = math.sqrt(self.length_squared())
+
+  fn normalize() {
+    let l = self.length()
+    if l == 0.0 { return Vector2(0.0, 0.0) }
+    return Vector2(self.x / l, self.y / l)
+  }
+
+  fn normalize_ip() {
+    let l = self.length()
+    if l > 0.0 {
+      self.x /= l
+      self.y /= l
+    }
+    return self
+  }
+
+  fn dot(other) -> float = self.x * other.x + self.y * other.y
+  fn cross(other) -> float = self.x * other.y - self.y * other.x
+  fn distance_squared_to(other) -> float = (self - other).length_squared()
+  fn distance_to(other) -> float = (self - other).length()
+
+  fn lerp(other, t: float) {
+    let k = clamp(t, 0.0, 1.0)
+    return Vector2(self.x + (other.x - self.x) * k, self.y + (other.y - self.y) * k)
+  }
+
+  fn rotate(angle_deg: float) {
+    let rad = math.radians(angle_deg)
+    let c = math.cos(rad)
+    let s = math.sin(rad)
+    return Vector2(self.x * c - self.y * s, self.x * s + self.y * c)
+  }
+
+  fn reflect(normal) {
+    let n = normal.normalize()
+    let d = 2.0 * self.dot(n)
+    return Vector2(self.x - d * n.x, self.y - d * n.y)
+  }
+
+  fn clamp_magnitude(max_len: float) {
+    let l = self.length()
+    if l > max_len and l > 0.0 {
+      return self.normalize() * max_len
+    }
+    return self.copy()
+  }
+
+  fn move_towards(target, max_dist: float) {
+    let diff = target - self
+    let dist = diff.length()
+    if dist <= max_dist or dist == 0.0 {
+      return target.copy()
+    }
+    return self + (diff.normalize() * max_dist)
+  }
+
+  fn copy() = Vector2(self.x, self.y)
+  fn to_list() = [self.x, self.y]
+  fn to_str() -> str = "Vector2({self.x:.3f}, {self.y:.3f})"
+}
+
+pub class Vector3 {
+  x: float = 0.0
+  y: float = 0.0
+  z: float = 0.0
+
+  fn init(x = 0.0, y = 0.0, z = 0.0) {
+    self.x = float(x)
+    self.y = float(y)
+    self.z = float(z)
+  }
+
+  fn op_add(o) = Vector3(self.x + o.x, self.y + o.y, self.z + o.z)
+  fn op_sub(o) = Vector3(self.x - o.x, self.y - o.y, self.z - o.z)
+  fn op_mul(s) = Vector3(self.x * float(s), self.y * float(s), self.z * float(s))
+  fn op_eq(o) = abs(self.x - o.x) < 1e-9 and abs(self.y - o.y) < 1e-9 and abs(self.z - o.z) < 1e-9
+
+  fn length() -> float = math.sqrt(self.x * self.x + self.y * self.y + self.z * self.z)
+  fn dot(o) -> float = self.x * o.x + self.y * o.y + self.z * o.z
+  fn cross(o) = Vector3(
+    self.y * o.z - self.z * o.y,
+    self.z * o.x - self.x * o.z,
+    self.x * o.y - self.y * o.x
+  )
+  fn normalize() {
+    let l = self.length()
+    if l == 0.0 { return Vector3(0.0, 0.0, 0.0) }
+    return Vector3(self.x / l, self.y / l, self.z / l)
+  }
+  fn copy() = Vector3(self.x, self.y, self.z)
+  fn to_str() -> str = "Vector3({self.x:.3f}, {self.y:.3f}, {self.z:.3f})"
+}
+
+# ============================================================================
+# 4. Rect (pygame.Rect)
+# ============================================================================
+
+pub class Rect {
+  x: float = 0.0
+  y: float = 0.0
+  w: float = 0.0
+  h: float = 0.0
+
+  fn init(x = 0.0, y = 0.0, w = 0.0, h = 0.0) {
+    if x is list {
+      self.x = float(x[0])
+      self.y = float(x[1])
+      self.w = float(x[2])
+      self.h = float(x[3])
+      return
+    }
+    self.x = float(x)
+    self.y = float(y)
+    self.w = float(w)
+    self.h = float(h)
+  }
+
+  # Geometry properties, as in Pygame
+  fn left() -> float = self.x
+  fn right() -> float = self.x + self.w
+  fn top() -> float = self.y
+  fn bottom() -> float = self.y + self.h
+  fn width() -> float = self.w
+  fn height() -> float = self.h
+  fn centerx() -> float = self.x + self.w / 2.0
+  fn centery() -> float = self.y + self.h / 2.0
+  fn center() = [self.centerx(), self.centery()]
+  fn topleft() = [self.x, self.y]
+  fn topright() = [self.right(), self.y]
+  fn bottomleft() = [self.x, self.bottom()]
+  fn bottomright() = [self.right(), self.bottom()]
+  fn size() = [self.w, self.h]
+
+  fn set_left(v: float) { self.x = v; return self }
+  fn set_right(v: float) { self.x = v - self.w; return self }
+  fn set_top(v: float) { self.y = v; return self }
+  fn set_bottom(v: float) { self.y = v - self.h; return self }
+  fn set_center(cx: float, cy: float) {
+    self.x = cx - self.w / 2.0
+    self.y = cy - self.h / 2.0
+    return self
+  }
+
+  fn copy() = Rect(self.x, self.y, self.w, self.h)
+
+  fn move(dx: float, dy: float) = Rect(self.x + dx, self.y + dy, self.w, self.h)
+
+  fn move_ip(dx: float, dy: float) {
+    self.x += dx
+    self.y += dy
+    return self
+  }
+
+  fn inflate(dx: float, dy: float) {
+    return Rect(self.x - dx / 2.0, self.y - dy / 2.0, self.w + dx, self.h + dy)
+  }
+
+  fn inflate_ip(dx: float, dy: float) {
+    self.x -= dx / 2.0
+    self.y -= dy / 2.0
+    self.w += dx
+    self.h += dy
+    return self
+  }
+
+  fn clamp(other) {
+    let r = self.copy()
+    return r.clamp_ip(other)
+  }
+
+  fn clamp_ip(other) {
+    if self.w >= other.w {
+      self.x = other.centerx() - self.w / 2.0
+    } else {
+      if self.x < other.x { self.x = other.x }
+      if self.right() > other.right() { self.x = other.right() - self.w }
+    }
+    if self.h >= other.h {
+      self.y = other.centery() - self.h / 2.0
+    } else {
+      if self.y < other.y { self.y = other.y }
+      if self.bottom() > other.bottom() { self.y = other.bottom() - self.h }
+    }
+    return self
+  }
+
+  fn clip(other) {
+    let x1 = max(self.x, other.x)
+    let y1 = max(self.y, other.y)
+    let x2 = min(self.right(), other.right())
+    let y2 = min(self.bottom(), other.bottom())
+    if x2 <= x1 or y2 <= y1 { return Rect(x1, y1, 0, 0) }
+    return Rect(x1, y1, x2 - x1, y2 - y1)
+  }
+
+  fn union(other) {
+    let x1 = min(self.x, other.x)
+    let y1 = min(self.y, other.y)
+    let x2 = max(self.right(), other.right())
+    let y2 = max(self.bottom(), other.bottom())
+    return Rect(x1, y1, x2 - x1, y2 - y1)
+  }
+
+  fn collidepoint(px: float, py: float) -> bool {
+    return px >= self.x and px < self.right() and py >= self.y and py < self.bottom()
+  }
+
+  fn colliderect(other) -> bool {
+    return self.x < other.right() and self.right() > other.x and self.y < other.bottom() and self.bottom() > other.y
+  }
+
+  fn contains(other) -> bool {
+    return other.x >= self.x and other.right() <= self.right() and other.y >= self.y and other.bottom() <= self.bottom()
+  }
+
+  fn collidelist(rects) -> int {
+    for i in 0..len(rects) {
+      if self.colliderect(rects[i]) { return i }
+    }
+    return -1
+  }
+
+  fn collidelistall(rects) {
+    var hits = []
+    for i in 0..len(rects) {
+      if self.colliderect(rects[i]) { hits.append(i) }
+    }
+    return hits
+  }
+
+  fn op_eq(other) {
+    return self.x == other.x and self.y == other.y and self.w == other.w and self.h == other.h
+  }
+
+  fn to_str() -> str = "Rect({self.x}, {self.y}, {self.w}, {self.h})"
+}
+
+fn _to_rect(r) {
+  if r is Rect { return r }
+  return Rect(r)
+}
+
+# ============================================================================
+# 5. Surface (pygame.Surface) — command buffer + Canvas 2D drawing
+# ============================================================================
+
+pub class Surface {
+  w: int = 1
+  h: int = 1
+  flags: int = 0
+  alpha: int = 255
+  colorkey = nil
+  commands = []
+
+  fn init(size, flags: int = 0) {
+    if size is list {
+      self.w = int(size[0])
+      self.h = int(size[1])
+    } else {
+      self.w = int(size)
+      self.h = int(size)
+    }
+    self.flags = flags
+    self.alpha = 255
+    self.colorkey = nil
+    self.commands = []
+  }
+
+  fn get_width() -> int = self.w
+  fn get_height() -> int = self.h
+  fn get_size() = [self.w, self.h]
+
+  fn get_rect(center = nil, topleft = nil) {
+    let r = Rect(0, 0, self.w, self.h)
+    if center != nil { r.set_center(float(center[0]), float(center[1])) }
+    if topleft != nil {
+      r.x = float(topleft[0])
+      r.y = float(topleft[1])
+    }
+    return r
+  }
+
+  fn set_alpha(a: int) { self.alpha = _clamp_byte(a); return self }
+  fn get_alpha() -> int = self.alpha
+  fn set_colorkey(c) { self.colorkey = c != nil ? _to_color(c) : nil; return self }
+  fn convert() = self
+  fn convert_alpha() = self
+
+  fn fill(color, rect = nil) {
+    let c = _to_color(color)
+    if rect == nil {
+      self.commands = [{kind: "fill", color: c.to_css(), rect: Rect(0, 0, self.w, self.h)}]
+      return Rect(0, 0, self.w, self.h)
+    }
+    let r = _to_rect(rect)
+    self.commands.append({kind: "rect", color: c.to_css(), rect: r, width: 0, radius: 0})
+    return r
+  }
+
+  fn blit(source, dest) {
+    var dx = 0.0
+    var dy = 0.0
+    if dest is Rect {
+      dx = dest.x
+      dy = dest.y
+    } else if dest is Vector2 {
+      dx = dest.x
+      dy = dest.y
+    } else {
+      dx = float(dest[0])
+      dy = float(dest[1])
+    }
+    self.commands.append({
+      kind: "blit",
+      source: source.copy(),
+      x: dx,
+      y: dy,
+      alpha: source.alpha / 255.0
+    })
+    return Rect(dx, dy, source.w, source.h)
+  }
+
+  fn copy() {
+    let s = Surface([self.w, self.h], self.flags)
+    s.alpha = self.alpha
+    s.colorkey = self.colorkey
+    s.commands = self.commands.copy()
+    return s
+  }
+
+  # Draws every command of the Surface on a real CanvasRenderingContext2D
+  fn _render_to_ctx(ctx) {
+    for cmd in self.commands {
+      let k = cmd["kind"]
+      if k == "fill" {
+        let r = cmd["rect"]
+        ctx.fillStyle = cmd["color"]
+        ctx.fillRect(r.x, r.y, r.w, r.h)
+      } else if k == "rect" {
+        let r = cmd["rect"]
+        let w = cmd["width"]
+        if w <= 0 {
+          ctx.fillStyle = cmd["color"]
+          ctx.fillRect(r.x, r.y, r.w, r.h)
+        } else {
+          ctx.strokeStyle = cmd["color"]
+          ctx.lineWidth = w
+          ctx.strokeRect(r.x, r.y, r.w, r.h)
+        }
+      } else if k == "circle" {
+        ctx.beginPath()
+        ctx.arc(cmd["cx"], cmd["cy"], cmd["radius"], 0, math.tau)
+        if cmd["width"] <= 0 {
+          ctx.fillStyle = cmd["color"]
+          ctx.fill()
+        } else {
+          ctx.strokeStyle = cmd["color"]
+          ctx.lineWidth = cmd["width"]
+          ctx.stroke()
+        }
+      } else if k == "ellipse" {
+        let r = cmd["rect"]
+        ctx.beginPath()
+        ctx.ellipse(r.centerx(), r.centery(), r.w / 2.0, r.h / 2.0, 0, 0, math.tau)
+        if cmd["width"] <= 0 {
+          ctx.fillStyle = cmd["color"]
+          ctx.fill()
+        } else {
+          ctx.strokeStyle = cmd["color"]
+          ctx.lineWidth = cmd["width"]
+          ctx.stroke()
+        }
+      } else if k == "line" {
+        ctx.beginPath()
+        ctx.moveTo(cmd["x1"], cmd["y1"])
+        ctx.lineTo(cmd["x2"], cmd["y2"])
+        ctx.strokeStyle = cmd["color"]
+        ctx.lineWidth = cmd["width"]
+        ctx.stroke()
+      } else if k == "polygon" {
+        let pts = cmd["points"]
+        if len(pts) >= 2 {
+          ctx.beginPath()
+          ctx.moveTo(pts[0][0], pts[0][1])
+          for i in 1..len(pts) {
+            ctx.lineTo(pts[i][0], pts[i][1])
+          }
+          if cmd["closed"] { ctx.closePath() }
+          if cmd["width"] <= 0 and cmd["closed"] {
+            ctx.fillStyle = cmd["color"]
+            ctx.fill()
+          } else {
+            ctx.strokeStyle = cmd["color"]
+            ctx.lineWidth = cmd["width"] > 0 ? cmd["width"] : 1
+            ctx.stroke()
+          }
+        }
+      } else if k == "text" {
+        ctx.font = cmd["font_css"]
+        ctx.fillStyle = cmd["color"]
+        ctx.textBaseline = "top"
+        ctx.fillText(cmd["text"], cmd["x"], cmd["y"])
+      } else if k == "blit" {
+        ctx.save()
+        ctx.globalAlpha = cmd["alpha"]
+        ctx.translate(cmd["x"], cmd["y"])
+        cmd["source"]._render_to_ctx(ctx)
+        ctx.restore()
+      } else if k == "transform" {
+        ctx.save()
+        ctx.translate(cmd["cx"], cmd["cy"])
+        if cmd["angle"] != 0.0 { ctx.rotate(math.radians(-cmd["angle"])) }
+        ctx.scale(cmd["sx"], cmd["sy"])
+        ctx.translate(-cmd["src_w"] / 2.0, -cmd["src_h"] / 2.0)
+        cmd["source"]._render_to_ctx(ctx)
+        ctx.restore()
+      }
+    }
+  }
+}
+
+# ============================================================================
+# 6. draw (pygame.draw)
+# ============================================================================
+
+pub class DrawModule {
+  fn rect(surface, color, rect, width: int = 0, border_radius: int = 0) {
+    let r = _to_rect(rect)
+    let c = _to_color(color)
+    surface.commands.append({kind: "rect", color: c.to_css(), rect: r, width: width, radius: border_radius})
+    return r
+  }
+
+  fn circle(surface, color, center, radius: float, width: int = 0) {
+    let cx = center is Vector2 ? center.x : float(center[0])
+    let cy = center is Vector2 ? center.y : float(center[1])
+    let c = _to_color(color)
+    surface.commands.append({kind: "circle", color: c.to_css(), cx: cx, cy: cy, radius: radius, width: width})
+    return Rect(cx - radius, cy - radius, radius * 2.0, radius * 2.0)
+  }
+
+  fn ellipse(surface, color, rect, width: int = 0) {
+    let r = _to_rect(rect)
+    let c = _to_color(color)
+    surface.commands.append({kind: "ellipse", color: c.to_css(), rect: r, width: width})
+    return r
+  }
+
+  fn line(surface, color, start_pos, end_pos, width: int = 1) {
+    let x1 = start_pos is Vector2 ? start_pos.x : float(start_pos[0])
+    let y1 = start_pos is Vector2 ? start_pos.y : float(start_pos[1])
+    let x2 = end_pos is Vector2 ? end_pos.x : float(end_pos[0])
+    let y2 = end_pos is Vector2 ? end_pos.y : float(end_pos[1])
+    let c = _to_color(color)
+    surface.commands.append({kind: "line", color: c.to_css(), x1: x1, y1: y1, x2: x2, y2: y2, width: width})
+    return Rect(min(x1, x2), min(y1, y2), abs(x2 - x1), abs(y2 - y1))
+  }
+
+  fn aaline(surface, color, start_pos, end_pos) = self.line(surface, color, start_pos, end_pos, 1)
+
+  fn lines(surface, color, closed: bool, points, width: int = 1) {
+    let c = _to_color(color)
+    var pts = []
+    for p in points {
+      pts.append(p is Vector2 ? [p.x, p.y] : [float(p[0]), float(p[1])])
+    }
+    surface.commands.append({kind: "polygon", color: c.to_css(), points: pts, closed: closed, width: width})
+    if len(pts) == 0 { return Rect(0, 0, 0, 0) }
+    var min_x = pts[0][0]
+    var max_x = pts[0][0]
+    var min_y = pts[0][1]
+    var max_y = pts[0][1]
+    for p in pts {
+      if p[0] < min_x { min_x = p[0] }
+      if p[0] > max_x { max_x = p[0] }
+      if p[1] < min_y { min_y = p[1] }
+      if p[1] > max_y { max_y = p[1] }
+    }
+    return Rect(min_x, min_y, max_x - min_x, max_y - min_y)
+  }
+
+  fn polygon(surface, color, points, width: int = 0) {
+    let c = _to_color(color)
+    var pts = []
+    for p in points {
+      pts.append(p is Vector2 ? [p.x, p.y] : [float(p[0]), float(p[1])])
+    }
+    surface.commands.append({kind: "polygon", color: c.to_css(), points: pts, closed: true, width: width})
+    if len(pts) == 0 { return Rect(0, 0, 0, 0) }
+    var min_x = pts[0][0]
+    var max_x = pts[0][0]
+    var min_y = pts[0][1]
+    var max_y = pts[0][1]
+    for p in pts {
+      if p[0] < min_x { min_x = p[0] }
+      if p[0] > max_x { max_x = p[0] }
+      if p[1] < min_y { min_y = p[1] }
+      if p[1] > max_y { max_y = p[1] }
+    }
+    return Rect(min_x, min_y, max_x - min_x, max_y - min_y)
+  }
+}
+
+pub let draw = DrawModule()
+
+# ============================================================================
+# 7. transform (pygame.transform)
+# ============================================================================
+
+pub class TransformModule {
+  fn scale(surface, new_size) {
+    let nw = int(new_size[0])
+    let nh = int(new_size[1])
+    let out = Surface([nw, nh], surface.flags)
+    let sx = surface.w > 0 ? nw / float(surface.w) : 1.0
+    let sy = surface.h > 0 ? nh / float(surface.h) : 1.0
+    out.commands.append({
+      kind: "transform", source: surface.copy(),
+      cx: nw / 2.0, cy: nh / 2.0, angle: 0.0, sx: sx, sy: sy,
+      src_w: surface.w, src_h: surface.h
+    })
+    return out
+  }
+
+  fn scale_by(surface, factor: float) {
+    return self.scale(surface, [int(round(surface.w * factor)), int(round(surface.h * factor))])
+  }
+
+  fn rotate(surface, angle_deg: float) {
+    let rad = abs(math.radians(angle_deg))
+    let c = abs(math.cos(rad))
+    let s = abs(math.sin(rad))
+    let nw = int(ceil(surface.w * c + surface.h * s))
+    let nh = int(ceil(surface.w * s + surface.h * c))
+    let out = Surface([nw, nh], surface.flags)
+    out.commands.append({
+      kind: "transform", source: surface.copy(),
+      cx: nw / 2.0, cy: nh / 2.0, angle: angle_deg, sx: 1.0, sy: 1.0,
+      src_w: surface.w, src_h: surface.h
+    })
+    return out
+  }
+
+  fn flip(surface, flip_x: bool, flip_y: bool) {
+    let out = Surface([surface.w, surface.h], surface.flags)
+    out.commands.append({
+      kind: "transform", source: surface.copy(),
+      cx: surface.w / 2.0, cy: surface.h / 2.0, angle: 0.0,
+      sx: flip_x ? -1.0 : 1.0, sy: flip_y ? -1.0 : 1.0,
+      src_w: surface.w, src_h: surface.h
+    })
+    return out
+  }
+}
+
+pub let transform = TransformModule()
+
+# ============================================================================
+# 8. font (pygame.font)
+# ============================================================================
+
+pub class Font {
+  name: str = "sans-serif"
+  pt: int = 24
+  bold: bool = false
+  italic: bool = false
+
+  fn init(name = nil, size: int = 24, bold: bool = false, italic: bool = false) {
+    self.name = name ?? "sans-serif"
+    self.pt = size
+    self.bold = bold
+    self.italic = italic
+  }
+
+  fn size(msg: str) {
+    let w = int(ceil(len(msg) * self.pt * 0.6))
+    let h = int(ceil(self.pt * 1.25))
+    return [w, h]
+  }
+
+  fn render(msg: str, antialias: bool = true, color = WHITE, background = nil) {
+    let dims = self.size(msg)
+    let surf = Surface(dims, SRCALPHA)
+    if background != nil { surf.fill(background) }
+    let weight = self.bold ? "bold " : ""
+    let style = self.italic ? "italic " : ""
+    let css = "{style}{weight}{self.pt}px {self.name}"
+    surf.commands.append({
+      kind: "text",
+      text: msg,
+      font_css: css,
+      color: _to_color(color).to_css(),
+      x: 0.0,
+      y: 0.0
+    })
+    return surf
+  }
+}
+
+pub class FontModule {
+  fn init() = true
+  fn SysFont(name: str, size: int, bold: bool = false, italic: bool = false) = Font(name, size, bold, italic)
+  fn Font(name = nil, size: int = 24) = Font(name, size)
+}
+
+pub let font = FontModule()
+
+# ============================================================================
+# 9. sprite (pygame.sprite — Sprite, Group, GroupSingle and collisions)
+# ============================================================================
+
+pub class Sprite {
+  image = nil
+  rect = nil
+  radius: float = 0.0
+  _groups = []
+
+  fn init() {
+    self.image = nil
+    self.rect = Rect(0, 0, 0, 0)
+    self.radius = 0.0
+    self._groups = []
+  }
+
+  fn update(dt: float = 0.0) {}
+
+  fn add(group) {
+    group.add(self)
+    return self
+  }
+
+  fn remove(group) {
+    group.remove(self)
+    return self
+  }
+
+  fn kill() {
+    let gs = self._groups.copy()
+    for g in gs { g.remove(self) }
+    self._groups = []
+  }
+
+  fn alive() -> bool = len(self._groups) > 0
+}
+
+pub class Group {
+  _sprites = []
+
+  fn init(items = []) {
+    self._sprites = []
+    for sp in items { self.add(sp) }
+  }
+
+  fn add(sp) {
+    if not self.has(sp) {
+      self._sprites.append(sp)
+      sp._groups.append(self)
+    }
+    return self
+  }
+
+  fn remove(sp) {
+    let idx = self._sprites.index_of(sp)
+    if idx >= 0 { self._sprites.remove_at(idx) }
+    let gidx = sp._groups.index_of(self)
+    if gidx >= 0 { sp._groups.remove_at(gidx) }
+    return self
+  }
+
+  fn has(sp) -> bool = self._sprites.index_of(sp) >= 0
+  fn sprites() = self._sprites.copy()
+  fn len() -> int = len(self._sprites)
+
+  fn empty() {
+    let copy_list = self._sprites.copy()
+    for sp in copy_list { self.remove(sp) }
+  }
+
+  fn update(dt: float = 0.0) {
+    for sp in self._sprites.copy() {
+      sp.update(dt)
+    }
+  }
+
+  fn draw(surface) {
+    var dirty = []
+    for sp in self._sprites {
+      if sp.image != nil and sp.rect != nil {
+        dirty.append(surface.blit(sp.image, sp.rect))
+      }
+    }
+    return dirty
+  }
+}
+
+pub class SpriteModule {
+  fn collide_rect(a, b) -> bool {
+    if a.rect == nil or b.rect == nil { return false }
+    return a.rect.colliderect(b.rect)
+  }
+
+  fn collide_circle(a, b) -> bool {
+    let ca = Vector2(a.rect.centerx(), a.rect.centery())
+    let cb = Vector2(b.rect.centerx(), b.rect.centery())
+    let ra = a.radius > 0.0 ? a.radius : max(a.rect.w, a.rect.h) / 2.0
+    let rb = b.radius > 0.0 ? b.radius : max(b.rect.w, b.rect.h) / 2.0
+    return ca.distance_to(cb) <= (ra + rb)
+  }
+
+  fn spritecollide(sp, group, dokill: bool = false) {
+    var hits = []
+    for other in group.sprites() {
+      if other != sp and self.collide_rect(sp, other) {
+        hits.append(other)
+        if dokill { other.kill() }
+      }
+    }
+    return hits
+  }
+
+  fn spritecollideany(sp, group) {
+    for other in group.sprites() {
+      if other != sp and self.collide_rect(sp, other) {
+        return other
+      }
+    }
+    return nil
+  }
+
+  fn groupcollide(groupa, groupb, dokilla: bool = false, dokillb: bool = false) {
+    var collisions = []
+    for a in groupa.sprites() {
+      let hits = self.spritecollide(a, groupb, dokillb)
+      if len(hits) > 0 {
+        collisions.append({sprite: a, hits: hits})
+        if dokilla { a.kill() }
+      }
+    }
+    return collisions
+  }
+}
+
+pub let sprite = SpriteModule()
+
+# ============================================================================
+# 10. mask (pygame.mask — pixel-perfect collision)
+# ============================================================================
+
+pub class Mask {
+  w: int = 1
+  h: int = 1
+  bits = []
+
+  fn init(size, fill_val: bool = false) {
+    self.w = int(size[0])
+    self.h = int(size[1])
+    self.bits = [fill_val for _ in 0..(self.w * self.h)]
+  }
+
+  fn get_at(x: int, y: int) -> bool {
+    if x < 0 or y < 0 or x >= self.w or y >= self.h { return false }
+    return self.bits[y * self.w + x]
+  }
+
+  fn set_at(x: int, y: int, val: bool = true) {
+    if x >= 0 and y >= 0 and x < self.w and y < self.h {
+      self.bits[y * self.w + x] = val
+    }
+  }
+
+  fn count() -> int {
+    var total = 0
+    for b in self.bits { if b { total += 1 } }
+    return total
+  }
+
+  fn overlap(other, offset) {
+    let ox = int(offset[0])
+    let oy = int(offset[1])
+    for y in 0..self.h {
+      let y2 = y - oy
+      if y2 < 0 or y2 >= other.h { continue }
+      for x in 0..self.w {
+        let x2 = x - ox
+        if x2 < 0 or x2 >= other.w { continue }
+        if self.get_at(x, y) and other.get_at(x2, y2) {
+          return [x, y]
+        }
+      }
+    }
+    return nil
+  }
+
+  fn overlap_area(other, offset) -> int {
+    let ox = int(offset[0])
+    let oy = int(offset[1])
+    var area = 0
+    for y in 0..self.h {
+      let y2 = y - oy
+      if y2 < 0 or y2 >= other.h { continue }
+      for x in 0..self.w {
+        let x2 = x - ox
+        if x2 < 0 or x2 >= other.w { continue }
+        if self.get_at(x, y) and other.get_at(x2, y2) {
+          area += 1
+        }
+      }
+    }
+    return area
+  }
+}
+
+# ============================================================================
+# 11. event, key, mouse (event queue and input)
+# ============================================================================
+
+pub class Event {
+  kind: int = 0
+  data = {}
+
+  fn init(kind: int, data = {}) {
+    self.kind = kind
+    self.data = data
+  }
+
+  fn get(field: str, default_val = nil) {
+    return field in self.data ? self.data[field] : default_val
+  }
+}
+
+pub class EventModule {
+  _queue = []
+
+  fn post(ev) {
+    self._queue.append(ev)
+    return true
+  }
+
+  fn get(filter_kind = nil) {
+    if filter_kind == nil {
+      let all = self._queue.copy()
+      self._queue = []
+      return all
+    }
+    var matched = []
+    var kept = []
+    for ev in self._queue {
+      if ev.kind == filter_kind { matched.append(ev) } else { kept.append(ev) }
+    }
+    self._queue = kept
+    return matched
+  }
+
+  fn poll() {
+    if len(self._queue) == 0 { return nil }
+    let first = self._queue[0]
+    self._queue.remove_at(0)
+    return first
+  }
+
+  fn peek(filter_kind = nil) -> bool {
+    if filter_kind == nil { return len(self._queue) > 0 }
+    for ev in self._queue {
+      if ev.kind == filter_kind { return true }
+    }
+    return false
+  }
+
+  fn clear() { self._queue = [] }
+}
+
+pub class KeyModule {
+  _pressed = {}
+
+  fn set_pressed(code: str, down: bool) {
+    self._pressed[code] = down
+  }
+
+  fn get_pressed() = self._pressed
+  fn is_down(code: str) -> bool = (code in self._pressed) and self._pressed[code]
+  fn name(code: str) -> str = code
+}
+
+pub class MouseModule {
+  _x: float = 0.0
+  _y: float = 0.0
+  _last_x: float = 0.0
+  _last_y: float = 0.0
+  _buttons = [false, false, false]
+  _visible: bool = true
+
+  fn set_pos(x: float, y: float) {
+    self._last_x = self._x
+    self._last_y = self._y
+    self._x = x
+    self._y = y
+  }
+
+  fn set_button(idx: int, down: bool) {
+    if idx >= 0 and idx < 3 { self._buttons[idx] = down }
+  }
+
+  fn get_pos() = [self._x, self._y]
+  fn get_rel() = [self._x - self._last_x, self._y - self._last_y]
+  fn get_pressed() = self._buttons.copy()
+  fn set_visible(v: bool) { self._visible = v; return v }
+  fn get_visible() -> bool = self._visible
+}
+
+pub let event = EventModule()
+pub let key = KeyModule()
+pub let mouse = MouseModule()
+
+# ============================================================================
+# 12. time (pygame.time — Clock and timing)
+# ============================================================================
+
+var _init_time_ms = std_time.now()
+
+pub class Clock {
+  _last_ms: float = 0.0
+  _dt_ms: float = 16.6667
+  _fps_samples = []
+
+  fn init() {
+    self._last_ms = float(std_time.now())
+    self._dt_ms = 16.6667
+    self._fps_samples = []
+  }
+
+  fn tick(fps: int = 60) -> float {
+    let now_ms = float(std_time.now())
+    var dt = now_ms - self._last_ms
+    if dt <= 0.0 { dt = fps > 0 ? (1000.0 / float(fps)) : 16.6667 }
+    self._last_ms = now_ms
+    self._dt_ms = dt
+    self._fps_samples.append(dt)
+    if len(self._fps_samples) > 10 { self._fps_samples.remove_at(0) }
+    return dt
+  }
+
+  fn get_time() -> float = self._dt_ms
+
+  fn get_fps() -> float {
+    if len(self._fps_samples) == 0 { return 0.0 }
+    var total = 0.0
+    for s in self._fps_samples { total += s }
+    let avg = total / float(len(self._fps_samples))
+    return avg > 0.0 ? (1000.0 / avg) : 0.0
+  }
+}
+
+pub class TimeModule {
+  fn Clock() = Clock()
+  fn get_ticks() -> int = int(std_time.now() - _init_time_ms)
+  fn wait(ms: int) { std_time.sleep(ms / 1000.0) }
+  fn delay(ms: int) { std_time.sleep(ms / 1000.0) }
+}
+
+pub let time = TimeModule()
+
+# ============================================================================
+# 13. mixer (pygame.mixer — Áudio sintetizado Web Audio + fallback headless)
+# ============================================================================
+
+pub class Sound {
+  freq: float = 440.0
+  duration: float = 0.12
+  wave: str = "square"
+  volume: float = 0.5
+  play_count: int = 0
+
+  fn init(freq: float = 440.0, duration: float = 0.12, wave: str = "square") {
+    self.freq = freq
+    self.duration = duration
+    self.wave = wave
+    self.volume = 0.5
+    self.play_count = 0
+  }
+
+  fn set_volume(v: float) { self.volume = clamp(v, 0.0, 1.0); return self }
+  fn get_volume() -> float = self.volume
+
+  fn play(loops: int = 0) {
+    self.play_count += 1
+    let wave = self.wave
+    let freq = self.freq
+    let vol = self.volume
+    let dur = self.duration
+    extern js {
+      try {
+        if (typeof AudioContext !== "undefined") {
+          const ac = new AudioContext();
+          const osc = ac.createOscillator();
+          const gain = ac.createGain();
+          osc.type = wave;
+          osc.frequency.value = freq;
+          gain.gain.value = vol * 0.2;
+          osc.connect(gain);
+          gain.connect(ac.destination);
+          osc.start();
+          osc.stop(ac.currentTime + dur);
+        }
+      } catch (_e) {}
+    }
+    return self
+  }
+}
+
+pub class MixerModule {
+  _initialized: bool = false
+  fn init() { self._initialized = true; return true }
+  fn Sound(freq: float = 440.0, duration: float = 0.12, wave: str = "square") = Sound(freq, duration, wave)
+  fn get_init() -> bool = self._initialized
+}
+
+pub let mixer = MixerModule()
+
+# ============================================================================
+# 14. display (pygame.display) & life cycle
+# ============================================================================
+
+pub class DisplayModule {
+  _surface = nil
+  _caption: str = "Pygame Velo"
+  _canvas = nil
+  _ctx = nil
+  _flips: int = 0
+
+  fn set_mode(size, flags: int = 0) {
+    self._surface = Surface(size, flags)
+    self._flips = 0
+    # In a web page or a Velo window, makes the <canvas> and adds it to the page
+    let surf = self._surface
+    let cap = self._caption
+    let on_keydown = fn(k, code) {
+      key.set_pressed(k, true)
+      event.post(Event(KEYDOWN, {key: k, code: code}))
+    }
+    let on_keyup = fn(k, code) {
+      key.set_pressed(k, false)
+      event.post(Event(KEYUP, {key: k, code: code}))
+    }
+    let on_move = fn(mx, my) {
+      mouse.set_pos(mx, my)
+      event.post(Event(MOUSEMOTION, {pos: [mx, my]}))
+    }
+    let on_down = fn(btn) {
+      mouse.set_button(btn, true)
+      event.post(Event(MOUSEBUTTONDOWN, {button: btn, pos: mouse.get_pos()}))
+    }
+    let on_up = fn(btn) {
+      mouse.set_button(btn, false)
+      event.post(Event(MOUSEBUTTONUP, {button: btn, pos: mouse.get_pos()}))
+    }
+    extern js {
+      try {
+        if (typeof document !== "undefined" && typeof window !== "undefined") {
+          const c = document.createElement("canvas");
+          c.width = surf.w;
+          c.height = surf.h;
+          c.style.display = "block";
+          c.style.margin = "16px auto";
+          c.style.background = "#000";
+          c.style.borderRadius = "8px";
+          c.style.boxShadow = "0 12px 32px rgba(0,0,0,0.45)";
+          document.title = cap;
+          document.body.appendChild(c);
+          self._canvas = c;
+          self._ctx = c.getContext("2d");
+          window.addEventListener("keydown", (e) => on_keydown(e.key, e.code));
+          window.addEventListener("keyup", (e) => on_keyup(e.key, e.code));
+          c.addEventListener("mousemove", (e) => {
+            const br = c.getBoundingClientRect();
+            on_move(e.clientX - br.left, e.clientY - br.top);
+          });
+          c.addEventListener("mousedown", (e) => on_down(e.button));
+          c.addEventListener("mouseup", (e) => on_up(e.button));
+        }
+      } catch (_e) {
+        self._canvas = null;
+        self._ctx = null;
+      }
+    }
+    return self._surface
+  }
+
+  fn get_surface() = self._surface
+  fn get_window_size() = self._surface != nil ? self._surface.get_size() : [0, 0]
+
+  fn set_caption(title: str) {
+    self._caption = title
+    extern js { try { if (typeof document !== "undefined") document.title = title; } catch (_e) {} }
+  }
+
+  fn get_caption() -> str = self._caption
+
+  fn flip() {
+    self._flips += 1
+    if self._ctx != nil and self._surface != nil {
+      self._ctx.clearRect(0, 0, self._surface.w, self._surface.h)
+      self._surface._render_to_ctx(self._ctx)
+    }
+  }
+
+  fn update(rect = nil) { self.flip() }
+  fn flip_count() -> int = self._flips
+}
+
+pub let display = DisplayModule()
+
+var _is_initialized = false
+
+pub fn init() {
+  _is_initialized = true
+  _init_time_ms = std_time.now()
+  mixer.init()
+  font.init()
+  return [6, 0] # (passed, failed) exatamente como pygame.init()
+}
+
+pub fn quit() {
+  _is_initialized = false
+  event.clear()
+}
+
+pub fn get_init() -> bool = _is_initialized
+
+# Main loop: requestAnimationFrame in a page or window, a fixed number of frames in the terminal
+pub fn run_loop(step_fn, max_headless_frames: int = 120) {
+  let clock = Clock()
+  var has_raf = false
+  extern js { has_raf = (typeof requestAnimationFrame !== "undefined"); }
+  if has_raf {
+    var running = true
+    let step_tick = fn() {
+      if not running { return false }
+      let dt = clock.tick(60) / 1000.0
+      let keep = step_fn(dt)
+      display.flip()
+      if keep == false {
+        running = false
+        return false
+      }
+      return true
+    }
+    extern js {
+      const cb = () => { if (step_tick()) requestAnimationFrame(cb); };
+      requestAnimationFrame(cb);
+    }
+  } else {
+    for _ in 0..max_headless_frames {
+      let keep = step_fn(1.0 / 60.0)
+      display.flip()
+      if keep == false { break }
+    }
+  }
+}

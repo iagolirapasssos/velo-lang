@@ -1,0 +1,30 @@
+# capacitor.velo — one entry point for Capacitor in Velo
+use "./capacitor_core" as core
+use "./capacitor_plugins" as plugins
+use "./capacitor_cli" as cli
+
+pub let VERSION = cli.CAP_VERSION
+pub let Capacitor = core.Capacitor
+pub let WebPlugin = core.WebPlugin
+pub let CapacitorException = core.CapacitorException
+pub let ExceptionCode = core.ExceptionCode
+pub let Directory = plugins.Directory
+pub let Encoding = plugins.Encoding
+
+pub fn register_plugin(name: str, impl) = core.register_plugin(name, impl)
+pub fn register_default_plugins(base_dir: str = "") = plugins.register_default_plugins(base_dir)
+pub fn get_platform() -> str = core.get_platform()
+pub fn is_native_platform() -> bool = core.is_native_platform()
+pub fn is_plugin_available(name: str) -> bool = core.is_plugin_available(name)
+pub fn convert_file_src(file_path: str) -> str = core.convert_file_src(file_path)
+
+# CLI commands
+pub fn init_project(project_dir: str, app_name: str, app_id: str, web_dir: str = "dist") {
+  return cli.cap_init(project_dir, app_name, app_id, web_dir)
+}
+pub fn add_platform(project_dir: str, platform: str) = cli.cap_add(project_dir, platform)
+pub fn copy_web(project_dir: str, target_platform = nil) = cli.cap_copy(project_dir, target_platform)
+pub fn update_plugins(project_dir: str, plugin_names = []) = cli.cap_update(project_dir, plugin_names)
+pub fn sync(project_dir: str, target_platform = nil, plugin_names = []) = cli.cap_sync(project_dir, target_platform, plugin_names)
+pub fn ls(project_dir: str) = cli.cap_ls(project_dir)
+pub fn doctor(project_dir: str) = cli.cap_doctor(project_dir)

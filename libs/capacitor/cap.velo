@@ -1,0 +1,64 @@
+# cap.velo — the Capacitor command line, in Velo
+# Usage:
+#   velo run cap.velo init "My App" com.example.app [dist]
+#   velo run cap.velo add android|ios
+#   velo run cap.velo copy [android|ios]
+#   velo run cap.velo update
+#   velo run cap.velo sync [android|ios]
+#   velo run cap.velo ls
+#   velo run cap.velo doctor
+use os
+use fs
+use json
+
+use "./capacitor_cli" as cli
+use "./capacitor_plugins" as plugins
+
+let args = os.args()
+let cwd = fs.cwd()
+
+if len(args) == 0 or args[0] == "--help" or args[0] == "-h" {
+  print("Capacitor Velo CLI v{cli.CAP_VERSION}")
+  print("Commands:")
+  print("  init <appName> <appId> [webDir]  Create capacitor.config.json")
+  print("  add <android|ios>                Make the Android or iOS native project")
+  print("  copy [android|ios]               Copy webDir into the native projects")
+  print("  update                           Update capacitor.plugins.json")
+  print("  sync [android|ios]               Run copy + update")
+  print("  ls                               List the platforms added")
+  print("  doctor                           Check the project")
+} else {
+  let cmd = args[0]
+  let default_plugins = ["App", "Device", "Preferences", "Filesystem", "Network", "Haptics", "Clipboard", "Toast", "StatusBar", "LocalNotifications"]
+
+  if cmd == "init" {
+    let app_name = len(args) > 1 ? args[1] : "VeloApp"
+    let app_id = len(args) > 2 ? args[2] : "com.velo.app"
+    let web_dir = len(args) > 3 ? args[3] : "dist"
+    let res = cli.cap_init(cwd, app_name, app_id, web_dir)
+    print("Created: {res['configPath']}")
+  } else if cmd == "add" {
+    let plat = len(args) > 1 ? args[1] : "android"
+    let res = cli.cap_add(cwd, plat)
+    print("Platform {res['platform']} added in {res['path']}")
+  } else if cmd == "copy" {
+    let plat = len(args) > 1 ? args[1] : nil
+    let res = cli.cap_copy(cwd, plat)
+    print("Files copied:", json.stringify(res["copied"]))
+  } else if cmd == "update" {
+    let res = cli.cap_update(cwd, default_plugins)
+    print("Plugins updated ({res['pluginsCount']}) in:", res["updated"])
+  } else if cmd == "sync" {
+    let plat = len(args) > 1 ? args[1] : nil
+    let res = cli.cap_sync(cwd, plat, default_plugins)
+    print("Sync done:", json.stringify(res))
+  } else if cmd == "ls" {
+    let res = cli.cap_ls(cwd)
+    print("Platforms added:", res["platforms"])
+  } else if cmd == "doctor" {
+    let res = cli.cap_doctor(cwd)
+    print(json.pretty(res))
+  } else {
+    print("Unknown command: {cmd}. Use --help to see the list.")
+  }
+}

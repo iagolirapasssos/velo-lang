@@ -1,0 +1,140 @@
+# trie.velo — prefix tree (Trie), autocomplete and fuzzy search
+use text
+use maps
+
+class _TrieNode {
+  children = {}
+  is_end: bool = false
+  value = nil
+
+  fn init() {
+    self.children = {}
+    self.is_end = false
+    self.value = nil
+  }
+}
+
+pub class Trie {
+  root = nil
+  size: int = 0
+  case_sensitive: bool = false
+
+  fn init(case_sensitive: bool = false) {
+    self.root = _TrieNode()
+    self.size = 0
+    self.case_sensitive = case_sensitive
+  }
+
+  fn _norm(word: str) -> str {
+    return self.case_sensitive ? word : text.lower(word)
+  }
+
+  fn insert(word: str, value = true) {
+    let w = self._norm(word)
+    var node = self.root
+    for ch in w.chars() {
+      if not (ch in node.children) {
+        node.children[ch] = _TrieNode()
+      }
+      node = node.children[ch]
+    }
+    if not node.is_end {
+      self.size += 1
+    }
+    node.is_end = true
+    node.value = value
+    return self
+  }
+
+  fn _find_node(prefix: str) {
+    let p = self._norm(prefix)
+    var node = self.root
+    for ch in p.chars() {
+      if not (ch in node.children) {
+        return nil
+      }
+      node = node.children[ch]
+    }
+    return node
+  }
+
+  fn has(word: str) -> bool {
+    let node = self._find_node(word)
+    return node != nil and node.is_end
+  }
+
+  fn get(word: str, default_val = nil) {
+    let node = self._find_node(word)
+    if node != nil and node.is_end {
+      return node.value
+    }
+    return default_val
+  }
+
+  fn starts_with(prefix: str) -> bool {
+    return self._find_node(prefix) != nil
+  }
+
+  fn remove(word: str) -> bool {
+    let node = self._find_node(word)
+    if node == nil or not node.is_end {
+      return false
+    }
+    node.is_end = false
+    node.value = nil
+    self.size -= 1
+    return true
+  }
+
+  fn _collect(node, prefix: str, out, limit: int) {
+    if limit > 0 and len(out) >= limit { return }
+    if node.is_end {
+      out.append(prefix)
+      if limit > 0 and len(out) >= limit { return }
+    }
+    let chs = sorted(keys(node.children))
+    for ch in chs {
+      self._collect(node.children[ch], prefix + ch, out, limit)
+      if limit > 0 and len(out) >= limit { return }
+    }
+  }
+
+  fn autocomplete(prefix: str, limit: int = 10) {
+    let norm_p = self._norm(prefix)
+    let node = self._find_node(norm_p)
+    if node == nil { return [] }
+    var out = []
+    self._collect(node, norm_p, out, limit)
+    return out
+  }
+
+  fn all_words() {
+    var out = []
+    self._collect(self.root, "", out, 0)
+    return out
+  }
+
+  fn len() -> int = self.size
+}
+
+pub fn create(case_sensitive: bool = false) = Trie(case_sensitive)
+
+# Fuzzy search: Levenshtein distance plus prefix match
+pub fn fuzzy_search(query: str, items, max_distance: int = 2) {
+  let q = text.lower(text.strip(query))
+  var scored = []
+  for item in items {
+    let s = str(item)
+    let low = text.lower(s)
+    if text.starts_with(low, q) {
+      scored.append({item: s, distance: 0})
+    } else {
+      let d = text.levenshtein(q, low)
+      if d <= max_distance {
+        scored.append({item: s, distance: d})
+      }
+    }
+  }
+  let ordered = scored.sort_by(fn(x) => x["distance"])
+  return [x["item"] for x in ordered]
+}

@@ -57,10 +57,15 @@ export const b = {
     if (typeof x === "number") return Math.trunc(x);
     if (typeof x === "boolean") return x ? 1 : 0;
     if (typeof x === "bigint") return Number(x);
-    const s = String(x).trim().replace(/_/g, "");
-    const n = base === 10 && /^[-+]?\d+(\.\d+)?(e[-+]?\d+)?$/i.test(s) ? Math.trunc(Number(s)) : parseInt(s, base);
-    if (Number.isNaN(n)) throw new TypeError(`int(${repr(x)}): not a number`);
-    return n;
+    let s = String(x).trim().replace(/_/g, "");
+    // 0x, 0b and 0o prefixes, as in Velo number literals
+    const pre = /^([-+]?)0([xbo])(.+)$/i.exec(s);
+    if (pre) { const b2 = { x: 16, b: 2, o: 8 }[pre[2].toLowerCase()]; if (base === 10 || base === b2) { base = b2; s = pre[1] + pre[3]; } }
+    if (base === 10 && /^[-+]?\d+(\.\d+)?(e[-+]?\d+)?$/i.test(s)) return Math.trunc(Number(s));
+    // the whole text must be digits of that base (parseInt alone would read "12abc" as 12)
+    const digits = "0123456789abcdefghijklmnopqrstuvwxyz".slice(0, base);
+    if (!s || !new RegExp(`^[-+]?[${digits}]+$`, "i").test(s)) throw new TypeError(`int(${repr(x)}): not a number`);
+    return parseInt(s, base);
   },
   float(x) {
     const n = Number(typeof x === "string" ? x.trim().replace(/_/g, "") : x);

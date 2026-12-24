@@ -1,0 +1,136 @@
+# capacitor_test.velo — end-to-end tests of Capacitor in Velo
+use test
+use fs
+use path
+use json
+use text
+
+use "./capacitor" as cap
+
+test.run("@capacitor/core: native bridge, platform and convert_file_src", fn() {
+  cap.Capacitor.set_platform("android")
+  test.equal(cap.get_platform(), "android")
+  test.ok(cap.is_native_platform())
+  test.equal(cap.convert_file_src("/data/foto.png"), "http://localhost/_capacitor_file_/data/foto.png")
+
+  cap.Capacitor.set_platform("ios")
+  test.equal(cap.convert_file_src("/var/img.jpg"), "capacitor://localhost/_capacitor_file_/var/img.jpg")
+
+  let pkt = cap.Capacitor.to_native("Haptics", "impact", {style: "HEAVY"})
+  test.equal(pkt["pluginId"], "Haptics")
+  test.equal(pkt["methodName"], "impact")
+
+  cap.Capacitor.set_platform("web")
+  test.ok(not cap.is_native_platform())
+})
+
+test.run("Official plugins: App, Device, Preferences, Filesystem, Network, Haptics, Clipboard, Toast, StatusBar, LocalNotifications", fn() {
+  let fs_root = path.join(fs.temp_dir(), "velo_cap_test_fs")
+  if fs.exists(fs_root) { fs.remove(fs_root) }
+  let p = cap.register_default_plugins(fs_root)
+
+  test.ok(cap.is_plugin_available("App"))
+  test.ok(cap.is_plugin_available("Filesystem"))
+  test.ok(cap.is_plugin_available("Preferences"))
+
+  # App + listeners
+  var states = []
+  let handle = p["App"].add_listener("appStateChange", fn(ev) { states.append(ev["isActive"]) })
+  p["App"].minimize_app()
+  p["App"].set_active(true)
+  handle["remove"]()
+  p["App"].minimize_app()
+  test.equal(states, [false, true])
+
+  # Device
+  let dev = p["Device"].get_info()
+  test.equal(dev["platform"], "web")
+  test.ok(len(p["Device"].get_id()["identifier"]) > 10)
+
+  # Preferences
+  p["Preferences"].set("tema", "escuro")
+  p["Preferences"].set("idioma", "pt-BR")
+  test.equal(p["Preferences"].get("tema")["value"], "escuro")
+  test.equal(p["Preferences"].keys()["keys"], ["idioma", "tema"])
+  p["Preferences"].remove("tema")
+  test.equal(p["Preferences"].get("tema")["value"], nil)
+
+  # Filesystem real
+  p["Filesystem"].write_file({path: "notes/hello.txt", data: "Hello Capacitor in Velo!", directory: cap.Directory.Documents})
+  let read_res = p["Filesystem"].read_file({path: "notes/hello.txt", directory: cap.Directory.Documents})
+  test.equal(read_res["data"], "Hello Capacitor in Velo!")
+  let dir_res = p["Filesystem"].readdir({path: "notes", directory: cap.Directory.Documents})
+  test.equal(len(dir_res["files"]), 1)
+  test.equal(dir_res["files"][0]["name"], "hello.txt")
+
+  # Network + Haptics + Clipboard + Toast + StatusBar + LocalNotifications
+  var net_events = []
+  p["Network"].add_listener("networkStatusChange", fn(s) { net_events.append(s["connectionType"]) })
+  p["Network"].simulate_change(false)
+  p["Network"].simulate_change(true, "cellular")
+  test.equal(net_events, ["none", "cellular"])
+
+  p["Haptics"].impact("LIGHT")
+  test.equal(len(p["Haptics"].history), 1)
+
+  p["Clipboard"].write({string: "https://velo-lang.dev"})
+  test.equal(p["Clipboard"].read()["value"], "https://velo-lang.dev")
+
+  p["Toast"].show({text: "Saved!"})
+  test.equal(p["Toast"].shown[0]["text"], "Saved!")
+
+  p["StatusBar"].set_background_color("#0f172a")
+  p["StatusBar"].hide()
+  test.equal(p["StatusBar"].get_info()["visible"], false)
+
+  p["LocalNotifications"].schedule([{id: 1, title: "Reminder", body: "Class time"}])
+  test.equal(len(p["LocalNotifications"].get_pending()["notifications"]), 1)
+  p["LocalNotifications"].cancel([1])
+  test.equal(len(p["LocalNotifications"].get_pending()["notifications"]), 0)
+
+  fs.remove(fs_root)
+})
+
+test.run("@capacitor/cli: init, add android/ios, sync, ls and doctor", fn() {
+  let proj = path.join(fs.temp_dir(), "velo_cap_proj_test")
+  if fs.exists(proj) { fs.remove(proj) }
+  fs.mkdir(proj)
+
+  # Make a webDir, as a web app build would
+  let dist = path.join(proj, "dist")
+  fs.mkdir(dist)
+  fs.write(path.join(dist, "index.html"), "<!doctype html><h1>App Velo</h1>")
+  fs.mkdir(path.join(dist, "assets"))
+  fs.write(path.join(dist, "assets", "app.js"), "console.log('ok')")
+
+  let init_res = cap.init_project(proj, "Velo Studio Mobile", "com.iago.velomobile", "dist")
+  test.ok(init_res["ok"])
+  test.ok(fs.exists(path.join(proj, "capacitor.config.json")))
+
+  cap.add_platform(proj, "android")
+  cap.add_platform(proj, "ios")
+  test.equal(cap.ls(proj)["platforms"], ["android", "ios"])
+
+  # Check the native files that were made
+  let main_java = path.join(proj, "android", "app", "src", "main", "java", "com", "iago", "velomobile", "MainActivity.java")
+  test.ok(fs.exists(main_java))
+  test.ok(text.contains(fs.read(main_java), "package com.iago.velomobile;"))
+  test.ok(fs.exists(path.join(proj, "ios", "App", "App", "Info.plist")))
+
+  # Full sync (copy dist/ + write capacitor.plugins.json)
+  let sync_res = cap.sync(proj, nil, ["App", "Device", "Preferences", "Filesystem"])
+  test.equal(sync_res["copy"]["copied"]["android"], 2)
+  test.equal(sync_res["copy"]["copied"]["ios"], 2)
+  test.equal(sync_res["update"]["pluginsCount"], 4)
+
+  test.ok(fs.exists(path.join(proj, "android", "app", "src", "main", "assets", "public", "index.html")))
+  test.ok(fs.exists(path.join(proj, "ios", "App", "App", "public", "assets", "app.js")))
+
+  let doc = cap.doctor(proj)
+  test.ok(doc["healthy"])
+  test.equal(doc["appId"], "com.iago.velomobile")
+
+  fs.remove(proj)
+})
+
+test.summary()

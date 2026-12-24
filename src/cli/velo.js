@@ -32,8 +32,9 @@ function readStdinLine() {
   return Buffer.from(out).toString("utf8").replace(/\r$/, "");
 }
 
-function makeRuntime(argv = []) {
+function makeRuntime(argv = [], libBase = null) {
   return RT.createRuntime({
+    libBase,
     node: { fs, path, os, url, crypto, child_process, http, module, worker_threads },
     readLine: readStdinLine,
     argv,
@@ -50,21 +51,40 @@ const sourceMaps = new Map();
 const relCwd = (f) => (path.relative(process.cwd(), f) || f).split(path.sep).join("/"); // compiled file path -> { src, map, file }
 
 // ---------- compile a project (entry + local imports) ----------
+// The libraries written in Velo (libs/ in the repository). Inside the velo executable they are
+// not real files, so their sources are written once to a temporary folder.
+let libRootCache = null;
+async function libRoot() {
+  if (libRootCache) return libRootCache;
+  const here = path.resolve(url.fileURLToPath(new URL("../../libs/", import.meta.url)));
+  if (!here.includes("$bunfs") && !here.includes("~BUN") && fs.existsSync(path.join(here, "qiskit"))) return (libRootCache = here);
+  const { LIB_SOURCES } = await import("./runtime-source.gen.js");
+  const dir = path.join(os.tmpdir(), `velo-libs-${VERSION}-${crypto.createHash("sha1").update(JSON.stringify(LIB_SOURCES)).digest("hex").slice(0, 10)}`);
+  for (const [p, src] of Object.entries(LIB_SOURCES)) {
+    const f = path.join(dir, p);
+    if (fs.existsSync(f)) continue;
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, src);
+  }
+  return (libRootCache = dir);
+}
 function compileProject(entry, outDir, opts = {}) {
   const root = path.dirname(path.resolve(entry));
   const queue = [path.resolve(entry)];
   const done = new Set();
   const outputs = [];
   while (queue.length) {
-    const file = queue.shift();
+    const item = queue.shift();
+    const lib = item.startsWith("velo-lib:") ? item.slice(9) : null;
+    const file = lib ? path.join(opts.libRoot, lib) : item;
     if (done.has(file)) continue;
     done.add(file);
     if (!fs.existsSync(file)) throw new Error(t("noFile", path.relative(process.cwd(), file)));
     const src = fs.readFileSync(file, "utf8");
-    const rel = path.relative(root, file);
+    const rel = lib ? path.join(".velo-libs", lib) : path.relative(root, file);
     let res;
     try {
-      res = compile(src, { file: relCwd(file), checks: opts.checks !== false, srcUrl: url.pathToFileURL(file).href });
+      res = compile(src, { file: lib ? "libs/" + lib : relCwd(file), checks: opts.checks !== false, srcUrl: url.pathToFileURL(file).href, libPath: lib || undefined });
     } catch (e) {
       if (e instanceof VeloError) { e.src = src; }
       throw e;
@@ -74,7 +94,7 @@ function compileProject(entry, outDir, opts = {}) {
     fs.writeFileSync(outFile, res.code + inlineSourceMap(res.map, url.pathToFileURL(file).href) + "\n");
     sourceMaps.set(outFile, { src, map: res.map, file: relCwd(file) });
     outputs.push(outFile);
-    for (const d of res.deps) queue.push(path.resolve(path.dirname(file), d));
+    for (const d of res.deps) queue.push(d.startsWith("velo-lib:") ? d : path.resolve(path.dirname(file), d));
   }
   return { entryOut: path.join(outDir, path.relative(root, path.resolve(entry)) + ".mjs"), outputs };
 }
@@ -120,14 +140,14 @@ async function runVelo(file, args, opts = {}) {
   let entryOut;
   const t0 = performance.now();
   try {
-    ({ entryOut } = compileProject(file, out, opts));
+    ({ entryOut } = compileProject(file, out, { ...opts, libRoot: await libRoot() }));
     if (opts.time) process.stderr.write(dim(`Compiled in ${(performance.now() - t0).toFixed(1)} ms`) + "\n");
   } catch (e) {
     if (e instanceof VeloError) { process.stderr.write(formatError(e, e.src, color)); return 1; }
     process.stderr.write(red(String(e.message || e)) + "\n");
     return 1;
   }
-  makeRuntime(args);
+  makeRuntime(args, url.pathToFileURL(out + path.sep).href);
   try {
     await import(url.pathToFileURL(entryOut).href);
   } catch (e) {
@@ -167,7 +187,8 @@ function runForeign(file, args) {
 
 
 // ---------- programs with a window (ui, g3d, dom) ----------
-const usesPage = (src) => /^\s*use\s+(ui|g3d|dom)\b/m.test(src);
+// pygame opens a window only for a game loop (run_loop); its tests and tools run in the terminal
+const usesPage = (src) => /^\s*use\s+(ui|g3d|dom)\b/m.test(src) || (/^\s*use\s+pygame\b/m.test(src) && /\brun_loop\s*\(/.test(src) && !process.env.VELO_HEADLESS);
 function pageHtml(title, src) {
   const safe = src.replace(/<\/script/gi, "<\\/script");
   const esc = (t) => String(t).replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]);
@@ -213,10 +234,11 @@ async function runWindow(file) {
   const src = fs.readFileSync(file, "utf8");
   try { compile(src, { file: relCwd(file), target: "web" }); }
   catch (e) { if (e instanceof VeloError) { process.stderr.write(formatError(e, src, color)); return 1; } throw e; }
-  const { VELO_JS } = await import("./runtime-source.gen.js");
+  const { VELO_JS, LIB_SOURCES } = await import("./runtime-source.gen.js");
   const html = pageHtml(path.basename(file, ".velo"), src);
   const server = http.createServer((req, res) => {
     if (req.url.startsWith("/velo.js")) { res.writeHead(200, { "content-type": "text/javascript; charset=utf-8" }); res.end(VELO_JS); return; }
+    if (req.url.startsWith("/velo-libs.json")) { res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify(LIB_SOURCES)); return; }
     res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
     res.end(html);
   });
@@ -239,13 +261,14 @@ async function build(file, flags) {
     const { VELO_JS } = await import("./runtime-source.gen.js");
     fs.writeFileSync(path.join(outDir, "index.html"), pageHtml(path.basename(file, ".velo"), src));
     fs.writeFileSync(path.join(outDir, "velo.js"), VELO_JS);
+    fs.writeFileSync(path.join(outDir, "velo-libs.json"), JSON.stringify((await import("./runtime-source.gen.js")).LIB_SOURCES));
     process.stdout.write(green(t("compiled", 1, relCwd(outDir) || ".")) + dim("  (open index.html in a browser)") + "\n");
     return 0;
   }
   let res;
   const t0 = performance.now();
   try {
-    res = compileProject(file, outDir, { checks: !flags.release });
+    res = compileProject(file, outDir, { checks: !flags.release, libRoot: await libRoot() });
     if (flags.time) process.stdout.write(dim(`Compiled in ${(performance.now() - t0).toFixed(1)} ms`) + "\n");
   } catch (e) {
     if (e instanceof VeloError) { process.stderr.write(formatError(e, e.src, color)); return 1; }
@@ -261,6 +284,8 @@ async function build(file, flags) {
   // For --exe, JavaScript packages from `use js` are imported here so Bun puts them inside the executable.
   const jsSpecs = flags.exe ? [...new Set(res.outputs.flatMap((f) => [...fs.readFileSync(f, "utf8").matchAll(/__v\.importJs\("((?:[^"\\]|\\.)*)"\)/g)].map((m) => JSON.parse(`"${m[1]}"`))))].filter((sp) => !/^(\.|\/|https?:)/.test(sp)) : [];
   const jsImports = jsSpecs.map((sp, i) => `import * as __js${i} from ${JSON.stringify(sp)};`).join("\n");
+  // For --exe, every compiled Velo file is listed with a literal import, so Bun puts it inside the executable
+  const bundled = flags.exe ? `, bundled: {\n${res.outputs.filter((f) => f !== res.entryOut).map((f) => { const r = path.relative(outDir, f).split(path.sep).join("/"); return `  ${JSON.stringify(r)}: () => import(${JSON.stringify("./" + r)}),`; }).join("\n")}\n}` : "";
   const jsMap = jsSpecs.length ? `, jsModules: { ${jsSpecs.map((sp, i) => `${JSON.stringify(sp)}: __js${i}`).join(", ")} }` : "";
   fs.writeFileSync(launcher, `#!/usr/bin/env node
 // Built by Velo ${VERSION}. Run with: node ${stem}.mjs
@@ -271,7 +296,7 @@ ${flags.exe ? `import runtimeSource from "./velo-runtime.txt" with { type: "text
 const req = module.createRequire(import.meta.url), node = { fs, module };
 for (const m of ["path", "os", "url", "crypto", "child_process", "http", "worker_threads"]) Object.defineProperty(node, m, { get: () => req("node:" + m), enumerable: true });
 function readLine() { const b = Buffer.alloc(1), o = []; for (;;) { let n = 0; try { n = fs.readSync(0, b, 0, 1, null); } catch (e) { if (e.code === "EAGAIN") continue; break; } if (!n || b[0] === 10) break; o.push(b[0]); } return Buffer.from(o).toString("utf8").replace(/\\r$/, ""); }
-createRuntime({ node, readLine, argv: process.argv.slice(2), runtimeUrl: new URL("./velo-runtime.mjs", import.meta.url).href${flags.exe ? ", runtimeSource" : ""}${jsMap} });
+createRuntime({ node, readLine, argv: process.argv.slice(2), libBase: new URL("./", import.meta.url).href, runtimeUrl: new URL("./velo-runtime.mjs", import.meta.url).href${flags.exe ? ", runtimeSource" : ""}${jsMap}${bundled} });
 await import(${JSON.stringify(entryRel)});
 `);
   process.stdout.write(green(t("compiled", res.outputs.length, path.relative(process.cwd(), outDir) || ".")) + "\n");
@@ -374,7 +399,7 @@ async function bench(files, flags) {
           const dir = path.join(tmp, "inner");
           fs.rmSync(dir, { recursive: true, force: true });
           const t0 = performance.now();
-          compileProject(file, dir, { checks: !flags.debug });
+          compileProject(file, dir, { checks: !flags.debug, libRoot: await libRoot() });
           inner.push(performance.now() - t0);
         }
         veloInner = median(inner);

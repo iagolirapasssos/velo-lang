@@ -1,0 +1,104 @@
+# pygame_test.velo — tests of Pygame in Velo
+use test
+use math
+
+use "./pygame" as pg
+
+test.run("Color, Vector2 and Vector3", fn() {
+  let c = pg.Color("#ff8000")
+  test.equal(c.r, 255)
+  test.equal(c.g, 128)
+  test.equal(c.b, 0)
+  test.equal(c.to_hex(), "#ff8000")
+
+  let v1 = pg.Vector2(3, 4)
+  test.close(v1.length(), 5.0, 1e-9)
+  let v2 = pg.Vector2(1, 0).rotate(90.0)
+  test.close(v2.x, 0.0, 1e-9)
+  test.close(v2.y, 1.0, 1e-9)
+
+  let a = pg.Vector3(1, 0, 0)
+  let b = pg.Vector3(0, 1, 0)
+  test.equal(a.cross(b), pg.Vector3(0, 0, 1))
+})
+
+test.run("Rect: geometry and collisions", fn() {
+  let r1 = pg.Rect(0, 0, 100, 100)
+  let r2 = pg.Rect(50, 50, 100, 100)
+  let r3 = pg.Rect(200, 200, 50, 50)
+  test.ok(r1.colliderect(r2))
+  test.ok(not r1.colliderect(r3))
+  test.ok(r1.collidepoint(25, 25))
+  test.equal(r1.clip(r2), pg.Rect(50, 50, 50, 50))
+  test.equal(r1.union(r2), pg.Rect(0, 0, 150, 150))
+  test.equal(r1.collidelist([r3, r2]), 1)
+})
+
+test.run("Surface, draw, transform, font and display (headless)", fn() {
+  let init_res = pg.init()
+  test.equal(init_res, [6, 0])
+
+  let screen = pg.display.set_mode([640, 480])
+  pg.display.set_caption("Teste Pygame Velo")
+  test.equal(pg.display.get_caption(), "Teste Pygame Velo")
+  screen.fill(pg.DARK_GRAY)
+  pg.draw.rect(screen, pg.RED, [10, 10, 40, 40])
+  pg.draw.circle(screen, pg.CYAN, [100, 100], 20)
+  pg.draw.line(screen, pg.WHITE, [0, 0], [50, 50], 2)
+
+  let f = pg.font.SysFont("sans-serif", 24, true)
+  let txt_surf = f.render("Hello!", true, pg.YELLOW)
+  screen.blit(txt_surf, [20, 20])
+
+  let scaled = pg.transform.scale_by(txt_surf, 2.0)
+  test.equal(scaled.get_width(), txt_surf.get_width() * 2)
+
+  pg.display.flip()
+  test.equal(pg.display.flip_count(), 1)
+})
+
+test.run("Sprite, Group and sprite collisions", fn() {
+  let s1 = pg.Sprite()
+  s1.rect = pg.Rect(0, 0, 32, 32)
+  let s2 = pg.Sprite()
+  s2.rect = pg.Rect(16, 16, 32, 32)
+  let s3 = pg.Sprite()
+  s3.rect = pg.Rect(200, 200, 32, 32)
+
+  let grp = pg.Group([s2, s3])
+  let hits = pg.sprite.spritecollide(s1, grp, true)
+  test.equal(len(hits), 1)
+  test.ok(not s2.alive())
+  test.ok(s3.alive())
+  test.equal(grp.len(), 1)
+})
+
+test.run("Mask, event, key, mouse and mixer", fn() {
+  let m1 = pg.Mask([4, 4])
+  let m2 = pg.Mask([4, 4])
+  m1.set_at(1, 1, true)
+  m2.set_at(1, 1, true)
+  test.equal(m1.overlap(m2, [0, 0]), [1, 1])
+  test.equal(m1.overlap_area(m2, [0, 0]), 1)
+
+  pg.event.post(pg.Event(pg.KEYDOWN, {key: pg.K_SPACE}))
+  test.ok(pg.event.peek(pg.KEYDOWN))
+  let evs = pg.event.get(pg.KEYDOWN)
+  test.equal(len(evs), 1)
+  test.equal(evs[0].get("key"), pg.K_SPACE)
+
+  pg.key.set_pressed(pg.K_LEFT, true)
+  test.ok(pg.key.is_down(pg.K_LEFT))
+
+  pg.mouse.set_pos(120, 80)
+  test.equal(pg.mouse.get_pos(), [120, 80])
+
+  let snd = pg.mixer.Sound(440, 0.1)
+  snd.play()
+  test.equal(snd.play_count, 1)
+
+  pg.quit()
+  test.ok(not pg.get_init())
+})
+
+test.summary()

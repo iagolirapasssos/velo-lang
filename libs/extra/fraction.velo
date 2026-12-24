@@ -1,0 +1,144 @@
+# fraction.velo — exact rational arithmetic (reduced fractions)
+use math
+use text
+
+fn _gcd(a: int, b: int) -> int {
+  var x = abs(a)
+  var y = abs(b)
+  while y != 0 {
+    let t = x % y
+    x = y
+    y = t
+  }
+  return x == 0 ? 1 : x
+}
+
+pub class Fraction {
+  num: int = 0
+  den: int = 1
+
+  fn init(num: int, den: int = 1) {
+    if den == 0 {
+      throw Error("The denominator cannot be zero")
+    }
+    var n = num
+    var d = den
+    if d < 0 {
+      n = -n
+      d = -d
+    }
+    if n == 0 {
+      self.num = 0
+      self.den = 1
+    } else {
+      let g = _gcd(n, d)
+      self.num = n // g
+      self.den = d // g
+    }
+  }
+
+  fn op_add(other) {
+    let o = other is Fraction ? other : Fraction(int(other), 1)
+    return Fraction(self.num * o.den + o.num * self.den, self.den * o.den)
+  }
+
+  fn op_sub(other) {
+    let o = other is Fraction ? other : Fraction(int(other), 1)
+    return Fraction(self.num * o.den - o.num * self.den, self.den * o.den)
+  }
+
+  fn op_mul(other) {
+    let o = other is Fraction ? other : Fraction(int(other), 1)
+    return Fraction(self.num * o.num, self.den * o.den)
+  }
+
+  fn div(other) {
+    let o = other is Fraction ? other : Fraction(int(other), 1)
+    if o.num == 0 {
+      throw Error("Division by a zero fraction")
+    }
+    return Fraction(self.num * o.den, self.den * o.num)
+  }
+
+  fn pow(exp: int) {
+    if exp == 0 { return Fraction(1, 1) }
+    if exp < 0 {
+      if self.num == 0 { throw Error("Zero elevado a expoente negativo") }
+      let e = -exp
+      return Fraction(int(self.den ** e), int(self.num ** e))
+    }
+    return Fraction(int(self.num ** exp), int(self.den ** exp))
+  }
+
+  fn neg() = Fraction(-self.num, self.den)
+  fn abs_val() = Fraction(abs(self.num), self.den)
+  fn inv() {
+    if self.num == 0 { throw Error("Zero has no inverse") }
+    return Fraction(self.den, self.num)
+  }
+
+  fn to_float() -> float = self.num / self.den
+  fn is_integer() -> bool = self.den == 1
+
+  fn op_eq(other) {
+    let o = other is Fraction ? other : Fraction(int(other), 1)
+    return self.num == o.num and self.den == o.den
+  }
+
+  fn op_cmp(other) {
+    let o = other is Fraction ? other : Fraction(int(other), 1)
+    let left = self.num * o.den
+    let right = o.num * self.den
+    if left < right { return -1 }
+    if left > right { return 1 }
+    return 0
+  }
+
+  fn to_str() -> str {
+    if self.den == 1 { return "{self.num}" }
+    return "{self.num}/{self.den}"
+  }
+
+  static fn parse(s: str) {
+    let clean = text.strip(s)
+    if text.contains(clean, "/") {
+      let parts = text.split(clean, "/")
+      if len(parts) != 2 { throw Error("Invalid fraction: {s}") }
+      return Fraction(int(text.strip(parts[0])), int(text.strip(parts[1])))
+    }
+    if text.contains(clean, ".") {
+      return Fraction.from_float(float(clean))
+    }
+    return Fraction(int(clean), 1)
+  }
+
+  # Turns a float into a close fraction (continued fractions)
+  static fn from_float(value: float, max_den: int = 1000000) {
+    if value == 0.0 { return Fraction(0, 1) }
+    let neg_sign = value < 0
+    var x = abs(value)
+    var p0 = 0
+    var q0 = 1
+    var p1 = 1
+    var q1 = 0
+    for _ in 0..64 {
+      let a = int(floor(x))
+      let p2 = a * p1 + p0
+      let q2 = a * q1 + q0
+      if q2 > max_den { break }
+      p0 = p1
+      q0 = q1
+      p1 = p2
+      q1 = q2
+      let rem = x - a
+      if rem < 1e-12 { break }
+      x = 1.0 / rem
+    }
+    let final_num = neg_sign ? -p1 : p1
+    return Fraction(final_num, q1)
+  }
+}
+
+pub fn create(num: int, den: int = 1) = Fraction(num, den)
+pub fn parse(s: str) = Fraction.parse(s)
+pub fn from_float(value: float, max_den: int = 1000000) = Fraction.from_float(value, max_den)

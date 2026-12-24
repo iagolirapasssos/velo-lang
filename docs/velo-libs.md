@@ -1,0 +1,94 @@
+# Libraries written in Velo
+
+Besides the standard modules, Velo comes with libraries written in Velo itself. They live in the [libs/](https://github.com/iagolirapasssos/velo-lang/tree/main/libs) folder of the repository, and you load them by name, like a standard module. They work with `velo run`, in programs made with `velo build` and `velo build --exe`, and in the playground.
+
+| Library | What it does | Based on |
+|---|---|---|
+| `qiskit` | quantum circuits, statevector simulation, Grover, QFT, teleportation | [Qiskit](https://github.com/Qiskit/qiskit) by IBM and the Qiskit community |
+| `pygame` | 2D games: surfaces, drawing, sprites, collisions, keyboard and mouse, game loop | [pygame](https://www.pygame.org) by Pete Shinners and the pygame community |
+| `capacitor` | mobile apps: native bridge, plugins and the `cap` command line | [Capacitor](https://github.com/ionic-team/capacitor) by the Ionic team (Drifty Co.) |
+| `validate` | e-mail, URL, CPF, CNPJ, CEP, phone numbers, schemas | |
+| `fraction` | exact fractions | |
+| `complex` | complex numbers | |
+| `cache` | LRU and expiring caches, `memoize` | |
+| `markdown` | Markdown to HTML, table of contents, plain text | |
+| `cli` | command line arguments and `--help` | |
+| `physics` | SI constants and physics formulas | |
+| `trie` | prefix tree, autocomplete, fuzzy search | |
+
+`qiskit`, `pygame` and `capacitor` follow the design and the API of the projects in the last column, and credit their authors in their folders. They are new implementations in Velo, and they are not made or endorsed by those authors.
+
+## Quantum circuits: `qiskit`
+
+```velo
+use qiskit
+
+let qc = qiskit.bell_state("phi+")
+qc.measure_all()
+print(qc.draw())
+print(qiskit.simulator().run(qc, 1024, 42).get_counts())
+
+let grover = qiskit.grover_search("101")
+print(qiskit.simulator().run(grover, 1000, 1).get_counts())
+```
+
+## Games: `pygame`
+
+A program that calls `pygame.run_loop` opens a window with `velo run`, and draws in the playground. The full game is [examples/22_pygame_game.velo](https://github.com/iagolirapasssos/velo-lang/blob/main/examples/22_pygame_game.velo).
+
+```velo
+use pygame
+
+let a = pygame.Rect(0, 0, 50, 50)
+let b = pygame.Rect(40, 40, 50, 50)
+print(a.colliderect(b), a.clip(b))
+let v = pygame.Vector2(3.0, 4.0)
+print(v.length())
+```
+
+## Mobile apps: `capacitor`
+
+```velo
+use capacitor
+
+let plugins = capacitor.register_default_plugins()
+plugins["Preferences"].set("theme", "dark")
+print(plugins["Preferences"].get("theme"))
+print(capacitor.get_platform())
+```
+
+The `cap` command line makes the Android and iOS project files:
+
+```
+velo run libs/capacitor/cap.velo init "My App" com.example.myapp dist
+velo run libs/capacitor/cap.velo add android
+velo run libs/capacitor/cap.velo sync
+```
+
+## Libraries together
+
+[examples/23_libraries_together.velo](https://github.com/iagolirapasssos/velo-lang/blob/main/examples/23_libraries_together.velo) uses `qiskit` for quantum random numbers, the standard module `stats` to check them, `fraction` for an exact share and `markdown` for the report:
+
+```velo
+use qiskit
+use fraction
+use stats
+
+let qc = qiskit.circuit(3)
+for q in 0..3 { qc.h(q) }
+qc.measure_all()
+let counts = qiskit.simulator().run(qc, 800, 7).get_counts()
+var numbers = []
+for bits, n in counts {
+  for i in 0..n { numbers.append(int("0b" + bits)) }
+}
+print("mean", stats.mean(numbers), "share of 7:", fraction.create(len([x for x in numbers if x == 7]), len(numbers)))
+```
+
+## In web pages
+
+With [velo.js](web.html), the libraries are read from `velo-libs.json`, which must sit next to `velo.js` (the downloadable web example has both). A page that uses no library never loads that file.
+
+## Writing your own
+
+A library is a `.velo` file with `pub` functions, classes and values; any program can load it with `use "./my_lib"` (see [Modules](modules.html)). To add one to Velo itself, put it in `libs/`, add its name to `VELO_LIBS` in `src/compiler/names.js`, and add a `*_test.velo` file next to it: `npm test` runs it.

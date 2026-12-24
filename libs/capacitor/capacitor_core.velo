@@ -1,0 +1,177 @@
+# capacitor_core.velo — the Capacitor core (@capacitor/core) rewritten in Velo
+# Platform detection, the JS <-> native bridge, plugin registry and WebPlugin.
+use os
+use text
+use json
+
+pub enum ExceptionCode {
+  Unimplemented,
+  Unavailable
+}
+
+pub class CapacitorException {
+  message: str = ""
+  code = nil
+  data = nil
+
+  fn init(message: str, code = nil, data = nil) {
+    self.message = message
+    self.code = code
+    self.data = data
+  }
+
+  fn to_str() -> str {
+    if self.code != nil {
+      return "CapacitorException [{self.code}]: {self.message}"
+    }
+    return "CapacitorException: {self.message}"
+  }
+}
+
+# Base class for plugins (like WebPlugin in @capacitor/core)
+pub class WebPlugin {
+  name: str = "WebPlugin"
+  listeners = {}
+
+  fn init(name: str = "WebPlugin") {
+    self.name = name
+    self.listeners = {}
+  }
+
+  fn add_listener(event_name: str, callback) {
+    if not (event_name in self.listeners) {
+      self.listeners[event_name] = []
+    }
+    self.listeners[event_name].append(callback)
+    let self_ref = self
+    return {
+      remove: fn() {
+        if event_name in self_ref.listeners {
+          let idx = self_ref.listeners[event_name].index_of(callback)
+          if idx >= 0 {
+            self_ref.listeners[event_name].remove_at(idx)
+          }
+        }
+      }
+    }
+  }
+
+  fn remove_all_listeners() {
+    self.listeners = {}
+  }
+
+  fn notify_listeners(event_name: str, data = {}) {
+    if event_name in self.listeners {
+      for cb in self.listeners[event_name].copy() {
+        cb(data)
+      }
+    }
+  }
+
+  fn unimplemented(msg: str = "not implemented") {
+    return CapacitorException(msg, ExceptionCode.Unimplemented)
+  }
+
+  fn unavailable(msg: str = "not available") {
+    return CapacitorException(msg, ExceptionCode.Unavailable)
+  }
+}
+
+# The JS <-> native bridge (Android WebView / iOS WKWebView / web)
+pub class NativeBridge {
+  platform: str = "web"
+  plugins = {}
+  callbacks = {}
+  next_callback_id: int = 1
+  log_calls = []
+
+  fn init(platform: str = "web") {
+    self.platform = platform
+    self.plugins = {}
+    self.callbacks = {}
+    self.next_callback_id = 1
+    self.log_calls = []
+  }
+
+  fn detect_platform() -> str {
+    try {
+      let ua = text.lower(str(navigator.userAgent))
+      if text.contains(ua, "android") { return "android" }
+      if text.contains(ua, "iphone") or text.contains(ua, "ipad") { return "ios" }
+      return "web"
+    } catch _ {
+      return self.platform
+    }
+  }
+
+  fn set_platform(plat: str) {
+    self.platform = plat
+    return self
+  }
+
+  fn get_platform() -> str = self.platform
+  fn is_native_platform() -> bool = self.platform == "android" or self.platform == "ios"
+
+  fn register_plugin(name: str, impl) {
+    self.plugins[name] = impl
+    return impl
+  }
+
+  fn get_plugin(name: str) {
+    if name in self.plugins { return self.plugins[name] }
+    throw CapacitorException("Plugin '{name}' is not registered", ExceptionCode.Unavailable)
+  }
+
+  fn is_plugin_available(name: str) -> bool = name in self.plugins
+  fn list_plugins() = sorted(keys(self.plugins))
+
+  # Turns a local file path into a URL that the Capacitor WebView can load
+  fn convert_file_src(file_path: str) -> str {
+    if len(file_path) == 0 { return file_path }
+    if text.starts_with(file_path, "http://") or text.starts_with(file_path, "https://") or text.starts_with(file_path, "data:") {
+      return file_path
+    }
+    var clean = text.replace(file_path, "file://", "")
+    if not text.starts_with(clean, "/") { clean = "/{clean}" }
+    if self.platform == "android" {
+      return "http://localhost/_capacitor_file_{clean}"
+    }
+    if self.platform == "ios" {
+      return "capacitor://localhost/_capacitor_file_{clean}"
+    }
+    return clean
+  }
+
+  # Sends a call through the native bridge (like Capacitor.toNative)
+  fn to_native(plugin_name: str, method_name: str, options = {}) {
+    let cb_id = str(self.next_callback_id)
+    self.next_callback_id += 1
+    let packet = {
+      callbackId: cb_id,
+      pluginId: plugin_name,
+      methodName: method_name,
+      options: options
+    }
+    self.log_calls.append(packet)
+    return packet
+  }
+
+  # Handles an answer from the native side (like Capacitor.fromNative)
+  fn from_native(result) {
+    let cb_id = str(result["callbackId"])
+    if cb_id in self.callbacks {
+      let cb = self.callbacks[cb_id]
+      cb(result)
+      return true
+    }
+    return false
+  }
+}
+
+pub let Capacitor = NativeBridge("web")
+
+pub fn register_plugin(name: str, impl) = Capacitor.register_plugin(name, impl)
+pub fn get_platform() -> str = Capacitor.get_platform()
+pub fn is_native_platform() -> bool = Capacitor.is_native_platform()
+pub fn is_plugin_available(name: str) -> bool = Capacitor.is_plugin_available(name)
+pub fn convert_file_src(file_path: str) -> str = Capacitor.convert_file_src(file_path)

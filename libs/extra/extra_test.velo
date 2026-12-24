@@ -1,0 +1,185 @@
+# extra_test.velo — tests of the 8 extra libraries
+use test
+use math
+use text
+
+use "./validate" as validate
+use "./fraction" as fraction
+use "./complex" as complex
+use "./cache" as cache
+use "./markdown" as markdown
+use "./cli" as cli
+use "./physics" as physics
+use "./trie" as trie
+
+test.run("validate: basic formats and Brazilian documents", fn() {
+  test.ok(validate.is_email("iago@velo-lang.dev"))
+  test.ok(not validate.is_email("invalido@"))
+  test.ok(validate.is_url("https://github.com/iagolirapasssos/velo-lang"))
+  test.ok(validate.is_ipv4("192.168.0.1"))
+  test.ok(not validate.is_ipv4("256.0.0.1"))
+  test.ok(validate.is_uuid("550e8400-e29b-41d4-a716-446655440000"))
+  test.ok(validate.is_hex_color("#1e90ff"))
+  test.ok(validate.is_strong_password("Velo@2026"))
+  test.ok(not validate.is_strong_password("fraca123"))
+
+  test.ok(validate.is_cpf("52998224725"))
+  test.ok(validate.is_cpf("529.982.247-25"))
+  test.ok(not validate.is_cpf("111.111.111-11"))
+  test.ok(not validate.is_cpf("52998224726"))
+  test.equal(validate.format_cpf("52998224725"), "529.982.247-25")
+
+  test.ok(validate.is_cnpj("11.222.333/0001-81"))
+  test.ok(not validate.is_cnpj("11.222.333/0001-82"))
+  test.equal(validate.format_cnpj("11222333000181"), "11.222.333/0001-81")
+  test.ok(validate.is_cep("64000-010"))
+  test.equal(validate.format_cep("64000010"), "64000-010")
+  test.ok(validate.is_phone_br("(86) 99999-1234"))
+})
+
+test.run("validate: Schema declarativo", fn() {
+  let user_schema = validate.schema()
+    .field("nome", {required: true, type: "str", min_len: 2})
+    .field("idade", {required: true, type: "int", min: 0, max: 130})
+    .field("email", {required: true, email: true})
+    .field("perfil", {in_list: ["aluno", "professor", "admin"]})
+
+  let ok_res = user_schema.validate({
+    nome: "Iago",
+    idade: 32,
+    email: "iago@exemplo.com",
+    perfil: "professor"
+  })
+  test.ok(ok_res["ok"])
+  test.equal(len(ok_res["errors"]), 0)
+
+  let bad_res = user_schema.validate({
+    nome: "A",
+    idade: -5,
+    email: "sem-arroba"
+  })
+  test.ok(not bad_res["ok"])
+  test.equal(len(bad_res["errors"]), 3)
+})
+
+test.run("fraction: exact arithmetic and operators", fn() {
+  let a = fraction.create(1, 2)
+  let b = fraction.create(1, 3)
+  test.equal(a + b, fraction.create(5, 6))
+  test.equal(a - b, fraction.create(1, 6))
+  test.equal(a * b, fraction.create(1, 6))
+  test.equal(a.div(b), fraction.create(3, 2))
+  test.equal(fraction.create(6, 9), fraction.create(2, 3))
+  test.equal(fraction.create(2, -4).to_str(), "-1/2")
+  test.equal(fraction.parse("3/4").pow(2), fraction.create(9, 16))
+  test.equal(fraction.from_float(0.75), fraction.create(3, 4))
+  test.ok(fraction.create(1, 3).op_cmp(fraction.create(1, 2)) < 0)
+})
+
+test.run("complex: rectangular and polar operations", fn() {
+  let z1 = complex.create(3, 4)
+  let z2 = complex.create(1, -2)
+  test.equal(z1 + z2, complex.create(4, 2))
+  test.equal(z1 - z2, complex.create(2, 6))
+  test.equal(z1 * z2, complex.create(11, -2))
+  test.close(z1.mag(), 5.0, 1e-9)
+  test.equal(z1.conj(), complex.create(3, -4))
+  test.ok(z1.div(z2).is_close(complex.create(-1.0, 2.0), 1e-9))
+
+  # Euler's identity: e^(i*pi) + 1 == 0
+  let euler = complex.create(0, math.pi).exp() + complex.ONE
+  test.ok(euler.is_close(complex.ZERO, 1e-9))
+})
+
+test.run("cache: LRUCache, TTLCache e memoize", fn() {
+  let lru = cache.lru(2)
+  lru.set("a", 1).set("b", 2)
+  test.equal(lru.get("a"), 1)      # 'a' is now the most recent
+  lru.set("c", 3)                  # despeja 'b'
+  test.ok(lru.has("a"))
+  test.ok(not lru.has("b"))
+  test.ok(lru.has("c"))
+  test.equal(lru.stats()["hits"], 1)
+
+  let ttl = cache.ttl(5000)
+  ttl.set("token", "xyz")
+  test.equal(ttl.get("token"), "xyz")
+  ttl.set("expirado", "old", -10)
+  test.equal(ttl.get("expirado", "none"), "none")
+
+  var calls = 0
+  let slow_sq = cache.memoize(fn(n) {
+    calls += 1
+    return n * n
+  })
+  test.equal(slow_sq(9), 81)
+  test.equal(slow_sq(9), 81)
+  test.equal(calls, 1)
+})
+
+test.run("markdown: HTML, TOC, strip e frontmatter", fn() {
+  let doc = "---\ntitle: Guia Velo\nauthor: Iago\n---\n\n# Introdução\n\nTexto com **negrito**, *itálico* e `código`.\n\n- Item 1\n- Item 2\n\n## Conclusão\n\n> Citação"
+  let fm = markdown.frontmatter(doc)
+  test.equal(fm["meta"]["title"], "Guia Velo")
+  test.equal(fm["meta"]["author"], "Iago")
+
+  let headings = markdown.toc(fm["body"])
+  test.equal(len(headings), 2)
+  test.equal(headings[0]["level"], 1)
+  test.equal(headings[1]["level"], 2)
+
+  let html = markdown.to_html(fm["body"])
+  test.ok(text.contains(html, "<strong>negrito</strong>"))
+  test.ok(text.contains(html, "<em>itálico</em>"))
+  test.ok(text.contains(html, "<code>código</code>"))
+  test.ok(text.contains(html, "<ul>"))
+  test.ok(text.contains(html, "<blockquote>"))
+  test.ok(text.contains(markdown.strip("**Olá** [Velo](https://velo.dev)"), "Olá Velo"))
+})
+
+test.run("cli: flags, typed options and App", fn() {
+  let app = cli.app("velo-tool", "Sample tool", "1.0.0")
+    .option("port", "p", "int", 8080, "Porta HTTP")
+    .option("host", "H", "str", "localhost", "Server address")
+    .flag("verbose", "v", "Ativa logs detalhados")
+
+  let parsed = app.parse(["-p", "3000", "-v", "--host=0.0.0.0", "build", "--", "--raw"])
+  test.equal(parsed["options"]["port"], 3000)
+  test.equal(parsed["options"]["host"], "0.0.0.0")
+  test.ok(parsed["flags"]["verbose"])
+  test.equal(parsed["positionals"], ["build", "--raw"])
+  test.ok(text.contains(app.help_text(), "--port <int>"))
+})
+
+test.run("physics: kinematics, electricity and optics", fn() {
+  test.close(physics.mru_pos(10.0, 5.0, 4.0), 30.0, 1e-9)
+  test.close(physics.mruv_pos(0.0, 0.0, 10.0, 3.0), 45.0, 1e-9)
+  test.close(physics.torricelli_v(0.0, 10.0, 20.0), 20.0, 1e-9)
+
+  let proj = physics.projectile(20.0, 45.0, 10.0)
+  test.close(proj["range"], 40.0, 1e-6)
+  test.close(proj["max_height"], 10.0, 1e-6)
+
+  test.close(physics.resistors_series([100, 220, 330]), 650.0, 1e-9)
+  test.close(physics.resistors_parallel([100, 100]), 50.0, 1e-9)
+  test.close(physics.ohm_current(12.0, 4.0), 3.0, 1e-9)
+  test.close(physics.carnot_efficiency(300.0, 600.0), 0.5, 1e-9)
+  test.equal(physics.snell_refraction(1.5, 60.0, 1.0), nil) # total internal reflection
+})
+
+test.run("trie: prefixos, autocompletar e busca fuzzy", fn() {
+  let t = trie.create()
+  t.insert("velo", 1).insert("velocidade", 2).insert("vetor", 3).insert("variavel", 4)
+  test.equal(t.len(), 4)
+  test.ok(t.has("Velo"))
+  test.equal(t.get("vetor"), 3)
+  test.equal(t.autocomplete("vel"), ["velo", "velocidade"])
+  test.ok(t.remove("velo"))
+  test.equal(t.len(), 3)
+  test.ok(not t.has("velo"))
+
+  let hits = trie.fuzzy_search("velc", ["velo", "vetor", "python", "velocidade"], 2)
+  test.equal(hits[0], "velo")
+})
+
+test.summary()
