@@ -1,0 +1,2 @@
+use "./lib/geometry" as geo
+print(geo.area(2), geo.UNIT, geo.Box(4).w)

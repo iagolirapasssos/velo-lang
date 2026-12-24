@@ -77,9 +77,9 @@ class Parser {
   }
 
   statement(top) {
-    const tk = this.tk;
+    let tk = this.tk;
     let isPub = false;
-    if (this.isKw("pub")) { this.next(); isPub = true; }
+    if (this.isKw("pub")) { this.next(); isPub = true; tk = this.tk; }
     if (this.tk.type === "op" && this.tk.value === "@") {
       // decorators: @name(args) before fn/class
       const decorators = [];

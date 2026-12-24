@@ -13,7 +13,6 @@ for (const f of fs.readdirSync(dir).filter((f) => f.endsWith(".md"))) {
   for (const m of md.matchAll(/```velo\n([\s\S]*?)```/g)) {
     n++;
     const code = m[1];
-    if (/^# (geometry|main)\.velo/.test(code)) continue;
     const uses = MODS.filter((m) => new RegExp(`\\b${m}\\.`).test(code) && !new RegExp(`use ${m}\\b`).test(code)).map((m) => `use ${m}\n`).join("");
     const pre = prelude.split("\n").filter((l) => {
       const name = (l.match(/^(?:let|var|fn)\s+(\w+)/) || [])[1];
