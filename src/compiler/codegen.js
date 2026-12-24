@@ -958,7 +958,11 @@ export class CodeGen {
   }
   externStmt(e) {
     if (e.lang === "js") {
+      // in a method, `self` in the JavaScript means the object (not the browser's window.self)
+      const selfBlock = this.ctx.inMethod && /\bself\b/.test(e.code);
+      if (selfBlock) this.emit("{ const self = this;");
       for (const l of e.code.replace(/^\n/, "").replace(/\s+$/, "").split("\n")) this.emit(l);
+      if (selfBlock) this.emit("}");
       return;
     }
     const fn = e.lang === "py" ? "py" : "cpp";
@@ -967,8 +971,9 @@ export class CodeGen {
   externExpr(e) {
     if (e.lang === "js") {
       const code = e.code.trim();
-      if (!/[;\n]/.test(code) && !/^return\b/.test(code)) return `(${code})`;
-      return `(() => { ${code} })()`;
+      const selfFix = this.ctx.inMethod && /\bself\b/.test(code);
+      if (!/[;\n]/.test(code) && !/^return\b/.test(code)) return selfFix ? `((self) => (${code}))(this)` : `(${code})`;
+      return `(() => { ${selfFix ? "const self = this; " : ""}${code} })()`;
     }
     const fn = e.lang === "py" ? "py" : "cpp";
     return `(await __v.${fn}(${JSON.stringify(e.code)}, ${this.externArgs(e)}, false))`;

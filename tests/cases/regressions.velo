@@ -110,3 +110,15 @@ class FloorBox {
 }
 let fbox = FloorBox(a: 10)
 print(fbox.a // 3, fbox.a % 3, -fbox.a // 3, (fbox.a + 1) // 2, 2 ** fbox.a // 100)
+
+# 1.4.2: inside a method, `self` in extern js is the object (it was the browser's window.self)
+class JsBox {
+  v = 1
+  fn bump() {
+    extern js { self.v = self.v + 41; }
+    return self.v
+  }
+  fn get() = extern js { self.v }
+}
+let jsbox = JsBox()
+print(jsbox.bump(), jsbox.get())
