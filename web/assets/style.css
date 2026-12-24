@@ -63,6 +63,7 @@ select, .btn, input[type=text] { font: inherit; font-size: 14px; color: var(--te
 .dl { display: flex; align-items: center; gap: 12px; padding: 16px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); color: var(--text); }
 .dl:hover { border-color: var(--accent); text-decoration: none; }
 .dl small { display: block; color: var(--muted); font-size: 12px; }
+.studio-shot { display: block; width: 100%; max-width: 980px; margin: 6px 0 16px; border-radius: var(--radius); border: 1px solid var(--line); box-shadow: 0 20px 60px #0006; }
 .term { background: #07080c; color: #d7dbe6; border-radius: var(--radius); padding: 18px 20px; font-family: var(--mono); font-size: 14px; border: 1px solid var(--line); overflow: auto; }
 .term .p { color: var(--accent2); }
 footer { border-top: 1px solid var(--line); margin-top: 40px; padding: 28px 24px; color: var(--muted); text-align: center; font-size: 14px; }

@@ -4,7 +4,8 @@
 <p align="center">
   <a href="https://iagolirapasssos.github.io/velo-lang/playground.html">Playground</a> ·
   <a href="https://iagolirapasssos.github.io/velo-lang/docs/index.html">Documentation</a> ·
-  <a href="https://github.com/iagolirapasssos/velo-lang/releases/latest">Download</a>
+  <a href="https://github.com/iagolirapasssos/velo-lang/releases/latest">Download</a> ·
+  <a href="studio/README.md">Velo Studio (editor)</a>
 </p>
 
 ```velo
@@ -54,6 +55,16 @@ Or, with Node.js 18+:
 ```sh
 npm install -g github:iagolirapasssos/velo-lang
 ```
+
+## Velo Studio, the editor
+
+[Velo Studio](studio/README.md) is a code editor made only for Velo, like Sublime Text, with an extension API like VS Code: colors, completion, live errors from the compiler, Go to Anything, many cursors, split layouts and Run with `Ctrl+B`. The Velo compiler comes inside.
+
+| Windows | macOS | Linux |
+|---|---|---|
+| [Installer (.exe)](https://github.com/iagolirapasssos/velo-lang/releases/download/studio-latest/Velo-Studio-win-x64.exe) | [Apple Silicon (.dmg)](https://github.com/iagolirapasssos/velo-lang/releases/download/studio-latest/Velo-Studio-mac-arm64.dmg) · [Intel (.dmg)](https://github.com/iagolirapasssos/velo-lang/releases/download/studio-latest/Velo-Studio-mac-x64.dmg) | [AppImage](https://github.com/iagolirapasssos/velo-lang/releases/download/studio-latest/Velo-Studio-linux-x86_64.AppImage) · [.deb](https://github.com/iagolirapasssos/velo-lang/releases/download/studio-latest/Velo-Studio-linux-amd64.deb) |
+
+Write your own extensions: [studio/docs/EXTENSIONS.md](studio/docs/EXTENSIONS.md).
 
 ## Use
 
