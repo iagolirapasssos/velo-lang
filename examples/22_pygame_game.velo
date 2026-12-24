@@ -15,7 +15,7 @@ var missed = 0
 
 fn new_star() = {rect: pygame.Rect(random.int(10, 460), -10, 12, 12), speed: random.float(90.0, 180.0)}
 
-pygame.run_loop(fn(dt) {
+await pygame.run_loop(fn(dt) {
   for e in pygame.event.get() {
     if e.type == pygame.QUIT { return false }
   }

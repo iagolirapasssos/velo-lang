@@ -1323,7 +1323,11 @@ pub class DisplayModule {
           c.style.borderRadius = "8px";
           c.style.boxShadow = "0 12px 32px rgba(0,0,0,0.45)";
           document.title = cap;
-          document.body.appendChild(c);
+          // inside the playground or a page with data-target, the canvas goes where Velo apps go
+          const R = globalThis.__velo && globalThis.__velo.R;
+          const host = (R && R.uiRoot) || document.body;
+          host.appendChild(c);
+          if (R) (R.cleanups || (R.cleanups = [])).push(() => c.remove());
           self._canvas = c;
           self._ctx = c.getContext("2d");
           window.addEventListener("keydown", (e) => on_keydown(e.key, e.code));
@@ -1402,10 +1406,18 @@ pub fn run_loop(step_fn, max_headless_frames: int = 120) {
       }
       return true
     }
+    # the loop ends when step_fn returns false or the program is run again; `await` waits for that
+    var done = nil
     extern js {
-      const cb = () => { if (step_tick()) requestAnimationFrame(cb); };
-      requestAnimationFrame(cb);
+      done = new Promise((resolve) => {
+        let id = 0, stopped = false;
+        const R = globalThis.__velo && globalThis.__velo.R;
+        if (R) (R.cleanups || (R.cleanups = [])).push(() => { stopped = true; cancelAnimationFrame(id); resolve(null); });
+        const cb = () => { if (stopped) return; if (step_tick()) id = requestAnimationFrame(cb); else resolve(null); };
+        id = requestAnimationFrame(cb);
+      });
     }
+    return done
   } else {
     for _ in 0..max_headless_frames {
       let keep = step_fn(1.0 / 60.0)
