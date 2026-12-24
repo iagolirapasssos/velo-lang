@@ -8,6 +8,7 @@
 // A function sent to workers must be self-contained: it can use its parameters, the standard
 // modules (math, random, ...) and functions defined inside it, but not variables from outside.
 import { R, rt, Named } from "../core.js";
+import { privateDir, writeAtomic } from "../tmpdir.js";
 
 // Node.js modules: process.getBuiltinModule (Node 20.16+, Bun), or the ones the velo command passes in (R.node)
 const builtin = (name) => {
@@ -32,8 +33,8 @@ let files = null;
 async function workerFiles() {
   if (files) return files;
   const fs = builtin("node:fs"), path = builtin("node:path"), os = builtin("node:os"), url = builtin("node:url"), crypto = builtin("node:crypto");
-  const dir = path.join(os.tmpdir(), "velo-parallel");
-  fs.mkdirSync(dir, { recursive: true });
+  // a folder only this user can open: files there are run as code, so nobody else may put files in it
+  const dir = privateDir({ fs, path, os }, "velo-parallel");
   // the runtime: the file it was loaded from, or (inside the velo executable) its source written to a file
   let runtime = R.runtimeUrl || null;
   // inside an executable the runtime is not a real file (/$bunfs/..., B:\\~BUN\\...): write its source to one
@@ -43,12 +44,12 @@ async function workerFiles() {
     if (!source) throw new Error(rt("parallelNoRuntime"));
     const h = crypto.createHash("sha1").update(source).digest("hex").slice(0, 12);
     const f = path.join(dir, `runtime-${h}.mjs`);
-    if (!fs.existsSync(f)) fs.writeFileSync(f, source);
+    if (!fs.existsSync(f)) writeAtomic({ fs }, f, source);
     runtime = url.pathToFileURL(f).href;
   }
   const h = crypto.createHash("sha1").update(WORKER_SRC).digest("hex").slice(0, 12);
   const worker = path.join(dir, `worker-${h}.mjs`);
-  if (!fs.existsSync(worker)) fs.writeFileSync(worker, WORKER_SRC);
+  if (!fs.existsSync(worker)) writeAtomic({ fs }, worker, WORKER_SRC);
   return (files = { runtime, worker });
 }
 

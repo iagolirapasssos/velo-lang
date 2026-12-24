@@ -18,6 +18,7 @@ const RT = {
   parallelFn: ["parallel needs a Velo function (fn) that uses only its parameters and standard modules", "parallel precisa de uma função Velo (fn) que use só os seus parâmetros e módulos padrão", "parallel necesita una función Velo (fn) que use solo sus parámetros y módulos estándar"],
   parallelOutside: ["'{0}' is not known inside the worker: a function sent to parallel can use only its parameters and standard modules, so pass '{0}' as an argument", "'{0}' não existe dentro do worker: uma função enviada ao parallel só pode usar os seus parâmetros e módulos padrão, então passe '{0}' como argumento", "'{0}' no existe dentro del worker: una función enviada a parallel solo puede usar sus parámetros y módulos estándar, así que pasa '{0}' como argumento"],
   parallelWorkerExit: ["A parallel worker stopped unexpectedly (exit code {0}); the pool was closed", "Um worker do parallel parou de repente (código {0}); o pool foi fechado", "Un worker de parallel se detuvo de repente (código {0}); el pool se cerró"],
+  sumText: ["sum() adds numbers. To join texts use join(list, \"\") or list.join(\"\")", "sum() soma números. Para juntar textos use join(lista, \"\") ou lista.join(\"\")", "sum() suma números. Para unir textos use join(lista, \"\") o lista.join(\"\")"],
   parallelClosed: ["The pool was closed before this task finished", "O pool foi fechado antes desta tarefa terminar", "El pool se cerró antes de que terminara esta tarea"],
   parallelNoRuntime: ["parallel could not find the Velo runtime for its workers; run the program with velo run", "parallel não encontrou o runtime da Velo para os workers; rode o programa com velo run", "parallel no encontró el runtime de Velo para sus workers; ejecuta el programa con velo run"],
   clusterNoHosts: ["parallel.cluster needs at least one address, like \"192.168.0.10:7070\"", "parallel.cluster precisa de pelo menos um endereço, como \"192.168.0.10:7070\"", "parallel.cluster necesita al menos una dirección, como \"192.168.0.10:7070\""],
@@ -87,12 +88,33 @@ export class Range {
 }
 export function range(a, b, inclusive = false, step = 1) { return new Range(a, b, inclusive, step); }
 
+// The prototype of Velo maps: frozen, outside Object.prototype, with no text keys at all, so "constructor",
+// "toString" or "__proto__" are ordinary keys and JSON cannot pollute other maps. Its only member, a symbol,
+// keeps comparisons like `m > 5` false (as before) instead of an error.
+export const MAP_PROTO = Object.freeze(Object.create(null, {
+  [Symbol.toPrimitive]: { value(hint) { return hint === "number" ? NaN : "[object Object]"; } },
+}));
 function isPlainObject(x) {
   if (x === null || typeof x !== "object") return false;
   const p = Object.getPrototypeOf(x);
-  return p === Object.prototype || p === null;
+  return p === Object.prototype || p === MAP_PROTO || p === null;
 }
 export { isPlainObject };
+// Velo maps use MAP_PROTO (above): a key like "constructor" or "__proto__" is just a key,
+// and JSON from a visitor cannot change other maps (prototype pollution).
+export const newMap = () => Object.create(MAP_PROTO);
+export function mapFrom(entries) { const o = Object.create(MAP_PROTO); for (const [k, v] of entries) o[k] = v; return o; }
+// turn every plain object inside x (from JSON, structuredClone, ...) into a Velo map
+export function veloMaps(x) {
+  if (Array.isArray(x)) { for (let i = 0; i < x.length; i++) x[i] = veloMaps(x[i]); return x; }
+  if (x !== null && typeof x === "object" && Object.getPrototypeOf(x) === Object.prototype) {
+    const o = Object.create(MAP_PROTO);
+    for (const k of Object.keys(x)) o[k] = veloMaps(x[k]);
+    return o;
+  }
+  return x;
+}
+export const parseJson = (s) => veloMaps(JSON.parse(s));
 
 export function typeOf(x) {
   if (x === null || x === undefined) return "nil";
@@ -309,8 +331,10 @@ export function has(container, item) {
 }
 
 // ---------- indexing ----------
+// number blocks (mem.ints, parallel.floats, ...) are checked like lists
+const isBlock = (o) => ArrayBuffer.isView(o) && !(o instanceof DataView);
 export function idx(o, i) {
-  if (typeof i === "number" && (Array.isArray(o) || typeof o === "string")) {
+  if (typeof i === "number" && (Array.isArray(o) || typeof o === "string" || isBlock(o))) {
     const n = o.length;
     if (!Number.isInteger(i)) throw new RangeError(rt("indexInt", i));
     const j = i < 0 ? n + i : i;
@@ -332,6 +356,13 @@ export function setIdx(o, i, v) {
   }
   if (o instanceof Map) { o.set(i, v); return v; }
   if (o && typeof o.op_set_index === "function") { o.op_set_index(i, v); return v; }
+  if (typeof i === "number" && isBlock(o)) {
+    if (!Number.isInteger(i)) throw new RangeError(rt("indexInt", i));
+    const j = i < 0 ? o.length + i : i;
+    if (j < 0 || j >= o.length) throw new RangeError(rt("index", i, o.length)); // a block has a fixed size
+    o[j] = v;
+    return v;
+  }
   o[i] = v;
   return v;
 }

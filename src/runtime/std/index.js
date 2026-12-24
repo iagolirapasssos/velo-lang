@@ -1,5 +1,5 @@
 // The Velo standard library. Each entry is a module: `use math`, `use text`, ...
-import { R, rt, str, repr, typeOf, toList, iter, eq, isPlainObject, fmt, named, Named } from "../core.js";
+import { R, rt, str, repr, typeOf, toList, iter, eq, isPlainObject, fmt, named, Named, newMap, mapFrom, parseJson } from "../core.js";
 import { b, cmp, truthy } from "../builtins.js";
 import { ai } from "./ai.js";
 import { ui } from "./ui.js";
@@ -38,6 +38,8 @@ const math = {
 
 // ---------------- text ----------------
 const text = {
+  // text that a visitor sent, made safe to put inside HTML (http.serve answers are HTML)
+  escape_html: (s) => str(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]),
   upper: (s) => s.toUpperCase(), lower: (s) => s.toLowerCase(), strip: (s) => s.trim(), title: (s) => s.title(),
   capitalize: (s) => s.capitalize(), reverse: (s) => [...s].reverse().join(""), repeat: (s, n) => s.repeat(n),
   pad_left: (s, n, c = " ") => str(s).padStart(n, c), pad_right: (s, n, c = " ") => str(s).padEnd(n, c), center: (s, n, c = " ") => str(s).center(n, c),
@@ -74,11 +76,11 @@ const maps = {
   set: (m, k, v) => { if (m instanceof Map) m.set(k, v); else m[k] = v; return m; },
   remove: (m, k) => { if (m instanceof Map) return m.delete(k); const h = k in m; delete m[k]; return h; },
   merge: (...ms) => Object.assign({}, ...ms), size: (m) => (m instanceof Map ? m.size : Object.keys(m).length),
-  map_values: (m, f) => Object.fromEntries(Object.entries(m).map(([k, v]) => [k, f(v, k)])),
-  filter: (m, f) => Object.fromEntries(Object.entries(m).filter(([k, v]) => truthy(f(k, v)))),
-  invert: (m) => Object.fromEntries(Object.entries(m).map(([k, v]) => [str(v), k])),
-  from_pairs: (ps) => Object.fromEntries(ps), to_pairs: (m) => Object.entries(m),
-  counter: (xs) => { const o = {}; for (const x of iter(xs)) { const k = str(x); o[k] = (o[k] || 0) + 1; } return o; },
+  map_values: (m, f) => mapFrom(Object.entries(m).map(([k, v]) => [k, f(v, k)])),
+  filter: (m, f) => mapFrom(Object.entries(m).filter(([k, v]) => truthy(f(k, v)))),
+  invert: (m) => mapFrom(Object.entries(m).map(([k, v]) => [str(v), k])),
+  from_pairs: (ps) => mapFrom(ps), to_pairs: (m) => Object.entries(m),
+  counter: (xs) => { const o = newMap(); for (const x of iter(xs)) { const k = str(x); o[k] = (o[k] || 0) + 1; } return o; },
   default_get: (m, k, f) => (k in m ? m[k] : (m[k] = f())),
 };
 const sets = {
@@ -90,8 +92,8 @@ const sets = {
 
 // ---------------- json / csv / base64 ----------------
 const json = {
-  parse: (s) => JSON.parse(s), stringify: (v, indent) => JSON.stringify(v, null, indent), pretty: (v) => JSON.stringify(v, null, 2),
-  read: (file) => JSON.parse(node("json.read").fs.readFileSync(file, "utf8")),
+  parse: (s) => parseJson(s), stringify: (v, indent) => JSON.stringify(v, null, indent), pretty: (v) => JSON.stringify(v, null, 2),
+  read: (file) => parseJson(node("json.read").fs.readFileSync(file, "utf8")),
   write: (file, v) => node("json.write").fs.writeFileSync(file, JSON.stringify(v, null, 2)),
 };
 function csvParse(textIn, opts = {}) {
@@ -105,9 +107,17 @@ function csvParse(textIn, opts = {}) {
   if (cur || row.length) { row.push(cur); rows.push(row); }
   if (opts.header === false) return rows;
   const [head, ...rest] = rows;
-  return rest.filter((r) => r.length > 1 || r[0] !== "").map((r) => Object.fromEntries(head.map((h, i) => [h, opts.raw ? r[i] : autoNum(r[i])])));
+  return rest.filter((r) => r.length > 1 || r[0] !== "").map((r) => mapFrom(head.map((h, i) => [h, opts.raw ? r[i] : autoNum(r[i])])));
 }
-const autoNum = (v) => (v !== undefined && v !== "" && !isNaN(v) ? Number(v) : v ?? "");
+// numbers become numbers, but codes stay text: a leading zero (CPF, CEP, phone), too many digits for an exact
+// number, or spaces around it would be lost or changed by Number()
+const autoNum = (v) => {
+  if (v === undefined || v === null) return "";
+  if (!/^-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?$/.test(v)) return v;
+  const n = Number(v);
+  if (/^-?\d+$/.test(v) && !Number.isSafeInteger(n)) return v;
+  return n;
+};
 function csvStringify(rows, opts = {}) {
   const sep = opts.sep || ",";
   const esc = (v) => { const s = str(v); return /[",\n\r]/.test(s) || s.includes(sep) ? `"${s.replace(/"/g, '""')}"` : s; };
@@ -213,6 +223,8 @@ const http = {
     const o0 = rest.length && rest[rest.length - 1] instanceof Named ? rest.pop().o : {};
     const maxBody = Number(o0.max_body ?? rest[0] ?? 10 * 1024 * 1024); // 10 MB unless set
     const srv = H.createServer(async (req, res) => {
+      // the body is read as bytes and decoded once at the end, so letters like "ç" split between pieces stay whole
+      const parts = [];
       let body = "", size = 0;
       try {
         for await (const c of req) {
@@ -224,12 +236,13 @@ const http = {
             req.destroy();
             return;
           }
-          body += c;
+          parts.push(c);
         }
+        body = new TextDecoder().decode(parts.length === 1 ? parts[0] : new Uint8Array(Buffer.concat(parts)));
       } catch { return; }
       let out;
       try {
-        out = await handler({ method: req.method, path: req.url.split("?")[0], query: Object.fromEntries(new URL(req.url, "http://x").searchParams), headers: req.headers, body, json: () => JSON.parse(body || "null") });
+        out = await handler({ method: req.method, path: req.url.split("?")[0], query: mapFrom(new URL(req.url, "http://x").searchParams), headers: mapFrom(Object.entries(req.headers)), body, json: () => parseJson(body || "null") });
       } catch (e) {
         // an error in the handler answers 500 instead of leaving the request waiting
         R.err(`http.serve: ${e && e.message !== undefined ? e.message : str(e)}\n`);
@@ -238,9 +251,17 @@ const http = {
         return;
       }
       const o = typeof out === "string" ? { body: out } : out && out.body !== undefined ? out : { json: out };
-      // safe defaults that the handler can change with headers: {...}
-      res.writeHead(o.status || 200, { "content-type": o.json !== undefined ? "application/json" : o.type || "text/html; charset=utf-8", "x-content-type-options": "nosniff", "referrer-policy": "strict-origin-when-cross-origin", "x-frame-options": "SAMEORIGIN", ...(o.headers || {}) });
-      res.end(o.json !== undefined ? JSON.stringify(o.json) : str(o.body));
+      try {
+        // safe defaults that the handler can change with headers: {...}
+        res.writeHead(o.status || 200, { "content-type": o.json !== undefined ? "application/json" : o.type || "text/html; charset=utf-8", "x-content-type-options": "nosniff", "referrer-policy": "strict-origin-when-cross-origin", "x-frame-options": "SAMEORIGIN", ...(o.headers || {}) });
+        res.end(o.json !== undefined ? JSON.stringify(o.json) : str(o.body));
+      } catch (e) {
+        // a bad answer (for example a header with a line break or a letter like "€", often from text a visitor sent)
+        // answers 500: it never stops the server
+        R.err(`http.serve: ${e && e.message !== undefined ? e.message : str(e)}\n`);
+        if (!res.headersSent) { res.writeHead(500, { "content-type": "text/plain; charset=utf-8" }); res.end("Internal Server Error"); }
+        else res.destroy();
+      }
     });
     // only this computer by default; host: "0.0.0.0" opens it to the network
     srv.listen(port, o0.host || "127.0.0.1");
@@ -249,8 +270,8 @@ const http = {
 };
 async function wrapResp(r) {
   const textBody = await r.text();
-  let j = null; try { j = JSON.parse(textBody); } catch {}
-  return { status: r.status, ok: r.ok, text: textBody, json: j, headers: Object.fromEntries(r.headers) };
+  let j = null; try { j = parseJson(textBody); } catch {}
+  return { status: r.status, ok: r.ok, text: textBody, json: j, headers: mapFrom(r.headers) };
 }
 const url = {
   parse(u) { const x = new URL(u); return { scheme: x.protocol.replace(":", ""), host: x.host, path: x.pathname, query: Object.fromEntries(x.searchParams), hash: x.hash.slice(1) }; },
@@ -579,12 +600,12 @@ const money = {
 };
 const memStore = new Map();
 const storage = {
-  get(k, d = null) { if (typeof localStorage !== "undefined") { const v = localStorage.getItem("velo:" + k); return v === null ? d : JSON.parse(v); } if (R.node) { const f = storeFile(); return k in f ? f[k] : d; } return memStore.has(k) ? memStore.get(k) : d; },
+  get(k, d = null) { if (typeof localStorage !== "undefined") { const v = localStorage.getItem("velo:" + k); return v === null ? d : parseJson(v); } if (R.node) { const f = storeFile(); return k in f ? f[k] : d; } return memStore.has(k) ? memStore.get(k) : d; },
   set(k, v) { if (typeof localStorage !== "undefined") localStorage.setItem("velo:" + k, JSON.stringify(v)); else if (R.node) { const f = storeFile(); f[k] = v; saveStore(f); } else memStore.set(k, v); return v; },
   remove(k) { if (typeof localStorage !== "undefined") localStorage.removeItem("velo:" + k); else if (R.node) { const f = storeFile(); delete f[k]; saveStore(f); } else memStore.delete(k); },
 };
 function storePath() { return R.node.path.join(R.node.os.homedir(), ".velo", "storage.json"); }
-function storeFile() { try { return JSON.parse(R.node.fs.readFileSync(storePath(), "utf8")); } catch { return {}; } }
+function storeFile() { try { return parseJson(R.node.fs.readFileSync(storePath(), "utf8")); } catch { return {}; } }
 function saveStore(o) { R.node.fs.mkdirSync(R.node.path.dirname(storePath()), { recursive: true }); R.node.fs.writeFileSync(storePath(), JSON.stringify(o, null, 2)); }
 
 // ---------- mem: see and control memory ----------

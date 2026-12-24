@@ -47,6 +47,7 @@ for i in 10..0 step -2 { print(i) }   # 10 8 6 4 2
 for fruit in ["apple", "pear"] { print(fruit) }
 for ch in "hey" { print(ch) }
 for i, fruit in ["apple", "pear"] { print(i, fruit) }   # index and value
+for n, word in zip([1, 2], ["one", "two"]) { print(n, word) }   # zip, enumerate and items give pairs: one name for each value
 for key, value in {a: 1, b: 2} { print(key, value) }   # map entries
 ```
 

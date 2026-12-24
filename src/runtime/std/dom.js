@@ -17,14 +17,23 @@ export function safeAttr(k, v) {
   if (URL_ATTRS.test(k) && unsafeUrl(v)) throw new Error(`Blocked unsafe URL in ${k}: use http(s), mailto, a relative address or a picture`);
   return v;
 }
-// clean a fragment: also inside <template> elements, which querySelectorAll does not look into
+// dom.safe_html keeps only these elements (a list of allowed tags is safer than a list of bad ones:
+// SVG <animate>, <set> and friends can change a link into javascript: after the check, for example)
+const SAFE_TAGS = new Set(("a abbr address article aside b bdi bdo blockquote br caption cite code col colgroup dd del details dfn div dl dt em " +
+  "figcaption figure footer h1 h2 h3 h4 h5 h6 header hr i img ins kbd li main mark nav ol p picture pre q rp rt ruby s samp section small source " +
+  "span strong sub summary sup table tbody td tfoot th thead time tr u ul var wbr " +
+  // drawings: shapes only (no animate, set, script, foreignObject, use)
+  "svg g path circle ellipse line polyline polygon rect text tspan defs lineargradient radialgradient stop title desc").split(" "));
+const SAFE_ATTR = /^(class|id|title|lang|dir|alt|width|height|colspan|rowspan|scope|start|reversed|datetime|cite|href|src|srcset|sizes|loading|role|aria-[\w-]+|data-[\w-]+|style|viewbox|fill|stroke|stroke-width|stroke-linecap|stroke-linejoin|opacity|fill-opacity|stroke-opacity|d|cx|cy|r|rx|ry|x|y|x1|x2|y1|y2|points|transform|offset|stop-color|font-size|font-family|text-anchor|xmlns|open)$/i;
 function clean(frag) {
-  for (const bad of frag.querySelectorAll("script, iframe, frame, frameset, object, embed, applet, link, meta, style, base, form, template, noscript")) {
-    if (bad.localName === "template" && bad.content) clean(bad.content);
-    bad.remove();
-  }
-  for (const e of frag.querySelectorAll("*")) for (const a of [...e.attributes]) {
-    if (CODE_ATTR.test(a.name) || (URL_ATTRS.test(a.name) && unsafeUrl(a.value)) || (/^style$/i.test(a.name) && /url\s*\(|expression\s*\(/i.test(a.value))) e.removeAttribute(a.name);
+  for (const e of [...frag.querySelectorAll("*")]) {
+    if (!e.isConnected && !frag.contains(e)) continue; // already removed with its parent
+    if (!SAFE_TAGS.has(e.localName.toLowerCase())) { e.remove(); continue; }
+    for (const a of [...e.attributes]) {
+      const n = a.name.toLowerCase();
+      if (!SAFE_ATTR.test(n) || CODE_ATTR.test(n) || (URL_ATTRS.test(n) && unsafeUrl(a.value)) || (n === "style" && /url\s*\(|expression\s*\(/i.test(a.value))) e.removeAttribute(a.name);
+    }
+    if (e.localName === "a" && e.getAttribute("href")) e.setAttribute("rel", "noopener noreferrer");
   }
 }
 

@@ -1,4 +1,5 @@
 // Interoperability with JavaScript, Python and C++.
+import { privateDir } from "./tmpdir.js";
 import { R, rt, str } from "./core.js";
 
 function need(name) {
@@ -178,14 +179,7 @@ export function compileCpp(source, extraFlags = []) {
   extraFlags = [...extraFlags, ...String(process.env.VELO_CXXFLAGS || "").split(/\s+/).filter(Boolean)];
   const h = crypto.createHash("sha1").update(source + extraFlags.join(" ")).digest("hex").slice(0, 16);
   // one folder per user, that only this user can open, so another user of the computer cannot swap the program
-  const uid = typeof process.getuid === "function" ? process.getuid() : "user";
-  const dir = path.join(os.tmpdir(), `velo-cpp-${uid}`);
-  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  if (typeof process.getuid === "function") {
-    const st = fs.lstatSync(dir);
-    if (!st.isDirectory() || st.isSymbolicLink() || st.uid !== uid) throw new Error(`Unsafe folder for C++ programs: ${dir} (not a folder of this user)`);
-    if ((st.mode & 0o077) !== 0) fs.chmodSync(dir, 0o700);
-  }
+  const dir = privateDir({ fs, path, os }, "velo-cpp");
   const exe = path.join(dir, h + (process.platform === "win32" ? ".exe" : ""));
   if (!fs.existsSync(exe)) {
     // compile to a temporary name, then rename: a half-written program is never run

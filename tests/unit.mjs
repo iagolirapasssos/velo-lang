@@ -14,6 +14,12 @@ ok("undefined names are caught at compile time", () => {
 });
 ok("let cannot be reassigned", () => assert.match(err("let x = 1\nx = 2").message, /declared with 'let'/));
 ok("redeclaration is an error", () => assert.match(err("let a = 1\nlet a = 2").message, /already declared/));
+ok("two functions with one name are an error", () => assert.match(err("fn a() { return 1 }\nfn a() { return 2 }").message, /already declared/));
+ok("the same use twice is an error", () => assert.match(err("use math\nuse math").message, /already declared/));
+ok("a parameter twice is an error", () => assert.match(err("fn f(x, x) { return x }").message, /appears twice/));
+ok("pub after a top-level defer is an error", () => assert.match(err('defer print("x")\npub fn g() { return 1 }').message, /before 'defer'/));
+ok("the return type is checked", () => assert.match(err('fn f() -> int { return "abc" }').message, /returns int/));
+ok("whole numbers past 2^53 are an error", () => assert.match(err("print(9007199254740993)").message, /too big/));
 ok("break outside loops", () => assert.match(err("break").message, /inside a loop/));
 ok("static type mismatch", () => assert.match(err('let n: int = "five"').message, /Type mismatch/));
 ok("unknown modules suggest a fix", () => assert.match(err("use maht").message, /did you mean 'math'/));

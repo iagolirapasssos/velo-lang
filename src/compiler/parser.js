@@ -521,7 +521,7 @@ class Parser {
   }
   primary() {
     const tk = this.tk;
-    if (tk.type === "number") { this.next(); return this.node("Num", tk, { value: tk.value, float: tk.float }); }
+    if (tk.type === "number") { this.next(); return this.node("Num", tk, { value: tk.value, float: tk.float, raw: tk.raw }); }
     if (tk.type === "string") { this.next(); return this.stringNode(tk); }
     if (tk.type === "keyword") {
       switch (tk.value) {

@@ -187,6 +187,17 @@ export class CodeGen {
     scope.vars.set(name, { kind, ...extra });
   }
   hoist(body, scope) {
+    // two functions, classes, enums, types or uses with the same name in one scope: an error now, not when it runs
+    const seen = new Map();
+    const dup = (name, s) => {
+      const prev = seen.get(name) || (scope.vars.get(name) || {}).hoisted;
+      if (prev && prev !== s) this.err(t("redeclared", name), s);
+      seen.set(name, s);
+    };
+    for (const s of body) {
+      if (["FnDecl", "ClassDecl", "EnumDecl", "TypeDecl"].includes(s.type)) dup(s.name, s);
+      else if (s.type === "Use") for (const n of this.useNames(s)) dup(n, s);
+    }
     for (const s of body) {
       if (s.type === "FnDecl") scope.vars.set(s.name, { kind: "fn", hoisted: s, params: s.params, ret: annType(s.ret) });
       else if (s.type === "ClassDecl") scope.vars.set(s.name, { kind: "class", hoisted: s });
@@ -249,7 +260,9 @@ export class CodeGen {
     for (let i = 0; i < body.length; i++) {
       const s = body[i];
       if (s.type === "Defer") {
-        // everything after a defer runs inside try/finally
+        // everything after a defer runs inside try/finally, where `pub` (export) is not allowed
+        const pub = body.slice(i + 1).find((x) => x.isPub);
+        if (pub && this.ctx.scope.kind === "top") this.err(t("pubAfterDefer"), pub);
         this.emit("try {");
         this.ind++;
         this.stmts(body.slice(i + 1));
@@ -318,6 +331,17 @@ export class CodeGen {
         if (!this.ctx.fn) this.err(t("returnOutside"), s);
         // an if or match used as a value is compiled to its own small function, so return would leave only that
         if (this.ctx.exprBlock) this.err(t("returnInExpr"), s);
+        {
+          // fn f() -> int { return "abc" }: an error when the type is plain to see, a check when the program runs
+          const ret = !this.ctx.gen && this.ctx.fn && this.ctx.fn.ret && !(this.ctx.fn.ret.name === "void" || this.ctx.fn.ret.name === "any") ? this.ctx.fn.ret : null;
+          if (s.arg && ret) {
+            const lt = literalType(s.arg);
+            if (!typeAccepts(ret, lt)) this.err(t("returnType", typeName(ret), lt), s.arg);
+            const code = this.expr(s.arg);
+            this.emit(`return ${this.opts.checks ? this.checkWrap(code, ret, "return") : code};`);
+            return;
+          }
+        }
         this.emit(s.arg ? `return ${this.expr(s.arg)};` : "return;");
         return;
       case "Break": case "Continue":
@@ -505,6 +529,7 @@ export class CodeGen {
     const params = f.params || [];
     const hasDefault = params.some((p) => p.def);
     const names = params.map((p) => p.name);
+    for (let i = 0; i < names.length; i++) if (names.indexOf(names[i]) !== i) this.err(t("duplicateParam", names[i]), params[i].node || f);
     const prologue = [];
     let head;
     // methods are called through objects, so the compiler cannot reorder named arguments for them:
@@ -696,7 +721,10 @@ export class CodeGen {
       const src = s.step ? `__v.stepIter(${this.expr(it)}, ${this.expr(s.step)})` : `__v.iter(${this.expr(it)})`;
       this.emit(`for (let ${this.id(names[0])} of ${src}) {`);
     } else {
-      this.emit(`for (let [${names.map((n) => this.id(n)).join(", ")}] of __v.entries(${this.expr(it)})) {`);
+      // zip(...), enumerate(...) and items(...) give pairs: `for a, b in zip(xs, ys)` takes the two values of each pair
+      const pairs = it.type === "Call" && ((it.callee.type === "Name" && ["zip", "enumerate", "items"].includes(it.callee.name) && !this.ctx.scope.lookup(it.callee.name)) ||
+        (it.callee.type === "Member" && it.callee.obj.type === "Name" && ["lists", "maps"].includes(it.callee.obj.name) && ["zip", "enumerate", "items", "to_pairs"].includes(it.callee.prop)));
+      this.emit(`for (let [${names.map((n) => this.id(n)).join(", ")}] of ${pairs ? `__v.iter(${this.expr(it)})` : `__v.entries(${this.expr(it)})`}) {`);
     }
     this.ind++;
     const numeric = it.type === "Range" && names.length === 1 && this.infer(it.start) === "num" && (!s.step || this.infer(s.step) === "num");
@@ -745,6 +773,13 @@ export class CodeGen {
         const fast = binop ? this.binop(binop, `${o}[${i}]`, value) : value;
         const slow = binop ? this.binop(binop, `__v.idx(${o}, ${i})`, value) : value;
         this.emit(`if ((${i} >>> 0) === ${i} && ${i} < ${o}.length && (Array.isArray(${o}) || ArrayBuffer.isView(${o}))) ${o}[${i}] = ${fast}; else __v.setIdx(${o}, ${i}, ${slow});`);
+        return;
+      }
+      const plain = (x) => ["Name", "Num", "Str", "Self", "This"].includes(x.type);
+      if (binop && !(plain(tg.obj) && plain(tg.index))) {
+        // xs[f()] += 1: the list and the index are worked out once, so f() runs only once
+        const ot = this.fresh("o"), it = this.fresh("k");
+        this.emit(`{ const ${ot} = ${o}, ${it} = ${i}; __v.setIdx(${ot}, ${it}, ${this.binop(binop, `__v.idx(${ot}, ${it})`, value)}); }`);
         return;
       }
       const rhs = binop ? this.binop(binop, `__v.idx(${o}, ${i})`, value) : value;
@@ -1002,7 +1037,10 @@ export class CodeGen {
 
   expr(e) {
     switch (e.type) {
-      case "Num": return e.value < 0 ? `(${e.value})` : String(e.value);
+      case "Num":
+        // whole numbers past 2^53 cannot be stored exactly: say so instead of losing digits
+        if (!e.float && Number.isInteger(e.value) && !Number.isSafeInteger(e.value)) this.err(t("bigInt", e.raw ?? String(e.value)), e);
+        return e.value < 0 ? `(${e.value})` : String(e.value);
       case "Str": return JSON.stringify(e.value);
       case "Bool": return String(e.value);
       case "Nil": return "null";
@@ -1034,10 +1072,12 @@ export class CodeGen {
       case "Map": {
         const parts = e.entries.map((en) => {
           if (en.spread) return `...${this.expr(en.spread)}`;
-          const k = en.key.type === "Str" ? JSON.stringify(en.key.value) : en.key.type === "Computed" ? `[${this.expr(en.key.expr)}]` : `[${this.expr(en.key)}]`;
+          // "__proto__" as a written key must be a key, not the prototype: [..] makes it one
+          const k = en.key.type === "Str" ? (en.key.value === "__proto__" ? `["__proto__"]` : JSON.stringify(en.key.value)) : en.key.type === "Computed" ? `[${this.expr(en.key.expr)}]` : `[${this.expr(en.key)}]`;
           return `${k}: ${this.expr(en.value)}`;
         });
-        return `({ ${parts.join(", ")} })`;
+        // maps have no prototype: "constructor" is an ordinary key and JSON cannot pollute other maps
+        return `({ __proto__: __v.MAP_PROTO${parts.length ? ", " + parts.join(", ") : ""} })`;
       }
       case "Spread": return `...${this.expr(e.arg)}`;
       case "Range": return `__v.range(${this.expr(e.start)}, ${this.expr(e.end)}, ${e.inclusive})`;
@@ -1050,7 +1090,7 @@ export class CodeGen {
         const iter = this.expr(e.iter);
         const src = e.names.length === 1 ? `__v.iter(${iter})` : `__v.entries(${iter})`;
         const body = this.expr(e.expr);
-        const cond = e.cond ? this.expr(e.cond) : null;
+        const cond = e.cond ? this.cond(e.cond) : null; // Velo truthiness: an empty list or text counts as false
         this.ctx.scope = saved;
         // await inside: build the list in an async loop, one item after the other
         if (this.containsAwait(e)) return `(await (async () => { const __r = []; for (const ${params} of ${src}) ${cond ? `if (${cond}) ` : ""}__r.push(${body}); return __r; })())`;

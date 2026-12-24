@@ -84,11 +84,13 @@ try { dom.create("img", src: "data:image/svg+xml,<svg/onload=x()>") } catch e { 
 try { dom.create("iframe", src: "data:application/xhtml+xml,x") } catch e { print("xhtml blocked") }
 try { dom.attr(ok, "onclick", "bad()") } catch e { print("onclick blocked") }
 try { dom.attr(ok, "srcdoc", "<script>x</script>") } catch e { print("srcdoc blocked") }
+dom.safe_html(box, "<svg><a><animate attributeName=href values=javascript:alert(1) /><set attributeName=href to=javascript:alert(2) /><text>c</text></a></svg>")
+print(len(dom.all("animate")), len(dom.all("set")), dom.html(box).contains("javascript"))
 use crypto
 let pk = crypto.pq.seal_keys()
 print(crypto.pq.open(crypto.pq.seal("pq in a page", pk.public), pk.secret))
 `, { onOut: (s) => (out += s), onErr: (s) => (out += "ERR " + s) });
-  check("pages refuse javascript:, svg and xhtml data: URLs, on* and srcdoc attributes; dom.safe_html cleans HTML and templates", res.ok && out === 'blocked\nblocked 2\n<b>hi</b><a>l</a>\n<p>ok</p><img><img src="data:image/png;base64,AA==">\nsvg blocked\nxhtml blocked\nonclick blocked\nsrcdoc blocked\npq in a page\n', out);
+  check("pages refuse javascript:, svg and xhtml data: URLs, on* and srcdoc attributes; dom.safe_html cleans HTML and templates", res.ok && out === 'blocked\nblocked 2\n<b>hi</b><a>l</a>\n<p>ok</p><img><img src="data:image/png;base64,AA==">\nsvg blocked\nxhtml blocked\nonclick blocked\nsrcdoc blocked\n0 0 false\npq in a page\n', out);
 }
 // 6. C++ programs compile in a private folder of this user
 if (spawnSync("g++", ["--version"]).status === 0 && typeof process.getuid === "function") {
@@ -114,6 +116,59 @@ if (spawnSync("g++", ["--version"]).status === 0 && typeof process.getuid === "f
   await import(pathToFileURL(path.join(dist, "main.velo.mjs")).href);
   const want = fs.readFileSync(path.join(root, "tests/cases/velo_libs.out"), "utf8").replace(/\r/g, "");
   check("precompiled page runs the program and its Velo libraries", out === want, out);
+}
+// 9. temporary folders: one per user, and a folder that belongs to someone else is refused (shared computers)
+if (typeof process.getuid === "function" && process.getuid() === 0) {
+  const fake = fs.mkdtempSync(path.join(os.tmpdir(), "velo-tmp-"));
+  fs.chmodSync(fake, 0o777);
+  const planted = path.join(fake, "velo-parallel-0");
+  fs.mkdirSync(planted); fs.chownSync(planted, 65534, 65534);
+  const r = spawnSync(process.execPath, [cli, "run", path.join(root, "tests/cases/parallel.velo")], { encoding: "utf8", env: { ...env, TMPDIR: fake } });
+  check("parallel refuses a temporary folder that belongs to another user", r.status !== 0 && /belongs to another user/.test(r.stdout + r.stderr), r.stdout + r.stderr);
+  fs.rmSync(fake, { recursive: true, force: true });
+}
+{
+  const r = run(`print("ok")\n`);
+  const dirs = fs.readdirSync(os.tmpdir()).filter((d) => /^velo-(cache|parallel|libs|cpp)-\d+$/.test(d));
+  const bad = dirs.filter((d) => { const st = fs.statSync(path.join(os.tmpdir(), d)); return (st.mode & 0o077) !== 0 || (typeof process.getuid === "function" && st.uid !== process.getuid()); });
+  check("temporary folders are private to this user", r.stdout === "ok\n" && bad.length === 0, bad.join(", "));
+  const kids = Array.from({ length: 12 }, () => new Promise((res) => { const c = spawn(process.execPath, [cli, "run", path.join(root, "examples/01_hello.velo")], { env }); let o = ""; c.stdout.on("data", (d) => (o += d)); c.on("close", (code) => res(code === 0 && o.startsWith("Hello"))); }));
+  const all = await Promise.all(kids);
+  check("the same file runs 12 times at once", all.every(Boolean), all.join(","));
+}
+// 10. http.serve: a bad header (from text a visitor sent) answers 500 and the server keeps running; accents in big bodies stay whole
+{
+  const r = run(`use http
+let srv = http.serve(7395, fn(req) {
+  if req.path == "/echo" { return {body: "{len(req.body)} {req.body.slice(0, 3)}"} }
+  return {body: "hi", headers: {"x-name": req.query["u"]}}
+})
+let bad = await http.get("http://127.0.0.1:7395/?u=a%0d%0aX:1")
+let euro = await http.get("http://127.0.0.1:7395/?u=%E2%82%AC")
+let good = await http.get("http://127.0.0.1:7395/?u=ana")
+let big = await http.post("http://127.0.0.1:7395/echo", "çã" * 300000)
+print(bad.status, euro.status, good.status, good.text, big.text)
+srv.stop()
+`);
+  check("http.serve: bad headers answer 500 without stopping the server; big bodies keep accents", r.stdout.trim() === "500 500 200 hi 600000 çãç", r.stdout + r.stderr);
+}
+// 11. JSON cannot change other maps (prototype pollution); "constructor" is an ordinary key
+{
+  const r = run(`use json
+fn merge(a, b) {
+  for k in keys(b) {
+    if type(b[k]) == "map" and k in a { merge(a[k], b[k]) } else { a[k] = b[k] }
+  }
+  return a
+}
+merge({}, json.parse(r'{"__proto__": {"admin": true}}'))
+let other = {}
+print(other["admin"], "admin" in other)
+var counts = {}
+for w in ["constructor", "toString", "constructor"] { counts[w] = (counts[w] ?? 0) + 1 }
+print(counts["constructor"], counts["toString"])
+`);
+  check("JSON cannot pollute maps; constructor and toString are ordinary keys", r.stdout === "nil false\n2 1\n", r.stdout + r.stderr);
 }
 // 8. crypto.pq in pages is a separate file (velo-pq.mjs), written only for programs that use it;
 //    crypto.encrypt works in pages too

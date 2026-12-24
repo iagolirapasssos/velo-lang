@@ -1,6 +1,6 @@
 // Browser entry: the Velo compiler and runtime together.
 import { compile, formatError, VeloError, setLang, VERSION } from "../../src/compiler/index.js";
-import { createRuntime, R, installPq, pqReady } from "../../src/runtime/runtime.js";
+import { createRuntime, R, installPq, pqReady, pqWait } from "../../src/runtime/runtime.js";
 import { str, repr } from "../../src/runtime/core.js";
 
 export { compile, formatError, VeloError, setLang, VERSION, str, repr };
@@ -23,6 +23,7 @@ export async function run(src, { onOut = (s) => console.log(s.replace(/\n$/, "")
     return { ok: false, compileError: e };
   }
   // crypto.pq comes from velo-pq.mjs, loaded the first time a program uses it
+  if (/\bpq\s*\./.test(src)) await pqWait();
   if (/\bpq\s*\./.test(src) && !pqReady()) {
     try { const m = await import(/* @vite-ignore */ pqUrl); installPq(m.createPq); }
     catch (e) { onErr(`crypto.pq: could not load ${pqUrl} (${e.message}). Put velo-pq.mjs next to velo.js and open the page from a web server.\n`, "error"); return { ok: false }; }

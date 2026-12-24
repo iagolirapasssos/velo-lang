@@ -1,5 +1,5 @@
 // Built-in functions available everywhere, plus friendly methods on lists and strings.
-import { R, rt, str, repr, typeOf, isType, toList, iter, entries, eq, Range, popNamed, isPlainObject, fmt, add } from "./core.js";
+import { R, rt, str, repr, typeOf, isType, toList, iter, entries, eq, Range, popNamed, isPlainObject, fmt, add, newMap, mapFrom, veloMaps, parseJson } from "./core.js";
 
 function truthy(x) {
   if (x === null || x === undefined || x === false || x === 0 || x === "") return false;
@@ -82,17 +82,25 @@ export const b = {
   list: (x) => (x === undefined ? [] : Array.from(iter(x))),
   tuple: (...xs) => Object.freeze(xs.length === 1 && Array.isArray(xs[0]) ? xs[0].slice() : xs),
   dict(x) {
-    if (x === undefined) return {};
-    if (x instanceof Map) return Object.fromEntries(x);
-    if (Array.isArray(x)) return Object.fromEntries(x);
-    return { ...x };
+    if (x === undefined) return newMap();
+    if (x instanceof Map) return mapFrom(x);
+    if (Array.isArray(x)) return mapFrom(x);
+    return mapFrom(Object.entries(x));
   },
   set: (x) => new Set(x === undefined ? [] : iter(x)),
   freeze: (x) => Object.freeze(x),
   abs: Math.abs,
   min(...a) { const o = popNamed(a); const xs = a.length === 1 ? toList(a[0]) : a; return xs.reduce((m, x) => (cmp(o.key ? o.key(x) : x, o.key ? o.key(m) : m) < 0 ? x : m)); },
   max(...a) { const o = popNamed(a); const xs = a.length === 1 ? toList(a[0]) : a; return xs.reduce((m, x) => (cmp(o.key ? o.key(x) : x, o.key ? o.key(m) : m) > 0 ? x : m)); },
-  sum(xs, start = 0) { let s = start; for (const x of iter(xs)) s = add(s, x); return s; },
+  sum(xs, start = 0) {
+    let s = start;
+    for (const x of iter(xs)) {
+      // sum adds numbers: text would be glued to the 0 ("0ab"), so it is an error with a hint
+      if (typeof x === "string" && typeof start === "number") throw new TypeError(rt("sumText"));
+      s = add(s, x);
+    }
+    return s;
+  },
   round(x, digits = 0) { const f = 10 ** digits; return Math.round(x * f) / f; },
   floor: Math.floor,
   ceil: Math.ceil,
@@ -116,7 +124,7 @@ export const b = {
   split: (s, sep) => (sep === undefined ? s.trim().split(/\s+/).filter(Boolean) : s.split(sep)),
   char_list: (s) => [...s],
   copy: (x) => (Array.isArray(x) ? x.slice() : x instanceof Set ? new Set(x) : x instanceof Map ? new Map(x) : isPlainObject(x) ? { ...x } : x),
-  deepcopy(x) { try { return structuredClone(x); } catch { return JSON.parse(JSON.stringify(x)); } },
+  deepcopy(x) { try { return veloMaps(structuredClone(x)); } catch { return parseJson(JSON.stringify(x)); } },
   hash(x) { const s = typeof x === "string" ? x : repr(x); let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; },
   assert(cond, msg) { if (!truthy(cond)) throw new Error(msg === undefined ? rt("assert") : str(msg)); },
   Error: (msg, data) => { const e = new Error(str(msg)); if (data !== undefined) e.data = data; return e; },
@@ -177,7 +185,7 @@ export function installMethods() {
     take(n) { return this.slice(0, n); },
     skip(n) { return this.slice(n); },
     each(f) { this.forEach((x, i) => f(x, i)); return this; },
-    group_by(f) { const o = {}; for (const x of this) { const k = str(f(x)); (o[k] = o[k] || []).push(x); } return o; },
+    group_by(f) { const o = newMap(); for (const x of this) { const k = str(f(x)); (o[k] = o[k] || []).push(x); } return o; },
     sum_by(f) { return this.reduce((a, x) => a + f(x), 0); },
     zip(other) { return b.zip(this, other); },
     flatten(depth = Infinity) { return this.flat(depth); },

@@ -4,7 +4,7 @@ import { b, installMethods, truthy, cmp } from "./builtins.js";
 import * as interop from "./interop.js";
 import { STD } from "./std/index.js";
 
-export const VERSION = "1.4.7";
+export const VERSION = "1.4.8";
 const { R } = core;
 
 export function std(name) {
@@ -27,4 +27,4 @@ export function createRuntime(host = {}) {
   return v;
 }
 export { R, b, STD };
-export { installPq, pqReady } from "./std/pq-load.js";
+export { installPq, pqReady, pqWait } from "./std/pq-load.js";

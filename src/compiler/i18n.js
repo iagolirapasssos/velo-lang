@@ -28,6 +28,10 @@ const M = {
   useTopLevel: ["'use' must be at the top level of the file", "'use' deve ficar no nível principal do arquivo", "'use' debe estar en el nivel principal del archivo"],
   unknownModule: ["Unknown standard module '{0}'", "Módulo padrão desconhecido '{0}'", "Módulo estándar desconocido '{0}'"],
   unknownExtern: ["Unknown extern language '{0}'. Use js, py or cpp.", "Linguagem extern desconhecida '{0}'. Use js, py ou cpp.", "Lenguaje extern desconocido '{0}'. Usa js, py o cpp."],
+  duplicateParam: ["The parameter '{0}' appears twice", "O parâmetro '{0}' aparece duas vezes", "El parámetro '{0}' aparece dos veces"],
+  pubAfterDefer: ["'pub' must come before 'defer' at the top of a file: move the pub declarations up", "'pub' precisa vir antes de 'defer' no topo do arquivo: mova as declarações pub para cima", "'pub' debe ir antes de 'defer' en el nivel superior del archivo: mueva las declaraciones pub hacia arriba"],
+  returnType: ["This function returns {0}, but this value is a {1}", "Esta função devolve {0}, mas este valor é {1}", "Esta función devuelve {0}, pero este valor es {1}"],
+  bigInt: ["{0} is too big to be stored exactly (the limit is 9007199254740991). Write it as text, or as a decimal like {0}.0 if an approximate value is fine", "{0} é grande demais para ficar exato (o limite é 9007199254740991). Escreva como texto, ou como decimal, por exemplo {0}.0, se um valor aproximado servir", "{0} es demasiado grande para ser exacto (el límite es 9007199254740991). Escríbalo como texto, o como decimal, por ejemplo {0}.0, si un valor aproximado sirve"],
   typeMismatch: ["Type mismatch: '{0}' is declared as {1} but gets a {2}", "Tipo incompatível: '{0}' é {1} mas recebe {2}", "Tipo incompatible: '{0}' es {1} pero recibe {2}"],
   // CLI
   usage: ["Usage", "Uso", "Uso"],

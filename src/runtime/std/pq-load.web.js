@@ -3,6 +3,7 @@
 import { Named, str } from "../core.js";
 let impl = null;
 export const pqReady = () => impl !== null;
+export const pqWait = () => Promise.resolve();
 export function installPq(createPq) { if (!impl) impl = createPq({ Named, str }); }
 const need = () => {
   if (!impl) throw new Error("crypto.pq is not loaded in this page: put velo-pq.mjs next to the Velo runtime (velo build --web adds it)");
