@@ -24,6 +24,7 @@
 - **Ready example:** download [velo-web-example.zip](../downloads/velo-web-example.zip), unzip it and double-click `index.html`. It has a clock and a savings calculator written in Velo.
 - **The file:** [velo.js](../velo.js) (also in every [release](https://github.com/iagolirapasssos/velo-lang/releases/latest)).
 - **From your Velo program:** `velo build app.velo --web` writes `index.html` and `velo.js`.
+- **Precompiled:** `velo build app.velo --web --precompile` writes a page whose program is already JavaScript (see below).
 
 ## How it works
 
@@ -39,6 +40,26 @@ Options on the script tag:
 
 From JavaScript, `Velo.run(code)` and `Velo.compile(code)` are also available.
 
+## Precompiled pages and a strict Content-Security-Policy
+
+velo.js carries the compiler and compiles your code in the browser, which needs `'unsafe-eval'` in a Content-Security-Policy. For a public site, compile ahead of time instead:
+
+```
+velo build app.velo --web --precompile
+```
+
+The `dist` folder then holds `index.html`, `app.js`, your program as JavaScript, the runtime without the compiler (about 130 KB instead of 205 KB) and the Velo libraries the program uses. The page sets `Content-Security-Policy: script-src 'self'` and has no inline script, so code injected into the page cannot run. Serve the folder with any web server (`npx serve dist`); browsers do not load modules from a page opened from disk.
+
+Libraries written in Velo (`use qiskit`, `use pygame`, ...) work in both kinds of page. With velo.js they are read from `velo-libs.json`, next to `velo.js`.
+
+## Safety in pages
+
+- Text you put with `dom.text`, `dom.create(..., "text")` and the `ui` widgets is always shown as text, never run as HTML.
+- `dom.html(el, s)` puts raw HTML in the page. Never pass it text that a person typed: use `dom.text`, or `dom.safe_html(el, s)`, which removes scripts, `on...` handlers and `javascript:` links.
+- `href`, `src` and `action` refuse `javascript:` and `vbscript:` addresses.
+- `use js "package"` in a page loads the package from esm.sh. Add a version, like `use js "lodash@4.17.21"`, so the page always gets the same code; without one, the browser console shows a warning.
+- `<meta name="velo-offline">` in the page stops `ui` from loading its icon font from Google Fonts.
+
 ## The dom library
 
 | Function | Does |
@@ -46,7 +67,7 @@ From JavaScript, `Velo.run(code)` and `Velo.compile(code)` are also available.
 | `dom.get("#id")`, `dom.all(".item")` | find elements |
 | `dom.create("button", {class: "big"}, "Text")` | make an element |
 | `dom.mount(el)`, `dom.add(parent, el)`, `dom.remove(el)` | add or remove elements |
-| `dom.text(el, s)`, `dom.html(el, s)`, `dom.value(el)`, `dom.attr(el, k, v)` | read or change content |
+| `dom.text(el, s)`, `dom.html(el, s)`, `dom.safe_html(el, s)`, `dom.value(el)`, `dom.attr(el, k, v)` | read or change content |
 | `dom.css(el, {color: "red"})`, `dom.add_class`, `dom.toggle_class`, `dom.style(css_text)` | style |
 | `dom.on(el, "click", fn(e) { ... })`, `dom.ready(f)` | events |
 | `dom.every(seconds, f)`, `dom.frame(fn(dt) { ... })` | timers and animation |

@@ -1,0 +1,106 @@
+// Security checks: velo worker, http.serve limits, unsafe URLs in pages, crypto, Python names, C++ temp folder,
+// and pages made with velo build --web --precompile (no compiler, no eval, strict CSP).
+import { spawn, spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const cli = path.join(root, "src/cli/velo.js");
+const env = { ...process.env, NO_COLOR: "1", VELO_LANG: "en" };
+let bad = 0;
+const check = (name, ok, detail = "") => { if (ok) console.log("ok   " + name); else { bad++; console.log("FAIL " + name + "\n" + detail); } };
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "velo-sec-"));
+const run = (code, args = []) => { const f = path.join(tmp, "t" + Math.random().toString(36).slice(2) + ".velo"); fs.writeFileSync(f, code); return spawnSync(process.execPath, [cli, "run", f, ...args], { encoding: "utf8", env, timeout: 60000 }); };
+
+// 1. velo worker listens only on this computer by default, and slows down token guessing
+{
+  const p = spawn(process.execPath, [cli, "worker", "--port", "7393", "--token", "sec-token-123456"], { stdio: ["ignore", "pipe", "pipe"], env });
+  let text = "";
+  await new Promise((ok) => { p.stdout.on("data", (d) => { text += d; if (/ready/.test(text)) ok(); }); setTimeout(ok, 15000); });
+  check("velo worker listens on 127.0.0.1 by default", /http:\/\/127\.0\.0\.1:7393/.test(text), text);
+  const codes = [];
+  for (let i = 0; i < 12; i++) codes.push((await fetch("http://127.0.0.1:7393/info", { headers: { authorization: "Bearer wrong-token-0000" } })).status);
+  const good = (await fetch("http://127.0.0.1:7393/info", { headers: { authorization: "Bearer sec-token-123456" } })).status;
+  p.kill();
+  check("velo worker answers 429 after 10 wrong tokens", codes.slice(0, 10).every((c) => c === 401) && codes[10] === 429, codes.join(","));
+  check("the blocked address waits even with the right token", good === 429, String(good));
+}
+// 2. http.serve refuses huge bodies, answers 500 on errors and sends safe headers
+{
+  const r = run(`use http
+use time
+let srv = http.serve(7394, fn(req) {
+  if req.path == "/boom" { throw Error("boom") }
+  return "size {len(req.body)}"
+}, max_body: 1000)
+let small = await http.post("http://127.0.0.1:7394/", "x" * 500)
+let big = await http.post("http://127.0.0.1:7394/", "x" * 5000)
+let boom = await http.get("http://127.0.0.1:7394/boom")
+print(small.status, small.text, big.status, boom.status, small.headers["x-content-type-options"])
+srv.stop()
+`);
+  check("http.serve: body limit (413), errors (500), nosniff header", /^200 size 500 413 500 nosniff/m.test(r.stdout), r.stdout + r.stderr);
+}
+// 3. crypto: passwords and AES-256-GCM
+{
+  const r = run(`use crypto
+let h = crypto.hash_password("correct horse")
+print(h.starts_with("scrypt$"), crypto.verify_password("correct horse", h), crypto.verify_password("wrong", h))
+let box = crypto.encrypt("segredo", "chave")
+print(crypto.decrypt(box, "chave"))
+try { crypto.decrypt(box, "outra") } catch e { print("wrong key refused") }
+`);
+  check("crypto.hash_password, verify_password, encrypt, decrypt", r.stdout === "true true false\nsegredo\nwrong key refused\n", r.stdout + r.stderr);
+}
+// 4. Python module names cannot carry code
+{
+  const r = run(`use py "os; print('injected')" as bad\n`);
+  check("use py refuses a module name with code in it", r.status !== 0 && !/injected/.test(r.stdout), r.stdout + r.stderr);
+}
+// 5. pages: javascript: URLs are refused, dom.safe_html removes scripts and handlers
+{
+  const { JSDOM } = await import(pathToFileURL(path.join(root, "node_modules/jsdom/lib/api.js")).href);
+  const dom = new JSDOM(`<!doctype html><body></body>`, { url: "http://localhost/" });
+  globalThis.window = dom.window; globalThis.document = dom.window.document;
+  for (const k of ["Node", "Element", "HTMLElement", "Event", "KeyboardEvent", "getComputedStyle"]) if (!(k in globalThis)) globalThis[k] = dom.window[k];
+  const w = await import(pathToFileURL(path.join(root, "web/src/velo-web.js")).href);
+  let out = "";
+  const res = await w.run(`use dom
+try { dom.create("a", "x", href: "javascript:alert(1)") } catch e { print("blocked") }
+try { dom.create("a", "x", href: " java\\tscript:alert(1)") } catch e { print("blocked 2") }
+let ok = dom.create("a", "x", href: "https://example.com")
+let box = dom.create("div")
+dom.safe_html(box, "<b onclick='x()'>hi</b><script>bad()</script><a href='javascript:x'>l</a>")
+print(dom.html(box))
+`, { onOut: (s) => (out += s), onErr: (s) => (out += "ERR " + s) });
+  check("pages refuse javascript: links; dom.safe_html cleans HTML", res.ok && out === 'blocked\nblocked 2\n<b>hi</b><a>l</a>\n', out);
+}
+// 6. C++ programs compile in a private folder of this user
+if (spawnSync("g++", ["--version"]).status === 0 && typeof process.getuid === "function") {
+  const r = run(`extern cpp {\n  cout << 6 * 7 << endl;\n}\n`);
+  const dir = path.join(os.tmpdir(), `velo-cpp-${process.getuid()}`);
+  const mode = fs.existsSync(dir) ? fs.statSync(dir).mode & 0o777 : -1;
+  check("C++ programs compile in a folder only this user can open", r.stdout.trim() === "42" && mode === 0o700, r.stdout + r.stderr + " mode " + mode.toString(8));
+}
+// 7. velo build --web --precompile: no compiler, no eval, strict CSP, and the program runs
+{
+  const d = path.join(tmp, "page");
+  fs.mkdirSync(d);
+  fs.copyFileSync(path.join(root, "tests/cases/velo_libs.velo"), path.join(d, "main.velo"));
+  const b = spawnSync(process.execPath, [cli, "build", "--web", "--precompile", "main.velo"], { cwd: d, encoding: "utf8", env });
+  const dist = path.join(d, "dist");
+  const html = b.status === 0 ? fs.readFileSync(path.join(dist, "index.html"), "utf8") : "";
+  const rtSrc = b.status === 0 ? fs.readFileSync(path.join(dist, "velo-runtime.mjs"), "utf8") : "";
+  const noInline = !/<script>(?!<\/script>)|<script(?![^>]*\bsrc=)[^>]*>/.test(html);
+  check("precompiled page: strict CSP, no inline script, no compiler", b.status === 0 && /script-src 'self'/.test(html) && noInline && !/AsyncFunction/.test(rtSrc) && !/function\s+compile\b|parseProgram|class Parser/.test(rtSrc), b.stdout + b.stderr);
+  const { createRuntime } = await import(pathToFileURL(path.join(dist, "velo-runtime.mjs")).href);
+  let out = "";
+  createRuntime({ node: null, lang: "en", libBase: pathToFileURL(dist + path.sep).href, out: (s) => (out += s), err: (s) => (out += "ERR " + s) });
+  await import(pathToFileURL(path.join(dist, "main.velo.mjs")).href);
+  const want = fs.readFileSync(path.join(root, "tests/cases/velo_libs.out"), "utf8").replace(/\r/g, "");
+  check("precompiled page runs the program and its Velo libraries", out === want, out);
+}
+fs.rmSync(tmp, { recursive: true, force: true });
+console.log(bad ? `${bad} security check(s) failed` : "security checks passed");
+process.exit(bad ? 1 : 0);

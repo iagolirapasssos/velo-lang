@@ -40,7 +40,7 @@ const ABOUT = {
   lists: "List helpers.", maps: "Map helpers.", sets: "Set operations.", json: "Read and write JSON.", time: "Clocks, timers and measuring.", parallel: "Parallel programs: every CPU core (worker threads), shared memory, and many computers (velo worker).", mem: "Memory: see how much is used, free it now, pools, number blocks, weak references.", memory: "Same as mem.",
   date: "Dates: create, format, compare.", random: "Random numbers, choices, shuffling, seeds.", regex: "Regular expressions.",
   fs: "Files and folders (terminal).", path: "File paths.", os: "System information and running commands.", env: "Environment variables.",
-  process: "The running process.", http: "HTTP client and a small web server.", url: "Parse and build URLs.", crypto: "Hashes and secure tokens.",
+  process: "The running process.", http: "HTTP client and a small web server: http.serve(port, handler, max_body: bytes, host: \"0.0.0.0\"); bodies over 10 MB get 413, errors in the handler get 500, and answers carry safe headers (nosniff, frame and referrer policies).", url: "Parse and build URLs.", crypto: "Hashes, secure tokens, password hashing (scrypt) and AES-256-GCM encryption. md5 and sha1 are legacy: not for passwords or signatures.",
   base64: "Base64 encoding.", uuid: "Unique ids.", csv: "Read and write CSV.", color: "Colors: hex, RGB, HSL, mixing.",
   vector: "Math vectors with + - * operators.", matrix: "Matrices: multiply, determinant, inverse, solve.", stats: "Statistics.",
   test: "Unit tests.", log: "Leveled logging.", term: "Terminal colors, tables and progress bars.", queue: "First-in first-out queue.",

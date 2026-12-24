@@ -2,6 +2,7 @@
 // (columns, rows, buttons, inputs...) and state; the library draws it and keeps it up to date.
 // It runs in the browser, in the playground, and from the terminal (velo run opens a window).
 import { R, str, toList, Named, isPlainObject } from "../core.js";
+import { safeAttr } from "./dom.js";
 
 const opts = (args) => {
   const last = args[args.length - 1];
@@ -70,7 +71,7 @@ function setProp(el, k, v, old) {
   if (k === "checked") { el.checked = !!v; return; }
   if (k === "class") { el.className = v || ""; return; }
   if (v === false || v === null || v === undefined) el.removeAttribute(k);
-  else el.setAttribute(k, v === true ? "" : String(v));
+  else el.setAttribute(k, safeAttr(k, v === true ? "" : String(v)));
 }
 function create(v) {
   if (typeof v === "string") return document.createTextNode(v);
@@ -144,7 +145,8 @@ function ensureCss() {
   const st = document.createElement("style");
   st.textContent = CSS;
   document.head.appendChild(st);
-  if (!document.querySelector('link[href*="Material+Symbols"]')) {
+  // <meta name="velo-offline"> in the page: no web font (icons then show their names)
+  if (!document.querySelector('link[href*="Material+Symbols"]') && !document.querySelector('meta[name="velo-offline"]')) {
     const l = document.createElement("link");
     l.rel = "stylesheet";
     l.href = "https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,400..600,0..1,0&display=block";

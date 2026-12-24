@@ -1,6 +1,14 @@
 // dom: use the web page from Velo, so pages can be written in Velo instead of JavaScript.
 import { R, str, toList, Named, isPlainObject } from "../core.js";
 import { cleanupLater } from "./ui.js";
+// Links and sources with javascript: or vbscript: would run code when clicked or loaded: refuse them
+const URL_ATTRS = /^(href|src|action|formaction|xlink:href|poster|data)$/i;
+// browsers ignore spaces and control characters inside the scheme, so they are removed before the check
+const unsafeUrl = (v) => /^(javascript|vbscript):|^data:text\/html/i.test(String(v).replace(/[\u0000-\u0020]/g, ""));
+export function safeAttr(k, v) {
+  if (URL_ATTRS.test(k) && unsafeUrl(v)) throw new Error(`Blocked unsafe URL in ${k}: use http(s), mailto or a relative address`);
+  return v;
+}
 
 const need = () => { if (typeof document === "undefined") throw new Error("dom works in a web page (velo.js, the playground or velo run with a page)"); };
 const root = () => R.uiRoot || document.body;
@@ -21,7 +29,7 @@ export const dom = {
       else if (k === "class") node.className = v;
       else if (k === "style" && isPlainObject(v)) Object.assign(node.style, v);
       else if (k.startsWith("on_") || k.startsWith("on")) node.addEventListener(k.replace(/^on_?/, ""), v);
-      else node.setAttribute(k, v === true ? "" : str(v));
+      else node.setAttribute(k, safeAttr(k, v === true ? "" : str(v)));
     }
     for (const c of a.flat()) if (c !== null && c !== undefined) node.append(c instanceof Node ? c : document.createTextNode(str(c)));
     return node;
@@ -30,9 +38,22 @@ export const dom = {
   mount(...children) { return dom.add(root(), ...children); },
   remove: (x) => { const n = el(x); if (n) n.remove(); },
   text(x, s) { const n = el(x); if (s === undefined) return n.textContent; n.textContent = str(s); return n; },
+  // dom.html puts raw HTML in the page: never pass it text that a user typed (use dom.text, or dom.safe_html)
   html(x, s) { const n = el(x); if (s === undefined) return n.innerHTML; n.innerHTML = String(s); return n; },
+  // HTML without scripts, event handlers (onclick=...) or javascript: links
+  safe_html(x, s) {
+    const n = el(x);
+    const t = document.createElement("template");
+    t.innerHTML = String(s);
+    for (const bad of t.content.querySelectorAll("script, iframe, object, embed, link, meta, style, base, form")) bad.remove();
+    for (const e of t.content.querySelectorAll("*")) for (const a of [...e.attributes]) {
+      if (/^on/i.test(a.name) || (URL_ATTRS.test(a.name) && unsafeUrl(a.value))) e.removeAttribute(a.name);
+    }
+    n.replaceChildren(t.content);
+    return n;
+  },
   value(x, v) { const n = el(x); if (v === undefined) return n.value; n.value = v; return n; },
-  attr(x, k, v) { const n = el(x); if (v === undefined) return n.getAttribute(k); n.setAttribute(k, str(v)); return n; },
+  attr(x, k, v) { const n = el(x); if (v === undefined) return n.getAttribute(k); n.setAttribute(k, safeAttr(k, str(v))); return n; },
   css(x, styles) { const n = el(x); Object.assign(n.style, styles); return n; },
   add_class: (x, c) => el(x).classList.add(c),
   remove_class: (x, c) => el(x).classList.remove(c),

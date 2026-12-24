@@ -103,3 +103,16 @@ velo build game.velo --exe --target bun-windows-x64   # for Windows, from any sy
 ```
 
 The executable contains your program and the Velo runtime, and runs without installing anything.
+
+## Web pages
+
+| Command | Writes |
+|---|---|
+| `velo build app.velo --web` | `index.html` with your code and `velo.js` (compiles in the browser) |
+| `velo build app.velo --web --precompile` | `index.html`, `app.js`, the program as JavaScript and a runtime without the compiler, for a strict Content-Security-Policy |
+
+See [Web pages in Velo](web.html).
+
+## Lending CPU cores: `velo worker`
+
+`velo worker` lets `parallel.cluster` on another computer use this computer's cores. It listens on this computer only unless you add `--host 0.0.0.0`, needs a token, and takes `--cert` and `--key` for HTTPS. See [Parallel programs](parallel.html#many-computers-velo-worker-and-parallelcluster).

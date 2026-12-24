@@ -197,10 +197,18 @@ The type annotations (`s: [int]`, `n: int`) tell the compiler that the numbers a
 To use several computers, start a worker server on each one:
 
 ```
-velo worker --token my-secret-token-123
+velo worker --host 0.0.0.0 --token my-secret-token-123
 ```
 
-It prints its address and token, and lends all its cores. Options: `--port 7070` (default), `--host 0.0.0.0` (listen on every network card; use `127.0.0.1` for this computer only) and `--workers N` (cores to lend).
+It prints its address and token, and lends all its cores. Options:
+
+| Option | Meaning |
+|---|---|
+| `--host 0.0.0.0` | listen on every network card. Without it, only this computer can connect (`127.0.0.1`) |
+| `--port 7070` | the port (7070 by default) |
+| `--token T` | the secret, at least 12 characters; without it, a random one is made |
+| `--cert cert.pem --key key.pem` | use HTTPS, so the token and the programs travel encrypted |
+| `--workers N` | how many cores to lend |
 
 On the main computer, `parallel.cluster` takes the list of addresses and the token, and has the same `map` and `ranges` as a pool. Each computer gets a part of the work, and splits it again among its own cores:
 
@@ -235,9 +243,12 @@ T = 2.5   m = 0.105  ####
 
 A worker server runs any Velo function that it receives with the right token, with the same rights as the user who started it. So:
 
-- Use a long, secret token. If you give none, `velo worker` makes a random one.
-- Run workers only on a network you trust, such as your lab or home network. The traffic is not encrypted; across the internet, use a VPN or an SSH tunnel.
+- A worker listens only on its own computer unless you add `--host`.
+- Use a long, secret token. If you give none, `velo worker` makes a random one. The token is compared in constant time, and an address that sends 10 wrong tokens in a minute is refused for a minute.
+- Use `--cert` and `--key` (HTTPS) when the worker listens on a network: without them the token travels unencrypted. Then use `https://` addresses in `parallel.cluster`. Without a certificate, keep to a network you trust, a VPN or an SSH tunnel.
 - Stop the server (Ctrl+C) when you are done.
+
+For a test certificate: `openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem -days 365 -subj "/CN=velo-worker"`. A self-signed certificate must be trusted on the main computer (for Node.js: `NODE_EXTRA_CA_CERTS=cert.pem`).
 
 ## Where parallel works
 

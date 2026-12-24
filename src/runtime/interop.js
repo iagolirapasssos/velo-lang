@@ -18,6 +18,8 @@ export async function importJs(spec) {
   if (!R.node) {
     // browser: bare names come from esm.sh
     const url = /^(https?:|\.|\/)/.test(spec) ? spec : `https://esm.sh/${spec}`;
+    // without a version, the page gets whatever esm.sh serves today: pin one, like "lodash@4.17.21"
+    if (!/^(https?:|\.|\/)/.test(spec) && !/^(@[^/]+\/)?[^@/]+@\d/.test(spec) && typeof console !== "undefined") console.warn(`use js "${spec}": add a version (like "${spec}@1.2.3") so the page always loads the same code`);
     return unwrap(await import(/* @vite-ignore */ url));
   }
   try {
@@ -35,13 +37,13 @@ export async function importJs(spec) {
 export async function importVelo(rel, base) {
   if (R.modules[rel]) return R.modules[rel];
   if (rel.startsWith("velo-lib:")) {
-    // a library that comes with Velo: compiled next to the program (.velo-libs/), or compiled now in the browser
+    // a library that comes with Velo: compiled next to the program (velo-libs/), or compiled now in the browser
     const p = rel.slice(9);
-    const load = R.loadLib ? R.loadLib(p) : R.libBase ? importOut(new URL(".velo-libs/" + p + ".mjs", R.libBase).href) : Promise.reject(new Error(`use: the library ${p} is not available here`));
+    const load = R.loadLib ? R.loadLib(p) : R.libBase ? importOut(new URL("velo-libs/" + p + ".mjs", R.libBase).href) : Promise.reject(new Error(`use: the library ${p} is not available here`));
     R.modules[rel] = load;
     return load;
   }
-  if (!R.node) throw new Error(`use "${rel}": local files are only available in the terminal`);
+  if (!R.node && !base) throw new Error(`use "${rel}": local files are only available in the terminal and in pages made with velo build --web --precompile`);
   const u = new URL(rel + ".mjs", base);
   return importOut(u.href);
 }
@@ -124,6 +126,8 @@ export function py(code, vars = {}, echo = true) {
   return echo ? null : text;
 }
 export function pyModule(name) {
+  // the name goes into Python code, so only a dotted module name is allowed
+  if (!/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/.test(String(name))) throw new Error(`Invalid Python module name: ${name}`);
   const call = (attr, args) =>
     py(`import ${name} as __m\n__f = __m\nfor __p in ${JSON.stringify(attr)}.split('.'):\n    __f = getattr(__f, __p)\nresult = __f(*__args) if callable(__f) else __f`, { __args: args }, false);
   const make = (path) => new Proxy(function () {}, {
@@ -173,14 +177,25 @@ export function compileCpp(source, extraFlags = []) {
   // extra compiler flags, for example include folders and libraries: VELO_CXXFLAGS="-I/opt/include -lsqlite3"
   extraFlags = [...extraFlags, ...String(process.env.VELO_CXXFLAGS || "").split(/\s+/).filter(Boolean)];
   const h = crypto.createHash("sha1").update(source + extraFlags.join(" ")).digest("hex").slice(0, 16);
-  const dir = path.join(os.tmpdir(), "velo-cpp");
-  fs.mkdirSync(dir, { recursive: true });
+  // one folder per user, that only this user can open, so another user of the computer cannot swap the program
+  const uid = typeof process.getuid === "function" ? process.getuid() : "user";
+  const dir = path.join(os.tmpdir(), `velo-cpp-${uid}`);
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  if (typeof process.getuid === "function") {
+    const st = fs.lstatSync(dir);
+    if (!st.isDirectory() || st.isSymbolicLink() || st.uid !== uid) throw new Error(`Unsafe folder for C++ programs: ${dir} (not a folder of this user)`);
+    if ((st.mode & 0o077) !== 0) fs.chmodSync(dir, 0o700);
+  }
   const exe = path.join(dir, h + (process.platform === "win32" ? ".exe" : ""));
   if (!fs.existsSync(exe)) {
-    const src = path.join(dir, h + ".cpp");
-    fs.writeFileSync(src, source);
-    const r = cp.spawnSync(findCxx(cp), ["-std=c++17", "-O2", src, "-o", exe, ...extraFlags], { encoding: "utf8" });
-    if (r.status !== 0) throw new Error("C++ compile error:\n" + (r.stderr || r.stdout));
+    // compile to a temporary name, then rename: a half-written program is never run
+    const tmp = path.join(dir, `${h}.${process.pid}.${Date.now()}`);
+    const src = tmp + ".cpp", out = tmp + (process.platform === "win32" ? ".exe" : ".bin");
+    fs.writeFileSync(src, source, { mode: 0o600 });
+    const r = cp.spawnSync(findCxx(cp), ["-std=c++17", "-O2", src, "-o", out, ...extraFlags], { encoding: "utf8" });
+    fs.rmSync(src, { force: true });
+    if (r.status !== 0) { fs.rmSync(out, { force: true }); throw new Error("C++ compile error:\n" + (r.stderr || r.stdout)); }
+    fs.renameSync(out, exe);
   }
   return exe;
 }

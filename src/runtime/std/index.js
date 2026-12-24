@@ -1,5 +1,5 @@
 // The Velo standard library. Each entry is a module: `use math`, `use text`, ...
-import { R, rt, str, repr, typeOf, toList, iter, eq, isPlainObject, fmt, named } from "../core.js";
+import { R, rt, str, repr, typeOf, toList, iter, eq, isPlainObject, fmt, named, Named } from "../core.js";
 import { b, cmp, truthy } from "../builtins.js";
 import { ai } from "./ai.js";
 import { ui } from "./ui.js";
@@ -205,11 +205,26 @@ const http = {
   async post(url, body, opts = {}) { const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json", ...(opts.headers || {}) }, body: typeof body === "string" ? body : JSON.stringify(body) }); return wrapResp(r); },
   async request(method, url, body, headers = {}) { const r = await fetch(url, { method, headers, body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body) }); return wrapResp(r); },
   get_json: b.fetch_json, get_text: b.fetch_text,
-  serve(port, handler) {
+  // http.serve(port, handler, max_body: bytes, host: "0.0.0.0" to listen on the network)
+  serve(port, handler, ...rest) {
     const { http: H } = node("http.serve");
+    const o0 = rest.length && rest[rest.length - 1] instanceof Named ? rest.pop().o : {};
+    const maxBody = Number(o0.max_body ?? rest[0] ?? 10 * 1024 * 1024); // 10 MB unless set
     const srv = H.createServer(async (req, res) => {
-      let body = "";
-      for await (const c of req) body += c;
+      let body = "", size = 0;
+      try {
+        for await (const c of req) {
+          size += c.length;
+          if (size > maxBody) {
+            // stop reading: a huge body must not fill the memory
+            res.writeHead(413, { "content-type": "text/plain; charset=utf-8", connection: "close" });
+            res.end("Payload Too Large");
+            req.destroy();
+            return;
+          }
+          body += c;
+        }
+      } catch { return; }
       let out;
       try {
         out = await handler({ method: req.method, path: req.url.split("?")[0], query: Object.fromEntries(new URL(req.url, "http://x").searchParams), headers: req.headers, body, json: () => JSON.parse(body || "null") });
@@ -221,10 +236,11 @@ const http = {
         return;
       }
       const o = typeof out === "string" ? { body: out } : out && out.body !== undefined ? out : { json: out };
-      res.writeHead(o.status || 200, { "content-type": o.json !== undefined ? "application/json" : o.type || "text/html; charset=utf-8", ...(o.headers || {}) });
+      // safe defaults that the handler can change with headers: {...}
+      res.writeHead(o.status || 200, { "content-type": o.json !== undefined ? "application/json" : o.type || "text/html; charset=utf-8", "x-content-type-options": "nosniff", "referrer-policy": "strict-origin-when-cross-origin", "x-frame-options": "SAMEORIGIN", ...(o.headers || {}) });
       res.end(o.json !== undefined ? JSON.stringify(o.json) : str(o.body));
     });
-    srv.listen(port);
+    srv.listen(port, o0.host);
     return { stop: () => srv.close(), port };
   },
 };
@@ -266,7 +282,38 @@ function sha256Js(msg) {
 const cryptoMod = {
   sha256: (s) => (R.node ? R.node.crypto.createHash("sha256").update(str(s)).digest("hex") : sha256Js(str(s))),
   sha1: (s) => node("crypto.sha1").crypto.createHash("sha1").update(str(s)).digest("hex"),
-  md5: (s) => node("crypto.md5").crypto.createHash("md5").update(str(s)).digest("hex"),
+  md5: (s) => node("crypto.md5").crypto.createHash("md5").update(str(s)).digest("hex"), // legacy: not for passwords or signatures
+  // passwords: scrypt with a random salt; the result holds everything verify_password needs
+  hash_password(pw) {
+    const { crypto: C } = node("crypto.hash_password");
+    const salt = C.randomBytes(16);
+    const key = C.scryptSync(str(pw), salt, 32, { N: 16384, r: 8, p: 1 });
+    return `scrypt$16384$8$1$${salt.toString("base64")}$${key.toString("base64")}`;
+  },
+  verify_password(pw, stored) {
+    const { crypto: C } = node("crypto.verify_password");
+    const m = /^scrypt\$(\d+)\$(\d+)\$(\d+)\$([^$]+)\$([^$]+)$/.exec(str(stored));
+    if (!m) return false;
+    const want = Buffer.from(m[5], "base64");
+    const got = C.scryptSync(str(pw), Buffer.from(m[4], "base64"), want.length, { N: +m[1], r: +m[2], p: +m[3] });
+    return got.length === want.length && C.timingSafeEqual(got, want);
+  },
+  // AES-256-GCM: encrypt(text, key) -> "iv.tag.data" in base64; the key is any text (made into 32 bytes with SHA-256) or 32 bytes
+  encrypt(text, key) {
+    const { crypto: C } = node("crypto.encrypt");
+    const k = typeof key === "string" ? C.createHash("sha256").update(key).digest() : Buffer.from(key);
+    const iv = C.randomBytes(12), c = C.createCipheriv("aes-256-gcm", k, iv);
+    const data = Buffer.concat([c.update(str(text), "utf8"), c.final()]);
+    return [iv, c.getAuthTag(), data].map((b) => b.toString("base64")).join(".");
+  },
+  decrypt(box, key) {
+    const { crypto: C } = node("crypto.decrypt");
+    const k = typeof key === "string" ? C.createHash("sha256").update(key).digest() : Buffer.from(key);
+    const [iv, tag, data] = str(box).split(".").map((x) => Buffer.from(x, "base64"));
+    const d = C.createDecipheriv("aes-256-gcm", k, iv);
+    d.setAuthTag(tag);
+    return Buffer.concat([d.update(data), d.final()]).toString("utf8"); // throws if the box was changed or the key is wrong
+  },
   random_bytes: (n) => Array.from(globalThis.crypto.getRandomValues(new Uint8Array(n))),
   token: (n = 16) => Array.from(globalThis.crypto.getRandomValues(new Uint8Array(n)), (x) => x.toString(16).padStart(2, "0")).join(""),
   hmac: (key, s) => node("crypto.hmac").crypto.createHmac("sha256", key).update(str(s)).digest("hex"),

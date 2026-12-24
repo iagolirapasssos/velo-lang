@@ -81,7 +81,7 @@ function compileProject(entry, outDir, opts = {}) {
     done.add(file);
     if (!fs.existsSync(file)) throw new Error(t("noFile", path.relative(process.cwd(), file)));
     const src = fs.readFileSync(file, "utf8");
-    const rel = lib ? path.join(".velo-libs", lib) : path.relative(root, file);
+    const rel = lib ? path.join("velo-libs", lib) : path.relative(root, file);
     let res;
     try {
       res = compile(src, { file: lib ? "libs/" + lib : relCwd(file), checks: opts.checks !== false, srcUrl: url.pathToFileURL(file).href, libPath: lib || undefined });
@@ -198,7 +198,6 @@ function pageHtml(title, src) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)}</title>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
 <style>html,body{margin:0;min-height:100%;background:#0f1218;color:#eef1f7;font-family:Inter,system-ui,sans-serif}#velo-output{margin:0;padding:12px 20px;font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;color:#9aa3b5;white-space:pre-wrap}#velo-output:empty{display:none}</style>
 <script src="velo.js"></script>
 </head>
@@ -250,10 +249,63 @@ async function runWindow(file) {
   return 0;
 }
 
+// ---------- build --web --precompile: a page with no compiler and no eval, for a strict Content-Security-Policy ----------
+async function buildPrecompiled(file, outDir, flags) {
+  let res;
+  try { res = compileProject(file, outDir, { checks: !flags.release, libRoot: await libRoot() }); }
+  catch (e) { if (e instanceof VeloError) { process.stderr.write(formatError(e, e.src, color)); return 1; } throw e; }
+  const { RUNTIME_WEB } = await import("./runtime-source.gen.js");
+  fs.writeFileSync(path.join(outDir, "velo-runtime.mjs"), RUNTIME_WEB);
+  const entryRel = "./" + path.relative(outDir, res.entryOut).split(path.sep).join("/");
+  const title = path.basename(file, ".velo");
+  fs.writeFileSync(path.join(outDir, "app.js"), `// Built by Velo ${VERSION} with --precompile: the program is already JavaScript, so the page needs no compiler.
+import { createRuntime } from "./velo-runtime.mjs";
+const output = () => document.getElementById("velo-output");
+function showError(text) {
+  let box = document.getElementById("velo-error");
+  if (!box) { box = document.createElement("pre"); box.id = "velo-error"; box.setAttribute("role", "alert"); document.body.appendChild(box); }
+  box.textContent += text;
+}
+const lang = (document.documentElement.lang || navigator.language || "en").slice(0, 2);
+createRuntime({
+  node: null,
+  lang: ["en", "pt", "es"].includes(lang) ? lang : "en",
+  libBase: new URL("./", import.meta.url).href,
+  out: (s) => { const o = output(); if (o) o.textContent += s; else console.log(s.replace(/\\n$/, "")); },
+  err: (s) => showError(s),
+  readLine: (p) => window.prompt(p || "") ?? "",
+});
+try { await import(${JSON.stringify(entryRel)}); }
+catch (e) { showError("Runtime error: " + (e && e.message !== undefined ? e.message : String(e)) + "\\n"); console.error(e); }
+`);
+  const esc = (t) => String(t).replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]);
+  // fonts.googleapis.com and fonts.gstatic.com are only for the ui icon font; connect-src stays open for http.get
+  const csp = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self' https:; object-src 'none'; base-uri 'self'; form-action 'self'";
+  fs.writeFileSync(path.join(outDir, "index.html"), `<!doctype html>
+<html lang="${currentLang}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="${csp}">
+<title>${esc(title)}</title>
+<link rel="stylesheet" href="velo-page.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<pre id="velo-output"></pre>
+</body>
+</html>
+`);
+  fs.writeFileSync(path.join(outDir, "velo-page.css"), "html,body{margin:0;min-height:100%;background:#0f1218;color:#eef1f7;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}#velo-output{margin:0;padding:12px 20px;font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;color:#9aa3b5;white-space:pre-wrap}#velo-output:empty{display:none}#velo-error{position:fixed;left:12px;right:12px;bottom:12px;max-height:40vh;overflow:auto;margin:0;padding:14px 16px;background:#2a1215;color:#ffb4b4;border:1px solid #e5484d;border-radius:12px;font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;z-index:99999;white-space:pre-wrap}\n");
+  process.stdout.write(green(t("compiled", res.outputs.length, relCwd(outDir) || ".")) + dim("  (precompiled page: serve the folder with any web server, e.g. npx serve " + (relCwd(outDir) || ".") + ")") + "\n");
+  return 0;
+}
+
 // ---------- build ----------
 async function build(file, flags) {
   const outDir = path.resolve(flags.o || flags.out || "dist");
   fs.mkdirSync(outDir, { recursive: true });
+  if (flags.precompile) return buildPrecompiled(file, outDir, flags);
   if (flags.web || usesPage(fs.readFileSync(file, "utf8"))) {
     const src = fs.readFileSync(file, "utf8");
     try { compile(src, { file: relCwd(file), target: "web" }); }
@@ -323,15 +375,26 @@ async function workerServer(flags) {
   await loadRuntime();
   makeRuntime([]);
   const { parallel } = RT.STD;
-  const port = Number(flags.port || 7070), host = flags.host || "0.0.0.0";
+  // only this computer unless --host says otherwise (for example --host 0.0.0.0 for every network card)
+  const port = Number(flags.port || 7070), host = flags.host || "127.0.0.1";
+  const tls = flags.cert || flags.key;
+  if (tls && !(flags.cert && flags.key)) { process.stderr.write(red("Use --cert and --key together (PEM files)") + "\n"); return 1; }
+  const local = ["127.0.0.1", "localhost", "::1"].includes(host);
   const token = typeof flags.token === "string" && flags.token.length ? flags.token : crypto.randomBytes(18).toString("base64url");
   if (token.length < 12) { process.stderr.write(red("The token must have at least 12 characters") + "\n"); return 1; }
   const pool = parallel.pool(Number(flags.workers) || parallel.cpus());
   const expected = Buffer.from("Bearer " + token);
   const allowed = (req) => { const got = Buffer.from(req.headers.authorization || ""); return got.length === expected.length && crypto.timingSafeEqual(got, expected); };
+  // after 10 wrong tokens in a minute, an address waits a minute: guessing the token takes forever
+  const fails = new Map();
+  const blocked = (ip) => { const f = fails.get(ip); return f && f.n >= 10 && Date.now() - f.t < 60000; };
+  const failed = (ip) => { const f = fails.get(ip); if (!f || Date.now() - f.t >= 60000) fails.set(ip, { n: 1, t: Date.now() }); else f.n++; };
   const send = (res, code, obj) => { res.writeHead(code, { "content-type": "application/json" }); res.end(JSON.stringify(obj)); };
-  const server = http.createServer((req, res) => {
-    if (!allowed(req)) return send(res, 401, { ok: false, error: "wrong or missing token" });
+  const onRequest = (req, res) => {
+    const ip = req.socket.remoteAddress || "?";
+    if (blocked(ip)) return send(res, 429, { ok: false, error: "too many wrong tokens; wait a minute" });
+    if (!allowed(req)) { failed(ip); return send(res, 401, { ok: false, error: "wrong or missing token" }); }
+    fails.delete(ip);
     if (req.method === "GET" && req.url === "/info") return send(res, 200, { ok: true, velo: VERSION, cpus: pool.size, hostname: os.hostname() });
     if (req.method !== "POST" || req.url !== "/run") return send(res, 404, { ok: false, error: "not found" });
     const chunks = []; let size = 0;
@@ -344,12 +407,18 @@ async function workerServer(flags) {
         send(res, 200, { ok: true, value });
       } catch (e) { send(res, 200, { ok: false, error: e && e.message, name: e && e.name }); }
     });
-  });
+  };
+  const server = tls
+    ? (await import("node:https")).createServer({ cert: fs.readFileSync(flags.cert), key: fs.readFileSync(flags.key) }, onRequest)
+    : http.createServer(onRequest);
   await new Promise((ok, fail) => { server.once("error", fail); server.listen(port, host, ok); });
-  process.stdout.write(green(`Velo worker ready on ${host}:${port} with ${pool.size} CPU cores`) + "\n");
+  const scheme = tls ? "https" : "http";
+  process.stdout.write(green(`Velo worker ready on ${scheme}://${host}:${port} with ${pool.size} CPU cores`) + "\n");
   process.stdout.write(`Token: ${token}\n`);
-  process.stdout.write(dim(`On the main computer: parallel.cluster(["THIS-COMPUTER-IP:${port}"], token: "${token}")`) + "\n");
-  process.stdout.write(dim("Anyone with this token can run programs here. Use it only on a network you trust. Ctrl+C stops.") + "\n");
+  process.stdout.write(dim(`On the main computer: parallel.cluster(["${scheme}://${local ? host : "THIS-COMPUTER-IP"}:${port}"], token: "${token}")`) + "\n");
+  if (local) process.stdout.write(dim("Only this computer can connect. To lend the cores to other computers: --host 0.0.0.0 (and --cert/--key for HTTPS).") + "\n");
+  else if (!tls) process.stdout.write(yellow("Warning: without --cert and --key the token travels unencrypted, so anyone on this network can read it and run programs here. Use HTTPS, a VPN or an SSH tunnel.") + "\n");
+  process.stdout.write(dim("Anyone with this token can run programs here. Ctrl+C stops.") + "\n");
   await new Promise(() => {});
 }
 
@@ -568,7 +637,7 @@ function parseFlags(argv) {
     if (a.startsWith("--")) {
       const [k, v] = a.slice(2).split("=");
       if (v !== undefined) flags[k] = v;
-      else if (["lang", "target", "out", "runs", "port", "host", "token", "workers"].includes(k)) flags[k] = argv[++i];
+      else if (["lang", "target", "out", "runs", "port", "host", "token", "workers", "cert", "key"].includes(k)) flags[k] = argv[++i];
       else flags[k] = true;
     } else if (a === "-o") flags.o = argv[++i];
     else rest.push(a);

@@ -20,9 +20,9 @@ Velo comes with 52 standard modules. Import one with `use name`.
 | [`os`](#os) | System information and running commands. |
 | [`env`](#env) | Environment variables. |
 | [`process`](#process) | The running process. |
-| [`http`](#http) | HTTP client and a small web server. |
+| [`http`](#http) | HTTP client and a small web server: http.serve(port, handler, max_body: bytes, host: "0.0.0.0"); bodies over 10 MB get 413, errors in the handler get 500, and answers carry safe headers (nosniff, frame and referrer policies). |
 | [`url`](#url) | Parse and build URLs. |
-| [`crypto`](#crypto) | Hashes and secure tokens. |
+| [`crypto`](#crypto) | Hashes, secure tokens, password hashing (scrypt) and AES-256-GCM encryption. md5 and sha1 are legacy: not for passwords or signatures. |
 | [`base64`](#base64) | Base64 encoding. |
 | [`uuid`](#uuid) | Unique ids. |
 | [`csv`](#csv) | Read and write CSV. |
@@ -225,7 +225,7 @@ use process
 
 ## http
 
-HTTP client and a small web server.
+HTTP client and a small web server: http.serve(port, handler, max_body: bytes, host: "0.0.0.0"); bodies over 10 MB get 413, errors in the handler get 500, and answers carry safe headers (nosniff, frame and referrer policies).
 
 ```velo
 use http
@@ -245,13 +245,13 @@ use url
 
 ## crypto
 
-Hashes and secure tokens.
+Hashes, secure tokens, password hashing (scrypt) and AES-256-GCM encryption. md5 and sha1 are legacy: not for passwords or signatures.
 
 ```velo
 use crypto
 ```
 
-`crypto.hmac()` &middot; `crypto.md5()` &middot; `crypto.random_bytes()` &middot; `crypto.sha1()` &middot; `crypto.sha256()` &middot; `crypto.token()`
+`crypto.decrypt()` &middot; `crypto.encrypt()` &middot; `crypto.hash_password()` &middot; `crypto.hmac()` &middot; `crypto.md5()` &middot; `crypto.random_bytes()` &middot; `crypto.sha1()` &middot; `crypto.sha256()` &middot; `crypto.token()` &middot; `crypto.verify_password()`
 
 ## base64
 
@@ -401,7 +401,7 @@ Web pages: elements, events and timers, in place of JavaScript.
 use dom
 ```
 
-`dom.add()` &middot; `dom.add_class()` &middot; `dom.all()` &middot; `dom.attr()` &middot; `dom.body()` &middot; `dom.create()` &middot; `dom.css()` &middot; `dom.every()` &middot; `dom.frame()` &middot; `dom.get()` &middot; `dom.html()` &middot; `dom.mount()` &middot; `dom.on()` &middot; `dom.ready()` &middot; `dom.remove()` &middot; `dom.remove_class()` &middot; `dom.style()` &middot; `dom.text()` &middot; `dom.title()` &middot; `dom.toggle_class()` &middot; `dom.url()` &middot; `dom.value()`
+`dom.add()` &middot; `dom.add_class()` &middot; `dom.all()` &middot; `dom.attr()` &middot; `dom.body()` &middot; `dom.create()` &middot; `dom.css()` &middot; `dom.every()` &middot; `dom.frame()` &middot; `dom.get()` &middot; `dom.html()` &middot; `dom.mount()` &middot; `dom.on()` &middot; `dom.ready()` &middot; `dom.remove()` &middot; `dom.remove_class()` &middot; `dom.safe_html()` &middot; `dom.style()` &middot; `dom.text()` &middot; `dom.title()` &middot; `dom.toggle_class()` &middot; `dom.url()` &middot; `dom.value()`
 
 ## queue
 

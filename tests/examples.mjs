@@ -77,9 +77,9 @@ if (spawnSync("bun", ["--version"]).status === 0) {
   const want = fs.readFileSync(path.join(root, "tests", "cases", "parallel.out"), "utf8").replace(/\r/g, "");
   if (r.status !== 0 || r.stdout.replace(/\r/g, "") !== want) { bad++; console.log("FAIL parallel in an executable\n" + r.stdout + r.stderr); }
   else console.log("ok   parallel in an executable");
-  // libraries written in Velo, inside an executable (the .velo-libs folder is removed to prove it)
+  // libraries written in Velo, inside an executable (the velo-libs folder is removed to prove it)
   const b2 = spawnSync(process.execPath, [cli, "build", "--exe", "libs.velo"], { cwd: tmp, encoding: "utf8", timeout: 180000 });
-  fs.rmSync(path.join(tmp, "dist", ".velo-libs"), { recursive: true, force: true });
+  fs.rmSync(path.join(tmp, "dist", "velo-libs"), { recursive: true, force: true });
   const r2 = b2.status === 0 ? spawnSync(path.join(tmp, "dist", process.platform === "win32" ? "libs.exe" : "libs"), [], { encoding: "utf8", timeout: 60000 }) : b2;
   const want2 = fs.readFileSync(path.join(root, "tests", "cases", "velo_libs.out"), "utf8").replace(/\r/g, "");
   if (r2.status !== 0 || r2.stdout.replace(/\r/g, "") !== want2) { bad++; console.log("FAIL Velo libraries in an executable\n" + r2.stdout + r2.stderr); }
