@@ -84,8 +84,11 @@ try { dom.create("img", src: "data:image/svg+xml,<svg/onload=x()>") } catch e { 
 try { dom.create("iframe", src: "data:application/xhtml+xml,x") } catch e { print("xhtml blocked") }
 try { dom.attr(ok, "onclick", "bad()") } catch e { print("onclick blocked") }
 try { dom.attr(ok, "srcdoc", "<script>x</script>") } catch e { print("srcdoc blocked") }
+use crypto
+let pk = crypto.pq.seal_keys()
+print(crypto.pq.open(crypto.pq.seal("pq in a page", pk.public), pk.secret))
 `, { onOut: (s) => (out += s), onErr: (s) => (out += "ERR " + s) });
-  check("pages refuse javascript:, svg and xhtml data: URLs, on* and srcdoc attributes; dom.safe_html cleans HTML and templates", res.ok && out === 'blocked\nblocked 2\n<b>hi</b><a>l</a>\n<p>ok</p><img><img src="data:image/png;base64,AA==">\nsvg blocked\nxhtml blocked\nonclick blocked\nsrcdoc blocked\n', out);
+  check("pages refuse javascript:, svg and xhtml data: URLs, on* and srcdoc attributes; dom.safe_html cleans HTML and templates", res.ok && out === 'blocked\nblocked 2\n<b>hi</b><a>l</a>\n<p>ok</p><img><img src="data:image/png;base64,AA==">\nsvg blocked\nxhtml blocked\nonclick blocked\nsrcdoc blocked\npq in a page\n', out);
 }
 // 6. C++ programs compile in a private folder of this user
 if (spawnSync("g++", ["--version"]).status === 0 && typeof process.getuid === "function") {

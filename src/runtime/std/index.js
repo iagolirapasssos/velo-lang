@@ -6,6 +6,7 @@ import { ui } from "./ui.js";
 import { g3d } from "./g3d.js";
 import { dom } from "./dom.js";
 import { parallel } from "./parallel.js";
+import { pq } from "./pq.js";
 
 const node = (what) => {
   if (!R.node) throw new Error(rt("webOnlyNode", what));
@@ -281,6 +282,7 @@ function sha256Js(msg) {
   return H.map((x) => (x >>> 0).toString(16).padStart(8, "0")).join("");
 }
 const cryptoMod = {
+  pq, // post-quantum: ML-KEM, ML-DSA, SLH-DSA, X-Wing (see pq.js)
   sha256: (s) => (R.node ? R.node.crypto.createHash("sha256").update(str(s)).digest("hex") : sha256Js(str(s))),
   sha1: (s) => node("crypto.sha1").crypto.createHash("sha1").update(str(s)).digest("hex"),
   md5: (s) => node("crypto.md5").crypto.createHash("md5").update(str(s)).digest("hex"), // legacy: not for passwords or signatures

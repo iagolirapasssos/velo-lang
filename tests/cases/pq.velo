@@ -1,0 +1,17 @@
+use crypto
+let me = crypto.pq.seal_keys()
+let box = crypto.pq.seal("olá, mundo quântico", me.public)
+print(crypto.pq.open(box, me.secret))
+let other = crypto.pq.seal_keys()
+try { crypto.pq.open(box, other.secret) } catch e { print("wrong key refused") }
+let k = crypto.pq.kem_keys()
+let s = crypto.pq.encapsulate(k.public)
+print(crypto.pq.decapsulate(s.cipher, k.secret) == s.shared, len(s.shared))
+let secret = crypto.encrypt("mensagem", s.shared)
+print(crypto.decrypt(secret, crypto.pq.decapsulate(s.cipher, k.secret)))
+let sk = crypto.pq.sign_keys()
+let sig = crypto.pq.sign("contrato", sk.secret)
+print(crypto.pq.verify("contrato", sig, sk.public), crypto.pq.verify("contrato!", sig, sk.public))
+let h = crypto.pq.sign_keys("slh-dsa-128f")
+print(crypto.pq.verify("x", crypto.pq.sign("x", h.secret), h.public), h.algorithm)
+try { crypto.pq.sign("x", sk.public) } catch e { print(e.message) }

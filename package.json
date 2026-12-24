@@ -1,6 +1,6 @@
 {
   "name": "velo-lang",
-  "version": "1.4.3",
+  "version": "1.4.4",
   "description": "Velo: a modern, beginner-friendly compiled programming language that works with JavaScript, Python and C++.",
   "main": "src/compiler/index.js",
   "directories": {
@@ -47,5 +47,9 @@
     "scripts",
     "README.md",
     "LICENSE"
-  ]
+  ],
+  "dependencies": {
+    "@noble/ciphers": "2.5.0",
+    "@noble/post-quantum": "0.8.1"
+  }
 }

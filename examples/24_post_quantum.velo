@@ -1,0 +1,23 @@
+# Post-quantum cryptography: encryption and signatures that quantum computers are not known to break.
+# Run: velo run examples/24_post_quantum.velo
+use crypto
+
+# 1. Encrypt for someone with their public key (X-Wing: ML-KEM-768 + X25519, then AES-256-GCM)
+let ana = crypto.pq.seal_keys()
+let box = crypto.pq.seal("The meeting is at 10.", ana.public)
+print("Sealed box: {len(box)} characters")
+print("Ana opens it: {crypto.pq.open(box, ana.secret)}")
+
+# 2. Sign a message (ML-DSA-65, FIPS 204) and check the signature
+let keys = crypto.pq.sign_keys()
+let doc = "I, Ana, agree to the terms."
+let sig = crypto.pq.sign(doc, keys.secret)
+print("Signature is valid: {crypto.pq.verify(doc, sig, keys.public)}")
+print("Changed text is valid: {crypto.pq.verify(doc + " Not.", sig, keys.public)}")
+
+# 3. Agree on a key (ML-KEM-768, FIPS 203) and use it with crypto.encrypt
+let bob = crypto.pq.kem_keys()
+let sent = crypto.pq.encapsulate(bob.public)
+let his = crypto.pq.decapsulate(sent.cipher, bob.secret)
+print("Same key on both sides: {sent.shared == his}")
+print(crypto.decrypt(crypto.encrypt("Hello, Bob!", sent.shared), his))
