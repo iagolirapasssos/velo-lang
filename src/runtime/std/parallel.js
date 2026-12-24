@@ -70,7 +70,9 @@ async function workerFiles() {
   fs.mkdirSync(dir, { recursive: true });
   // the runtime: the file it was loaded from, or (inside the velo executable) its source written to a file
   let runtime = R.runtimeUrl || null;
-  if (!runtime || runtime.includes("$bunfs") || runtime.includes("~BUN")) {
+  // inside an executable the runtime is not a real file (/$bunfs/..., B:\\~BUN\\...): write its source to one
+  const realFile = (u) => { try { return /^file:/.test(u) && fs.existsSync(url.fileURLToPath(u)); } catch { return false; } };
+  if (!runtime || !realFile(runtime)) {
     const source = typeof R.runtimeSource === "function" ? await R.runtimeSource() : R.runtimeSource;
     if (!source) throw new Error(rt("parallelNoRuntime"));
     const h = crypto.createHash("sha1").update(source).digest("hex").slice(0, 12);
