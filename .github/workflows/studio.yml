@@ -150,7 +150,11 @@ jobs:
           else
             gh release create "studio-v$V" dist/* --title "Velo Studio $V" --notes-file notes.md --target "$GITHUB_SHA" --latest=false
           fi
-          # studio-latest: the same files under a tag that never changes name
-          gh release delete studio-latest --cleanup-tag --yes || true
-          sleep 5
-          gh release create studio-latest dist/* --title "Velo Studio (latest: $V)" --notes-file notes.md --target "$GITHUB_SHA" --latest=false --prerelease
+          # studio-latest: the same files under a tag that never changes name. The files are replaced in place,
+          # so the download links keep working while a new version is published.
+          if gh release view studio-latest >/dev/null 2>&1; then
+            gh release upload studio-latest dist/* --clobber
+            gh release edit studio-latest --title "Velo Studio (latest: $V)" --notes-file notes.md
+          else
+            gh release create studio-latest dist/* --title "Velo Studio (latest: $V)" --notes-file notes.md --target "$GITHUB_SHA" --latest=false --prerelease
+          fi
