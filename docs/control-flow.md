@@ -16,8 +16,10 @@ if temp > 30 {
 `if` is also an expression:
 
 ```velo
+let temp = 28
 let label = if temp > 25 { "summer" } else { "winter" }
 let short = temp > 25 ? "hot" : "cold"
+print(label, short)
 ```
 
 ## while and loop
@@ -55,6 +57,7 @@ for key, value in {a: 1, b: 2} { print(key, value) }   # map entries
 `match` compares a value against patterns. See [Pattern matching](pattern-matching.html).
 
 ```velo
+let day = "sat"
 match day {
   "sat" | "sun" => print("weekend")
   _ => print("work day")

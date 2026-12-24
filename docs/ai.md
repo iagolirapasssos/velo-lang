@@ -40,6 +40,10 @@ net.summary()
 ### Training
 
 ```velo
+use ai
+let x = [[0, 0], [0, 1], [1, 0], [1, 1]]
+let y = [0, 1, 1, 0]
+let model = ai.model([ai.dense(8, "tanh"), ai.dense(1, "sigmoid")], loss: "binary_crossentropy")
 model.fit(x, y, epochs: 100, batch: 32, verbose: true)
 ```
 
@@ -71,8 +75,12 @@ print([names[i] for i in clf.classify([[5, 5], [1, 1]])])
 ### Saving
 
 ```velo
+use ai
+let model = ai.model([ai.dense(4, "relu"), ai.dense(1)])
+model.fit([[1], [2], [3]], [2, 4, 6], epochs: 10)
 model.save("model.json")        # in the browser it is kept in local storage
 let again = ai.load("model.json")
+print(again.predict([[4]]))
 ```
 
 ## Classic machine learning

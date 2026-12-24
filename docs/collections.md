@@ -20,7 +20,9 @@ List methods: `append(x)`, `extend(list)`, `insert(i, x)`, `remove(x)`, `remove_
 ```velo
 let squares = [n * n for n in 1..=10]
 let evens = [n for n in 1..=20 if n % 2 == 0]
+let people = [{name: "Ana", age: 30}, {name: "Leo", age: 12}]
 let names = [p.name for p in people if p.age >= 18]
+print(squares, evens, names)
 ```
 
 ## Maps
@@ -45,10 +47,13 @@ The `maps` module has `get`, `merge`, `filter`, `map_values`, `invert`, `counter
 
 ```velo
 let [x, y] = [10, 20]
+let user = {name: "Ana", age: 30}
 let {name, age} = user
+let [first, [second, third]] = [1, [2, 3]]    # lists inside lists
 var a = 1
 var b = 2
 [a, b] = [b, a]     # swap
+print(x, y, name, age, first, second, third, a, b)
 ```
 
 ## Sets

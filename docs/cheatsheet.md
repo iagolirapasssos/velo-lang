@@ -4,46 +4,62 @@
 # variables
 let fixed = 1
 var changing = 2
+changing += 1
 
 # strings
 let s = "Hi {fixed + 1} {3.14159:.2f}"
+print(s)
 
 # collections
 let xs = [1, 2, 3]
 let m = {a: 1, "b c": 2}
 let doubled = [x * 2 for x in xs if x > 1]
+print(doubled, m["b c"])
 
 # control flow
-if x > 0 { } else if x < 0 { } else { }
-for i in 0..10 { }
-for k, v in m { }
-while ok { }
+let x = 5
+if x > 0 { print("positive") } else if x < 0 { print("negative") } else { print("zero") }
+for i in 0..3 { print(i) }
+for k, v in m { print(k, v) }
+var count = 0
+while count < 3 { count += 1 }
 loop { break }
 
 # functions
 fn add(a, b = 0) = a + b
-let inc = x => x + 1
-add(b: 2, a: 1)
-5 |> inc
+let inc = n => n + 1
+print(add(b: 2, a: 1), 5 |> inc)
 
 # classes
 class P { x = 0; y = 0 }
 class Q extends P { fn init(x) { self.x = x } }
+print(Q(7).x)
 
 # enums and match
 enum E { A, B }
-match v { 0 => "zero", 1..10 => "small", str s => s, _ => "other" }
+let v = 4
+print(match v { 0 => "zero", 1..10 => "small", str s => s, _ => "other" })
+print(E.A)
 
 # errors
 try { throw Error("x") } catch e { print(e.message) }
 
 # async
-async fn get() = await fetch_json("https://example.com/data.json")
+async fn twice(n) {
+  await sleep(0.1)
+  return n * 2
+}
+print(await twice(21))
 
-# modules
-use math
-use "./mine" as mine
-use js "lodash" as _
-use py "math" as pm
-extern cpp { cout << 42; }
+# C++ inside Velo (in the terminal, needs g++ or clang++)
+# extern cpp { cout << 42; }
+```
+
+Modules (each line needs what it names: a file next to yours, an npm package, Python):
+
+```text
+use math                  # Velo's own modules
+use "./mine" as mine      # your file mine.velo
+use js "lodash" as _      # an npm package (npm install lodash)
+use py "math" as pm       # a Python module
 ```

@@ -3,12 +3,14 @@
 `match` checks a value against patterns from top to bottom and runs the first one that fits. It can be used as a statement or as an expression.
 
 ```velo
+let n = 5
 let size = match n {
   0 => "none"
   1 | 2 | 3 => "few"
   4..=9 => "several"
   _ => "many"
 }
+print(size)
 ```
 
 ## Patterns
@@ -33,6 +35,7 @@ let size = match n {
 Add `if` after a pattern for an extra condition:
 
 ```velo
+let age = 15
 match age {
   n if n < 0 => print("invalid")
   n if n < 18 => print("minor")
@@ -45,6 +48,8 @@ match age {
 Use braces when an arm needs several lines. In an expression, the last line is the value:
 
 ```velo
+use log
+let result = {ok: true, value: 42}
 let message = match result {
   {ok: true, value: v} => "got {v}"
   {error: e} => {
@@ -53,4 +58,5 @@ let message = match result {
   }
   _ => "unknown"
 }
+print(message)
 ```

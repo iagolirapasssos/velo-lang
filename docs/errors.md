@@ -45,6 +45,12 @@ Runtime error: IndexError: Index 5 is out of range (size 2)
 ## assert and panic
 
 ```velo
+let items = [3, 1, 2]
 assert(len(items) > 0, "items must not be empty")
-panic("this should never happen")
+
+fn check_age(age) {
+  if age < 0 { panic("age can never be negative") }   # stops the program
+  return age
+}
+print(check_age(30))
 ```

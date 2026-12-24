@@ -58,6 +58,7 @@ next()   # 2
 `x |> f` is `f(x)`, and `x |> f(a)` is `f(x, a)`:
 
 ```velo
+use text
 " Velo " |> text.strip |> text.upper |> print
 ```
 
