@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+{{head}}
+<title>Velo Playground</title>
+</head>
+<body>
+{{header}}
+<div class="pg">
+  <aside>
+    <h4 data-i18n="examples">Examples</h4>
+    <div id="examples"></div>
+  </aside>
+  <section class="pane">
+    <div class="pane-head">
+      <span class="title"><span class="material-symbols-rounded">edit_note</span>main.velo</span>
+      <div class="spacer"></div>
+      <button class="btn" id="share"><span class="material-symbols-rounded">link</span><span data-i18n="share">Share</span></button>
+      <button class="btn primary" id="run"><span class="material-symbols-rounded">play_arrow</span><span data-i18n="run">Run</span></button>
+    </div>
+    <div class="editor" id="editorWrap">
+      <div class="gutter" id="gutter">1</div>
+      <pre class="hl" id="hl" aria-hidden="true"></pre>
+      <textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Code"></textarea>
+    </div>
+    <div class="status"><span id="pos"></span><span class="kbd" data-i18n="shortcut">Ctrl+Enter</span></div>
+  </section>
+  <section class="pane">
+    <div class="pane-head">
+      <span class="title"><span class="material-symbols-rounded">terminal</span><span data-i18n="output">Output</span></span>
+      <div class="spacer"></div>
+      <button class="btn" id="js"><span class="material-symbols-rounded">javascript</span><span data-i18n="showJs">JS</span></button>
+      <button class="btn" id="clear"><span class="material-symbols-rounded">mop</span><span data-i18n="clear">Clear</span></button>
+    </div>
+    <pre class="output" id="out"></pre>
+    <div class="status"><span id="state" data-i18n="ready">Ready</span></div>
+  </section>
+</div>
+<script type="module">
+  import { setupChrome, highlight, tr, getLang } from "./assets/app.js";
+  import { run, compile, formatError, setLang } from "./assets/velo.web.js";
+  import EXAMPLES from "./assets/examples.js";
+
+  const code = document.getElementById("code"), hl = document.getElementById("hl"), gutter = document.getElementById("gutter");
+  const out = document.getElementById("out"), state = document.getElementById("state"), pos = document.getElementById("pos");
+  let showingJs = false;
+
+  function render() {
+    hl.innerHTML = highlight(code.value) + "\n";
+    const n = code.value.split("\n").length;
+    gutter.textContent = Array.from({ length: n }, (_, i) => i + 1).join("\n");
+    code.style.height = "0px";
+    code.style.height = Math.max(code.scrollHeight, code.parentElement.clientHeight) + "px";
+    code.style.width = "0px";
+    code.style.width = Math.max(code.scrollWidth, code.parentElement.clientWidth) + "px";
+    localStorage.setItem("velo-code", code.value);
+  }
+  let raf = 0;
+  code.addEventListener("input", () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(render); });
+  const updatePos = () => { const before = code.value.slice(0, code.selectionStart).split("\n"); pos.textContent = tr("lineCol", before.length, before.at(-1).length + 1); };
+  code.addEventListener("keyup", updatePos); code.addEventListener("click", updatePos);
+  code.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); go(); return; }
+    if (e.key === "Tab") { e.preventDefault(); insert("  "); return; }
+    if (e.key === "Enter") {
+      const line = code.value.slice(0, code.selectionStart).split("\n").at(-1);
+      let ind = line.match(/^\s*/)[0];
+      if (/[{\[(]\s*$/.test(line)) ind += "  ";
+      e.preventDefault(); insert("\n" + ind);
+    }
+  });
+  function insert(text) {
+    const s = code.selectionStart, en = code.selectionEnd;
+    code.setRangeText(text, s, en, "end");
+    render();
+  }
+  function print(text, cls) {
+    const span = document.createElement("span");
+    if (cls) span.className = cls === "error" ? "err" : cls;
+    span.textContent = text;
+    out.appendChild(span);
+    out.scrollTop = out.scrollHeight;
+  }
+  async function go() {
+    showingJs = false;
+    out.textContent = "";
+    state.textContent = tr("running");
+    state.className = "";
+    const r = await run(code.value, { onOut: (s) => print(s), onErr: (s) => print(s, "error"), lang: getLang(), input: (p) => window.prompt(p || "input") ?? "" });
+    state.textContent = r.ok ? tr("compiledIn", r.ms.toFixed(1)) : tr("failed");
+    state.className = r.ok ? "ok" : "bad";
+  }
+  document.getElementById("run").onclick = go;
+  document.getElementById("clear").onclick = () => { out.textContent = ""; };
+  document.getElementById("js").onclick = () => {
+    showingJs = !showingJs;
+    out.textContent = "";
+    if (!showingJs) return;
+    setLang(getLang());
+    try { print(compile(code.value, { target: "web", file: "main.velo" }).code, "info"); }
+    catch (e) { print(formatError(e, code.value), "error"); }
+  };
+  document.getElementById("share").onclick = async () => {
+    const enc = btoa(unescape(encodeURIComponent(code.value)));
+    const link = location.origin + location.pathname + "#code=" + encodeURIComponent(enc);
+    history.replaceState(null, "", link);
+    try { await navigator.clipboard.writeText(link); } catch {}
+    state.textContent = tr("copied");
+  };
+
+  const list = document.getElementById("examples");
+  for (const ex of EXAMPLES) {
+    const b = document.createElement("button");
+    b.className = "ex";
+    b.innerHTML = `<span class="material-symbols-rounded">${ex.icon}</span>`;
+    b.append(ex.title);
+    b.onclick = () => { code.value = ex.code; render(); list.querySelectorAll(".ex").forEach((x) => x.classList.remove("active")); b.classList.add("active"); go(); };
+    list.appendChild(b);
+  }
+
+  const hash = new URLSearchParams(location.hash.slice(1));
+  if (hash.get("code")) { try { code.value = decodeURIComponent(escape(atob(decodeURIComponent(hash.get("code"))))); } catch {} }
+  else code.value = localStorage.getItem("velo-code") || EXAMPLES[0].code;
+  setupChrome(() => updatePos());
+  render();
+  updatePos();
+  window.addEventListener("resize", render);
+</script>
+</body>
+</html>

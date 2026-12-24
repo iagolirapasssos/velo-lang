@@ -1,0 +1,86 @@
+class Animal {
+  name: str
+  sound = "..."
+  fn init(name) {
+    self.name = name
+  }
+  fn speak() = "{self.name} says {self.sound}"
+  static fn create(n) = Animal(n)
+}
+class Dog extends Animal {
+  sound = "woof"
+  fn init(name, trick = "sit") {
+    super.init(name)
+    self.trick = trick
+  }
+  fn show() = "{self.speak()} and can {self.trick}"
+}
+let d = Dog("Rex")
+print(d.speak())
+print(d.show())
+print(Animal.create("Cat").speak())
+print(d is Dog, d is Animal, d is str)
+
+# data classes: fields become the constructor
+class Point {
+  x = 0
+  y = 0
+  fn op_add(o) = Point(self.x + o.x, self.y + o.y)
+  fn dist() = sqrt(self.x ** 2 + self.y ** 2)
+}
+let p = Point(3, 4) + Point(1, 1)
+print(p, p.dist())
+print(Point(1, 2) == Point(1, 2), Point(y: 9))
+
+class Temp {
+  c = 0.0
+  fn to_str() = "{self.c}°C"
+}
+print(Temp(21.5))
+
+enum Color { Red, Green, Blue }
+let c = Color.Green
+print(c, c.value, Color.values().len(), c == Color.Green)
+
+fn describe(x) {
+  return match x {
+    0 => "zero"
+    1 | 2 | 3 => "small"
+    4..=9 => "medium"
+    int n if n < 0 => "negative {n}"
+    str s => "text '{s}'"
+    [a, b] => "pair {a},{b}"
+    [first, ...rest] => "list starting with {first} and {len(rest)} more"
+    {name: n} => "named {n}"
+    Color.Red => "red!"
+    _ => "something else"
+  }
+}
+for v in [0, 2, 7, -5, "hi", [1, 2], [1, 2, 3], {name: "Zed"}, Color.Red, 100] {
+  print(describe(v))
+}
+
+match d.sound {
+  "woof" => print("it is a dog")
+  _ => print("not a dog")
+}
+
+# errors
+fn risky(n) {
+  if n > 2 { throw Error("too big: {n}") }
+  return n
+}
+try {
+  print(risky(1))
+  print(risky(5))
+} catch e {
+  print("caught:", e.message)
+} finally {
+  print("finally runs")
+}
+try {
+  let xs = [1, 2, 3]
+  print(xs[10])
+} catch e {
+  print(e.message)
+}

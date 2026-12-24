@@ -1,0 +1,22 @@
+# Data analysis with the standard library
+use csv
+use stats
+use term
+
+let table = csv.parse("""
+city,population,area
+Fortaleza,2428678,313
+Recife,1488920,218
+Salvador,2417678,693
+Teresina,866300,1391
+""")
+
+for row in table {
+  row.density = round(row.population / row.area)
+}
+term.table(table)
+
+let pops = [row.population for row in table]
+print("Mean population: {stats.mean(pops):.0f}")
+let densest = max(table, key: fn(r) => r.density)
+print("Most dense: {densest.city}")

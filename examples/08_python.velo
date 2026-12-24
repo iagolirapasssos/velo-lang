@@ -1,0 +1,16 @@
+# Use Python inside Velo. Values go in, `result` comes back.
+let data = [3, 1, 4, 1, 5, 9, 2, 6]
+
+let stats = extern py(data) {
+  import statistics
+  result = {
+    "mean": statistics.mean(data),
+    "median": statistics.median(data),
+    "stdev": round(statistics.stdev(data), 3),
+  }
+}
+print("Python says:", stats)
+
+# Or import a Python module directly
+use py "math" as pymath
+print("10! =", pymath.factorial(10))

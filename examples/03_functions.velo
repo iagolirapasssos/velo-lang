@@ -1,0 +1,18 @@
+# Functions, default values, named arguments and lambdas
+fn area(width: num, height: num = width) -> num {
+  return width * height
+}
+print(area(4))
+print(area(width: 3, height: 5))
+
+fn apply_twice(f, x) = f(f(x))
+print(apply_twice(fn(n) => n * 3, 2))
+
+let names = ["ana", "bruno", "carla"]
+let shout = names.map(fn(n) => n.upper())
+print(shout)
+
+# The pipe operator passes a value into the next function
+fn add_tax(price) = price * 1.1
+fn label(price) = "Total: {price:.2f}"
+print(100 |> add_tax |> label)

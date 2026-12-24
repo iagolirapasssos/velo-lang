@@ -1,0 +1,14 @@
+# Use C++ inside Velo for heavy number crunching (needs g++ or clang++). (web: no)
+let limit = 2000000
+
+extern cpp(limit) {
+  vector<bool> sieve(limit + 1, true);
+  long long count = 0;
+  for (long long i = 2; i <= limit; i++) {
+    if (sieve[i]) {
+      count++;
+      for (long long j = i * i; j <= limit; j += i) sieve[j] = false;
+    }
+  }
+  cout << "C++ found " << count << " primes below " << limit << endl;
+}

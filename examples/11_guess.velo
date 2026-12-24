@@ -1,0 +1,20 @@
+# A small game: guess the number
+use random
+
+let secret = random.int(1, 50)
+var tries = 0
+print("I am thinking of a number between 1 and 50.")
+loop {
+  let text = input("Your guess: ")
+  if text == "" { print("Bye!"); break }
+  let guess = int(text)
+  tries += 1
+  match guess {
+    n if n < secret => print("Higher!")
+    n if n > secret => print("Lower!")
+    _ => {
+      print("Correct! You needed {tries} tries.")
+      break
+    }
+  }
+}

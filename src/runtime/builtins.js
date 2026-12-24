@@ -1,0 +1,220 @@
+// Built-in functions available everywhere, plus friendly methods on lists and strings.
+import { R, rt, str, repr, typeOf, isType, toList, iter, entries, eq, Range, popNamed, isPlainObject, fmt, add } from "./core.js";
+
+function truthy(x) {
+  if (x === null || x === undefined || x === false || x === 0 || x === "") return false;
+  if (Array.isArray(x) || typeof x === "string") return x.length > 0;
+  if (x instanceof Set || x instanceof Map) return x.size > 0;
+  if (isPlainObject(x)) return Object.keys(x).length > 0;
+  return !Number.isNaN(x);
+}
+function len(x) {
+  if (x === null || x === undefined) return 0;
+  if (typeof x === "string" || Array.isArray(x)) return x.length;
+  if (x instanceof Set || x instanceof Map) return x.size;
+  if (x instanceof Range) return x.length;
+  if (typeof x.len === "function") return x.len();
+  if (typeof x.length === "number") return x.length;
+  if (typeof x === "object") return Object.keys(x).length;
+  return 0;
+}
+function cmp(a, b) {
+  if (typeof a === "number" && typeof b === "number") return a - b;
+  if (typeof a === "string" && typeof b === "string") return a < b ? -1 : a > b ? 1 : 0;
+  if (Array.isArray(a) && Array.isArray(b)) {
+    for (let i = 0; i < Math.min(a.length, b.length); i++) { const c = cmp(a[i], b[i]); if (c) return c; }
+    return a.length - b.length;
+  }
+  if (a && typeof a.op_cmp === "function") return a.op_cmp(b);
+  return str(a) < str(b) ? -1 : str(a) > str(b) ? 1 : 0;
+}
+export { cmp, truthy, len };
+
+function sortedImpl(xs, opts = {}) {
+  const key = opts.key || ((x) => x);
+  const out = toList(xs).slice().sort((a, b) => cmp(key(a), key(b)));
+  return opts.reverse ? out.reverse() : out;
+}
+
+function readLine(prompt = "") {
+  if (prompt) R.out(prompt);
+  if (R.readLine) return R.readLine();
+  if (typeof window !== "undefined" && window.prompt) return window.prompt(prompt) ?? "";
+  return "";
+}
+
+export const b = {
+  print(...a) {
+    const o = popNamed(a);
+    R.out(a.map((x) => str(x)).join(o.sep ?? " ") + (o.end ?? "\n"));
+  },
+  println(...a) { b.print(...a); },
+  input(prompt = "") { return readLine(prompt); },
+  len,
+  str: (x = "") => str(x),
+  repr: (x) => repr(x),
+  int(x, base = 10) {
+    if (typeof x === "number") return Math.trunc(x);
+    if (typeof x === "boolean") return x ? 1 : 0;
+    if (typeof x === "bigint") return Number(x);
+    const s = String(x).trim().replace(/_/g, "");
+    const n = base === 10 && /^[-+]?\d+(\.\d+)?(e[-+]?\d+)?$/i.test(s) ? Math.trunc(Number(s)) : parseInt(s, base);
+    if (Number.isNaN(n)) throw new TypeError(`int(${repr(x)}): not a number`);
+    return n;
+  },
+  float(x) {
+    const n = Number(typeof x === "string" ? x.trim().replace(/_/g, "") : x);
+    if (Number.isNaN(n) && !(typeof x === "string" && /nan/i.test(x))) throw new TypeError(`float(${repr(x)}): not a number`);
+    return n;
+  },
+  num(x) { return b.float(x); },
+  bool: truthy,
+  type: typeOf,
+  range(a, b2, step = 1) {
+    if (b2 === undefined) return new Range(0, a);
+    return new Range(a, b2, false, step);
+  },
+  list: (x) => (x === undefined ? [] : Array.from(iter(x))),
+  tuple: (...xs) => Object.freeze(xs.length === 1 && Array.isArray(xs[0]) ? xs[0].slice() : xs),
+  dict(x) {
+    if (x === undefined) return {};
+    if (x instanceof Map) return Object.fromEntries(x);
+    if (Array.isArray(x)) return Object.fromEntries(x);
+    return { ...x };
+  },
+  set: (x) => new Set(x === undefined ? [] : iter(x)),
+  freeze: (x) => Object.freeze(x),
+  abs: Math.abs,
+  min(...a) { const o = popNamed(a); const xs = a.length === 1 ? toList(a[0]) : a; return xs.reduce((m, x) => (cmp(o.key ? o.key(x) : x, o.key ? o.key(m) : m) < 0 ? x : m)); },
+  max(...a) { const o = popNamed(a); const xs = a.length === 1 ? toList(a[0]) : a; return xs.reduce((m, x) => (cmp(o.key ? o.key(x) : x, o.key ? o.key(m) : m) > 0 ? x : m)); },
+  sum(xs, start = 0) { let s = start; for (const x of iter(xs)) s = add(s, x); return s; },
+  round(x, digits = 0) { const f = 10 ** digits; return Math.round(x * f) / f; },
+  floor: Math.floor,
+  ceil: Math.ceil,
+  sqrt: Math.sqrt,
+  sign: Math.sign,
+  clamp: (x, lo, hi) => Math.min(hi, Math.max(lo, x)),
+  lerp: (a, c, t) => a + (c - a) * t,
+  sorted(xs, ...rest) { const o = popNamed(rest); if (typeof rest[0] === "function") o.key = rest[0]; return sortedImpl(xs, o); },
+  reversed: (xs) => (typeof xs === "string" ? [...xs].reverse().join("") : toList(xs).slice().reverse()),
+  enumerate: (xs, start = 0) => Array.from(iter(xs), (v, i) => [i + start, v]),
+  zip(...ls) { const arrs = ls.map(toList); const n = Math.min(...arrs.map((a) => a.length)); return Array.from({ length: n }, (_, i) => arrs.map((a) => a[i])); },
+  keys: (m) => (m instanceof Map ? [...m.keys()] : Object.keys(m)),
+  values: (m) => (m instanceof Map ? [...m.values()] : Object.values(m)),
+  items: (m) => (m instanceof Map ? [...m.entries()] : Object.entries(m)),
+  all: (xs, f) => toList(xs).every((x) => truthy(f ? f(x) : x)),
+  any: (xs, f) => toList(xs).some((x) => truthy(f ? f(x) : x)),
+  filter: (xs, f) => toList(xs).filter((x) => truthy(f(x))),
+  reduce: (xs, f, init) => (init === undefined ? toList(xs).reduce((a, c) => f(a, c)) : toList(xs).reduce((a, c) => f(a, c), init)),
+  each(xs, f) { for (const x of iter(xs)) f(x); },
+  join: (xs, sep = "") => toList(xs).map((x) => str(x)).join(sep),
+  split: (s, sep) => (sep === undefined ? s.trim().split(/\s+/).filter(Boolean) : s.split(sep)),
+  char_list: (s) => [...s],
+  copy: (x) => (Array.isArray(x) ? x.slice() : x instanceof Set ? new Set(x) : x instanceof Map ? new Map(x) : isPlainObject(x) ? { ...x } : x),
+  deepcopy(x) { try { return structuredClone(x); } catch { return JSON.parse(JSON.stringify(x)); } },
+  hash(x) { const s = typeof x === "string" ? x : repr(x); let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; },
+  assert(cond, msg) { if (!truthy(cond)) throw new Error(msg === undefined ? rt("assert") : str(msg)); },
+  Error: (msg, data) => { const e = new Error(str(msg)); if (data !== undefined) e.data = data; return e; },
+  panic(msg) { throw new Error(str(msg)); },
+  sleep: (seconds = 0) => new Promise((r) => setTimeout(r, seconds * 1000)),
+  chr: (n) => String.fromCodePoint(n),
+  ord: (c) => c.codePointAt(0),
+  hex: (n) => (n < 0 ? "-0x" + (-n).toString(16) : "0x" + n.toString(16)),
+  bin: (n) => (n < 0 ? "-0b" + (-n).toString(2) : "0b" + n.toString(2)),
+  exit(code = 0) { if (typeof process !== "undefined" && process.exit) process.exit(code); throw new Error(`exit(${code})`); },
+  now: () => Date.now(),
+  rand: () => Math.random(),
+  isnil: (x) => x === null || x === undefined,
+  is_int: (x) => isType(x, "int"), is_float: (x) => typeof x === "number" && !Number.isInteger(x), is_str: (x) => typeof x === "string",
+  is_list: Array.isArray, is_map: (x) => isType(x, "map"), is_fn: (x) => typeof x === "function",
+  format(tpl, ...a) { let i = 0; return String(tpl).replace(/\{([^}]*)\}/g, (_, spec) => (spec && !/^[<>^0-9.]/.test(spec) ? str(a[i++]) : fmt(a[i++], spec))); },
+  debug(...a) { R.out(a.map((x) => `${repr(x)} (${typeOf(x)})`).join(" ") + "\n"); return a[0]; },
+  async fetch_json(url, opts) { const r = await fetch(url, opts); return r.json(); },
+  async fetch_text(url, opts) { const r = await fetch(url, opts); return r.text(); },
+  pi: Math.PI, inf: Infinity, nan: NaN,
+  get argv() { return R.argv; },
+};
+
+// ---------- friendly methods (non-enumerable, never overwrite existing ones) ----------
+function addMethods(proto, methods) {
+  for (const [k, fn] of Object.entries(methods)) {
+    if (Object.prototype.hasOwnProperty.call(proto, k)) continue;
+    Object.defineProperty(proto, k, { value: fn, writable: true, configurable: true, enumerable: false });
+  }
+}
+let installed = false;
+export function installMethods() {
+  if (installed) return;
+  installed = true;
+  addMethods(Array.prototype, {
+    append(...xs) { this.push(...xs); return this; },
+    extend(xs) { for (const x of iter(xs)) this.push(x); return this; },
+    insert(i, x) { this.splice(i < 0 ? this.length + i : i, 0, x); return this; },
+    remove(x) { const i = this.findIndex((y) => eq(x, y)); if (i >= 0) this.splice(i, 1); return i >= 0; },
+    remove_at(i) { return this.splice(i < 0 ? this.length + i : i, 1)[0]; },
+    clear() { this.length = 0; return this; },
+    first() { return this[0] ?? null; },
+    last() { return this[this.length - 1] ?? null; },
+    is_empty() { return this.length === 0; },
+    contains(x) { return this.some((y) => eq(x, y)); },
+    count(x) { return typeof x === "function" ? this.filter(x).length : this.filter((y) => eq(x, y)).length; },
+    index_of(x) { return this.findIndex((y) => eq(x, y)); },
+    sum() { return b.sum(this); },
+    avg() { return this.length ? b.sum(this) / this.length : 0; },
+    min_value() { return b.min(this); },
+    max_value() { return b.max(this); },
+    sorted(...a) { return b.sorted(this, ...a); },
+    sort_by(f) { return this.sort((x, y) => cmp(f(x), f(y))); },
+    reversed() { return this.slice().reverse(); },
+    unique() { const out = []; for (const x of this) if (!out.some((y) => eq(x, y))) out.push(x); return out; },
+    shuffled() { const a = this.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; },
+    chunk(n) { const out = []; for (let i = 0; i < this.length; i += n) out.push(this.slice(i, i + n)); return out; },
+    take(n) { return this.slice(0, n); },
+    skip(n) { return this.slice(n); },
+    each(f) { this.forEach((x, i) => f(x, i)); return this; },
+    group_by(f) { const o = {}; for (const x of this) { const k = str(f(x)); (o[k] = o[k] || []).push(x); } return o; },
+    sum_by(f) { return this.reduce((a, x) => a + f(x), 0); },
+    zip(other) { return b.zip(this, other); },
+    flatten(depth = Infinity) { return this.flat(depth); },
+    join_str(sep = "") { return b.join(this, sep); },
+    copy() { return this.slice(); },
+    len() { return this.length; },
+    to_set() { return new Set(this); },
+  });
+  addMethods(String.prototype, {
+    upper() { return this.toUpperCase(); },
+    lower() { return this.toLowerCase(); },
+    strip(chars) { if (!chars) return this.trim(); const e = chars.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); return this.replace(new RegExp(`^[${e}]+|[${e}]+$`, "g"), ""); },
+    lstrip() { return this.trimStart(); },
+    rstrip() { return this.trimEnd(); },
+    title() { return this.replace(/\b\w/g, (c) => c.toUpperCase()); },
+    capitalize() { return this.charAt(0).toUpperCase() + this.slice(1).toLowerCase(); },
+    contains(s) { return this.includes(s); },
+    starts_with(s) { return this.startsWith(s); },
+    ends_with(s) { return this.endsWith(s); },
+    find(s) { return this.indexOf(s); },
+    count(s) { return s ? this.split(s).length - 1 : 0; },
+    is_digit() { return /^\d+$/.test(this); },
+    is_alpha() { return /^\p{L}+$/u.test(this); },
+    is_space() { return /^\s+$/.test(this); },
+    is_empty() { return this.length === 0; },
+    lines() { return this.split(/\r?\n/); },
+    words() { return this.trim().split(/\s+/).filter(Boolean); },
+    chars() { return [...this]; },
+    reverse() { return [...this].reverse().join(""); },
+    replace_all(a, c) { return this.split(a).join(c); },
+    format(...a) { return b.format(this, ...a); },
+    center(w, ch = " ") { const l = Math.floor((w - this.length) / 2); return this.length >= w ? String(this) : ch.repeat(l) + this + ch.repeat(w - this.length - l); },
+    len() { return this.length; },
+    to_int() { return b.int(this); },
+    to_float() { return b.float(this); },
+  });
+  addMethods(Number.prototype, {
+    times(f) { for (let i = 0; i < this; i++) f(i); },
+    to_str() { return str(Number(this)); },
+    abs() { return Math.abs(this); },
+    round(d = 0) { return b.round(Number(this), d); },
+    is_even() { return this % 2 === 0; },
+    is_odd() { return Math.abs(this % 2) === 1; },
+  });
+}

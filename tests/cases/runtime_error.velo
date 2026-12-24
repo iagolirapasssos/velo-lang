@@ -1,0 +1,6 @@
+fn divide(a, b) {
+  let xs = [1, 2]
+  return xs[a + b]
+}
+print("before")
+print(divide(2, 3))

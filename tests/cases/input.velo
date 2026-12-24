@@ -1,0 +1,4 @@
+let name = input("Your name? ")
+print("Hi, {name}!")
+let n = int(input())
+print(n * 2)

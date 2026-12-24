@@ -1,0 +1,44 @@
+let nums = [5, 3, 8, 1]
+nums.append(10)
+print(nums, len(nums), nums[0], nums[-1], nums[1:3], nums[::-1])
+print(nums.sorted(), sorted(nums, reverse: true), nums.sum(), max(nums), min(1, 2, 0))
+print(3 in nums, 99 not in nums, nums.contains(8))
+let [a, b] = [1, 2]
+var x = 1
+var y = 2
+[x, y] = [y, x]
+print(a, b, x, y)
+
+let user = {name: "Ana", age: 31, "favorite color": "blue"}
+user.city = "Recife"
+user["age"] += 1
+print(user)
+print(user.name, user["favorite color"], keys(user).len(), "age" in user)
+for k, v in {a: 1, b: 2} { print(k, "=", v) }
+for i, item in ["x", "y"] { print(i, item) }
+let {name, age} = user
+print(name, age)
+print(user.missing ?? "none", user?.address?.street)
+
+let s = set([1, 2, 2, 3])
+s.add(4)
+print(s, len(s), 2 in s)
+let words = "the quick brown fox jumps over the lazy dog".words()
+print(words.len(), words.unique().len(), words.group_by(fn(w) => len(w))["5"])
+print(zip([1, 2, 3], ["a", "b", "c"]), enumerate(["x", "y"]))
+print("a,b,c".split(","), join(["a", "b"], "-"), "Hello".reverse())
+for i in 10..0 step -3 { print(i) }
+for ch in "abc" { print(ch.upper()) }
+var total = 0
+for n in 1..=100 {
+  if n % 2 == 0 { continue }
+  if n > 10 { break }
+  total += n
+}
+print(total)
+var k = 0
+loop {
+  k += 1
+  if k == 3 { break }
+}
+print(k)

@@ -1,0 +1,82 @@
+# Classes and enums
+
+## Classes
+
+```velo
+class Account {
+  owner: str
+  balance = 0.0
+
+  fn init(owner, balance = 0.0) {
+    self.owner = owner
+    self.balance = balance
+  }
+
+  fn deposit(amount) {
+    self.balance += amount
+    return self
+  }
+
+  fn to_str() = "{self.owner}: ${self.balance:.2f}"
+
+  static fn empty(owner) = Account(owner)
+}
+
+let acc = Account("Ana", 100)
+acc.deposit(50).deposit(25)
+print(acc)                 # Ana: $175.00
+```
+
+- Create objects by calling the class like a function. No `new` needed.
+- `init` runs when the object is created. `self` is the object.
+- `to_str` controls how the object prints.
+- `static fn` belongs to the class itself.
+
+## Data classes
+
+If a class has no `init`, its fields become the constructor, in order or by name. Objects of such classes compare by value.
+
+```velo
+class Point {
+  x = 0
+  y = 0
+}
+let p = Point(3, 4)
+let q = Point(y: 9)
+print(p)                   # Point(x: 3, y: 4)
+print(p == Point(3, 4))    # true
+```
+
+## Inheritance
+
+```velo
+class Animal {
+  name = ""
+  fn speak() = "..."
+  fn describe() = "{self.name} says {self.speak()}"
+}
+class Dog extends Animal {
+  fn init(name) { self.name = name }
+  fn speak() = "Woof"
+}
+print(Dog("Rex").describe())
+print(Dog("Rex") is Animal)     # true
+```
+
+Call the parent version of a method with `super.method(...)`, for example `super.init(name)`.
+
+## Operator methods
+
+Define these methods to make your classes work with operators: `op_add` (+), `op_sub` (-), `op_mul` (*), `op_mod` (%), `op_eq` (==), `op_cmp` (sorting), `op_index` (`x[i]`), `op_set_index` (`x[i] = v`), `op_in` (`in`), and `iter` (for loops).
+
+## Enums
+
+```velo
+enum Status { Active, Paused, Closed }
+let s = Status.Paused
+print(s, s.name, s.value)         # Status.Paused Paused 1
+print(Status.values())
+print(Status.from("Closed"))
+
+enum Http { Ok = 200, NotFound = 404 }
+```

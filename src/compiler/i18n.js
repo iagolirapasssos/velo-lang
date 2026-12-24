@@ -1,0 +1,64 @@
+// Compiler and CLI messages in English (default), Portuguese and Spanish.
+// To add a language, add a column to every entry and register it in LANGS.
+
+export const LANGS = ["en", "pt", "es"];
+
+const M = {
+  // compiler errors
+  unexpectedChar: ["Unexpected character '{0}'", "Caractere inesperado '{0}'", "Carácter inesperado '{0}'"],
+  unterminatedString: ["Unterminated string", "Texto (string) sem fechamento", "Cadena sin cerrar"],
+  unterminatedComment: ["Unterminated block comment", "Comentário de bloco sem fechamento", "Comentario de bloque sin cerrar"],
+  unterminatedExtern: ["Unterminated extern block", "Bloco extern sem fechamento", "Bloque extern sin cerrar"],
+  expected: ["Expected {0} but found {1}", "Esperava {0} mas encontrou {1}", "Se esperaba {0} pero se encontró {1}"],
+  expectedExpr: ["Expected an expression but found {0}", "Esperava uma expressão mas encontrou {0}", "Se esperaba una expresión pero se encontró {0}"],
+  undefinedName: ["'{0}' is not defined", "'{0}' não foi definido", "'{0}' no está definido"],
+  didYouMean: ["did you mean '{0}'?", "você quis dizer '{0}'?", "¿quisiste decir '{0}'?"],
+  assignToLet: ["Cannot change '{0}' because it was declared with 'let'. Use 'var' for values that change.", "Não é possível mudar '{0}' porque foi declarado com 'let'. Use 'var' para valores que mudam.", "No se puede cambiar '{0}' porque se declaró con 'let'. Usa 'var' para valores que cambian."],
+  redeclared: ["'{0}' is already declared in this scope", "'{0}' já foi declarado neste escopo", "'{0}' ya está declarado en este ámbito"],
+  invalidAssign: ["Invalid assignment target", "Alvo de atribuição inválido", "Destino de asignación inválido"],
+  breakOutside: ["'{0}' can only be used inside a loop", "'{0}' só pode ser usado dentro de um laço", "'{0}' solo se puede usar dentro de un bucle"],
+  returnOutside: ["'return' can only be used inside a function", "'return' só pode ser usado dentro de uma função", "'return' solo se puede usar dentro de una función"],
+  awaitOutside: ["'await' can only be used inside an 'async fn' or at the top level", "'await' só pode ser usado dentro de 'async fn' ou no nível principal", "'await' solo se puede usar dentro de 'async fn' o en el nivel principal"],
+  selfOutside: ["'self' can only be used inside a class", "'self' só pode ser usado dentro de uma classe", "'self' solo se puede usar dentro de una clase"],
+  useTopLevel: ["'use' must be at the top level of the file", "'use' deve ficar no nível principal do arquivo", "'use' debe estar en el nivel principal del archivo"],
+  unknownModule: ["Unknown standard module '{0}'", "Módulo padrão desconhecido '{0}'", "Módulo estándar desconocido '{0}'"],
+  unknownExtern: ["Unknown extern language '{0}'. Use js, py or cpp.", "Linguagem extern desconhecida '{0}'. Use js, py ou cpp.", "Lenguaje extern desconocido '{0}'. Usa js, py o cpp."],
+  typeMismatch: ["Type mismatch: '{0}' is declared as {1} but gets a {2}", "Tipo incompatível: '{0}' é {1} mas recebe {2}", "Tipo incompatible: '{0}' es {1} pero recibe {2}"],
+  // CLI
+  usage: ["Usage", "Uso", "Uso"],
+  compiled: ["Compiled {0} file(s) to {1}", "{0} arquivo(s) compilado(s) em {1}", "{0} archivo(s) compilado(s) en {1}"],
+  noFile: ["File not found: {0}", "Arquivo não encontrado: {0}", "Archivo no encontrado: {0}"],
+  checkOk: ["No problems found in {0}", "Nenhum problema encontrado em {0}", "No se encontraron problemas en {0}"],
+  needTool: ["This needs '{0}' installed and on your PATH", "Isto precisa do '{0}' instalado e no PATH", "Esto necesita '{0}' instalado y en el PATH"],
+  replHello: ["Velo {0} interactive mode. Type :help for help, :quit to exit.", "Modo interativo do Velo {0}. Digite :help para ajuda, :quit para sair.", "Modo interactivo de Velo {0}. Escribe :help para ayuda, :quit para salir."],
+  exeBuilt: ["Native executable written to {0}", "Executável nativo gravado em {0}", "Ejecutable nativo escrito en {0}"],
+  newProject: ["Created project {0}. Run: cd {0} && velo run main.velo", "Projeto {0} criado. Rode: cd {0} && velo run main.velo", "Proyecto {0} creado. Ejecuta: cd {0} && velo run main.velo"],
+  testsPassed: ["{0} passed, {1} failed", "{0} passaram, {1} falharam", "{0} pasaron, {1} fallaron"],
+  errorWord: ["error", "erro", "error"],
+  lineWord: ["line", "linha", "línea"],
+  runtimeError: ["Runtime error", "Erro na execução", "Error de ejecución"],
+};
+
+let current = "en";
+
+export function detectLang(env = typeof process !== "undefined" ? process.env : {}) {
+  const raw = (env.VELO_LANG || env.LC_ALL || env.LC_MESSAGES || env.LANG || "en").toLowerCase();
+  for (const l of LANGS) if (raw.startsWith(l)) return l;
+  return "en";
+}
+
+export function setLang(l) {
+  if (LANGS.includes(l)) current = l;
+  return current;
+}
+
+export function getLang() {
+  return current;
+}
+
+export function t(key, ...args) {
+  const row = M[key];
+  if (!row) return key;
+  const s = row[LANGS.indexOf(current)] || row[0];
+  return s.replace(/\{(\d)\}/g, (_, i) => String(args[+i]));
+}

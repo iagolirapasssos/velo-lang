@@ -1,0 +1,14 @@
+# async functions and await
+async fn download(name, seconds) {
+  await sleep(seconds)
+  return "{name} finished after {seconds}s"
+}
+
+let started = now()
+let results = await Promise.all([
+  download("photo.png", 0.3),
+  download("music.mp3", 0.2),
+  download("video.mp4", 0.1),
+])
+for r in results { print(r) }
+print("All done in about {(now() - started) / 1000:.1f}s (they ran at the same time)")

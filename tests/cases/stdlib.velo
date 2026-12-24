@@ -1,0 +1,63 @@
+use math
+use text
+use json
+use random
+use stats
+use collections { Queue, Stack, Counter }
+use heap
+use graph
+use regex
+use date
+use crypto
+use base64
+use csv
+use vector
+use matrix
+use units
+use money
+use format
+use iter
+use geometry
+use bits
+use color
+use maps
+use sets
+
+print(math.sqrt(16), math.factorial(5), math.gcd(12, 18), math.is_prime(97), math.primes(20))
+print(math.comb(5, 2), math.round(math.pi, 2), math.degrees(math.pi))
+print(text.slug("Olá Mundo, Velo!"), text.snake_case("helloWorldAgain"), text.wrap("a b c d e f", 3))
+print(json.stringify({a: [1, 2]}), json.parse("[1, 2, 3]").sum())
+random.seed(42)
+let r = random.int(1, 6)
+print(r >= 1 and r <= 6, len(random.shuffle([1, 2, 3])))
+print(stats.mean([1, 2, 3, 4]), stats.median([3, 1, 2]), stats.stdev([2, 4, 4, 4, 5, 5, 7, 9]))
+let q = Queue([1, 2])
+q.push(3)
+print(q.pop(), q.len())
+let st = Stack()
+st.push("a")
+st.push("b")
+print(st.pop(), st.peek())
+print(Counter("banana".chars()).most_common(2))
+let h = heap.min([5, 1, 3])
+print(h.pop(), h.pop())
+let g = graph.new()
+g.add_edge("A", "B", 1)
+g.add_edge("B", "C", 2)
+g.add_edge("A", "C", 5)
+print(g.shortest_path("A", "C"), g.bfs("A"))
+print(regex.find_all(r"\d+", "a1 b22 c333"), regex.test("^h", "hello"))
+print(date.format(date.of(2026, 12, 24), "DD/MM/YYYY"), date.is_leap(2024))
+print(crypto.sha256("velo").slice(0, 16), base64.encode("Olá"), base64.decode(base64.encode("Olá")))
+print(csv.parse("name,age\nAna,30\nBo,25"))
+let v = vector.of(1, 2) + vector.of(3, 4)
+print(v, v.len())
+let m = matrix.of([[1, 2], [3, 4]])
+print(m.det(), m * matrix.identity(2) == m, matrix.of([[2, 0], [0, 2]]).solve([4, 6]))
+print(units.convert(100, "C", "F"), units.convert(1, "mi", "km"))
+print(money.format(1234.5, "BRL", "pt-BR"), money.split(10, 3))
+print(format.bytes(123456), format.roman(2026), format.ordinal(3))
+print(iter.take(iter.count(5), 3), iter.combinations([1, 2, 3], 2), iter.permutations("ab"))
+print(geometry.circle_area(1) == math.pi, geometry.polygon_area([[0, 0], [4, 0], [4, 3]]))
+print(bits.to_bin(10, 8), bits.count(255), color.hex(255, 128, 0))
+print(maps.counter(["a", "b", "a"]), sets.intersection(set([1, 2, 3]), set([2, 3, 4])))

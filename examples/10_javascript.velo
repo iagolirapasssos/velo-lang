@@ -1,0 +1,12 @@
+# Velo compiles to JavaScript, so every JS library and global works. (web: no)
+let today = Date()   # JavaScript classes work without "new"
+print("JavaScript Date works:", today.getFullYear() > 2000)
+print("JSON:", JSON.stringify({velo: true, version: 1}))
+
+# Inline JavaScript when you need it
+let total = extern js { [1, 2, 3, 4].reduce((a, b) => a + b, 0) }
+print("Sum from JavaScript:", total)
+
+# npm packages work too, for example:  use js "lodash" as _
+use js "node:os" as os
+print("Running on", os.platform())

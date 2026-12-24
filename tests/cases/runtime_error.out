@@ -1,0 +1,5 @@
+before
+[stderr]
+Runtime error: IndexError: Index 5 is out of range (size 2)
+  --> tests/cases/runtime_error.velo:3
+   3 |   return xs[a + b]

@@ -1,0 +1,415 @@
+// Velo runtime core. Works in Node.js, Bun and browsers.
+// The compiler emits calls to these helpers as `__v.<name>`.
+
+export const R = {
+  out: (s) => { if (typeof process !== "undefined" && process.stdout) { try { process.stdout.write(s); } catch (e) { if (e.code === "EPIPE") process.exit(0); throw e; } } else console.log(s.replace(/\n$/, "")); },
+  err: (s) => (typeof process !== "undefined" && process.stderr ? process.stderr.write(s) : console.error(s)),
+  readLine: null, // set by host
+  node: null, // { fs, path, os, child_process, crypto, url, module } set by the CLI
+  argv: [],
+  lang: "en",
+  web: typeof window !== "undefined" && typeof document !== "undefined",
+  modules: {},
+};
+
+// ---------- messages ----------
+const RT = {
+  index: ["Index {0} is out of range (size {1})", "Índice {0} fora do intervalo (tamanho {1})", "Índice {0} fuera de rango (tamaño {1})"],
+  type: ["'{0}' should be {1} but got {2}", "'{0}' deveria ser {1} mas recebeu {2}", "'{0}' debería ser {1} pero recibió {2}"],
+  notIter: ["Cannot loop over {0}", "Não é possível percorrer {0}", "No se puede recorrer {0}"],
+  assert: ["Assertion failed", "Verificação falhou", "Verificación fallida"],
+  noTool: ["This needs '{0}' installed and on your PATH", "Isto precisa do '{0}' instalado e no PATH", "Esto necesita '{0}' instalado y en el PATH"],
+  webOnlyNode: ["'{0}' is only available in the terminal (velo run), not in the browser", "'{0}' só funciona no terminal (velo run), não no navegador", "'{0}' solo funciona en la terminal (velo run), no en el navegador"],
+  cppWeb: ["C++ blocks need the Velo CLI and a C++ compiler (g++ or clang++)", "Blocos C++ precisam do Velo no terminal e de um compilador C++ (g++ ou clang++)", "Los bloques C++ necesitan Velo en la terminal y un compilador C++ (g++ o clang++)"],
+  divZero: ["Division by zero", "Divisão por zero", "División por cero"],
+};
+export function rt(key, ...a) {
+  const row = RT[key];
+  const i = Math.max(0, ["en", "pt", "es"].indexOf(R.lang));
+  return (row[i] || row[0]).replace(/\{(\d)\}/g, (_, k) => String(a[+k]));
+}
+
+// ---------- values ----------
+export class Named { constructor(o) { this.o = o; } }
+export function named(o) { return new Named(o); }
+export function args(arr, names) {
+  const last = arr[arr.length - 1];
+  if (last instanceof Named) {
+    const out = arr.slice(0, -1);
+    for (const [k, v] of Object.entries(last.o)) {
+      const i = names.indexOf(k);
+      if (i >= 0) out[i] = v;
+    }
+    return out;
+  }
+  return arr;
+}
+export function popNamed(arr) {
+  const last = arr[arr.length - 1];
+  if (last instanceof Named) { arr.pop(); return last.o; }
+  return {};
+}
+
+export class Range {
+  constructor(start, end, inclusive = false, step = 1) {
+    this.start = start; this.end = end; this.inclusive = inclusive; this.step = step || 1;
+  }
+  *[Symbol.iterator]() {
+    const { start, end, step } = this;
+    if (typeof start === "string") {
+      const a = start.codePointAt(0), b = end.codePointAt(0);
+      for (let c = a; this.inclusive ? c <= b : c < b; c += step) yield String.fromCodePoint(c);
+      return;
+    }
+    if (step > 0) for (let i = start; this.inclusive ? i <= end : i < end; i += step) yield i;
+    else for (let i = start; this.inclusive ? i >= end : i > end; i += step) yield i;
+  }
+  get length() {
+    const n = Math.ceil((this.end - this.start + (this.inclusive ? Math.sign(this.step) : 0)) / this.step);
+    return Math.max(0, n);
+  }
+  includes(x) {
+    if (this.step !== 1) return [...this].includes(x);
+    return x >= this.start && (this.inclusive ? x <= this.end : x < this.end);
+  }
+  to_list() { return [...this]; }
+  toString() { return `${this.start}${this.inclusive ? "..=" : ".."}${this.end}`; }
+}
+export function range(a, b, inclusive = false, step = 1) { return new Range(a, b, inclusive, step); }
+
+function isPlainObject(x) {
+  if (x === null || typeof x !== "object") return false;
+  const p = Object.getPrototypeOf(x);
+  return p === Object.prototype || p === null;
+}
+export { isPlainObject };
+
+export function typeOf(x) {
+  if (x === null || x === undefined) return "nil";
+  switch (typeof x) {
+    case "number": return Number.isInteger(x) ? "int" : "float";
+    case "bigint": return "int";
+    case "string": return "str";
+    case "boolean": return "bool";
+    case "function": return x.__veloClass ? "class" : "fn";
+  }
+  if (Array.isArray(x)) return "list";
+  if (x instanceof Set) return "set";
+  if (x instanceof Map || isPlainObject(x)) return "map";
+  if (x instanceof Range) return "range";
+  if (x instanceof Error) return "error";
+  if (x.__enum) return x.__enum;
+  const c = x.constructor;
+  return (c && (c.__veloName || c.name)) || "object";
+}
+
+export function isType(v, spec) {
+  if (Array.isArray(spec)) return spec.some((s) => isType(v, s));
+  if (typeof spec === "function") {
+    if (spec === Number) return typeof v === "number";
+    if (spec === String) return typeof v === "string";
+    return v instanceof spec;
+  }
+  switch (spec) {
+    case "any": return true;
+    case "nil": case "void": return v === null || v === undefined;
+    case "int": return Number.isInteger(v) || typeof v === "bigint";
+    case "float": case "num": return typeof v === "number";
+    case "str": return typeof v === "string";
+    case "bool": return typeof v === "boolean";
+    case "list": return Array.isArray(v);
+    case "map": case "dict": return v instanceof Map || isPlainObject(v);
+    case "set": return v instanceof Set;
+    case "fn": return typeof v === "function";
+  }
+  return typeOf(v) === spec;
+}
+export function check(v, spec, name) {
+  if (isType(v, spec)) return v;
+  const want = Array.isArray(spec) ? spec.map((s) => (typeof s === "function" ? s.__veloName || s.name : s)).join(" | ") : typeof spec === "function" ? spec.__veloName || spec.name : spec;
+  const e = new TypeError(rt("type", name, want, `${typeOf(v)} ${repr(v)}`.slice(0, 80)));
+  throw e;
+}
+
+// ---------- string conversion ----------
+export function repr(x, depth = 0, seen) {
+  if (typeof x === "string") return JSON.stringify(x);
+  return str(x, depth, seen);
+}
+export function fmtNum(n) {
+  if (Number.isInteger(n)) return String(n);
+  if (!isFinite(n)) return n > 0 ? "inf" : n < 0 ? "-inf" : "nan";
+  const s = String(n);
+  if (s.includes("e")) return s;
+  // trim floating point noise like 0.30000000000000004
+  const r = Number(n.toPrecision(15));
+  return String(r);
+}
+export function str(x, depth = 0, seen) {
+  if (x === null || x === undefined) return "nil";
+  switch (typeof x) {
+    case "string": return x;
+    case "number": return fmtNum(x);
+    case "boolean": return x ? "true" : "false";
+    case "bigint": return x.toString();
+    case "function": return x.__veloClass ? `<class ${x.__veloName}>` : `<fn ${x.name || "anonymous"}>`;
+    case "symbol": return x.toString();
+  }
+  if (depth > 6) return "...";
+  seen = seen || new Set();
+  if (seen.has(x)) return "<cycle>";
+  seen.add(x);
+  try {
+    if (typeof x.to_str === "function") return String(x.to_str());
+    if (Array.isArray(x)) return "[" + x.map((v) => repr(v, depth + 1, seen)).join(", ") + "]";
+    if (x instanceof Set) return "set{" + [...x].map((v) => repr(v, depth + 1, seen)).join(", ") + "}";
+    if (x instanceof Map) return "{" + [...x].map(([k, v]) => `${repr(k, depth + 1, seen)}: ${repr(v, depth + 1, seen)}`).join(", ") + "}";
+    if (x instanceof Range) return x.toString();
+    if (x instanceof Error) return `${x.name === "Error" ? "Error" : x.name}: ${x.message}`;
+    if (x instanceof Promise) return "<promise>";
+    if (x.__enum) return `${x.__enum}.${x.name}`;
+    if (x instanceof Date) return x.toISOString();
+    if (isPlainObject(x)) {
+      const ks = Object.keys(x);
+      if (!ks.length) return "{}";
+      return "{" + ks.map((k) => `${/^[A-Za-z_][A-Za-z0-9_]*$/.test(k) ? k : JSON.stringify(k)}: ${repr(x[k], depth + 1, seen)}`).join(", ") + "}";
+    }
+    const c = x.constructor;
+    if (c && c.__veloName) {
+      const fields = c.__veloFields || Object.keys(x);
+      return `${c.__veloName}(${fields.map((f) => `${f}: ${repr(x[f], depth + 1, seen)}`).join(", ")})`;
+    }
+    if (typeof x.toString === "function" && x.toString !== Object.prototype.toString) return x.toString();
+    try { return JSON.stringify(x); } catch { return "<object>"; }
+  } finally {
+    seen.delete(x);
+  }
+}
+
+// {value:.2f}  {n:>8}  {n:08.3f}  {n:x}  {p:%}
+export function fmt(x, spec) {
+  const m = /^([<>^])?(0)?(\d+)?(?:\.(\d+))?([fdxXobe%])?$/.exec(spec || "");
+  if (!m) return str(x);
+  const [, align, zero, width, prec, kind] = m;
+  let s;
+  if (typeof x === "number") {
+    switch (kind) {
+      case "f": s = x.toFixed(prec !== undefined ? +prec : 6); break;
+      case "d": s = String(Math.trunc(x)); break;
+      case "x": s = Math.trunc(x).toString(16); break;
+      case "X": s = Math.trunc(x).toString(16).toUpperCase(); break;
+      case "o": s = Math.trunc(x).toString(8); break;
+      case "b": s = Math.trunc(x).toString(2); break;
+      case "e": s = x.toExponential(prec !== undefined ? +prec : 6); break;
+      case "%": s = (x * 100).toFixed(prec !== undefined ? +prec : 0) + "%"; break;
+      default: s = prec !== undefined ? x.toFixed(+prec) : fmtNum(x);
+    }
+  } else s = prec !== undefined ? str(x).slice(0, +prec) : str(x);
+  const w = width ? +width : 0;
+  if (s.length < w) {
+    if (zero && typeof x === "number") s = (s.startsWith("-") ? "-" : "") + s.replace("-", "").padStart(w - (s.startsWith("-") ? 1 : 0), "0");
+    else if (align === "<") s = s.padEnd(w);
+    else if (align === "^") { const l = Math.floor((w - s.length) / 2); s = " ".repeat(l) + s + " ".repeat(w - s.length - l); }
+    else s = typeof x === "number" || align === ">" ? s.padStart(w) : s.padEnd(w);
+  }
+  return s;
+}
+
+// ---------- operators ----------
+export function add(a, b) {
+  const ta = typeof a, tb = typeof b;
+  if (ta === "number" && tb === "number") return a + b;
+  if (ta === "string" || tb === "string") return str(a) + str(b);
+  if (Array.isArray(a) && Array.isArray(b)) return a.concat(b);
+  if (a && typeof a.op_add === "function") return a.op_add(b);
+  if (a instanceof Set && b instanceof Set) return new Set([...a, ...b]);
+  if (isPlainObject(a) && isPlainObject(b)) return { ...a, ...b };
+  if (ta === "bigint" || tb === "bigint") return BigInt(a) + BigInt(b);
+  return a + b;
+}
+export function sub(a, b) {
+  if (typeof a === "number" && typeof b === "number") return a - b;
+  if (a && typeof a.op_sub === "function") return a.op_sub(b);
+  if (a instanceof Set && b instanceof Set) return new Set([...a].filter((x) => !b.has(x)));
+  if (Array.isArray(a) && Array.isArray(b)) return a.filter((x) => !b.some((y) => eq(x, y)));
+  return a - b;
+}
+export function mul(a, b) {
+  const ta = typeof a, tb = typeof b;
+  if (ta === "number" && tb === "number") return a * b;
+  if (ta === "string" && tb === "number") return a.repeat(Math.max(0, b));
+  if (tb === "string" && ta === "number") return b.repeat(Math.max(0, a));
+  if (Array.isArray(a) && tb === "number") { let r = []; for (let i = 0; i < b; i++) r = r.concat(a); return r; }
+  if (a && typeof a.op_mul === "function") return a.op_mul(b);
+  return a * b;
+}
+export function mod(a, b) {
+  if (typeof a === "number" && typeof b === "number") {
+    const r = a % b;
+    return r !== 0 && (r < 0) !== (b < 0) ? r + b : r;
+  }
+  if (a && typeof a.op_mod === "function") return a.op_mod(b);
+  return a % b;
+}
+export function eq(a, b) {
+  if (a === b) return true;
+  if (a === null || a === undefined || b === null || b === undefined) return (a == null) && (b == null);
+  if (typeof a !== "object" || typeof b !== "object") return a === b || (Number.isNaN(a) && Number.isNaN(b) && false);
+  if (typeof a.op_eq === "function") return !!a.op_eq(b);
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (!eq(a[i], b[i])) return false;
+    return true;
+  }
+  if (a instanceof Set) return b instanceof Set && a.size === b.size && [...a].every((x) => b.has(x));
+  if (a instanceof Map) return b instanceof Map && a.size === b.size && [...a].every(([k, v]) => b.has(k) && eq(v, b.get(k)));
+  if (a instanceof Range && b instanceof Range) return a.start === b.start && a.end === b.end && a.inclusive === b.inclusive;
+  if (isPlainObject(a) && isPlainObject(b)) {
+    const ka = Object.keys(a), kb = Object.keys(b);
+    if (ka.length !== kb.length) return false;
+    return ka.every((k) => k in b && eq(a[k], b[k]));
+  }
+  if (a.constructor && a.constructor === b.constructor && a.constructor.__veloName && a.constructor.__veloData) {
+    return (a.constructor.__veloFields || []).every((f) => eq(a[f], b[f]));
+  }
+  return false;
+}
+export function has(container, item) {
+  if (container === null || container === undefined) return false;
+  if (typeof container === "string") return container.includes(str(item));
+  if (Array.isArray(container)) {
+    if (typeof item !== "object" || item === null) return container.includes(item);
+    return container.some((x) => eq(x, item));
+  }
+  if (container instanceof Set || container instanceof Map) return container.has(item);
+  if (container instanceof Range) return container.includes(item);
+  if (typeof container.op_in === "function") return !!container.op_in(item);
+  if (typeof container === "object") return Object.prototype.hasOwnProperty.call(container, item);
+  return false;
+}
+
+// ---------- indexing ----------
+export function idx(o, i) {
+  if (typeof i === "number" && (Array.isArray(o) || typeof o === "string")) {
+    const n = o.length;
+    const j = i < 0 ? n + i : i;
+    if (j < 0 || j >= n || !Number.isInteger(j)) throw new RangeError(rt("index", i, n));
+    return o[j];
+  }
+  if (o instanceof Map) return o.get(i);
+  if (o && typeof o.op_index === "function") return o.op_index(i);
+  if (o === null || o === undefined) throw new TypeError(`nil[${repr(i)}]`);
+  return o[i];
+}
+export function setIdx(o, i, v) {
+  if (typeof i === "number" && Array.isArray(o)) {
+    const j = i < 0 ? o.length + i : i;
+    if (j < 0) throw new RangeError(rt("index", i, o.length));
+    o[j] = v;
+    return v;
+  }
+  if (o instanceof Map) { o.set(i, v); return v; }
+  if (o && typeof o.op_set_index === "function") { o.op_set_index(i, v); return v; }
+  o[i] = v;
+  return v;
+}
+export function slice(o, s, e, step) {
+  const n = o.length;
+  step = step ?? 1;
+  const norm = (x, d) => (x === null || x === undefined ? d : x < 0 ? Math.max(0, n + x) : Math.min(n, x));
+  let out;
+  if (step > 0) {
+    const a = norm(s, 0), b = norm(e, n);
+    if (step === 1) return o.slice(a, b);
+    out = [];
+    for (let i = a; i < b; i += step) out.push(o[i]);
+  } else {
+    const a = s === null || s === undefined ? n - 1 : s < 0 ? n + s : Math.min(n - 1, s);
+    const b = e === null || e === undefined ? -1 : e < 0 ? n + e : e;
+    out = [];
+    for (let i = a; i > b; i += step) out.push(o[i]);
+  }
+  return typeof o === "string" ? out.join("") : out;
+}
+
+// ---------- iteration ----------
+export function iter(x) {
+  if (x === null || x === undefined) throw new TypeError(rt("notIter", "nil"));
+  if (Array.isArray(x) || typeof x === "string" || x instanceof Set) return x;
+  if (x instanceof Map) return x.keys();
+  if (typeof x === "number") return new Range(0, x);
+  if (typeof x[Symbol.iterator] === "function") return x;
+  if (typeof x.iter === "function") return iter(x.iter());
+  if (typeof x[Symbol.asyncIterator] === "function") throw new TypeError(rt("notIter", "async stream"));
+  if (typeof x === "object") return Object.keys(x);
+  throw new TypeError(rt("notIter", typeOf(x)));
+}
+export function* entries(x) {
+  if (x === null || x === undefined) throw new TypeError(rt("notIter", "nil"));
+  if (Array.isArray(x) || typeof x === "string") { for (let i = 0; i < x.length; i++) yield [i, x[i]]; return; }
+  if (x instanceof Map) { yield* x.entries(); return; }
+  if (isPlainObject(x)) { yield* Object.entries(x); return; }
+  let i = 0;
+  for (const v of iter(x)) {
+    if (Array.isArray(v) && v.length === 2 && !(x instanceof Set) && !(x instanceof Range)) yield v;
+    else yield [i++, v];
+  }
+}
+export function* stepIter(x, step) {
+  let i = 0;
+  for (const v of iter(x)) { if (i % step === 0) yield v; i++; }
+}
+export function toList(x) {
+  if (Array.isArray(x)) return x;
+  if (x === null || x === undefined) return [];
+  if (typeof x === "string") return [...x];
+  if (isPlainObject(x)) return Object.values(x);
+  return Array.from(iter(x));
+}
+
+// ---------- classes & enums ----------
+export function makeClass(C, name, fields) {
+  Object.defineProperty(C, "name", { value: name });
+  C.__veloName = name;
+  C.__veloClass = true;
+  // fields of parents come first
+  const parent = Object.getPrototypeOf(C);
+  const parentFields = parent && parent.__veloFields ? parent.__veloFields : [];
+  C.__veloFields = [...parentFields, ...fields.filter((f) => !parentFields.includes(f))];
+  C.__veloData = true;
+  const P = new Proxy(C, {
+    apply(target, _this, argList) {
+      const o = new target();
+      if (typeof o.init === "function") {
+        const r = o.init(...argList);
+        if (r instanceof Promise) return r.then(() => o);
+        return o;
+      }
+      const nm = argList.length && argList[argList.length - 1] instanceof Named ? argList.pop().o : null;
+      const fs = target.__veloFields;
+      for (let i = 0; i < argList.length && i < fs.length; i++) o[fs[i]] = argList[i];
+      if (nm) for (const k of Object.keys(nm)) o[k] = nm[k];
+      return o;
+    },
+  });
+  return P;
+}
+export function enumOf(name, pairs) {
+  const E = {};
+  const all = [];
+  for (const [n, v] of pairs) {
+    const m = Object.freeze({ name: n, value: v, __enum: name, toString() { return `${name}.${n}`; } });
+    E[n] = m;
+    all.push(m);
+  }
+  Object.defineProperty(E, "values", { value: () => all.slice() });
+  Object.defineProperty(E, "from", { value: (v) => all.find((m) => m.value === v || m.name === v) ?? null });
+  Object.defineProperty(E, "__veloEnum", { value: name });
+  return Object.freeze(E);
+}
+export function toError(x) {
+  if (x instanceof Error) return x;
+  const e = new Error(str(x));
+  e.value = x;
+  return e;
+}

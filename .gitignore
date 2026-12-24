@@ -1,0 +1,8 @@
+node_modules/
+dist/
+_site/
+release/
+src/cli/runtime-source.gen.js
+web/assets/velo.web.js
+*.log
+.DS_Store

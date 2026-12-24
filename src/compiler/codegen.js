@@ -1,0 +1,830 @@
+// Velo code generator: checks the AST and compiles it to fast, modern JavaScript.
+import { VeloError } from "./lexer.js";
+import { t } from "./i18n.js";
+import { BUILTINS, STD_MODULES, JS_GLOBALS, TYPE_NAMES, JS_RESERVED } from "./names.js";
+
+const GLOBAL_SET = new Set([...BUILTINS, ...JS_GLOBALS]);
+// JavaScript classes that must be created with `new`; Velo adds it for you.
+const JS_CTORS = new Set(["Date", "Map", "Set", "WeakMap", "WeakSet", "URL", "URLSearchParams", "Promise", "Uint8Array", "Int32Array", "Float64Array", "Float32Array", "ArrayBuffer", "DataView", "TextEncoder", "TextDecoder", "Worker", "WebSocket", "Blob", "File", "FileReader", "Image", "Audio", "AbortController", "Response", "Request", "Headers", "RegExp", "Proxy", "Intl"]);
+
+class Scope {
+  constructor(parent, kind = "block") {
+    this.parent = parent;
+    this.kind = kind; // block | fn | class | top
+    this.vars = new Map();
+  }
+  lookup(name) {
+    for (let s = this; s; s = s.parent) if (s.vars.has(name)) return s.vars.get(name);
+    return null;
+  }
+  names() {
+    const out = [];
+    for (let s = this; s; s = s.parent) out.push(...s.vars.keys());
+    return out;
+  }
+}
+
+function levenshtein(a, b) {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++)
+    for (let j = 1; j <= b.length; j++)
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return d[a.length][b.length];
+}
+
+function literalType(e) {
+  if (!e) return null;
+  switch (e.type) {
+    case "Num": return e.float || !Number.isInteger(e.value) ? "float" : "int";
+    case "Str": case "Template": return "str";
+    case "Bool": return "bool";
+    case "List": case "Comprehension": return "list";
+    case "Map": return "map";
+    case "Lambda": return "fn";
+    case "Nil": return "nil";
+  }
+  return null;
+}
+function typeAccepts(ann, lit) {
+  if (!ann || !lit) return true;
+  if (ann.kind === "union") return ann.of.some((a) => typeAccepts(a, lit));
+  if (ann.optional && lit === "nil") return true;
+  if (ann.kind === "list") return lit === "list";
+  if (ann.kind === "map") return lit === "map";
+  const n = ann.name;
+  if (n === "any") return true;
+  if (n === "num" || n === "float") return lit === "int" || lit === "float";
+  if (n === "dict") return lit === "map";
+  if (TYPE_NAMES.includes(n)) return n === lit;
+  return true; // class names are checked at runtime
+}
+function typeName(ann) {
+  if (!ann) return "any";
+  if (ann.kind === "union") return ann.of.map(typeName).join(" | ");
+  if (ann.kind === "list") return `[${typeName(ann.of)}]`;
+  if (ann.kind === "map") return `{${typeName(ann.key)}: ${typeName(ann.of)}}`;
+  return ann.name + (ann.optional ? "?" : "");
+}
+
+export class CodeGen {
+  constructor(opts = {}) {
+    this.opts = { target: "node", checks: true, file: "<input>", ...opts };
+    this.lines = [];
+    this.map = []; // js line -> velo line
+    this.ind = 0;
+    this.tmp = 0;
+    this.curLine = 1;
+    this.deps = [];
+  }
+  err(msg, node) { throw new VeloError(msg, node?.line ?? 0, node?.col ?? 0, this.opts.file); }
+  emit(s) { this.lines.push("  ".repeat(this.ind) + s); this.map.push(this.curLine); }
+  id(name) { return JS_RESERVED.has(name) ? "$" + name : name; }
+  fresh(p = "t") { return `__${p}${this.tmp++}`; }
+
+  compile(program) {
+    const top = new Scope(null, "top");
+    this.ctx = { fn: null, loops: 0, scope: top, cls: null, isAsync: true, inMethod: false };
+    const t0 = this.opts.target;
+    if (t0 === "node") this.emit(`const __v = globalThis.__velo;`);
+    else this.emit(`const __v = globalThis.__velo;`);
+    if (this.opts.predeclared) for (const [n, info] of Object.entries(this.opts.predeclared)) top.vars.set(n, info);
+    this.hoist(program.body, top);
+    if (this.opts.repl) {
+      const declared = [];
+      for (const s of program.body) {
+        if (["FnDecl", "ClassDecl", "EnumDecl"].includes(s.type)) declared.push([s.name, s.type === "FnDecl" ? { kind: "fn", params: s.params } : { kind: s.type === "ClassDecl" ? "class" : "enum" }]);
+        else if (s.type === "VarDecl") for (const n of this.patternNames(s.target)) declared.push([n, { kind: s.kind }]);
+        else if (s.type === "Use") for (const n of this.useNames(s)) declared.push([n, { kind: "let" }]);
+      }
+      const body = program.body.slice();
+      const last = body[body.length - 1];
+      let lastExpr = null;
+      if (last && last.type === "ExprStmt" && !["Match", "Extern"].includes(last.expr.type)) { body.pop(); lastExpr = last; }
+      this.stmts(body);
+      const sync = declared.map(([n]) => `globalThis[${JSON.stringify(n)}] = ${this.id(n)};`).join(" ");
+      if (lastExpr) { this.curLine = lastExpr.line; this.emit(`const __r = ${this.expr(lastExpr.expr)}; ${sync} return __r;`); }
+      else this.emit(sync);
+      return { code: this.lines.join("\n") + "\n", map: this.map, deps: this.deps, declared: Object.fromEntries(declared) };
+    }
+    this.stmts(program.body);
+    return { code: this.lines.join("\n") + "\n", map: this.map, deps: this.deps };
+  }
+
+  declare(scope, name, kind, node, extra = {}) {
+    if (scope.vars.has(name) && scope.vars.get(name).hoisted !== node) {
+      const prev = scope.vars.get(name);
+      if (!(prev.hoisted && prev.hoisted === node)) this.err(t("redeclared", name), node);
+    }
+    scope.vars.set(name, { kind, ...extra });
+  }
+  hoist(body, scope) {
+    for (const s of body) {
+      if (s.type === "FnDecl") scope.vars.set(s.name, { kind: "fn", hoisted: s, params: s.params });
+      else if (s.type === "ClassDecl") scope.vars.set(s.name, { kind: "class", hoisted: s });
+      else if (s.type === "EnumDecl") scope.vars.set(s.name, { kind: "enum", hoisted: s });
+      else if (s.type === "TypeDecl") scope.vars.set(s.name, { kind: "type", hoisted: s });
+      else if (s.type === "VarDecl") {
+        for (const n of this.patternNames(s.target)) {
+          if (scope.vars.has(n)) this.err(t("redeclared", n), s);
+          scope.vars.set(n, { kind: s.kind, hoisted: s, ann: s.ann });
+        }
+      } else if (s.type === "Use") {
+        for (const n of this.useNames(s)) scope.vars.set(n, { kind: "let", hoisted: s });
+      }
+    }
+  }
+  patternNames(p) {
+    if (p.type === "Name") return [p.name];
+    return p.names;
+  }
+  useNames(u) {
+    if (u.names) return u.names.map((n) => n.as);
+    if (u.alias) return [u.alias];
+    const base = u.source.split(/[\/.:]/).filter(Boolean);
+    let n = u.lang === "file" ? base[base.length - 2] === "velo" ? base[base.length - 3] : (base[base.length - 1] === "velo" ? base[base.length - 2] : base[base.length - 1]) : base[base.length - 1];
+    if (u.lang === "std") n = u.source.split(".").pop();
+    return [String(n).replace(/[^A-Za-z0-9_]/g, "_")];
+  }
+  withScope(kind, fn) {
+    const prev = this.ctx.scope;
+    this.ctx.scope = new Scope(prev, kind);
+    try { return fn(this.ctx.scope); } finally { this.ctx.scope = prev; }
+  }
+
+  stmts(body) {
+    for (let i = 0; i < body.length; i++) {
+      const s = body[i];
+      if (s.type === "Defer") {
+        // everything after a defer runs inside try/finally
+        this.emit("try {");
+        this.ind++;
+        this.stmts(body.slice(i + 1));
+        this.ind--;
+        this.emit("} finally {");
+        this.ind++;
+        this.withScope("block", (sc) => { this.hoist(s.body.body, sc); this.stmts(s.body.body); });
+        this.ind--;
+        this.emit("}");
+        return;
+      }
+      this.stmt(s);
+    }
+  }
+  blockBody(block, setup) {
+    this.withScope("block", (sc) => {
+      if (setup) setup(sc);
+      this.hoist(block.body, sc);
+      this.stmts(block.body);
+    });
+  }
+
+  stmt(s) {
+    this.curLine = s.line || this.curLine;
+    switch (s.type) {
+      case "VarDecl": return this.varDecl(s);
+      case "FnDecl": return this.fnDecl(s);
+      case "ClassDecl": return this.classDecl(s);
+      case "EnumDecl": {
+        const members = s.members.map((m, i) => `[${JSON.stringify(m.name)}, ${m.value ? this.expr(m.value) : i}]`).join(", ");
+        this.emit(`${s.isPub && this.opts.target !== "web" ? "export " : ""}const ${this.id(s.name)} = __v.enumOf(${JSON.stringify(s.name)}, [${members}]);`);
+        return;
+      }
+      case "TypeDecl": return;
+      case "Use": return this.useStmt(s);
+      case "ExprStmt": {
+        const e = s.expr;
+        if (e.type === "Match") return this.matchStmt(e);
+        if (e.type === "Extern") return this.externStmt(e);
+        this.emit(this.expr(e) + ";");
+        return;
+      }
+      case "Assign": return this.assign(s);
+      case "If": {
+        this.emit(`if (${this.cond(s.test)}) {`);
+        this.ind++; this.blockBody(s.cons); this.ind--;
+        let alt = s.alt;
+        while (alt && alt.type === "If") {
+          this.curLine = alt.line;
+          this.emit(`} else if (${this.cond(alt.test)}) {`);
+          this.ind++; this.blockBody(alt.cons); this.ind--;
+          alt = alt.alt;
+        }
+        if (alt) { this.emit("} else {"); this.ind++; this.blockBody(alt); this.ind--; }
+        this.emit("}");
+        return;
+      }
+      case "While": {
+        this.emit(`while (${this.cond(s.test)}) {`);
+        this.ind++; this.ctx.loops++; this.blockBody(s.body); this.ctx.loops--; this.ind--;
+        this.emit("}");
+        return;
+      }
+      case "For": return this.forStmt(s);
+      case "Return":
+        if (!this.ctx.fn) this.err(t("returnOutside"), s);
+        this.emit(s.arg ? `return ${this.expr(s.arg)};` : "return;");
+        return;
+      case "Break": case "Continue":
+        if (!this.ctx.loops) this.err(t("breakOutside", s.type.toLowerCase()), s);
+        this.emit(s.type === "Break" ? "break;" : "continue;");
+        return;
+      case "Throw": this.emit(`throw __v.toError(${this.expr(s.arg)});`); return;
+      case "Try": {
+        this.emit("try {");
+        this.ind++; this.blockBody(s.body); this.ind--;
+        if (s.handler) {
+          const p = s.param ? this.id(s.param) : "__e";
+          this.emit(`} catch (${p}) {`);
+          this.ind++;
+          this.blockBody(s.handler, (sc) => { if (s.param) sc.vars.set(s.param, { kind: "var" }); });
+          this.ind--;
+        }
+        if (s.finalizer) { this.emit("} finally {"); this.ind++; this.blockBody(s.finalizer); this.ind--; }
+        if (!s.handler && !s.finalizer) this.emit("} catch (__e) {");
+        this.emit("}");
+        return;
+      }
+      default:
+        this.err(`Unsupported statement ${s.type}`, s);
+    }
+  }
+
+  cond(e) { return this.expr(e); }
+
+  varDecl(s) {
+    const kw = s.kind === "let" ? "const" : "let";
+    const exp = s.isPub && this.ctx.scope.kind === "top" && this.opts.target !== "web" ? "export " : "";
+    if (s.ann && s.value) {
+      const lt = literalType(s.value);
+      if (!typeAccepts(s.ann, lt)) this.err(t("typeMismatch", s.target.name, typeName(s.ann), lt), s.value);
+    }
+    if (s.target.type === "Name") {
+      let v = s.value ? this.expr(s.value) : (s.kind === "let" ? "null" : "null");
+      if (s.ann && this.opts.checks && s.value && !literalType(s.value)) v = this.checkWrap(v, s.ann, s.target.name);
+      this.emit(`${exp}${kw} ${this.id(s.target.name)} = ${v};`);
+    } else if (s.target.type === "ListPattern") {
+      this.emit(`${exp}${kw} [${s.target.names.map((n) => this.id(n)).join(", ")}] = __v.toList(${this.expr(s.value)});`);
+    } else {
+      this.emit(`${exp}${kw} { ${s.target.names.map((n) => this.id(n)).join(", ")} } = ${this.expr(s.value)};`);
+    }
+  }
+  checkWrap(code, ann, name) {
+    const spec = this.typeSpec(ann);
+    if (!spec) return code;
+    return `__v.check(${code}, ${spec}, ${JSON.stringify(name)})`;
+  }
+  typeSpec(ann) {
+    if (!ann) return null;
+    if (ann.kind === "list") return `"list"`;
+    if (ann.kind === "map") return `"map"`;
+    if (ann.kind === "union") {
+      const parts = ann.of.map((a) => this.typeSpec(a));
+      if (parts.includes(null)) return null;
+      return `[${parts.join(", ")}]`;
+    }
+    const n = ann.name;
+    let base;
+    if (TYPE_NAMES.includes(n)) { if (n === "any" || n === "void") return null; base = JSON.stringify(n); }
+    else {
+      const v = this.ctx.scope.lookup(n);
+      if (!v || v.kind === "type") return null;
+      base = this.id(n);
+    }
+    return ann.optional ? `[${base}, "nil"]` : base;
+  }
+
+  // ----- functions -----
+  fnParts(f, isMethod = false) {
+    // returns { head: "(a, b = 1)", prologue: [lines] }
+    const params = f.params || [];
+    const hasDefault = params.some((p) => p.def);
+    const names = params.map((p) => p.name);
+    const prologue = [];
+    let head;
+    if (hasDefault && !params.some((p) => p.rest)) {
+      head = "(...__a)";
+      const pats = params.map((p) => (p.def ? `${this.id(p.name)} = ${this.expr(p.def)}` : this.id(p.name)));
+      prologue.push(`let [${pats.join(", ")}] = __v.args(__a, ${JSON.stringify(names)});`);
+    } else {
+      head = "(" + params.map((p) => (p.rest ? "..." : "") + this.id(p.name) + (p.def ? ` = ${this.expr(p.def)}` : "")).join(", ") + ")";
+    }
+    if (this.opts.checks) {
+      for (const p of params) {
+        if (!p.ann) continue;
+        const spec = this.typeSpec(p.ann);
+        if (spec) prologue.push(`__v.check(${this.id(p.name)}, ${spec}, ${JSON.stringify(p.name)});`);
+      }
+    }
+    return { head, prologue };
+  }
+  fnBodyLines(f, { isAsync, isMethod = false, gen = false }) {
+    const saved = this.ctx;
+    this.ctx = { ...saved, fn: f, loops: 0, isAsync, gen, inMethod: isMethod || saved.inMethod };
+    const outerLines = this.lines, outerMap = this.map, outerInd = this.ind;
+    this.lines = []; this.map = []; this.ind = 1;
+    let head;
+    this.withScope("fn", (sc) => {
+      for (const p of f.params || []) sc.vars.set(p.name, { kind: "var" });
+      const parts = this.fnParts(f, isMethod);
+      head = parts.head;
+      for (const l of parts.prologue) this.emit(l);
+      this.hoist(f.body.body, sc);
+      this.stmts(f.body.body);
+    });
+    const body = this.lines, bmap = this.map;
+    this.lines = outerLines; this.map = outerMap; this.ind = outerInd;
+    this.ctx = saved;
+    return { head, body, bmap };
+  }
+  pushBody(body, bmap) {
+    for (let i = 0; i < body.length; i++) { this.lines.push("  ".repeat(this.ind) + body[i]); this.map.push(bmap[i]); }
+  }
+  fnDecl(s) {
+    const { head, body, bmap } = this.fnBodyLines(s, { isAsync: s.isAsync, gen: s.gen });
+    const exp = s.isPub && this.ctx.scope.kind === "top" && this.opts.target !== "web" ? "export " : "";
+    const asyncKw = s.isAsync ? "async " : "";
+    if (this.ctx.inMethod && !s.gen) {
+      this.emit(`const ${this.id(s.name)} = ${asyncKw}${head} => {`);
+    } else {
+      this.emit(`${exp}${asyncKw}function${s.gen ? "*" : ""} ${this.id(s.name)}${head} {`);
+    }
+    this.pushBody(body, bmap);
+    this.emit(this.ctx.inMethod && !s.gen ? "};" : "}");
+    if (s.decorators) for (const d of s.decorators.slice().reverse()) {
+      // decorators wrap the function: @memo fn f() {}  ->  f = memo(f)
+      this.emit(`${this.id(s.name)} = ${this.expr(d)}(${this.id(s.name)});`);
+    }
+  }
+  lambda(e) {
+    const { head, body } = this.fnBodyLines(e, { isAsync: e.isAsync });
+    // single return -> concise arrow
+    const asyncKw = e.isAsync ? "async " : "";
+    if (body.length === 1 && body[0].trim().startsWith("return ") && !body[0].includes("\n")) {
+      const expr = body[0].trim().slice(7).replace(/;$/, "");
+      return `(${asyncKw}${head} => (${expr}))`;
+    }
+    const pad = "  ".repeat(this.ind);
+    return `(${asyncKw}${head} => {\n${body.map((l) => pad + l).join("\n")}\n${pad}})`;
+  }
+  classDecl(s) {
+    const jsName = `__C_${s.name}`;
+    const parent = s.parent ? ` extends ${this.expr(s.parent)}` : "";
+    this.emit(`class ${jsName}${parent} {`);
+    this.ind++;
+    const savedCls = this.ctx.cls;
+    this.ctx.cls = s;
+    this.withScope("class", () => {
+      for (const f of s.fields) {
+        this.curLine = f.line;
+        const v = f.value ? this.withMethodCtx(() => this.expr(f.value)) : "null";
+        this.emit(`${f.isStatic ? "static " : ""}${f.name} = ${v};`);
+      }
+      for (const m of s.methods) {
+        this.curLine = m.line;
+        const { head, body, bmap } = this.fnBodyLines(m, { isAsync: m.isAsync, isMethod: true, gen: m.gen });
+        const name = m.name === "to_str" ? "to_str" : m.name;
+        this.emit(`${m.isStatic ? "static " : ""}${m.isAsync ? "async " : ""}${m.gen ? "*" : ""}${name}${head} {`);
+        this.pushBody(body, bmap);
+        this.emit("}");
+        if (m.name === "to_str") this.emit(`toString() { return __v.str(this.to_str()); }`);
+        if (m.name === "iter") this.emit(`[Symbol.iterator]() { return __v.iter(this.iter())[Symbol.iterator](); }`);
+      }
+    });
+    this.ctx.cls = savedCls;
+    this.ind--;
+    this.emit("}");
+    const exp = s.isPub && this.ctx.scope.kind === "top" && this.opts.target !== "web" ? "export " : "";
+    const fields = s.fields.filter((f) => !f.isStatic).map((f) => f.name);
+    this.emit(`${exp}const ${this.id(s.name)} = __v.makeClass(${jsName}, ${JSON.stringify(s.name)}, ${JSON.stringify(fields)});`);
+    if (s.decorators) for (const d of s.decorators) this.emit(`${this.expr(d)}(${this.id(s.name)});`);
+  }
+  withMethodCtx(fn) {
+    const saved = this.ctx;
+    this.ctx = { ...saved, inMethod: true, fn: saved.fn };
+    try { return fn(); } finally { this.ctx = saved; }
+  }
+
+  useStmt(s) {
+    const exp = "";
+    const [defName] = this.useNames(s);
+    const bind = (src) => {
+      if (s.names) {
+        const parts = s.names.map((n) => (n.name === n.as ? this.id(n.name) : `${JSON.stringify(n.name)}: ${this.id(n.as)}`));
+        this.emit(`${exp}const { ${parts.join(", ")} } = ${src};`);
+      } else this.emit(`${exp}const ${this.id(defName)} = ${src};`);
+    };
+    if (s.lang === "std") {
+      const name = s.source.split(".")[0];
+      if (!STD_MODULES.includes(name)) {
+        const best = STD_MODULES.map((m) => [m, levenshtein(m, name)]).sort((a, b) => a[1] - b[1])[0];
+        this.err(t("unknownModule", name) + (best && best[1] <= 2 ? " (" + t("didYouMean", best[0]) + ")" : ""), s);
+      }
+      bind(`__v.std(${JSON.stringify(s.source)})`);
+    } else if (s.lang === "js") {
+      bind(`await __v.importJs(${JSON.stringify(s.source)})`);
+    } else if (s.lang === "py") {
+      bind(`__v.pyModule(${JSON.stringify(s.source)})`);
+    } else if (s.lang === "cpp") {
+      bind(`__v.cppModule(${JSON.stringify(s.source)}, ${this.opts.target === "web" ? "null" : "import.meta.url"})`);
+    } else {
+      // local .velo file
+      let src = s.source;
+      if (!/\.velo$/.test(src)) src += ".velo";
+      this.deps.push(src);
+      bind(`await __v.importVelo(${JSON.stringify(src)}, ${this.opts.target === "web" ? "null" : "import.meta.url"})`);
+    }
+  }
+
+  forStmt(s) {
+    const it = s.iter;
+    const names = s.names;
+    this.ctx.loops++;
+    if (it.type === "Range" && names.length === 1) {
+      const v = this.id(names[0]);
+      const end = this.fresh("end");
+      let stepCode = s.step ? this.expr(s.step) : "1";
+      const negative = s.step && ((s.step.type === "Unary" && s.step.op === "-") || (s.step.type === "Num" && s.step.value < 0));
+      const cmp = negative ? (it.inclusive ? ">=" : ">") : (it.inclusive ? "<=" : "<");
+      this.emit(`for (let ${v} = ${this.expr(it.start)}, ${end} = ${this.expr(it.end)}; ${v} ${cmp} ${end}; ${v} += ${stepCode}) {`);
+    } else if (names.length === 1) {
+      const src = s.step ? `__v.stepIter(${this.expr(it)}, ${this.expr(s.step)})` : `__v.iter(${this.expr(it)})`;
+      this.emit(`for (let ${this.id(names[0])} of ${src}) {`);
+    } else {
+      this.emit(`for (let [${names.map((n) => this.id(n)).join(", ")}] of __v.entries(${this.expr(it)})) {`);
+    }
+    this.ind++;
+    this.blockBody(s.body, (sc) => { for (const n of names) sc.vars.set(n, { kind: "var" }); });
+    this.ind--;
+    this.ctx.loops--;
+    this.emit("}");
+  }
+
+  assign(s) {
+    const tg = s.target;
+    if (tg.type === "Name") {
+      const v = this.resolve(tg.name, tg);
+      if (v && (v.kind === "let" || v.kind === "fn" || v.kind === "class" || v.kind === "enum")) this.err(t("assignToLet", tg.name), tg);
+    }
+    if (tg.type === "List") {
+      this.emit(`[${tg.items.map((x) => this.lvalue(x)).join(", ")}] = __v.toList(${this.expr(s.value)});`);
+      return;
+    }
+    const value = this.expr(s.value);
+    const binop = s.op === "=" ? null : s.op.slice(0, -1);
+    if (tg.type === "Index" && !this.simpleIndex(tg.index)) {
+      const o = this.expr(tg.obj), i = this.expr(tg.index);
+      const rhs = binop ? this.binop(binop, `__v.idx(${o}, ${i})`, value) : value;
+      this.emit(`__v.setIdx(${o}, ${i}, ${rhs});`);
+      return;
+    }
+    const lv = this.lvalue(tg);
+    if (!binop) { this.emit(`${lv} = ${value};`); return; }
+    if (binop === "+") { this.emit(`${lv} = __v.add(${lv}, ${value});`); return; }
+    if (binop === "//") { this.emit(`${lv} = Math.floor(${lv} / ${value});`); return; }
+    if (binop === "%") { this.emit(`${lv} = __v.mod(${lv}, ${value});`); return; }
+    this.emit(`${lv} ${binop}= ${value};`);
+  }
+  binop(op, a, b) {
+    if (op === "+") return `__v.add(${a}, ${b})`;
+    if (op === "//") return `Math.floor(${a} / ${b})`;
+    if (op === "%") return `__v.mod(${a}, ${b})`;
+    return `(${a} ${op} ${b})`;
+  }
+  lvalue(e) {
+    if (e.type === "Name") { this.resolve(e.name, e); return this.id(e.name); }
+    if (e.type === "Member") return `${this.expr(e.obj)}${this.prop(e.prop)}`;
+    if (e.type === "Index") return `${this.expr(e.obj)}[${this.expr(e.index)}]`;
+    this.err(t("invalidAssign"), e);
+  }
+  prop(p) { return /^\d+$/.test(p) ? `[${p}]` : `.${p}`; }
+  simpleIndex(e) { return e.type === "Str"; }
+
+  resolve(name, node) {
+    const v = this.ctx.scope.lookup(name);
+    if (v) return v;
+    if (GLOBAL_SET.has(name)) return { kind: "global" };
+    const cands = [...new Set([...this.ctx.scope.names(), ...BUILTINS])];
+    let best = null, bd = 3;
+    for (const c of cands) { const d = levenshtein(c, name); if (d < bd) { bd = d; best = c; } }
+    this.err(t("undefinedName", name) + (best ? ` (${t("didYouMean", best)})` : ""), node);
+  }
+
+  // ----- match -----
+  patCond(p, subj, binds) {
+    switch (p.kind) {
+      case "wild": return "true";
+      case "bind": binds.push([p.name, subj]); return "true";
+      case "value": {
+        const v = p.value;
+        if (v.type === "Num" || v.type === "Str" || v.type === "Bool") return `${subj} === ${this.expr(v)}`;
+        if (v.type === "Nil") return `${subj} == null`;
+        return `__v.eq(${subj}, ${this.expr(v)})`;
+      }
+      case "range": return `(${subj} >= ${this.expr(p.start)} && ${subj} ${p.inclusive ? "<=" : "<"} ${this.expr(p.end)})`;
+      case "type": {
+        if (p.bind) binds.push([p.bind, subj]);
+        if (p.ref) return `__v.isType(${subj}, ${this.expr(p.ref)})`;
+        return `__v.isType(${subj}, ${JSON.stringify(p.name)})`;
+      }
+      case "list": {
+        const parts = [`Array.isArray(${subj})`, `${subj}.length ${p.rest ? ">=" : "==="} ${p.items.length}`];
+        p.items.forEach((it, i) => parts.push(this.patCond(it, `${subj}[${i}]`, binds)));
+        if (p.rest) binds.push([p.rest, `${subj}.slice(${p.items.length})`]);
+        return parts.filter((x) => x !== "true").join(" && ");
+      }
+      case "map": {
+        const parts = [`__v.isType(${subj}, "map")`];
+        for (const k of p.keys) {
+          parts.push(`(${JSON.stringify(k.key)} in ${subj})`);
+          parts.push(this.patCond(k.pat, `${subj}[${JSON.stringify(k.key)}]`, binds));
+        }
+        return parts.filter((x) => x !== "true").join(" && ");
+      }
+    }
+    return "false";
+  }
+  matchArms(e, subj, onBody) {
+    for (const arm of e.arms) {
+      const conds = [];
+      let armBinds = null;
+      for (const p of arm.patterns) {
+        const binds = [];
+        conds.push(this.patCond(p, subj, binds));
+        if (!armBinds) armBinds = binds;
+      }
+      this.emit(`if (${conds.map((c) => `(${c})`).join(" || ")}) {`);
+      this.ind++;
+      this.withScope("block", (sc) => {
+        for (const [n, v] of armBinds) { sc.vars.set(n, { kind: "let" }); this.emit(`const ${this.id(n)} = ${v};`); }
+        if (arm.guard) { this.emit(`if (${this.expr(arm.guard)}) {`); this.ind++; }
+        onBody(arm.body);
+        if (arm.guard) { this.ind--; this.emit("}"); }
+      });
+      this.ind--;
+      this.emit("}");
+    }
+  }
+  matchStmt(e) {
+    const label = this.fresh("m");
+    const subj = this.fresh("s");
+    this.emit(`${label}: {`);
+    this.ind++;
+    this.emit(`const ${subj} = ${this.expr(e.subject)};`);
+    this.matchArms(e, subj, (body) => {
+      if (body.type === "Block") { this.hoist(body.body, this.ctx.scope); this.stmts(body.body); }
+      else if (body.type === "Extern") this.externStmt(body);
+      else this.emit(this.expr(body) + ";");
+      this.emit(`break ${label};`);
+    });
+    this.ind--;
+    this.emit("}");
+  }
+  containsAwait(node) {
+    let found = false;
+    const walk = (n) => {
+      if (!n || found || typeof n !== "object") return;
+      if (Array.isArray(n)) { n.forEach(walk); return; }
+      if (n.type === "Await" || n.type === "Extern" || (n.type === "Use")) { found = true; return; }
+      if (n.type === "Lambda" || n.type === "FnDecl") return;
+      for (const k in n) if (k !== "line" && k !== "col") walk(n[k]);
+    };
+    walk(node);
+    return found;
+  }
+  iife(node, build) {
+    const isAsync = this.containsAwait(node);
+    const outerLines = this.lines, outerMap = this.map, outerInd = this.ind;
+    this.lines = []; this.map = []; this.ind = 1;
+    const saved = this.ctx;
+    this.ctx = { ...saved, loops: 0, fn: saved.fn || { iife: true } };
+    try { build(); } finally { this.ctx = saved; }
+    const body = this.lines;
+    this.lines = outerLines; this.map = outerMap; this.ind = outerInd;
+    const pad = "  ".repeat(this.ind);
+    const code = `(${isAsync ? "async " : ""}() => {\n${body.map((l) => pad + l).join("\n")}\n${pad}})()`;
+    return isAsync ? `(await ${code})` : code;
+  }
+  valueBlock(block) {
+    // compile block where the last expression is the value
+    this.withScope("block", (sc) => {
+      this.hoist(block.body, sc);
+      const body = block.body;
+      const last = body[body.length - 1];
+      if (last && last.type === "ExprStmt" && last.expr.type !== "Match" && last.expr.type !== "Extern") {
+        this.stmts(body.slice(0, -1));
+        this.curLine = last.line;
+        this.emit(`return ${this.expr(last.expr)};`);
+      } else if (last && last.type === "ExprStmt") {
+        this.stmts(body.slice(0, -1));
+        this.emit(`return ${this.expr(last.expr)};`);
+      } else this.stmts(body);
+    });
+  }
+  matchExpr(e) {
+    return this.iife(e, () => {
+      const subj = "__s";
+      this.emit(`const ${subj} = ${this.expr(e.subject)};`);
+      this.matchArms(e, subj, (body) => {
+        if (body.type === "Block") this.valueBlock(body);
+        else this.emit(`return ${this.expr(body)};`);
+      });
+      this.emit("return null;");
+    });
+  }
+
+  // ----- extern -----
+  externArgs(e) {
+    for (const a of e.args) this.resolve(a, e);
+    return `{ ${e.args.map((a) => `${JSON.stringify(a)}: ${this.id(a)}`).join(", ")} }`;
+  }
+  externStmt(e) {
+    if (e.lang === "js") {
+      for (const l of e.code.replace(/^\n/, "").replace(/\s+$/, "").split("\n")) this.emit(l);
+      return;
+    }
+    const fn = e.lang === "py" ? "py" : "cpp";
+    this.emit(`await __v.${fn}(${JSON.stringify(e.code)}, ${this.externArgs(e)}, true);`);
+  }
+  externExpr(e) {
+    if (e.lang === "js") {
+      const code = e.code.trim();
+      if (!/[;\n]/.test(code) && !/^return\b/.test(code)) return `(${code})`;
+      return `(() => { ${code} })()`;
+    }
+    const fn = e.lang === "py" ? "py" : "cpp";
+    return `(await __v.${fn}(${JSON.stringify(e.code)}, ${this.externArgs(e)}, false))`;
+  }
+
+  // ----- expressions -----
+  callArgs(args, calleeInfo) {
+    const named = args.filter((a) => a.type === "NamedArg");
+    const pos = args.filter((a) => a.type !== "NamedArg").map((a) => this.expr(a));
+    if (!named.length) return pos.join(", ");
+    if (calleeInfo && calleeInfo.params) {
+      const ps = calleeInfo.params;
+      const out = pos.slice();
+      for (const n of named) {
+        const i = ps.findIndex((p) => p.name === n.name);
+        if (i < 0) this.err(t("undefinedName", n.name), n);
+        while (out.length < i) out.push("undefined");
+        out[i] = this.expr(n.value);
+      }
+      return out.join(", ");
+    }
+    pos.push(`__v.named({ ${named.map((n) => `${JSON.stringify(n.name)}: ${this.expr(n.value)}`).join(", ")} })`);
+    return pos.join(", ");
+  }
+  isLit(e) { return e.type === "Num" || e.type === "Str" || e.type === "Bool" || e.type === "Nil"; }
+
+  expr(e) {
+    switch (e.type) {
+      case "Num": return e.value < 0 ? `(${e.value})` : String(e.value);
+      case "Str": return JSON.stringify(e.value);
+      case "Bool": return String(e.value);
+      case "Nil": return "null";
+      case "Template": {
+        let s = "`";
+        for (const p of e.parts) {
+          if (typeof p === "string") s += p.replace(/[`\\]/g, (c) => "\\" + c).replace(/\$\{/g, "\\${");
+          else s += p.spec ? `\${__v.fmt(${this.expr(p.expr)}, ${JSON.stringify(p.spec)})}` : `\${__v.str(${this.expr(p.expr)})}`;
+        }
+        return s + "`";
+      }
+      case "Name": {
+        const v = this.resolve(e.name, e);
+        if (e.name === "pi" && v.kind === "global") return "Math.PI";
+        if (e.name === "inf" && v.kind === "global") return "Infinity";
+        if (e.name === "nan" && v.kind === "global") return "NaN";
+        if (v.kind === "global" && BUILTINS.includes(e.name)) return `__v.b.${e.name}`;
+        return this.id(e.name);
+      }
+      case "Self":
+        if (!this.ctx.cls && !this.ctx.inMethod) this.err(t("selfOutside"), e);
+        return "this";
+      case "Super": return "super";
+      case "Paren": return `(${this.expr(e.expr)})`;
+      case "List": return `[${e.items.map((x) => this.expr(x)).join(", ")}]`;
+      case "Map": {
+        const parts = e.entries.map((en) => {
+          if (en.spread) return `...${this.expr(en.spread)}`;
+          const k = en.key.type === "Str" ? JSON.stringify(en.key.value) : en.key.type === "Computed" ? `[${this.expr(en.key.expr)}]` : `[${this.expr(en.key)}]`;
+          return `${k}: ${this.expr(en.value)}`;
+        });
+        return `({ ${parts.join(", ")} })`;
+      }
+      case "Spread": return `...${this.expr(e.arg)}`;
+      case "Range": return `__v.range(${this.expr(e.start)}, ${this.expr(e.end)}, ${e.inclusive})`;
+      case "Comprehension": {
+        const saved = this.ctx.scope;
+        this.ctx.scope = new Scope(saved, "block");
+        for (const n of e.names) this.ctx.scope.vars.set(n, { kind: "let" });
+        const params = e.names.length === 1 ? this.id(e.names[0]) : `[${e.names.map((n) => this.id(n)).join(", ")}]`;
+        const iter = this.expr(e.iter);
+        const src = e.names.length === 1 ? `__v.iter(${iter})` : `__v.entries(${iter})`;
+        const body = this.expr(e.expr);
+        const cond = e.cond ? this.expr(e.cond) : null;
+        this.ctx.scope = saved;
+        return `Array.from(${src})${cond ? `.filter((${params}) => ${cond})` : ""}.map((${params}) => ${body})`;
+      }
+      case "Unary": {
+        const a = this.expr(e.arg);
+        if (e.op === "not") return `!(${a})`;
+        return `(${e.op}${a})`;
+      }
+      case "Await":
+        if (!this.ctx.isAsync && this.ctx.fn && !this.ctx.fn.iife) this.err(t("awaitOutside"), e);
+        return `(await ${this.expr(e.arg)})`;
+      case "Yield": return `(yield ${e.arg ? this.expr(e.arg) : ""})`;
+      case "Binary": return this.binary(e);
+      case "Cond": return `(${this.expr(e.test)} ? ${this.expr(e.cons)} : ${this.expr(e.alt)})`;
+      case "Pipe": {
+        const r = e.right;
+        const l = this.expr(e.left);
+        if (r.type === "Call") {
+          const callee = this.expr(r.callee);
+          const rest = this.callArgs(r.args);
+          return `${callee}(${l}${rest ? ", " + rest : ""})`;
+        }
+        return `${this.expr(r)}(${l})`;
+      }
+      case "Call": {
+        let info = null;
+        if (e.callee.type === "Name") info = this.ctx.scope.lookup(e.callee.name);
+        const callee = this.expr(e.callee);
+        if (e.callee.type === "Name" && info === null && ["sleep", "fetch_json", "fetch_text"].includes(e.callee.name) && (this.ctx.isAsync || !this.ctx.fn)) {
+          return `(await ${callee}(${this.callArgs(e.args)}))`;
+        }
+        if (e.callee.type === "Name" && (!info || info.kind === "global") && JS_CTORS.has(e.callee.name)) return `new ${callee}(${this.callArgs(e.args)})`;
+        if (e.callee.type === "Super") return `super.init(${this.callArgs(e.args)})`;
+        return `${callee}${e.optional ? "?." : ""}(${this.callArgs(e.args, info && info.kind === "fn" ? info : null)})`;
+      }
+      case "Member": return `${this.expr(e.obj)}${e.optional ? "?" : ""}${e.optional ? (/^\d+$/.test(e.prop) ? `.[${e.prop}]` : `.${e.prop}`) : this.prop(e.prop)}`;
+      case "Index": {
+        const o = this.expr(e.obj);
+        if (e.optional) return `${o}?.[${this.expr(e.index)}]`;
+        if (this.simpleIndex(e.index)) return `${o}[${this.expr(e.index)}]`;
+        return `__v.idx(${o}, ${this.expr(e.index)})`;
+      }
+      case "Slice": return `__v.slice(${this.expr(e.obj)}, ${e.start ? this.expr(e.start) : "null"}, ${e.end ? this.expr(e.end) : "null"}, ${e.step ? this.expr(e.step) : "null"})`;
+      case "Lambda": return this.lambda(e);
+      case "IfExpr": {
+        if (!this.containsAwait(e) && e.cons.body.length === 1 && e.alt.body.length === 1 && e.cons.body[0].type === "ExprStmt" && e.alt.body[0].type === "ExprStmt") {
+          return `(${this.expr(e.test)} ? ${this.expr(e.cons.body[0].expr)} : ${this.expr(e.alt.body[0].expr)})`;
+        }
+        return this.iife(e, () => {
+          this.emit(`if (${this.expr(e.test)}) {`);
+          this.ind++; this.valueBlock(e.cons); this.ind--;
+          this.emit("} else {");
+          this.ind++; this.valueBlock(e.alt); this.ind--;
+          this.emit("}");
+          this.emit("return null;");
+        });
+      }
+      case "New": return `new ${this.expr(e.callee)}(${this.callArgs(e.args)})`;
+      case "Match": return this.matchExpr(e);
+      case "Extern": return this.externExpr(e);
+      case "NamedArg": this.err(t("expectedExpr", e.name), e);
+    }
+    this.err(`Unsupported expression ${e.type}`, e);
+  }
+  binary(e) {
+    const { op } = e;
+    const L = e.left, R = e.right;
+    const a = this.expr(L), b = this.expr(R);
+    switch (op) {
+      case "+":
+        if (L.type === "Num" || R.type === "Num") return `(${a} + ${b})`;
+        if (L.type === "Str" || L.type === "Template") return `(${a} + __v.str(${b}))`;
+        if (R.type === "Str" || R.type === "Template") return `(__v.str(${a}) + ${b})`;
+        return `__v.add(${a}, ${b})`;
+      case "-": case "*": case "/": case "<": case ">": case "<=": case ">=": case "**":
+      case "&": case "|": case "^": case "<<": case ">>":
+        if (op === "*" && (L.type === "Str" || L.type === "List")) return `__v.mul(${a}, ${b})`;
+        if (op === "*" && !(L.type === "Num" || R.type === "Num")) return `__v.mul(${a}, ${b})`;
+        if (op === "-" && !(L.type === "Num" || R.type === "Num")) return `__v.sub(${a}, ${b})`;
+        return `(${a} ${op} ${b})`;
+      case "//": return `Math.floor(${a} / ${b})`;
+      case "%": return R.type === "Num" && R.value > 0 && L.type !== "Str" ? `__v.mod(${a}, ${b})` : `__v.mod(${a}, ${b})`;
+      case "==": case "!=": {
+        const neg = op === "!=";
+        if (R.type === "Nil" || L.type === "Nil") return `(${a} ${neg ? "!=" : "=="} ${b})`;
+        if (this.isLit(L) || this.isLit(R)) return `(${a} ${neg ? "!==" : "==="} ${b})`;
+        return `${neg ? "!" : ""}__v.eq(${a}, ${b})`;
+      }
+      case "and": case "&&": return `(${a} && ${b})`;
+      case "or": case "||": return `(${a} || ${b})`;
+      case "??": return `(${a} ?? ${b})`;
+      case "in": return `__v.has(${b}, ${a})`;
+      case "not in": return `!__v.has(${b}, ${a})`;
+      case "is": {
+        let tspec;
+        if (R.type === "Name" && TYPE_NAMES.includes(R.name)) tspec = JSON.stringify(R.name);
+        else if (R.type === "Nil") tspec = `"nil"`;
+        else tspec = b;
+        return `${e.isNot ? "!" : ""}__v.isType(${a}, ${tspec})`;
+      }
+    }
+    this.err(`Unknown operator ${op}`, e);
+  }
+}

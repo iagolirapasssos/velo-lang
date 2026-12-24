@@ -1,0 +1,18 @@
+# Lists, maps, sets and comprehensions
+let scores = {ana: 9.5, bruno: 7.0, carla: 8.25}
+scores.diego = 6.5
+
+for name, score in scores {
+  let status = if score >= 7 { "passed" } else { "study more" }
+  print("{name:<8} {score:>5.2f}  {status}")
+}
+
+let passed = [name for name, score in scores if score >= 7]
+print("Passed: {passed}")
+
+let numbers = [4, 8, 15, 16, 23, 42]
+print("Sum {numbers.sum()}, average {numbers.avg():.1f}, max {max(numbers)}")
+print("First three: {numbers[:3]}, last: {numbers[-1]}")
+
+let letters = set("mississippi".chars())
+print(letters, len(letters))

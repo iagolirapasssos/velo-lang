@@ -1,0 +1,82 @@
+name: Release executables
+# A new version in package.json (npm version patch|minor|major, then push) creates a release
+# with the velo executables for Windows, Linux and macOS.
+on:
+  push:
+    branches: [main]
+    paths: [package.json]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      exists: ${{ steps.v.outputs.exists }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=$(node -p "require('./package.json').version")
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          if gh release view "v$V" >/dev/null 2>&1; then echo "exists=true" >> "$GITHUB_OUTPUT"; else echo "exists=false" >> "$GITHUB_OUTPUT"; fi
+      - if: steps.v.outputs.exists == 'false'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - if: steps.v.outputs.exists == 'false'
+        uses: oven-sh/setup-bun@v2
+      - if: steps.v.outputs.exists == 'false'
+        run: npm ci && npm run build:exe
+      - if: steps.v.outputs.exists == 'false'
+        uses: actions/upload-artifact@v4
+        with:
+          name: executables
+          path: release/
+  smoke:
+    needs: build
+    if: needs.build.outputs.exists == 'false'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            file: velo-linux-x64
+          - os: windows-latest
+            file: velo-windows-x64.exe
+          - os: macos-latest
+            file: velo-macos-arm64
+          - os: macos-13
+            file: velo-macos-x64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: executables
+          path: release
+      - shell: bash
+        run: |
+          chmod +x release/* || true
+          ./release/${{ matrix.file }} version
+          ./release/${{ matrix.file }} run examples/01_hello.velo
+          ./release/${{ matrix.file }} run examples/15_enums_match.velo
+          ./release/${{ matrix.file }} run --lang pt tests/cases/runtime_error.velo || true
+          ./release/${{ matrix.file }} check examples/04_classes.velo
+  publish:
+    needs: [build, smoke]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: executables
+          path: release
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V="${{ needs.build.outputs.version }}"
+          gh release create "v$V" release/* --title "Velo $V" --target "$GITHUB_SHA" --notes "Velo $V. Download the file for your system, rename it to velo (velo.exe on Windows) and put it on your PATH. See the docs: https://iagolirapasssos.github.io/velo-lang/docs/getting-started.html"

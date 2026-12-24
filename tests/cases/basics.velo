@@ -1,0 +1,20 @@
+# Basics: variables, strings, numbers
+let name = "Velo"
+var count = 3
+count += 2
+print("Hello from {name}! count = {count}")
+print(10 / 4, 10 // 4, 10 % 3, -7 % 3, 2 ** 10)
+print(0.1 + 0.2)
+print("pi = {pi:.3f}, padded = [{42:>6}] [{7:03d}] {0.256:.1%}")
+let big = 1_000_000
+print(big, 0xff, 0b101)
+print("abc" * 3, [0] * 3)
+let s = """
+  Triple quoted
+  text"""
+print(s)
+print(len("héllo"), "héllo".upper(), "  pad  ".strip())
+print(r"raw\nstring")
+print(type(1), type(1.5), type("x"), type([1]), type({a: 1}), type(nil), type(fn() => 1))
+print(int("42") + 1, float("2.5") * 2, str(3) + "!")
+print(true and not false, nil ?? "default")

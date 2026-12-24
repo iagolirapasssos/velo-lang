@@ -1,0 +1,21 @@
+# Errors are values you can throw and catch
+fn withdraw(balance, amount) {
+  if amount > balance {
+    throw Error("Not enough money: balance is {balance}, asked for {amount}")
+  }
+  return balance - amount
+}
+
+try {
+  print(withdraw(100, 30))
+  print(withdraw(100, 300))
+} catch e {
+  print("Problem:", e.message)
+} finally {
+  print("Done.")
+}
+
+# nil-safe access
+let config = {server: {port: 8080}}
+print(config?.server?.port ?? 3000)
+print(config?.database?.host ?? "localhost")

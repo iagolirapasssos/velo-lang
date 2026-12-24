@@ -1,0 +1,37 @@
+# JavaScript: use any JS module or global directly
+use js "node:path" as jspath
+print(jspath.basename("/a/b/file.txt"))
+print(Math.max(3, 9), JSON.stringify({ok: true}))
+let now = extern js { new Date(0).toISOString() }
+print(now)
+extern js {
+  const jsOnly = [1, 2, 3].map((n) => n * 3);
+  __v.b.print("from js:", jsOnly);
+}
+
+# Python: run real Python code, pass values in, get `result` back
+let n = 10
+let squares = extern py(n) {
+  result = [i * i for i in range(n)]
+}
+print("python:", squares)
+extern py {
+  import sys
+  print("hello from Python", sys.version_info.major)
+}
+use py "math" as pymath
+print("python math.factorial:", pymath.factorial(10))
+
+# C++: compile and run real C++ code
+let limit = 20
+extern cpp(limit) {
+  long long a = 0, b = 1;
+  for (int i = 0; i < limit; i++) { long long t = a + b; a = b; b = t; }
+  cout << "C++ fib(" << limit << ") = " << a << endl;
+}
+let out = extern cpp {
+  vector<int> v = {5, 2, 9, 1};
+  sort(v.begin(), v.end());
+  for (int x : v) cout << x << " ";
+}
+print("C++ sorted:", out.words())

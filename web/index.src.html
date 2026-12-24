@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+{{head}}
+<title>Velo - a modern programming language</title>
+<meta name="description" content="Velo is a modern, compiled, beginner-friendly programming language that works with JavaScript, Python and C++.">
+</head>
+<body>
+{{header}}
+<main>
+  <section class="hero">
+    <div>
+      <div class="badge"><span class="material-symbols-rounded">bolt</span> Velo {{version}}</div>
+      <h1><span class="g" data-i18n="tagline">A modern language that is easy to learn and fast to run.</span></h1>
+      <p class="lead" data-i18n="lead">Velo is a compiled, high-level programming language built from scratch.</p>
+      <div class="cta">
+        <a class="btn primary" href="playground.html"><span class="material-symbols-rounded">play_arrow</span><span data-i18n="tryNow">Try it online</span></a>
+        <a class="btn" href="#install"><span class="material-symbols-rounded">download</span><span data-i18n="getVelo">Download Velo</span></a>
+        <a class="btn" href="docs/index.html"><span class="material-symbols-rounded">menu_book</span><span data-i18n="readDocs">Read the docs</span></a>
+      </div>
+    </div>
+    <div class="codecard">
+      <div class="bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span>&nbsp; shop.velo</div>
+      <pre class="hl-src">use math
+
+class Item {
+  name = ""
+  price = 0.0
+}
+
+let cart = [Item("Book", 39.9), Item("Pen", 4.5), Item("Bag", 89.0)]
+let total = sum([i.price for i in cart])
+
+for i in cart.sorted(key: fn(i) => i.price) {
+  print("{i.name:<6} {i.price:>8.2f}")
+}
+
+let label = match total {
+  t if t > 100 => "free shipping"
+  _ => "shipping: 9.90"
+}
+print("Total {total:.2f} ({label})")</pre>
+    </div>
+  </section>
+
+  <section class="section">
+    <h2 data-i18n="featuresTitle">Everything you expect from a modern language</h2>
+    <p class="sub" data-i18n="featuresSub"></p>
+    <div class="grid">
+      <div class="card"><div class="ic"><span class="material-symbols-rounded">auto_stories</span></div><h3 data-i18n="f1t"></h3><p data-i18n="f1d"></p></div>
+      <div class="card"><div class="ic"><span class="material-symbols-rounded">verified</span></div><h3 data-i18n="f2t"></h3><p data-i18n="f2d"></p></div>
+      <div class="card"><div class="ic"><span class="material-symbols-rounded">speed</span></div><h3 data-i18n="f3t"></h3><p data-i18n="f3d"></p></div>
+      <div class="card"><div class="ic"><span class="material-symbols-rounded">hub</span></div><h3 data-i18n="f4t"></h3><p data-i18n="f4d"></p></div>
+      <div class="card"><div class="ic"><span class="material-symbols-rounded">inventory_2</span></div><h3 data-i18n="f5t"></h3><p data-i18n="f5d"></p></div>
+      <div class="card"><div class="ic"><span class="material-symbols-rounded">rocket_launch</span></div><h3 data-i18n="f6t"></h3><p data-i18n="f6d"></p></div>
+      <div class="card"><div class="ic"><span class="material-symbols-rounded">devices</span></div><h3 data-i18n="f7t"></h3><p data-i18n="f7d"></p></div>
+      <div class="card"><div class="ic"><span class="material-symbols-rounded">translate</span></div><h3 data-i18n="f8t"></h3><p data-i18n="f8d"></p></div>
+    </div>
+  </section>
+
+  <section class="section">
+    <h2 data-i18n="interopTitle">Works with the languages you already use</h2>
+    <p class="sub" data-i18n="interopSub"></p>
+    <div class="codecard"><div class="bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span>&nbsp; together.velo</div>
+<pre class="hl-src">use js "node:os" as os                 # any JavaScript or npm module
+print("Running on {os.platform()}")
+
+let data = [3, 1, 4, 1, 5, 9]
+let summary = extern py(data) {          # real Python
+  import statistics
+  result = {"mean": statistics.mean(data), "max": max(data)}
+}
+print(summary)
+
+extern cpp(data) {                       # real C++, compiled and cached
+  long long s = 0;
+  for (auto x : data) s += x * x;
+  cout &lt;&lt; "sum of squares: " &lt;&lt; s &lt;&lt; endl;
+}</pre></div>
+  </section>
+
+  <section class="section" id="install">
+    <h2 data-i18n="installTitle">Install</h2>
+    <p class="sub" data-i18n="installSub"></p>
+    <div class="downloads">
+      <a class="dl" href="https://github.com/iagolirapasssos/velo-lang/releases/latest/download/velo-windows-x64.exe"><span class="material-symbols-rounded">desktop_windows</span><div>Windows<small>x64 .exe</small></div></a>
+      <a class="dl" href="https://github.com/iagolirapasssos/velo-lang/releases/latest/download/velo-linux-x64"><span class="material-symbols-rounded">terminal</span><div>Linux<small>x64</small></div></a>
+      <a class="dl" href="https://github.com/iagolirapasssos/velo-lang/releases/latest/download/velo-linux-arm64"><span class="material-symbols-rounded">developer_board</span><div>Linux<small>ARM64</small></div></a>
+      <a class="dl" href="https://github.com/iagolirapasssos/velo-lang/releases/latest/download/velo-macos-arm64"><span class="material-symbols-rounded">laptop_mac</span><div>macOS<small>Apple Silicon</small></div></a>
+      <a class="dl" href="https://github.com/iagolirapasssos/velo-lang/releases/latest/download/velo-macos-x64"><span class="material-symbols-rounded">laptop_mac</span><div>macOS<small>Intel</small></div></a>
+    </div>
+    <br>
+    <h3 data-i18n="terminalTitle">Feels great in the terminal</h3>
+<div class="term"><span class="p">$</span> npm install -g github:iagolirapasssos/velo-lang     <span style="opacity:.6"># or use the executable</span>
+<span class="p">$</span> velo new hello &amp;&amp; cd hello
+<span class="p">$</span> velo run main.velo
+Hello, world!
+<span class="p">$</span> velo build main.velo --exe
+Native executable written to dist/main
+<span class="p">$</span> velo repl
+velo&gt; [n * n for n in 1..=5]
+[1, 4, 9, 16, 25]</div>
+  </section>
+</main>
+<footer><span data-i18n="footer"></span> &middot; <a href="https://github.com/iagolirapasssos/velo-lang">GitHub</a> &middot; <a href="https://www.youtube.com/@prof.iagolira">YouTube</a></footer>
+<script type="module">
+  import { setupChrome, highlight } from "./assets/app.js";
+  document.querySelectorAll(".hl-src").forEach((el) => { el.innerHTML = highlight(el.textContent); });
+  setupChrome();
+</script>
+</body>
+</html>

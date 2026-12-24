@@ -1,0 +1,38 @@
+# Classes, inheritance and data classes
+class Shape {
+  name = "shape"
+  fn area() = 0
+  fn describe() = "{self.name} with area {self.area():.2f}"
+}
+
+class Circle extends Shape {
+  radius = 1.0
+  fn init(radius) {
+    self.name = "circle"
+    self.radius = radius
+  }
+  fn area() = pi * self.radius ** 2
+}
+
+class Rect extends Shape {
+  fn init(w, h) {
+    self.name = "rectangle"
+    self.w = w
+    self.h = h
+  }
+  fn area() = self.w * self.h
+}
+
+let shapes = [Circle(2), Rect(3, 4)]
+for s in shapes {
+  print(s.describe())
+}
+
+# A data class: fields become the constructor automatically
+class Book {
+  title = ""
+  pages = 0
+}
+let b = Book("Dom Casmurro", 256)
+print(b)
+print(b == Book("Dom Casmurro", 256))

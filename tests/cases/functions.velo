@@ -1,0 +1,81 @@
+fn add(a: int, b: int) -> int {
+  return a + b
+}
+fn square(x) = x * x
+fn greet(name, greeting = "Hello", end = "!") {
+  return "{greeting}, {name}{end}"
+}
+print(add(2, 3), square(9))
+print(greet("Ana"), greet("Bo", "Hi"), greet("Cy", end: "?"))
+
+# closures and lambdas
+fn counter() {
+  var n = 0
+  return fn() {
+    n += 1
+    return n
+  }
+}
+let next = counter()
+next()
+next()
+print(next())
+let double = x => x * 2
+let mul = (a, b) => a * b
+print(double(21), mul(6, 7))
+print([1, 2, 3].map(fn(x) => x * 10))
+
+# pipes
+fn inc(x) = x + 1
+print(5 |> inc |> double)
+print([3, 1, 2] |> sorted)
+
+# recursion
+fn fib(n) {
+  if n < 2 { return n }
+  return fib(n - 1) + fib(n - 2)
+}
+print([fib(i) for i in 0..10])
+
+# varargs and spread
+fn total(...nums) = sum(nums)
+print(total(1, 2, 3, 4), total(...[10, 20]))
+
+# generators
+fn* evens(limit) {
+  var i = 0
+  while i < limit {
+    yield i
+    i += 2
+  }
+}
+print(list(evens(10)))
+
+# decorators
+fn shout(f) = fn(...a) => f(...a).upper()
+@shout
+fn hello(n) = "hello {n}"
+print(hello("world"))
+
+# defer
+fn work() {
+  print("start")
+  defer print("cleanup")
+  print("working")
+  return "done"
+}
+print(work())
+
+# if as an expression and ternary
+let age = 20
+let kind = if age >= 18 { "adult" } else { "minor" }
+print(kind, age > 50 ? "old" : "young")
+
+# async
+async fn slow(x) {
+  await sleep(0.01)
+  return x * 2
+}
+print(await slow(21))
+let results = await Promise.all([slow(1), slow(2)])
+print(results)

@@ -1,0 +1,9 @@
+file.txt
+9 {"ok":true}
+1970-01-01T00:00:00.000Z
+from js: [3, 6, 9]
+python: [0, 1, 4, 9, 16, 25, 36, 49, 64, 81]
+hello from Python 3
+python math.factorial: 3628800
+C++ fib(20) = 6765
+C++ sorted: ["1", "2", "5", "9"]

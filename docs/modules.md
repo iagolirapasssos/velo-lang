@@ -1,0 +1,42 @@
+# Modules
+
+## Standard modules
+
+```velo
+use math
+print(math.sqrt(2))
+
+use math { sqrt, pi }        # import only some names
+use collections { Queue as Q }
+```
+
+See the [standard library reference](stdlib.html) for every module.
+
+## Your own files
+
+Mark what other files may use with `pub`:
+
+```velo
+# geometry.velo
+pub fn area(r) = pi * r * r
+pub let UNIT = "cm"
+```
+
+```velo
+# main.velo
+use "./geometry" as geo
+print(geo.area(2), geo.UNIT)
+```
+
+`velo run main.velo` and `velo build main.velo` compile every file the program uses.
+
+## JavaScript, Python and C++ modules
+
+```velo
+use js "lodash" as _          # npm package (install with npm), or esm.sh in the browser
+use js "node:fs" as nodefs    # Node.js built-in
+use py "statistics" as st     # Python module
+use cpp "./fast.cpp" as fast  # C++ program: fast.run(args...)
+```
+
+See [Interoperability](interop.html).

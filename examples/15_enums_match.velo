@@ -1,0 +1,29 @@
+# Enums and pattern matching
+enum Light { Red, Yellow, Green }
+
+fn next(light) = match light {
+  Light.Red => Light.Green
+  Light.Green => Light.Yellow
+  Light.Yellow => Light.Red
+}
+
+var l = Light.Red
+for _ in 0..4 {
+  print(l)
+  l = next(l)
+}
+
+fn describe(value) = match value {
+  int n if n < 0 => "a negative number"
+  int => "a whole number"
+  float => "a decimal number"
+  str s => "the text '{s}'"
+  [] => "an empty list"
+  [x] => "a list with only {x}"
+  [x, ...rest] => "a list starting with {x}, plus {len(rest)} more"
+  {name: n} => "something called {n}"
+  _ => "something else"
+}
+for v in [-3, 7, 2.5, "hi", [], [1], [1, 2, 3], {name: "Velo"}, true] {
+  print(describe(v))
+}

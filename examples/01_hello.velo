@@ -1,0 +1,7 @@
+# Hello, Velo!
+let name = "World"
+print("Hello, {name}!")
+
+var visits = 1
+visits += 1
+print("You visited {visits} times.")
