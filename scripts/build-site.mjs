@@ -23,7 +23,7 @@ for (const [name, active] of [["index", "a_home"], ["playground", "a_pg"]]) {
 }
 
 // examples for the playground
-const ICONS = ["waving_hand", "tag", "function", "category", "data_array", "error", "schedule", "code", "memory", "javascript", "casino", "table_chart", "dns", "check_circle", "alt_route", "psychology", "dashboard", "view_in_ar"];
+const ICONS = ["waving_hand", "tag", "function", "category", "data_array", "error", "schedule", "code", "memory", "javascript", "casino", "table_chart", "dns", "check_circle", "alt_route", "psychology", "dashboard", "view_in_ar", "speed"];
 const examples = fs.readdirSync(path.join(root, "examples")).filter((f) => f.endsWith(".velo")).sort().map((f, i) => {
   const code = fs.readFileSync(path.join(root, "examples", f), "utf8");
   const title = code.split("\n")[0].replace(/^#\s*/, "").replace(/\s*\(.*$/, "").replace(/[.:]$/, "");

@@ -12,11 +12,61 @@ velo emit <file>            Print the JavaScript that Velo generates
 velo repl                   Interactive mode
 velo new <name>             Create a project folder
 velo test [dir]             Run every *_test.velo file
+velo bench <files...>       Compare compile time and run time with other languages
+    --runs <n>              How many times to measure each file (default: 5)
+--time                      With run or build: show how long compiling took
 velo version                Show the version
 --lang en|pt|es             Message language (also VELO_LANG)
 ```
 
 `velo program.velo` is a short form of `velo run program.velo`. Arguments after the file go to the program and are available as `argv` (or `os.args()`).
+
+## Measuring speed
+
+Three tools, from the smallest to the largest.
+
+**Inside a program**, `time.measure` runs a function and returns its result and the time it took, in milliseconds:
+
+```velo
+use time
+let r = time.measure(fn() => sum([i * i for i in 0..1000000]))
+print("Result {r.value} in {r.ms:.1f} ms")
+```
+
+**Compile time of one program**: add `--time` to `run` or `build`.
+
+```sh
+velo build examples/19_benchmark.velo --time
+# Compiled in 12.5 ms
+```
+
+**Compare with other languages**: `velo bench` takes Velo, JavaScript, Python and C++ files that do the same work, compiles and runs each one several times, and prints the median times.
+
+```sh
+velo bench examples/19_benchmark.velo examples/benchmark/primes.js examples/benchmark/primes.py examples/benchmark/primes.cpp
+```
+
+```
+Language     File                 Compile        Run   vs fastest
+----------   -----------------   --------   --------   ----------
+Velo         19_benchmark.velo    68.8 ms   101.8 ms        8.92x
+JavaScript   primes.js            28.7 ms    76.2 ms        6.67x
+Python       primes.py            26.6 ms   262.8 ms       23.03x
+C++          primes.cpp          226.4 ms    11.4 ms        1.00x
+
+Median of 7 runs. Compile and run times are whole processes, start-up included.
+The Velo compiler itself took 1.2 ms; the rest of its compile time is start-up.
+JavaScript has no separate compile step: its column is a syntax check, and the engine compiles while it runs.
+```
+
+How to read it (Linux, Node.js 22):
+
+- **Compile** is the whole command, start-up included: `velo build --release`, `python -m py_compile`, `g++ -O2`, and `node --check` for JavaScript. The Velo compiler itself needs about 1 ms for this program.
+- **Run** is the whole process. Inside the program, Velo took 45 ms and JavaScript 41 ms (the examples print this line too); the rest is start-up of the runtime.
+- C++ compiles slowest and runs fastest. Python starts fast and runs slowest. Velo sits next to JavaScript.
+- Each command needs its tool installed: `node`, `python3` (or `VELO_PYTHON`), `g++` or `clang++` (or `CXX`). A file whose tool is missing is skipped.
+- Use files that do the same work and print the same first line; `velo bench` warns when the first lines differ.
+- Numbers change from machine to machine. Compare on the same computer.
 
 ## Message language
 

@@ -22,6 +22,8 @@ Measured with `node bench/run.mjs` (median of 5 runs, Node.js 22, milliseconds):
 | fib(30) | 14 | 14 | 10 |
 | neural network training (`bench/ai.velo`) | - | 594 | - |
 
+To compare Velo with JavaScript, Python and C++ on your own computer, use [`velo bench`](cli.md#measuring-speed).
+
 Tips for the fastest code:
 
 - Give parameters and results a type when a function does math: `fn fib(n: int) -> int`.

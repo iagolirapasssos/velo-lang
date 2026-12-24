@@ -1,0 +1,40 @@
+# Measure speed and compare Velo with other languages
+#
+# This program counts the prime numbers below 2,000,000 (sieve of Eratosthenes).
+# The folder examples/benchmark has the same program in JavaScript, Python and C++.
+#
+# Compare compile time and run time of all four with one command:
+#   velo bench examples/19_benchmark.velo examples/benchmark/primes.js examples/benchmark/primes.py examples/benchmark/primes.cpp
+#
+# See only how long Velo takes to compile a program:
+#   velo build examples/19_benchmark.velo --time
+use time
+
+let limit = 2000000
+
+fn count_primes(n: int) -> int {
+  var sieve = [true for _ in 0..=n]
+  sieve[0] = false
+  sieve[1] = false
+  var i = 2
+  while i * i <= n {
+    if sieve[i] {
+      var j = i * i
+      while j <= n {
+        sieve[j] = false
+        j += i
+      }
+    }
+    i += 1
+  }
+  var count = 0
+  for k in 0..=n {
+    if sieve[k] { count += 1 }
+  }
+  return count
+}
+
+# time.measure runs a function and tells how long it took, in milliseconds
+let result = time.measure(fn() => count_primes(limit))
+print("Primes below {limit}: {result.value}")
+print("Time inside the program: {result.ms:.1f} ms")

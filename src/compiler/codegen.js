@@ -634,6 +634,13 @@ export class CodeGen {
     const binop = s.op === "=" ? null : s.op.slice(0, -1);
     if (tg.type === "Index" && !this.simpleIndex(tg.index)) {
       const o = this.expr(tg.obj), i = this.expr(tg.index);
+      if (tg.obj.type === "Name" && (tg.index.type === "Name" || (tg.index.type === "Num" && tg.index.value >= 0)) && this.infer(tg.index) === "num") {
+        // fast path for lists with a number index; maps and negative indexes use the full version
+        const fast = binop ? this.binop(binop, `${o}[${i}]`, value) : value;
+        const slow = binop ? this.binop(binop, `__v.idx(${o}, ${i})`, value) : value;
+        this.emit(`if (${i} >= 0 && ${i} < ${o}.length && Array.isArray(${o})) ${o}[${i}] = ${fast}; else __v.setIdx(${o}, ${i}, ${slow});`);
+        return;
+      }
       const rhs = binop ? this.binop(binop, `__v.idx(${o}, ${i})`, value) : value;
       this.emit(`__v.setIdx(${o}, ${i}, ${rhs});`);
       return;
@@ -908,6 +915,11 @@ export class CodeGen {
         // a single loop that builds the list: faster than filter + map
         if (e.names.length === 1 && e.iter.type === "Range" && this.infer(e.iter.start) === "num") {
           const v = this.id(e.names[0]);
+          if (!cond && ["Num", "Bool", "Nil"].includes(e.expr.type)) {
+            // [false for _ in 0..n]: one fill instead of a push per item
+            const count = e.iter.inclusive ? `Math.floor(__e - __s) + 1` : `Math.ceil(__e - __s)`;
+            return `((__s, __e) => new Array(Math.max(0, ${count})).fill(${body}))(${this.expr(e.iter.start)}, ${this.expr(e.iter.end)})`;
+          }
           return `(() => { const __r = []; for (let ${v} = ${this.expr(e.iter.start)}, __e = ${this.expr(e.iter.end)}; ${v} ${e.iter.inclusive ? "<=" : "<"} __e; ${v}++) ${cond ? `if (${cond}) ` : ""}__r.push(${body}); return __r; })()`;
         }
         return `(() => { const __r = []; for (const ${params} of ${src}) ${cond ? `if (${cond}) ` : ""}__r.push(${body}); return __r; })()`;

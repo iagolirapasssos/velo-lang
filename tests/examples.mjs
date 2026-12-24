@@ -36,5 +36,15 @@ for (const f of fs.readdirSync(path.join(root, "examples")).filter((f) => f.ends
   if (failed) { bad++; console.log("FAIL", f, "\n" + r.stdout.slice(-500) + r.stderr.slice(-800)); }
   else console.log("ok  ", f);
 }
+// velo bench: compares the benchmark example with the same program in other languages
+{
+  const others = ["primes.js", "primes.py", "primes.cpp"].map((f) => path.join(root, "examples", "benchmark", f));
+  const has = (c) => spawnSync(c, ["--version"]).status === 0;
+  const files = [path.join(root, "examples", "19_benchmark.velo"), others[0], ...(has("python3") ? [others[1]] : []), ...(has("g++") ? [others[2]] : [])];
+  const r = spawnSync(process.execPath, [cli, "bench", "--runs", "1", ...files], { encoding: "utf8", timeout: 120000 });
+  const rows = (r.stdout.match(/ ms /g) || []).length;
+  if (r.status !== 0 || rows < files.length || /different first lines/.test(r.stdout)) { bad++; console.log("FAIL velo bench\n" + r.stdout + r.stderr); }
+  else console.log("ok   velo bench (" + files.length + " languages)");
+}
 console.log(bad ? `${bad} example(s) failed` : "all examples ran");
 process.exit(bad ? 1 : 0);

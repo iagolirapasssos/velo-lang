@@ -4,14 +4,16 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import url from "node:url";
-import crypto from "node:crypto";
-import child_process from "node:child_process";
-import readline from "node:readline";
-import http from "node:http";
 import module from "node:module";
 import { compile, formatError, VeloError, setLang, detectLang, t, VERSION, LANGS, inlineSourceMap } from "../compiler/index.js";
-import { createRuntime } from "../runtime/runtime.js";
-import { str, repr } from "../runtime/core.js";
+
+// Modules that only some commands need load on first use, so `velo` starts faster.
+const req = module.createRequire(import.meta.url);
+const lazyMod = (n) => { let m; return new Proxy({}, { get: (_, k) => (m ??= req("node:" + n))[k] }); };
+const crypto = lazyMod("crypto"), child_process = lazyMod("child_process"), readline = lazyMod("readline"), http = lazyMod("http");
+let RT = null; // the Velo runtime, loaded by commands that run programs
+const loadRuntime = async () => (RT ??= { ...(await import("../runtime/runtime.js")), ...(await import("../runtime/core.js")) });
+const str = (v) => RT.str(v), repr = (v) => RT.repr(v);
 
 const color = process.stdout.isTTY && !process.env.NO_COLOR;
 const c = (code) => (s) => (color ? `\x1b[${code}m${s}\x1b[0m` : s);
@@ -31,7 +33,7 @@ function readStdinLine() {
 }
 
 function makeRuntime(argv = []) {
-  return createRuntime({
+  return RT.createRuntime({
     node: { fs, path, os, url, crypto, child_process, http, module },
     readLine: readStdinLine,
     argv,
@@ -113,8 +115,10 @@ async function runVelo(file, args, opts = {}) {
   const out = cacheDir(file);
   fs.rmSync(out, { recursive: true, force: true });
   let entryOut;
+  const t0 = performance.now();
   try {
     ({ entryOut } = compileProject(file, out, opts));
+    if (opts.time) process.stderr.write(dim(`Compiled in ${(performance.now() - t0).toFixed(1)} ms`) + "\n");
   } catch (e) {
     if (e instanceof VeloError) { process.stderr.write(formatError(e, e.src, color)); return 1; }
     process.stderr.write(red(String(e.message || e)) + "\n");
@@ -236,8 +240,10 @@ async function build(file, flags) {
     return 0;
   }
   let res;
+  const t0 = performance.now();
   try {
     res = compileProject(file, outDir, { checks: !flags.release });
+    if (flags.time) process.stdout.write(dim(`Compiled in ${(performance.now() - t0).toFixed(1)} ms`) + "\n");
   } catch (e) {
     if (e instanceof VeloError) { process.stderr.write(formatError(e, e.src, color)); return 1; }
     throw e;
@@ -250,11 +256,13 @@ async function build(file, flags) {
   const entryRel = "./" + path.relative(outDir, res.entryOut).split(path.sep).join("/");
   fs.writeFileSync(launcher, `#!/usr/bin/env node
 // Built by Velo ${VERSION}. Run with: node ${stem}.mjs
-import fs from "node:fs"; import path from "node:path"; import os from "node:os"; import url from "node:url";
-import crypto from "node:crypto"; import child_process from "node:child_process"; import http from "node:http"; import module from "node:module";
+import fs from "node:fs"; import module from "node:module";
 import { createRuntime } from "./velo-runtime.mjs";
+// Node.js modules load only when the program uses them, so programs start faster.
+const req = module.createRequire(import.meta.url), node = { fs, module };
+for (const m of ["path", "os", "url", "crypto", "child_process", "http"]) Object.defineProperty(node, m, { get: () => req("node:" + m), enumerable: true });
 function readLine() { const b = Buffer.alloc(1), o = []; for (;;) { let n = 0; try { n = fs.readSync(0, b, 0, 1, null); } catch (e) { if (e.code === "EAGAIN") continue; break; } if (!n || b[0] === 10) break; o.push(b[0]); } return Buffer.from(o).toString("utf8").replace(/\\r$/, ""); }
-createRuntime({ node: { fs, path, os, url, crypto, child_process, http, module }, readLine, argv: process.argv.slice(2) });
+createRuntime({ node, readLine, argv: process.argv.slice(2) });
 await import(${JSON.stringify(entryRel)});
 `);
   process.stdout.write(green(t("compiled", res.outputs.length, path.relative(process.cwd(), outDir) || ".")) + "\n");
@@ -271,6 +279,112 @@ await import(${JSON.stringify(entryRel)});
     if (r.status !== 0) return r.status;
     process.stdout.write(green(t("exeBuilt", path.relative(process.cwd(), exeOut))) + "\n");
   }
+  return 0;
+}
+
+// ---------- bench: compile time and run time, Velo next to other languages ----------
+function findTool(names) {
+  for (const n of names.filter(Boolean)) {
+    const r = child_process.spawnSync(n, ["--version"], { encoding: "utf8" });
+    if (r.status === 0) return n;
+  }
+  return null;
+}
+const median = (xs) => { const s = [...xs].sort((a, b) => a - b); return s[Math.floor(s.length / 2)]; };
+function timeSpawn(cmd, args, opts = {}) {
+  const t0 = performance.now();
+  const r = child_process.spawnSync(cmd, args, { encoding: "utf8", maxBuffer: 1 << 26, ...opts });
+  const ms = performance.now() - t0;
+  if (r.error || r.status !== 0) throw new Error(`${cmd} ${args.join(" ")}\n${r.error ? r.error.message : (r.stderr || r.stdout)}`);
+  return { ms, out: r.stdout };
+}
+async function bench(files, flags) {
+  const runs = Math.max(1, parseInt(flags.runs, 10) || 5);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "velo-bench-"));
+  const self = typeof Bun !== "undefined" && !/\/bun(\.exe)?$/i.test(process.execPath)
+    ? { cmd: process.execPath, pre: [], env: { ...process.env, BUN_BE_BUN: "1" } } // the velo executable runs JavaScript as Bun
+    : { cmd: process.execPath, pre: [], env: process.env };
+  const rows = [];
+  let veloInner = null;
+  const say = (m) => process.stderr.write(dim(m) + "\n");
+  for (const file of files) {
+    if (!fs.existsSync(file)) { process.stderr.write(red(t("noFile", file)) + "\n"); return 1; }
+    const ext = path.extname(file).toLowerCase();
+    const name = path.basename(file);
+    let lang, compileMs = [], run;
+    try {
+      if (ext === ".velo") {
+        lang = "Velo";
+        say(`${name}: compiling ${runs}x`);
+        const out = path.join(tmp, "velo");
+        // the same `velo build` command a person types, as a whole process like the other compilers
+        const veloCmd = typeof Bun !== "undefined" && !/\/bun(\.exe)?$/i.test(process.execPath) ? [process.execPath] : [process.execPath, url.fileURLToPath(import.meta.url)];
+        for (let i = 0; i < runs; i++) {
+          fs.rmSync(out, { recursive: true, force: true });
+          compileMs.push(timeSpawn(veloCmd[0], [...veloCmd.slice(1), "build", file, "-o", out, ...(flags.debug ? [] : ["--release"])]).ms);
+        }
+        const inner = [];
+        for (let i = 0; i < runs; i++) {
+          const dir = path.join(tmp, "inner");
+          fs.rmSync(dir, { recursive: true, force: true });
+          const t0 = performance.now();
+          compileProject(file, dir, { checks: !flags.debug });
+          inner.push(performance.now() - t0);
+        }
+        veloInner = median(inner);
+        const launcher = path.join(out, name.replace(/\.velo$/, "") + ".mjs");
+        run = () => timeSpawn(self.cmd, [...self.pre, launcher], { env: self.env });
+      } else if ([".js", ".mjs", ".cjs"].includes(ext)) {
+        lang = "JavaScript";
+        const node = findTool(["node"]);
+        if (node) {
+          say(`${name}: checking syntax ${runs}x (JavaScript engines compile while the program runs)`);
+          for (let i = 0; i < runs; i++) compileMs.push(timeSpawn(node, ["--check", file]).ms);
+          run = () => timeSpawn(node, [file]);
+        } else run = () => timeSpawn(self.cmd, [...self.pre, file], { env: self.env });
+      } else if (ext === ".py") {
+        lang = "Python";
+        const py = findTool([process.env.VELO_PYTHON, "python3", "python", "py"]);
+        if (!py) { process.stderr.write(red(t("needTool", "python3")) + "\n"); continue; }
+        say(`${name}: compiling to bytecode ${runs}x`);
+        const pyc = path.join(tmp, "bench.pyc");
+        const code = `import py_compile,sys; py_compile.compile(sys.argv[1], cfile=sys.argv[2], doraise=True)`;
+        for (let i = 0; i < runs; i++) compileMs.push(timeSpawn(py, ["-c", code, file, pyc]).ms);
+        run = () => timeSpawn(py, [file]);
+      } else if ([".cpp", ".cc", ".cxx", ".c++", ".c"].includes(ext)) {
+        lang = ext === ".c" ? "C" : "C++";
+        const cxx = findTool(ext === ".c" ? [process.env.CC, "gcc", "clang", "cc"] : [process.env.CXX, "g++", "clang++", "c++"]);
+        if (!cxx) { process.stderr.write(red(t("needTool", ext === ".c" ? "gcc" : "g++")) + "\n"); continue; }
+        const exe = path.join(tmp, "bench" + (process.platform === "win32" ? ".exe" : ""));
+        say(`${name}: compiling with ${cxx} -O2 ${runs}x`);
+        const std = ext === ".c" ? [] : ["-std=c++17"];
+        for (let i = 0; i < runs; i++) compileMs.push(timeSpawn(cxx, [...std, "-O2", file, "-o", exe]).ms);
+        run = () => timeSpawn(exe, []);
+      } else { process.stderr.write(red(`Unknown file type: ${name}`) + "\n"); return 1; }
+      say(`${name}: running ${runs}x`);
+      const runMs = [];
+      let out = "";
+      for (let i = 0; i < runs; i++) { const r = run(); runMs.push(r.ms); out = r.out; }
+      rows.push({ lang, name, compile: compileMs.length ? median(compileMs) : null, run: median(runMs), out: out.trim().split("\n")[0] || "" });
+    } catch (e) {
+      process.stderr.write(red(`${name}: ${e.message}`) + "\n");
+      return 1;
+    }
+  }
+  fs.rmSync(tmp, { recursive: true, force: true });
+  const fast = Math.min(...rows.map((r) => r.run));
+  const ms = (v) => (v === null ? "-" : v.toFixed(1) + " ms");
+  const head = ["Language", "File", "Compile", "Run", "vs fastest"];
+  const body = rows.map((r) => [r.lang, r.name, ms(r.compile), ms(r.run), (r.run / fast).toFixed(2) + "x"]);
+  const w = head.map((h, i) => Math.max(h.length, ...body.map((b) => b[i].length)));
+  const line = (cells) => cells.map((c, i) => (i >= 2 ? c.padStart(w[i]) : c.padEnd(w[i]))).join("   ");
+  process.stdout.write("\n" + bold(line(head)) + "\n" + w.map((n) => "-".repeat(n)).join("   ") + "\n");
+  for (const b of body) process.stdout.write(line(b) + "\n");
+  process.stdout.write(dim(`\nMedian of ${runs} runs. Compile and run times are whole processes, start-up included.`) + "\n");
+  if (veloInner !== null) process.stdout.write(dim(`The Velo compiler itself took ${veloInner.toFixed(1)} ms; the rest of its compile time is start-up.`) + "\n");
+  if (rows.some((r) => r.lang === "JavaScript")) process.stdout.write(dim("JavaScript has no separate compile step: its column is a syntax check, and the engine compiles while it runs.") + "\n");
+  const outs = new Set(rows.map((r) => r.out));
+  if (outs.size > 1) process.stdout.write(yellow("The programs printed different first lines, so they may not do the same work.\n"));
   return 0;
 }
 
@@ -368,9 +482,9 @@ async function runTests(dir = ".") {
 // ---------- main ----------
 function help() {
   const lines = {
-    en: ["run <file> [args]   Compile and run a Velo program (also runs .js, .py, .cpp files)", "build <file> [-o dist] [--exe] [--web] [--target bun-linux-x64] [--release]", "                    Compile; --exe makes a native executable, --web a web page", "check <file>        Find errors without running", "emit <file>         Show the generated JavaScript", "repl                Interactive mode", "new <name>          Create a new project", "test [dir]          Run *_test.velo files", "version             Show the version", "--lang en|pt|es     Language of messages (or set VELO_LANG)"],
-    pt: ["run <arquivo> [args]  Compila e roda um programa Velo (também roda .js, .py, .cpp)", "build <arquivo> [-o dist] [--exe] [--target bun-linux-x64] [--release]", "                      Compila para JavaScript; --exe gera um executável nativo (precisa do Bun)", "check <arquivo>       Procura erros sem rodar", "emit <arquivo>        Mostra o JavaScript gerado", "repl                  Modo interativo", "new <nome>            Cria um projeto novo", "test [pasta]          Roda arquivos *_test.velo", "version               Mostra a versão", "--lang en|pt|es       Idioma das mensagens (ou VELO_LANG)"],
-    es: ["run <archivo> [args]  Compila y ejecuta un programa Velo (también .js, .py, .cpp)", "build <archivo> [-o dist] [--exe] [--target bun-linux-x64] [--release]", "                      Compila a JavaScript; --exe crea un ejecutable nativo (necesita Bun)", "check <archivo>       Busca errores sin ejecutar", "emit <archivo>        Muestra el JavaScript generado", "repl                  Modo interactivo", "new <nombre>          Crea un proyecto nuevo", "test [carpeta]        Ejecuta archivos *_test.velo", "version               Muestra la versión", "--lang en|pt|es       Idioma de los mensajes (o VELO_LANG)"],
+    en: ["run <file> [args]   Compile and run a Velo program (also runs .js, .py, .cpp files)", "build <file> [-o dist] [--exe] [--web] [--target bun-linux-x64] [--release]", "                    Compile; --exe makes a native executable, --web a web page", "check <file>        Find errors without running", "emit <file>         Show the generated JavaScript", "repl                Interactive mode", "new <name>          Create a new project", "test [dir]          Run *_test.velo files", "bench <files...>    Compare compile and run time (.velo .js .py .cpp)", "--time              Show how long compiling took (run, build)", "version             Show the version", "--lang en|pt|es     Language of messages (or set VELO_LANG)"],
+    pt: ["run <arquivo> [args]  Compila e roda um programa Velo (também roda .js, .py, .cpp)", "build <arquivo> [-o dist] [--exe] [--target bun-linux-x64] [--release]", "                      Compila para JavaScript; --exe gera um executável nativo (precisa do Bun)", "check <arquivo>       Procura erros sem rodar", "emit <arquivo>        Mostra o JavaScript gerado", "repl                  Modo interativo", "new <nome>            Cria um projeto novo", "test [pasta]          Roda arquivos *_test.velo", "bench <arquivos...>   Compara tempo de compilação e execução (.velo .js .py .cpp)", "--time                Mostra quanto tempo a compilação levou (run, build)", "version               Mostra a versão", "--lang en|pt|es       Idioma das mensagens (ou VELO_LANG)"],
+    es: ["run <archivo> [args]  Compila y ejecuta un programa Velo (también .js, .py, .cpp)", "build <archivo> [-o dist] [--exe] [--target bun-linux-x64] [--release]", "                      Compila a JavaScript; --exe crea un ejecutable nativo (necesita Bun)", "check <archivo>       Busca errores sin ejecutar", "emit <archivo>        Muestra el JavaScript generado", "repl                  Modo interactivo", "new <nombre>          Crea un proyecto nuevo", "test [carpeta]        Ejecuta archivos *_test.velo", "bench <archivos...>   Compara tiempo de compilación y ejecución (.velo .js .py .cpp)", "--time                Muestra cuánto tardó la compilación (run, build)", "version               Muestra la versión", "--lang en|pt|es       Idioma de los mensajes (o VELO_LANG)"],
   }[currentLang];
   process.stdout.write(`${bold("Velo " + VERSION)}\n\n${t("usage")}: velo <command>\n\n${lines.map((l) => "  " + l).join("\n")}\n`);
 }
@@ -383,7 +497,7 @@ function parseFlags(argv) {
     if (a.startsWith("--")) {
       const [k, v] = a.slice(2).split("=");
       if (v !== undefined) flags[k] = v;
-      else if (["lang", "target", "out"].includes(k)) flags[k] = argv[++i];
+      else if (["lang", "target", "out", "runs"].includes(k)) flags[k] = argv[++i];
       else flags[k] = true;
     } else if (a === "-o") flags.o = argv[++i];
     else rest.push(a);
@@ -404,6 +518,7 @@ export async function main(argv) {
   const { flags, rest } = parseFlags(own);
   if (flags.lang && LANGS.includes(flags.lang)) currentLang = setLang(flags.lang);
   const file = rest[0];
+  if (!["version", "--version", "-v", "help", "--help", "-h", undefined, "build", "check", "emit", "new", "bench"].includes(cmd)) await loadRuntime();
   switch (cmd) {
     case undefined: case "help": case "--help": case "-h": help(); return 0;
     case "version": case "--version": case "-v": process.stdout.write(`velo ${VERSION}\n`); return 0;
@@ -422,7 +537,7 @@ export async function main(argv) {
         return 0;
       }
       if (foreign !== null) return foreign;
-      return runVelo(file, programArgs, { checks: !flags.release });
+      return runVelo(file, programArgs, { checks: !flags.release, time: flags.time });
     }
     case "build": if (!file) { help(); return 1; } return build(file, flags);
     case "check": case "emit": {
@@ -438,6 +553,7 @@ export async function main(argv) {
         throw e;
       }
     }
+    case "bench": if (!rest.length) { help(); return 1; } return bench(rest, flags);
     case "repl": return repl();
     case "new": return newProject(file);
     case "test": return runTests(file || ".");

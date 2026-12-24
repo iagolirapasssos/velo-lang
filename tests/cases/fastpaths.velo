@@ -1,0 +1,14 @@
+var a = [1, 2, 3]
+var i = -1
+a[i] = 9
+a[0] += 5
+var m = {}
+var k = 0
+m[k] = "x"
+print(a, m, [0 for _ in 0..0], [true for _ in 3..=3])
+print([1.5 for _ in 0.5..3], len([nil for _ in 0..=999]))
+var s = [false for _ in 0..5]
+var j = 2
+s[j] = true
+s[-1] = true
+print(s)

@@ -65,6 +65,7 @@ velo check main.velo  # errors only
 velo emit main.velo   # see the generated JavaScript
 velo repl             # interactive mode
 velo test             # run *_test.velo files
+velo bench a.velo a.js a.py a.cpp   # compare compile and run time with other languages
 ```
 
 ## Interoperability, honestly
