@@ -67,4 +67,4 @@ velo run libs/capacitor/cap.velo doctor
 
 Tests: `velo run libs/capacitor/capacitor_test.velo`
 
-The Velo version is part of Velo and uses the Velo license (PSF-2.0, adapted): see [LICENSE](../../LICENSE).
+The Velo version is part of Velo and uses the Velo License 1.0: see [LICENSE](../../LICENSE).

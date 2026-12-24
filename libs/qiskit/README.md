@@ -29,4 +29,4 @@ print(qiskit.simulator().run(qc, 1024, 42).get_counts())
 
 Tests and a tour: `velo run libs/qiskit/qiskit_test.velo` and `velo run libs/qiskit/qiskit_demo.velo`
 
-The Velo version is part of Velo and uses the Velo license (PSF-2.0, adapted): see [LICENSE](../../LICENSE).
+The Velo version is part of Velo and uses the Velo License 1.0: see [LICENSE](../../LICENSE).

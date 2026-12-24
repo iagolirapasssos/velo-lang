@@ -27,4 +27,4 @@ print(physics.projectile(20.0, 45.0))
 
 Tests: `velo run libs/extra/extra_test.velo`
 
-The Velo version is part of Velo and uses the Velo license (PSF-2.0, adapted): see [LICENSE](../../LICENSE).
+The Velo version is part of Velo and uses the Velo License 1.0: see [LICENSE](../../LICENSE).

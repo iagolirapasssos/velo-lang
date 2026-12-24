@@ -25,4 +25,4 @@ See [examples/22_pygame_game.velo](../../examples/22_pygame_game.velo). A progra
 
 Tests: `velo run libs/pygame/pygame_test.velo`
 
-The Velo version is part of Velo and uses the Velo license (PSF-2.0, adapted): see [LICENSE](../../LICENSE).
+The Velo version is part of Velo and uses the Velo License 1.0: see [LICENSE](../../LICENSE).

@@ -157,4 +157,4 @@ Releases: change the version with `npm version patch` (or minor/major) and push 
 
 ## License
 
-Velo uses the same license as Python: the [PSF License Agreement (PSF-2.0)](LICENSE), with Velo and its author in place of Python and the Python Software Foundation. You may use, change and share Velo, also in commercial work, as long as you keep the copyright notice and the license, and say what you changed when you share a changed version.
+Velo has its own license, the [Velo License 1.0](LICENSE). You may use, change and share Velo, also in commercial work, as long as you keep the copyright notice and the license, and say what you changed when you share a changed version. Programs you write in Velo are yours, with no conditions.
