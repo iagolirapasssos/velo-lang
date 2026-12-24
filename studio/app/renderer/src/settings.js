@@ -37,7 +37,7 @@ export const DEFAULTS = {
   "editor.multiCursorModifier": ["alt", "Key to add cursors with the mouse: \"alt\" or \"ctrlCmd\"."],
   "editor.columnSelection": [false, "Mouse drag selects columns (also: Shift+Alt+drag)."],
   "workbench.colorTheme": ["Velo Dark", "Color theme for the editor and the window."],
-  "workbench.language": ["auto", "Interface language: \"auto\", \"en\", \"pt\" or \"es\"."],
+  "workbench.language": ["en", "Interface language: \"en\" (English, the default), \"pt\", \"es\" or \"auto\" (the language of the system)."],
   "workbench.sideBar.visible": [true, "Show the side bar."],
   "workbench.sideBar.width": [260, "Width of the side bar in pixels."],
   "workbench.statusBar.visible": [true, "Show the status bar."],

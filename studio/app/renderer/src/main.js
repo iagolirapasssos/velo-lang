@@ -227,6 +227,7 @@ function toggleMaxPanel() {
   else { panelPrev = p.style.height || p.offsetHeight + "px"; p.style.height = Math.round(innerHeight * 0.75) + "px"; }
 }
 
+let langPicked = false;
 function applyWorkbenchSettings() {
   const b = document.body.classList;
   b.toggle("hide-menubar", !settings.get("workbench.menuBar.visible"));
@@ -234,7 +235,11 @@ function applyWorkbenchSettings() {
   b.toggle("hide-activitybar", !settings.get("workbench.activityBar.visible"));
   const prevLang = getLang();
   applyLanguage();
-  if (getLang() !== prevLang) notify(t("Restart Velo Studio to see every part in the new language."), { buttons: [t("Restart Now")] }).then((x) => { if (x) restart(); });
+  if (getLang() !== prevLang) {
+    // the language picker reloads the window at once (unsaved text is kept); a hand edit of settings.json asks first
+    if (langPicked) { langPicked = false; restart(); }
+    else notify(t("Restart Velo Studio to see every part in the new language."), { buttons: [t("Restart Now")] }).then((x) => { if (x) restart(); });
+  }
   if (settings.loadError) notify(t("settings.json has an error: {0}", settings.loadError), { kind: "error" });
 }
 
@@ -412,6 +417,7 @@ function buildStatusbar() {
     item("eol", { click: () => eolMenu(), title: t("Line endings") }),
     item("lang", { click: () => languageModeMenu(), title: t("Language") }),
     h("span.ext-right"),
+    item("uilang", { click: () => cmd.execute("preferences.language"), title: t("Display Language") }),
     item("velo", { click: () => cmd.execute("help.about"), title: "Velo" }),
     item("bell", { click: () => cmd.execute("help.checkUpdates"), title: t("Check for Updates") }));
 }
@@ -439,6 +445,7 @@ function renderStatus() {
     const l = monaco.languages.getLanguages().find((x) => x.id === d.languageId);
     statusEls.lang.replaceChildren(d.languageId === LANG ? icon("bolt", "tiny") : "", (l && l.aliases && l.aliases[0]) || d.languageId);
   }
+  statusEls.uilang.replaceChildren(icon("translate"), getLang().toUpperCase());
   statusEls.velo.textContent = "Velo " + (info && info.veloVersion ? info.veloVersion : "");
   statusEls.bell.replaceChildren(icon(updateAvailable ? "notifications_active" : "notifications", updateAvailable ? "fill" : ""));
   statusEls.bell.style.color = updateAvailable ? "var(--accent2)" : "";
@@ -823,8 +830,10 @@ function registerCommands() {
     if (r) settings.update("workbench.colorTheme", r.data); else themes.apply(cur);
   }, { category: P, icon: "palette" });
   R("preferences.language", "Display Language…", async () => {
-    const r = await quickPick([{ label: t("Automatic (system language)"), data: "auto" }, ...Object.entries(LANG_NAMES).map(([k, v]) => ({ label: v, data: k }))], { placeholder: t("Language of the interface") });
-    if (r) await settings.update("workbench.language", r.data);
+    const cur = settings.get("workbench.language");
+    const r = await quickPick([...Object.entries(LANG_NAMES).map(([k, v]) => ({ label: v, description: k === "en" ? t("default") : "", icon: cur === k ? "check" : "translate", data: k })),
+      { label: t("Automatic (system language)"), icon: cur === "auto" ? "check" : "computer", data: "auto" }], { placeholder: t("Language of the interface"), restoreFocusTo: editors.focusActive });
+    if (r && r.data !== cur) { langPicked = true; await settings.update("workbench.language", r.data); }
   }, { category: P, icon: "translate" });
   R("preferences.font", "Font Size…", async () => {
     const r = await quickPick([11, 12, 13, 14, 15, 16, 18, 20, 22, 24].map((n) => ({ label: n + " px", icon: n === settings.get("editor.fontSize") ? "check" : "format_size", data: n })), { placeholder: t("Editor font size") });

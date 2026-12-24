@@ -57,7 +57,7 @@ async function test(name, fn) {
 }
 
 try {
-  await launch([project]);
+  await launch([project, "--lang=pt-BR"]); // a Portuguese system: the interface must still start in English
 
   await test("starts with the folder open and no errors", async () => {
     assert.equal(await evalIn(() => window.__veloStudio.root()), project);
@@ -250,6 +250,26 @@ try {
     await preview.close();
   });
 
+  await test("English by default, Portuguese and Spanish from the status bar", async () => {
+    assert.equal(await evalIn(() => document.documentElement.lang), "en");
+    assert.ok((await evalIn(() => document.querySelector("#statusbar").innerText)).includes("EN"));
+    const pick = async (name) => {
+      await evalIn(() => [...document.querySelectorAll("#statusbar .sb-item")].find((e) => /\b(EN|PT|ES)$/.test(e.innerText.trim())).click());
+      await win.waitForSelector(".quickpick input", { timeout: 5000 });
+      await win.keyboard.type(name);
+      await wait(200);
+      await win.keyboard.press("Enter");
+    };
+    const shows = (lang, word) => evalIn(([l, w]) => window.__veloStudioReady === true && document.documentElement.lang === l && document.querySelector("#menubar").innerText.includes(w), [lang, word]).catch(() => false);
+    await pick("Português");
+    await until(() => shows("pt-BR", "Arquivo"), "the Portuguese interface", 30000);
+    await shot("14-portuguese");
+    await pick("Español");
+    await until(() => shows("es", "Archivo"), "the Spanish interface", 30000);
+    await pick("English");
+    await until(() => shows("en", "File"), "the English interface", 30000);
+  });
+
   await test("unsaved changes come back after a restart", async () => {
     await evalIn(() => window.__veloStudio.editors.newUntitled({ text: "print(\"kept after restart\")\n" }));
     await wait(2500); // the session is written after a short pause
@@ -260,7 +280,7 @@ try {
     await launch([]);
     await until(() => evalIn(() => window.__veloStudio.editors.allDocs().some((d) => d.model && d.model.getValue().includes("kept after restart"))), "the unsaved text");
     assert.equal(await evalIn(() => window.__veloStudio.root()), project);
-    await shot("14-restored");
+    await shot("15-restored");
   });
 
   assert.deepEqual(pageErrors.filter((e) => !/ResizeObserver|Canceled/.test(e)), [], "errors in the window");

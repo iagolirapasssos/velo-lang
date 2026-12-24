@@ -1,7 +1,7 @@
 {
   "name": "velo-studio",
   "productName": "Velo Studio",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Velo Studio: a fast, modern code editor made only for the Velo programming language, with an extension API.",
   "main": "app/main.js",
   "author": {

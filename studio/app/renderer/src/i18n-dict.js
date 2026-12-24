@@ -269,6 +269,7 @@ export default {
   "Replace…": ["Substituir…", "Reemplazar…"],
   "Report a Problem": ["Relatar um problema", "Informar un problema"],
   "Reset Zoom": ["Restaurar zoom", "Restablecer zoom"],
+  "default": ["padrão", "predeterminado"],
   "Restart Now": ["Reiniciar agora", "Reiniciar ahora"],
   "Restart Velo Studio to see every part in the new language.": ["Reinicie o Velo Studio para ver todas as partes no novo idioma.", "Reinicia Velo Studio para ver todas las partes en el nuevo idioma."],
   "Reveal in Finder": ["Mostrar no Finder", "Mostrar en Finder"],

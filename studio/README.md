@@ -48,7 +48,7 @@ All versions are on the [releases page](https://github.com/iagolirapasssos/velo-
 
 **Modern**
 
-- Five themes (Velo Dark, Velo Light, Velo Midnight, Velo Ember, Velo High Contrast) and more from extensions. Interface in English, Portuguese and Spanish.
+- Five themes (Velo Dark, Velo Light, Velo Midnight, Velo Ember, Velo High Contrast) and more from extensions. Interface in English (the default), Portuguese and Spanish: click the language (EN, PT or ES) in the status bar to switch.
 - Extensions with an API like VS Code's: commands, status bar items, completion, hover, diagnostics, quick fixes, formatters, webviews, build systems, snippets, themes and new languages. They run apart from the window, with permissions. See **[docs/EXTENSIONS.md](docs/EXTENSIONS.md)**.
 - Checks for new versions once a day (it only tells you; nothing downloads by itself).
 
