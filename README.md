@@ -42,7 +42,8 @@ print("Total {total:.2f} ({label})")
   - C++: `extern cpp(vars) { ... }` compiles real C++17 (cached); `use cpp "./fast.cpp"`; `velo run main.cpp`.
 - **Its own AI library** (`use ai`): tensors, neural networks with backpropagation and Adam, dropout, saving models, linear regression, KNN, k-means, naive Bayes, TF-IDF, Markov text generation, and clients for OpenAI, Anthropic, Gemini, Groq, DeepSeek, OpenRouter and Ollama.
 - **Apps, 3D and the web, all in Velo**: `ui` (windows and apps with state, inputs, lists, tables, charts; `velo run` opens a window), `g3d` (3D engine written from scratch: WebGL with a software fallback, meshes, lights, orbit camera, .obj models) and `velo.js` (run `<script type="text/velo">` in web pages in place of JavaScript; ready example in the docs).
-- **49 standard modules**: ai, ui, g3d, dom, math, text, lists, maps, sets, json, csv, time, date, random, regex, fs, path, os, env, process, http (client and server), url, crypto, base64, uuid, color, vector, matrix, stats, test, log, term, queue, stack, heap, graph, collections, bits, iter, async, events, format, sort, geometry, units, money, storage.
+- **Parallel programs**: `parallel` runs Velo functions on every CPU core with shared memory, and on many computers with `velo worker` (see the Ising model examples 20 and 21).
+- **51 standard modules**: ai, ui, g3d, dom, parallel, mem, math, text, lists, maps, sets, json, csv, time, date, random, regex, fs, path, os, env, process, http (client and server), url, crypto, base64, uuid, color, vector, matrix, stats, test, log, term, queue, stack, heap, graph, collections, bits, iter, async, events, format, sort, geometry, units, money, storage.
 - **Everywhere**: executables for Windows, Linux (x64, ARM64) and macOS (Apple Silicon, Intel), plus a browser playground.
 - **Multilingual**: compiler, runtime and CLI messages in English, Portuguese and Spanish (`--lang pt`, or `VELO_LANG`). The website is in all three.
 

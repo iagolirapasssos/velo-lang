@@ -1,0 +1,48 @@
+# Ising model at many temperatures, on every CPU core or on many computers
+#
+# Each temperature is an independent simulation, so each one can run on any core of any computer.
+# The result is the curve of magnetization against temperature (the phase transition near T = 2.27).
+#
+# On this computer:   velo run --release examples/21_ising_cluster.velo
+# On many computers:  run `velo worker --token MY-SECRET-TOKEN` on each one, then
+#                     velo run --release examples/21_ising_cluster.velo MY-SECRET-TOKEN 192.168.0.11:7070 192.168.0.12:7070
+use parallel
+use math
+use time
+use random
+
+# one full simulation; it gets everything through its parameter, so it can run anywhere
+fn simulate(job) {
+  let n = job["n"]
+  let beta = 1.0 / job["t"]
+  var s = [1] * (n * n)                      # start ordered (all +1)
+  var total = 0.0
+  for sweep in 0..job["sweeps"] {
+    for k in 0..n * n {
+      let x = random.int(0, n - 1)
+      let y = random.int(0, n - 1)
+      let i = y * n + x
+      let nb = s[y * n + (x + 1) % n] + s[y * n + (x + n - 1) % n] + s[((y + 1) % n) * n + x] + s[((y + n - 1) % n) * n + x]
+      let de = 2 * s[i] * nb
+      if de <= 0 or rand() < math.exp(-de * beta) { s[i] = -s[i] }
+    }
+    if sweep >= job["sweeps"] / 2 { total += abs(sum(s)) / (n * n) }
+  }
+  return {t: job["t"], m: total / (job["sweeps"] - job["sweeps"] / 2)}
+}
+
+let jobs = [{n: 32, sweeps: 400, t: 1.5 + i * 0.1} for i in 0..16]
+
+let where = if len(argv) >= 2 {
+  parallel.cluster(argv[1:], token: argv[0])
+} else {
+  parallel.pool()
+}
+print("Running {len(jobs)} temperatures on {where}")
+let timer = time.timer()
+let results = await where.map(simulate, jobs)
+print("Done in {timer.elapsed():.0f} ms\n")
+for r in results {
+  let bar = "#" * int(r["m"] * 40)
+  print("T = {r["t"]:.1f}   m = {r["m"]:.3f}  {bar}")
+}

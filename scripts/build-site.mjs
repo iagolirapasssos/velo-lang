@@ -37,7 +37,7 @@ const ABOUT = {
   ai: "Artificial intelligence: tensors, neural networks, machine learning, text, language models.", ml: "Same as ai.",
   ui: "Graphical interfaces: windows, buttons, inputs, lists, tables, charts, state.", g3d: "3D graphics written from scratch: scenes, meshes, lights, cameras, animation.", dom: "Web pages: elements, events and timers, in place of JavaScript.",
   math: "Numbers: roots, powers, trigonometry, primes, combinatorics.", text: "Text tools: case, slugs, wrapping, distance.", string: "Same as text.",
-  lists: "List helpers.", maps: "Map helpers.", sets: "Set operations.", json: "Read and write JSON.", time: "Clocks, timers and measuring.", mem: "Memory: see how much is used, free it now, pools, number blocks, weak references.", memory: "Same as mem.",
+  lists: "List helpers.", maps: "Map helpers.", sets: "Set operations.", json: "Read and write JSON.", time: "Clocks, timers and measuring.", parallel: "Parallel programs: every CPU core (worker threads), shared memory, and many computers (velo worker).", mem: "Memory: see how much is used, free it now, pools, number blocks, weak references.", memory: "Same as mem.",
   date: "Dates: create, format, compare.", random: "Random numbers, choices, shuffling, seeds.", regex: "Regular expressions.",
   fs: "Files and folders (terminal).", path: "File paths.", os: "System information and running commands.", env: "Environment variables.",
   process: "The running process.", http: "HTTP client and a small web server.", url: "Parse and build URLs.", crypto: "Hashes and secure tokens.",
@@ -60,7 +60,7 @@ for (const [m, mod] of Object.entries(v.STD)) {
 fs.writeFileSync(path.join(root, "docs/stdlib.md"), md);
 
 // docs
-const ORDER = ["index", "getting-started", "basics", "control-flow", "functions", "collections", "classes", "pattern-matching", "errors", "async", "memory", "modules", "interop", "libraries", "ai", "ui", "3d", "web", "stdlib", "executables", "optimizing", "cli", "compiler", "cheatsheet"];
+const ORDER = ["index", "getting-started", "basics", "control-flow", "functions", "collections", "classes", "pattern-matching", "errors", "async", "parallel", "memory", "modules", "interop", "libraries", "ai", "ui", "3d", "web", "stdlib", "executables", "optimizing", "cli", "compiler", "cheatsheet"];
 const titles = {};
 for (const d of ORDER) titles[d] = fs.readFileSync(path.join(root, "docs", d + ".md"), "utf8").match(/^#\s+(.*)/m)[1];
 const renderer = new marked.Renderer();

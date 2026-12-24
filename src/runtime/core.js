@@ -15,6 +15,10 @@ export const R = {
 // ---------- messages ----------
 const RT = {
   index: ["Index {0} is out of range (size {1})", "Índice {0} fora do intervalo (tamanho {1})", "Índice {0} fuera de rango (tamaño {1})"],
+  parallelFn: ["parallel needs a Velo function (fn) that uses only its parameters and standard modules", "parallel precisa de uma função Velo (fn) que use só os seus parâmetros e módulos padrão", "parallel necesita una función Velo (fn) que use solo sus parámetros y módulos estándar"],
+  parallelOutside: ["'{0}' is not known inside the worker: a function sent to parallel can use only its parameters and standard modules, so pass '{0}' as an argument", "'{0}' não existe dentro do worker: uma função enviada ao parallel só pode usar os seus parâmetros e módulos padrão, então passe '{0}' como argumento", "'{0}' no existe dentro del worker: una función enviada a parallel solo puede usar sus parámetros y módulos estándar, así que pasa '{0}' como argumento"],
+  parallelNoRuntime: ["parallel could not find the Velo runtime for its workers; run the program with velo run", "parallel não encontrou o runtime da Velo para os workers; rode o programa com velo run", "parallel no encontró el runtime de Velo para sus workers; ejecuta el programa con velo run"],
+  clusterNoHosts: ["parallel.cluster needs at least one address, like \"192.168.0.10:7070\"", "parallel.cluster precisa de pelo menos um endereço, como \"192.168.0.10:7070\"", "parallel.cluster necesita al menos una dirección, como \"192.168.0.10:7070\""],
   stepZero: ["The step cannot be 0", "O passo não pode ser 0", "El paso no puede ser 0"],
   chunkSize: ["chunk() needs a size of 1 or more, got {0}", "chunk() precisa de um tamanho 1 ou maior, recebeu {0}", "chunk() necesita un tamaño de 1 o más, recibió {0}"],
   indexInt: ["Index {0} must be a whole number", "O índice {0} precisa ser um número inteiro", "El índice {0} debe ser un número entero"],
@@ -121,7 +125,7 @@ export function isType(v, spec) {
     case "float": case "num": return typeof v === "number";
     case "str": return typeof v === "string";
     case "bool": return typeof v === "boolean";
-    case "list": return Array.isArray(v);
+    case "list": return Array.isArray(v) || (ArrayBuffer.isView(v) && !(v instanceof DataView)); // number blocks (mem, parallel) count as lists
     case "map": case "dict": return v instanceof Map || isPlainObject(v);
     case "set": return v instanceof Set;
     case "fn": return typeof v === "function";

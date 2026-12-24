@@ -38,6 +38,9 @@ function makeRuntime(argv = []) {
     readLine: readStdinLine,
     argv,
     lang: currentLang,
+    // for parallel workers when this CLI runs as one executable file
+    runtimeUrl: new URL("../runtime/runtime.js", import.meta.url).href,
+    runtimeSource: async () => (await import("./runtime-source.gen.js")).RUNTIME_SOURCE,
   });
 }
 
@@ -251,6 +254,7 @@ async function build(file, flags) {
   const { RUNTIME_SOURCE } = await import("./runtime-source.gen.js").catch(() => ({ RUNTIME_SOURCE: null }));
   if (!RUNTIME_SOURCE) { process.stderr.write("runtime bundle missing: run `npm run bundle`\n"); return 1; }
   fs.writeFileSync(path.join(outDir, "velo-runtime.mjs"), RUNTIME_SOURCE);
+  if (flags.exe) fs.writeFileSync(path.join(outDir, "velo-runtime.txt"), RUNTIME_SOURCE); // a copy for parallel workers inside the executable
   const stem = path.basename(file).replace(/\.velo$/, "");
   const launcher = path.join(outDir, stem + ".mjs");
   const entryRel = "./" + path.relative(outDir, res.entryOut).split(path.sep).join("/");
@@ -262,18 +266,19 @@ async function build(file, flags) {
 // Built by Velo ${VERSION}. Run with: node ${stem}.mjs
 import fs from "node:fs"; import module from "node:module";
 import { createRuntime } from "./velo-runtime.mjs";
-${jsImports}
+${flags.exe ? `import runtimeSource from "./velo-runtime.txt" with { type: "text" };\n` : ""}${jsImports}
 // Node.js modules load only when the program uses them, so programs start faster.
 const req = module.createRequire(import.meta.url), node = { fs, module };
 for (const m of ["path", "os", "url", "crypto", "child_process", "http"]) Object.defineProperty(node, m, { get: () => req("node:" + m), enumerable: true });
 function readLine() { const b = Buffer.alloc(1), o = []; for (;;) { let n = 0; try { n = fs.readSync(0, b, 0, 1, null); } catch (e) { if (e.code === "EAGAIN") continue; break; } if (!n || b[0] === 10) break; o.push(b[0]); } return Buffer.from(o).toString("utf8").replace(/\\r$/, ""); }
-createRuntime({ node, readLine, argv: process.argv.slice(2)${jsMap} });
+createRuntime({ node, readLine, argv: process.argv.slice(2), runtimeUrl: new URL("./velo-runtime.mjs", import.meta.url).href${flags.exe ? ", runtimeSource" : ""}${jsMap} });
 await import(${JSON.stringify(entryRel)});
 `);
   process.stdout.write(green(t("compiled", res.outputs.length, path.relative(process.cwd(), outDir) || ".")) + "\n");
   if (flags.exe) {
     const exeOut = path.join(outDir, stem + (flags.target && flags.target.includes("windows") || (!flags.target && process.platform === "win32") ? ".exe" : ""));
-    const bunArgs = ["build", launcher, "--compile", "--minify", "--outfile", exeOut];
+    // names are kept (no --minify-identifiers): parallel sends function source to workers
+    const bunArgs = ["build", launcher, "--compile", "--minify-syntax", "--minify-whitespace", "--outfile", exeOut];
     if (flags.target) bunArgs.push("--target", flags.target);
     // The velo executable carries Bun inside it; from Node.js we need `bun` on the PATH.
     const insideBun = typeof Bun !== "undefined" && !/\/bun(\.exe)?$/i.test(process.execPath);
@@ -285,6 +290,42 @@ await import(${JSON.stringify(entryRel)});
     process.stdout.write(green(t("exeBuilt", path.relative(process.cwd(), exeOut))) + "\n");
   }
   return 0;
+}
+
+// ---------- worker: lend this computer's cores to parallel.cluster ----------
+// Anyone with the token can run code on this computer, so the token is required and checked on every request.
+async function workerServer(flags) {
+  await loadRuntime();
+  makeRuntime([]);
+  const { parallel } = RT.STD;
+  const port = Number(flags.port || 7070), host = flags.host || "0.0.0.0";
+  const token = typeof flags.token === "string" && flags.token.length ? flags.token : crypto.randomBytes(18).toString("base64url");
+  if (token.length < 12) { process.stderr.write(red("The token must have at least 12 characters") + "\n"); return 1; }
+  const pool = parallel.pool(Number(flags.workers) || parallel.cpus());
+  const expected = Buffer.from("Bearer " + token);
+  const allowed = (req) => { const got = Buffer.from(req.headers.authorization || ""); return got.length === expected.length && crypto.timingSafeEqual(got, expected); };
+  const send = (res, code, obj) => { res.writeHead(code, { "content-type": "application/json" }); res.end(JSON.stringify(obj)); };
+  const server = http.createServer((req, res) => {
+    if (!allowed(req)) return send(res, 401, { ok: false, error: "wrong or missing token" });
+    if (req.method === "GET" && req.url === "/info") return send(res, 200, { ok: true, velo: VERSION, cpus: pool.size, hostname: os.hostname() });
+    if (req.method !== "POST" || req.url !== "/run") return send(res, 404, { ok: false, error: "not found" });
+    const chunks = []; let size = 0;
+    req.on("data", (c) => { size += c.length; if (size > 256 * 1024 * 1024) req.destroy(); else chunks.push(c); });
+    req.on("end", async () => {
+      try {
+        const m = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+        if (typeof m.src !== "string") throw new Error("missing function");
+        const value = m.kind === "map" ? await pool.map(m.src, m.items || []) : await pool.ranges(m.start, m.end, m.src, ...(m.args || []));
+        send(res, 200, { ok: true, value });
+      } catch (e) { send(res, 200, { ok: false, error: e && e.message, name: e && e.name }); }
+    });
+  });
+  await new Promise((ok, fail) => { server.once("error", fail); server.listen(port, host, ok); });
+  process.stdout.write(green(`Velo worker ready on ${host}:${port} with ${pool.size} CPU cores`) + "\n");
+  process.stdout.write(`Token: ${token}\n`);
+  process.stdout.write(dim(`On the main computer: parallel.cluster(["THIS-COMPUTER-IP:${port}"], token: "${token}")`) + "\n");
+  process.stdout.write(dim("Anyone with this token can run programs here. Use it only on a network you trust. Ctrl+C stops.") + "\n");
+  await new Promise(() => {});
 }
 
 // ---------- bench: compile time and run time, Velo next to other languages ----------
@@ -487,9 +528,9 @@ async function runTests(dir = ".") {
 // ---------- main ----------
 function help() {
   const lines = {
-    en: ["run <file> [args]   Compile and run a Velo program (also runs .js, .py, .cpp files)", "build <file> [-o dist] [--exe] [--web] [--target bun-linux-x64] [--release]", "                    Compile; --exe makes a native executable, --web a web page", "check <file>        Find errors without running", "emit <file>         Show the generated JavaScript", "repl                Interactive mode", "new <name>          Create a new project", "test [dir]          Run *_test.velo files", "bench <files...>    Compare compile and run time (.velo .js .py .cpp); try: velo bench --example", "--time              Show how long compiling took (run, build)", "version             Show the version", "--lang en|pt|es     Language of messages (or set VELO_LANG)"],
-    pt: ["run <arquivo> [args]  Compila e roda um programa Velo (também roda .js, .py, .cpp)", "build <arquivo> [-o dist] [--exe] [--target bun-linux-x64] [--release]", "                      Compila para JavaScript; --exe gera um executável nativo (precisa do Bun)", "check <arquivo>       Procura erros sem rodar", "emit <arquivo>        Mostra o JavaScript gerado", "repl                  Modo interativo", "new <nome>            Cria um projeto novo", "test [pasta]          Roda arquivos *_test.velo", "bench <arquivos...>   Compara tempo de compilação e execução (.velo .js .py .cpp); teste: velo bench --example", "--time                Mostra quanto tempo a compilação levou (run, build)", "version               Mostra a versão", "--lang en|pt|es       Idioma das mensagens (ou VELO_LANG)"],
-    es: ["run <archivo> [args]  Compila y ejecuta un programa Velo (también .js, .py, .cpp)", "build <archivo> [-o dist] [--exe] [--target bun-linux-x64] [--release]", "                      Compila a JavaScript; --exe crea un ejecutable nativo (necesita Bun)", "check <archivo>       Busca errores sin ejecutar", "emit <archivo>        Muestra el JavaScript generado", "repl                  Modo interactivo", "new <nombre>          Crea un proyecto nuevo", "test [carpeta]        Ejecuta archivos *_test.velo", "bench <archivos...>   Compara tiempo de compilación y ejecución (.velo .js .py .cpp); prueba: velo bench --example", "--time                Muestra cuánto tardó la compilación (run, build)", "version               Muestra la versión", "--lang en|pt|es       Idioma de los mensajes (o VELO_LANG)"],
+    en: ["run <file> [args]   Compile and run a Velo program (also runs .js, .py, .cpp files)", "build <file> [-o dist] [--exe] [--web] [--target bun-linux-x64] [--release]", "                    Compile; --exe makes a native executable, --web a web page", "check <file>        Find errors without running", "emit <file>         Show the generated JavaScript", "repl                Interactive mode", "new <name>          Create a new project", "test [dir]          Run *_test.velo files", "bench <files...>    Compare compile and run time (.velo .js .py .cpp); try: velo bench --example", "worker [--port 7070] [--host 0.0.0.0] [--token T] [--workers N]", "                    Lend this computer's CPU cores to parallel.cluster on another computer", "--time              Show how long compiling took (run, build)", "version             Show the version", "--lang en|pt|es     Language of messages (or set VELO_LANG)"],
+    pt: ["run <arquivo> [args]  Compila e roda um programa Velo (também roda .js, .py, .cpp)", "build <arquivo> [-o dist] [--exe] [--target bun-linux-x64] [--release]", "                      Compila para JavaScript; --exe gera um executável nativo (precisa do Bun)", "check <arquivo>       Procura erros sem rodar", "emit <arquivo>        Mostra o JavaScript gerado", "repl                  Modo interativo", "new <nome>            Cria um projeto novo", "test [pasta]          Roda arquivos *_test.velo", "bench <arquivos...>   Compara tempo de compilação e execução (.velo .js .py .cpp); teste: velo bench --example", "worker [--port 7070] [--host 0.0.0.0] [--token T] [--workers N]", "                      Empresta os núcleos deste computador para parallel.cluster em outro", "--time                Mostra quanto tempo a compilação levou (run, build)", "version               Mostra a versão", "--lang en|pt|es       Idioma das mensagens (ou VELO_LANG)"],
+    es: ["run <archivo> [args]  Compila y ejecuta un programa Velo (también .js, .py, .cpp)", "build <archivo> [-o dist] [--exe] [--target bun-linux-x64] [--release]", "                      Compila a JavaScript; --exe crea un ejecutable nativo (necesita Bun)", "check <archivo>       Busca errores sin ejecutar", "emit <archivo>        Muestra el JavaScript generado", "repl                  Modo interactivo", "new <nombre>          Crea un proyecto nuevo", "test [carpeta]        Ejecuta archivos *_test.velo", "bench <archivos...>   Compara tiempo de compilación y ejecución (.velo .js .py .cpp); prueba: velo bench --example", "worker [--port 7070] [--host 0.0.0.0] [--token T] [--workers N]", "                      Presta los núcleos de esta computadora a parallel.cluster en otra", "--time                Muestra cuánto tardó la compilación (run, build)", "version               Muestra la versión", "--lang en|pt|es       Idioma de los mensajes (o VELO_LANG)"],
   }[currentLang];
   process.stdout.write(`${bold("Velo " + VERSION)}\n\n${t("usage")}: velo <command>\n\n${lines.map((l) => "  " + l).join("\n")}\n`);
 }
@@ -502,7 +543,7 @@ function parseFlags(argv) {
     if (a.startsWith("--")) {
       const [k, v] = a.slice(2).split("=");
       if (v !== undefined) flags[k] = v;
-      else if (["lang", "target", "out", "runs"].includes(k)) flags[k] = argv[++i];
+      else if (["lang", "target", "out", "runs", "port", "host", "token", "workers"].includes(k)) flags[k] = argv[++i];
       else flags[k] = true;
     } else if (a === "-o") flags.o = argv[++i];
     else rest.push(a);
@@ -559,7 +600,7 @@ export async function main(argv) {
       if (!file || !fs.existsSync(file)) { process.stderr.write(red(t("noFile", file)) + "\n"); return 1; }
       const src = fs.readFileSync(file, "utf8");
       try {
-        const res = compile(src, { file });
+        const res = compile(src, { file, checks: !flags.release });
         if (cmd === "emit") process.stdout.write(res.code);
         else process.stdout.write(green(t("checkOk", file)) + "\n");
         return 0;
@@ -586,6 +627,7 @@ export async function main(argv) {
       return bench(rest, flags);
     }
     case "repl": return repl();
+    case "worker": return workerServer(flags);
     case "new": return newProject(file);
     case "test": return runTests(file || ".");
     default:

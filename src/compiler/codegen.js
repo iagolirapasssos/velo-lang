@@ -134,13 +134,23 @@ export class CodeGen {
   err(msg, node) { throw new VeloError(msg, node?.line ?? 0, node?.col ?? 0, this.opts.file); }
   emit(s) { this.lines.push("  ".repeat(this.ind) + s); this.map.push(this.curLine); }
   id(name) { return JS_RESERVED.has(name) ? "$" + name : name; }
-  fresh(p = "t") { return `__${p}${this.tmp++}`; }
+  fresh(p = "t") {
+    const name = `__${p}${this.tmp++}`;
+    // temporaries used inside expressions are declared at the top of their function
+    if (p === "i" && this.ctx && this.ctx.temps) this.ctx.temps.push(name);
+    return name;
+  }
 
+  declareTemps() {
+    if (!this.ctx.temps.length) return;
+    this.lines.splice(1, 0, `let ${this.ctx.temps.join(", ")};`);
+    this.map.splice(1, 0, this.map[0] || 1);
+  }
   compile(program) {
     this.assigns = collectAssigns(program);
     this.fieldTypes = collectFieldTypes(program);
     const top = new Scope(null, "top");
-    this.ctx = { fn: null, loops: 0, scope: top, cls: null, isAsync: true, inMethod: false };
+    this.ctx = { fn: null, loops: 0, scope: top, cls: null, isAsync: true, inMethod: false, temps: [] };
     const t0 = this.opts.target;
     if (t0 === "node") this.emit(`const __v = globalThis.__velo;`);
     else this.emit(`const __v = globalThis.__velo;`);
@@ -161,9 +171,11 @@ export class CodeGen {
       const sync = declared.map(([n]) => `globalThis[${JSON.stringify(n)}] = ${this.id(n)};`).join(" ");
       if (lastExpr) { this.curLine = lastExpr.line; this.emit(`const __r = ${this.expr(lastExpr.expr)}; ${sync} return __r;`); }
       else this.emit(sync);
+      this.declareTemps();
       return { code: this.lines.join("\n") + "\n", map: this.map, deps: this.deps, declared: Object.fromEntries(declared) };
     }
     this.stmts(program.body);
+    this.declareTemps();
     return { code: this.lines.join("\n") + "\n", map: this.map, deps: this.deps };
   }
 
@@ -396,6 +408,11 @@ export class CodeGen {
         if (c.type === "Member" && ["upper", "lower", "strip", "title", "capitalize", "reverse", "replace_all", "center"].includes(c.prop) && this.infer(c.obj, self) === "str") return "str";
         return null;
       }
+      case "Index": {
+        if (e.optional || e.obj.type !== "Name") return null;
+        const v = this.ctx.scope.lookup(e.obj.name);
+        return v && v.elem === "num" && this.infer(e.index) === "num" ? "fnum" : null;
+      }
       case "Member":
         if (e.prop === "length") return "num";
         if (this.fieldTypes.has(e.prop) && !e.optional) {
@@ -511,7 +528,7 @@ export class CodeGen {
   }
   fnBodyLines(f, { isAsync, isMethod = false, gen = false }) {
     const saved = this.ctx;
-    this.ctx = { ...saved, fn: f, loops: 0, isAsync, gen, inMethod: isMethod || saved.inMethod, exprBlock: false };
+    this.ctx = { ...saved, fn: f, loops: 0, isAsync, gen, inMethod: isMethod || saved.inMethod, exprBlock: false, temps: [] };
     const outerLines = this.lines, outerMap = this.map, outerInd = this.ind;
     // Names declared in a function can only be changed inside it, so the type of a local
     // variable only depends on the assignments in this function (and the functions inside it).
@@ -522,6 +539,8 @@ export class CodeGen {
     this.withScope("fn", (sc) => {
       for (const p of f.params || []) sc.vars.set(p.name, { kind: "var" });
       for (const p of f.params || []) if (!p.rest) sc.vars.get(p.name).t = this.settle(p.name, annType(p.ann));
+      // a parameter typed [int] or [float]: its items are numbers (checked when read, like typed fields)
+      for (const p of f.params || []) if (!p.rest && p.ann && p.ann.kind === "list" && annType(p.ann.of)) sc.vars.get(p.name).elem = annType(p.ann.of);
       const parts = this.fnParts(f, isMethod);
       head = parts.head;
       for (const l of parts.prologue) this.emit(l);
@@ -529,6 +548,7 @@ export class CodeGen {
       this.stmts(f.body.body);
     });
     const body = this.lines, bmap = this.map;
+    if (this.ctx.temps.length) { body.unshift(`  let ${this.ctx.temps.join(", ")};`); bmap.unshift(bmap[0] || this.curLine); }
     this.lines = outerLines; this.map = outerMap; this.ind = outerInd;
     this.assigns = outerAssigns;
     this.ctx = saved;
@@ -709,7 +729,7 @@ export class CodeGen {
         // fast path for lists with a number index; maps and negative indexes use the full version
         const fast = binop ? this.binop(binop, `${o}[${i}]`, value) : value;
         const slow = binop ? this.binop(binop, `__v.idx(${o}, ${i})`, value) : value;
-        this.emit(`if ((${i} >>> 0) === ${i} && ${i} < ${o}.length && Array.isArray(${o})) ${o}[${i}] = ${fast}; else __v.setIdx(${o}, ${i}, ${slow});`);
+        this.emit(`if ((${i} >>> 0) === ${i} && ${i} < ${o}.length && (Array.isArray(${o}) || ArrayBuffer.isView(${o}))) ${o}[${i}] = ${fast}; else __v.setIdx(${o}, ${i}, ${slow});`);
         return;
       }
       const rhs = binop ? this.binop(binop, `__v.idx(${o}, ${i})`, value) : value;
@@ -1077,6 +1097,11 @@ export class CodeGen {
           // inline bounds check, falls back to the full version for maps and negative indexes
           return `((${ix} >>> 0) === ${ix} && ${ix} < ${o}.length ? ${o}[${ix}] : __v.idx(${o}, ${ix}))`;
         }
+        if (e.obj.type === "Name" && this.pureNum(e.index)) {
+          // a small sum like s[row + x]: compute it once into the index check
+          const t = this.fresh("i");
+          return `((${t} = ${ix}) >>> 0 === ${t} && ${t} < ${o}.length ? ${o}[${t}] : __v.idx(${o}, ${t}))`;
+        }
         return `__v.idx(${o}, ${ix})`;
       }
       case "Slice": return `__v.slice(${this.expr(e.obj)}, ${e.start ? this.expr(e.start) : "null"}, ${e.end ? this.expr(e.end) : "null"}, ${e.step ? this.expr(e.step) : "null"})`;
@@ -1102,8 +1127,17 @@ export class CodeGen {
     this.err(`Unsupported expression ${e.type}`, e);
   }
   // an expression that is safe and cheap to read twice
+  // arithmetic on names and numbers only: no calls, so it can be computed twice
+  pureNum(e) {
+    if (e.type === "Num") return true;
+    if (e.type === "Name") return this.infer(e) === "num";
+    if (e.type === "Paren") return this.pureNum(e.expr);
+    if (e.type === "Binary" && ["+", "-", "*"].includes(e.op)) return this.pureNum(e.left) && this.pureNum(e.right);
+    return false;
+  }
   simpleOperand(e) {
     if (e.type === "Num" || e.type === "Name" || e.type === "Self") return true;
+    if (e.type === "Index" && !e.optional && e.obj.type === "Name" && this.pureNum(e.index)) return true;
     if (e.type === "Member" && !e.optional) return this.simpleOperand(e.obj);
     if (e.type === "Paren") return this.simpleOperand(e.expr);
     return false;

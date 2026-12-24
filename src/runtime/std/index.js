@@ -5,6 +5,7 @@ import { ai } from "./ai.js";
 import { ui } from "./ui.js";
 import { g3d } from "./g3d.js";
 import { dom } from "./dom.js";
+import { parallel } from "./parallel.js";
 
 const node = (what) => {
   if (!R.node) throw new Error(rt("webOnlyNode", what));
@@ -575,6 +576,6 @@ const mem = {
 export const STD = {
   math, text, string: text, lists, maps, sets, json, time, date, random, regex, fs, path, os, env, process: processMod,
   http, url, crypto: cryptoMod, base64, uuid, csv, color, vector, matrix, stats, test, log, term,
-  ai, ml: ai, ui, g3d, dom, queue, stack, heap, graph, collections, bits, iter: iterMod, async: asyncMod, events, format: formatMod, sort, geometry, units, money, storage, mem, memory: mem,
+  ai, ml: ai, ui, g3d, dom, queue, stack, heap, graph, collections, bits, iter: iterMod, async: asyncMod, events, format: formatMod, sort, geometry, units, money, storage, mem, memory: mem, parallel,
 };
 export { Vec, Mat, Queue, Stack, Heap, Graph, typeOf };

@@ -47,8 +47,6 @@ jobs:
             file: velo-linux-x64
           - os: windows-latest
             file: velo-windows-x64.exe
-          - os: macos-latest
-            file: velo-macos-arm64
           - os: macos-15-intel
             file: velo-macos-x64
     runs-on: ${{ matrix.os }}
@@ -66,6 +64,7 @@ jobs:
           ./release/${{ matrix.file }} run examples/15_enums_match.velo
           ./release/${{ matrix.file }} run --lang pt tests/cases/runtime_error.velo || true
           ./release/${{ matrix.file }} check examples/04_classes.velo
+          ./release/${{ matrix.file }} run tests/cases/parallel.velo
   publish:
     needs: [build, smoke]
     # A failed test stops the release. A test that GitHub cancels because no Mac was free does not.
@@ -82,3 +81,30 @@ jobs:
         run: |
           V="${{ needs.build.outputs.version }}"
           gh release create "v$V" release/* --title "Velo $V" --target "$GITHUB_SHA" --notes "Velo $V. Download the file for your system, rename it to velo (velo.exe on Windows) and put it on your PATH. See the docs: https://iagolirapasssos.github.io/velo-lang/docs/getting-started.html"
+
+  # Apple Silicon Macs are often not free on GitHub, so the release does not wait for this test.
+  smoke-arm:
+    needs: [build, publish]
+    if: needs.build.outputs.exists == 'false'
+    runs-on: macos-latest
+    timeout-minutes: 20
+    strategy:
+      matrix:
+        include:
+          - os: macos-latest
+            file: velo-macos-arm64
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: executables
+          path: release
+      - shell: bash
+        run: |
+          chmod +x release/* || true
+          ./release/${{ matrix.file }} version
+          ./release/${{ matrix.file }} run examples/01_hello.velo
+          ./release/${{ matrix.file }} run examples/15_enums_match.velo
+          ./release/${{ matrix.file }} run --lang pt tests/cases/runtime_error.velo || true
+          ./release/${{ matrix.file }} check examples/04_classes.velo
+          ./release/${{ matrix.file }} run tests/cases/parallel.velo

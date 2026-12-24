@@ -1,0 +1,75 @@
+# The 2D Ising model on every CPU core, with Velo's own parallel library
+#
+# A square grid of magnets (spins, +1 or -1) at temperature T. Each step, a spin flips if that
+# lowers the energy, or with probability exp(-dE/T) if it raises it (Metropolis algorithm).
+# Near T = 2.27 the grid changes from order (all aligned) to disorder.
+#
+# Parallel plan: color the grid like a chess board. Spins of one color only touch spins of
+# the other color, so all white spins can be updated at the same time, then all black ones.
+# The rows are split among the CPU cores, and the grid lives in shared memory (parallel.ints).
+#
+# Run: velo run --release examples/20_ising.velo [size] [sweeps] [temperature]
+use parallel
+use math
+use time
+
+fn arg(i, default) = if len(argv) > i { argv[i] } else { default }
+let n = int(arg(0, "512"))
+let sweeps = int(arg(1, "100"))
+let temperature = float(arg(2, "2.0"))
+let beta = 1.0 / temperature
+
+# one half-sweep (one color) of the rows start..end; it runs inside a worker
+fn update_rows(start: int, end: int, s: [int], n: int, color: int, beta: float) {
+  let w4 = math.exp(-4.0 * beta)
+  let w8 = math.exp(-8.0 * beta)
+  for y in start..end {
+    let row = y * n
+    let up = ((y + n - 1) % n) * n
+    let down = ((y + 1) % n) * n
+    var x = (y + color) % 2
+    while x < n {
+      let i = row + x
+      let left = row + (x + n - 1) % n
+      let right = row + (x + 1) % n
+      let de = 2 * s[i] * (s[left] + s[right] + s[up + x] + s[down + x])
+      if de <= 0 or (de == 4 and rand() < w4) or (de == 8 and rand() < w8) {
+        s[i] = -s[i]
+      }
+      x += 2
+    }
+  }
+  return nil
+}
+
+fn magnetization(s) = abs(sum(s)) / len(s)
+
+fn random_grid(n) {
+  let s = parallel.ints(n * n)
+  for i in 0..n * n { s[i] = if rand() < 0.5 { 1 } else { -1 } }
+  return s
+}
+
+print("Ising model: {n} x {n} grid, {sweeps} sweeps, T = {temperature}, {parallel.cpus()} CPU cores")
+
+# 1. one core
+let a = random_grid(n)
+let t1 = time.timer()
+for k in 0..sweeps {
+  update_rows(0, n, a, n, 0, beta)
+  update_rows(0, n, a, n, 1, beta)
+}
+let one = t1.elapsed()
+print("1 core:     {one:8.1f} ms   magnetization {magnetization(a):.3f}")
+
+# 2. every core: the rows are split among the workers
+let b = random_grid(n)
+await parallel.each(fn(id, count) => nil)          # start the workers before timing
+let t2 = time.timer()
+for k in 0..sweeps {
+  await parallel.ranges(0, n, update_rows, b, n, 0, beta)
+  await parallel.ranges(0, n, update_rows, b, n, 1, beta)
+}
+let all = t2.elapsed()
+print("{parallel.cpus()} cores:    {all:8.1f} ms   magnetization {magnetization(b):.3f}")
+print("speed-up: {one / all:.2f}x")

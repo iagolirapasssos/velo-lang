@@ -1,6 +1,6 @@
 # Standard library reference
 
-Velo comes with 51 standard modules. Import one with `use name`.
+Velo comes with 52 standard modules. Import one with `use name`.
 
 | Module | What it is for |
 |---|---|
@@ -55,6 +55,7 @@ Velo comes with 51 standard modules. Import one with `use name`.
 | [`storage`](#storage) | Save small values between runs (localStorage on the web, ~/.velo in the terminal). |
 | [`mem`](#mem) | Memory: see how much is used, free it now, pools, number blocks, weak references. |
 | [`memory`](#memory) | Same as mem. |
+| [`parallel`](#parallel) | Parallel programs: every CPU core (worker threads), shared memory, and many computers (velo worker). |
 
 ## Built-in functions
 
@@ -571,4 +572,14 @@ use memory
 ```
 
 `memory.bytes()` &middot; `memory.collect()` &middot; `memory.floats()` &middot; `memory.ints()` &middot; `memory.on_free()` &middot; `memory.pool()` &middot; `memory.size_of()` &middot; `memory.usage()` &middot; `memory.used()` &middot; `memory.weak()` &middot; `memory.weak_map()`
+
+## parallel
+
+Parallel programs: every CPU core (worker threads), shared memory, and many computers (velo worker).
+
+```velo
+use parallel
+```
+
+`parallel.add()` &middot; `parallel.bytes()` &middot; `parallel.cluster()` &middot; `parallel.cpus()` &middot; `parallel.each()` &middot; `parallel.floats()` &middot; `parallel.in_worker()` &middot; `parallel.ints()` &middot; `parallel.load()` &middot; `parallel.map()` &middot; `parallel.pool()` &middot; `parallel.ranges()` &middot; `parallel.store()` &middot; `parallel.worker_id()`
 

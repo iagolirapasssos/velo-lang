@@ -54,5 +54,29 @@ for (const f of fs.readdirSync(path.join(root, "examples")).filter((f) => f.ends
   else console.log("ok   velo bench --example");
   fs.rmSync(tmp, { recursive: true, force: true });
 }
+// parallel on many computers: two `velo worker` servers on this computer
+{
+  const token = "test-token-" + Math.random().toString(36).slice(2);
+  const servers = [7391, 7392].map((port) => spawn(process.execPath, [cli, "worker", "--host", "127.0.0.1", "--port", String(port), "--token", token, "--workers", "2"], { stdio: ["ignore", "pipe", "pipe"] }));
+  await Promise.all(servers.map((p) => new Promise((ok) => { p.stdout.on("data", (d) => /ready/.test(d) && ok()); setTimeout(ok, 15000); })));
+  const r = spawnSync(process.execPath, [cli, "run", path.join(root, "examples", "21_ising_cluster.velo"), token, "127.0.0.1:7391", "127.0.0.1:7392"], { encoding: "utf8", timeout: 120000 });
+  const wrong = spawnSync(process.execPath, [cli, "run", path.join(root, "examples", "21_ising_cluster.velo"), "not-the-token-x", "127.0.0.1:7391"], { encoding: "utf8", timeout: 60000 });
+  for (const p of servers) p.kill();
+  if (r.status !== 0 || !/Cluster\(/.test(r.stdout) || (r.stdout.match(/T = /g) || []).length !== 16) { bad++; console.log("FAIL velo worker + parallel.cluster\n" + r.stdout + r.stderr); }
+  else if (wrong.status === 0 || !/token/.test(wrong.stderr + wrong.stdout)) { bad++; console.log("FAIL velo worker accepted a wrong token\n" + wrong.stdout + wrong.stderr); }
+  else console.log("ok   velo worker + parallel.cluster (2 servers, wrong token refused)");
+}
+// parallel inside an executable
+if (spawnSync("bun", ["--version"]).status === 0) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "velo-par-exe-"));
+  fs.copyFileSync(path.join(root, "tests", "cases", "parallel.velo"), path.join(tmp, "par.velo"));
+  const b = spawnSync(process.execPath, [cli, "build", "--exe", "par.velo"], { cwd: tmp, encoding: "utf8", timeout: 180000 });
+  const exe = path.join(tmp, "dist", process.platform === "win32" ? "par.exe" : "par");
+  const r = b.status === 0 ? spawnSync(exe, [], { encoding: "utf8", timeout: 60000 }) : b;
+  const want = fs.readFileSync(path.join(root, "tests", "cases", "parallel.out"), "utf8").replace(/\r/g, "");
+  if (r.status !== 0 || r.stdout.replace(/\r/g, "") !== want) { bad++; console.log("FAIL parallel in an executable\n" + r.stdout + r.stderr); }
+  else console.log("ok   parallel in an executable");
+  fs.rmSync(tmp, { recursive: true, force: true });
+}
 console.log(bad ? `${bad} example(s) failed` : "all examples ran");
 process.exit(bad ? 1 : 0);

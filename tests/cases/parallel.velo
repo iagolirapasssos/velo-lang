@@ -1,0 +1,39 @@
+use parallel
+use math
+print(parallel.cpus() >= 1)
+print(await parallel.map(fn(x) => x * x, [1, 2, 3, 4, 5]))
+print(await parallel.map(fn(x) => math.sqrt(x), [16, 25]))
+let parts = await parallel.ranges(0, 100, fn(a, b) {
+  var s = 0
+  for i in a..b { s += i }
+  return s
+})
+print(sum(parts))
+let g = parallel.floats(10)
+await parallel.ranges(0, 10, fn(a, b, g) {
+  for i in a..b { g[i] = i * 0.5 }
+  return nil
+}, g)
+print(list(g))
+let pool = parallel.pool(2)
+print(pool)
+print(await pool.each(fn(id, count) => count))
+pool.close()
+let counter = parallel.ints(1)
+await parallel.ranges(0, 1000, fn(a, b, c) {
+  for i in a..b { parallel.add(c, 0, 1) }
+  return nil
+}, counter)
+print(parallel.load(counter, 0))
+try {
+  await parallel.map(fn(x) => int("abc"), [1])
+} catch e {
+  print("error in worker")
+}
+print(await parallel.map(fn(x) => x, []))
+let outside = 5
+try {
+  await parallel.map(fn(x) => x + outside, [1])
+} catch e {
+  print(e.message)
+}
