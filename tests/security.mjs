@@ -41,6 +41,7 @@ print(small.status, small.text, big.status, boom.status, small.headers["x-conten
 srv.stop()
 `);
   check("http.serve: body limit (413), errors (500), nosniff header", /^200 size 500 413 500 nosniff/m.test(r.stdout), r.stdout + r.stderr);
+  check("http.serve listens only on this computer by default", /listen\(port, o0\.host \|\| "127\.0\.0\.1"\)/.test(fs.readFileSync(path.join(root, "src/runtime/std/index.js"), "utf8")), "");
 }
 // 3. crypto: passwords and AES-256-GCM
 {
@@ -50,8 +51,12 @@ print(h.starts_with("scrypt$"), crypto.verify_password("correct horse", h), cryp
 let box = crypto.encrypt("segredo", "chave")
 print(crypto.decrypt(box, "chave"))
 try { crypto.decrypt(box, "outra") } catch e { print("wrong key refused") }
+print(box.starts_with("s1."), len(box.split(".")))
+let k = crypto.random_bytes(32)
+print(crypto.decrypt(crypto.encrypt("raw", k), k))
+try { crypto.encrypt("x", [1, 2, 3]) } catch e { print("short key refused") }
 `);
-  check("crypto.hash_password, verify_password, encrypt, decrypt", r.stdout === "true true false\nsegredo\nwrong key refused\n", r.stdout + r.stderr);
+  check("crypto.hash_password, verify_password, encrypt (scrypt salt for passwords), decrypt", r.stdout === "true true false\nsegredo\nwrong key refused\ntrue 5\nraw\nshort key refused\n", r.stdout + r.stderr);
 }
 // 4. Python module names cannot carry code
 {
@@ -73,8 +78,14 @@ let ok = dom.create("a", "x", href: "https://example.com")
 let box = dom.create("div")
 dom.safe_html(box, "<b onclick='x()'>hi</b><script>bad()</script><a href='javascript:x'>l</a>")
 print(dom.html(box))
+dom.safe_html(box, "<template><script>bad()</script><img src=x onerror=bad()></template><p>ok</p><img src='data:image/svg+xml,<svg onload=bad()>'><img src='data:image/png;base64,AA=='>")
+print(dom.html(box))
+try { dom.create("img", src: "data:image/svg+xml,<svg/onload=x()>") } catch e { print("svg blocked") }
+try { dom.create("iframe", src: "data:application/xhtml+xml,x") } catch e { print("xhtml blocked") }
+try { dom.attr(ok, "onclick", "bad()") } catch e { print("onclick blocked") }
+try { dom.attr(ok, "srcdoc", "<script>x</script>") } catch e { print("srcdoc blocked") }
 `, { onOut: (s) => (out += s), onErr: (s) => (out += "ERR " + s) });
-  check("pages refuse javascript: links; dom.safe_html cleans HTML", res.ok && out === 'blocked\nblocked 2\n<b>hi</b><a>l</a>\n', out);
+  check("pages refuse javascript:, svg and xhtml data: URLs, on* and srcdoc attributes; dom.safe_html cleans HTML and templates", res.ok && out === 'blocked\nblocked 2\n<b>hi</b><a>l</a>\n<p>ok</p><img><img src="data:image/png;base64,AA==">\nsvg blocked\nxhtml blocked\nonclick blocked\nsrcdoc blocked\n', out);
 }
 // 6. C++ programs compile in a private folder of this user
 if (spawnSync("g++", ["--version"]).status === 0 && typeof process.getuid === "function") {
@@ -93,7 +104,7 @@ if (spawnSync("g++", ["--version"]).status === 0 && typeof process.getuid === "f
   const html = b.status === 0 ? fs.readFileSync(path.join(dist, "index.html"), "utf8") : "";
   const rtSrc = b.status === 0 ? fs.readFileSync(path.join(dist, "velo-runtime.mjs"), "utf8") : "";
   const noInline = !/<script>(?!<\/script>)|<script(?![^>]*\bsrc=)[^>]*>/.test(html);
-  check("precompiled page: strict CSP, no inline script, no compiler", b.status === 0 && /script-src 'self'/.test(html) && noInline && !/AsyncFunction/.test(rtSrc) && !/function\s+compile\b|parseProgram|class Parser/.test(rtSrc), b.stdout + b.stderr);
+  check("precompiled page: strict CSP, no inline script, no compiler, no new Function or eval", b.status === 0 && /script-src 'self'/.test(html) && noInline && !/AsyncFunction|new Function|\beval\(/.test(rtSrc) && !/function\s+compile\b|parseProgram|class Parser/.test(rtSrc), b.stdout + b.stderr);
   const { createRuntime } = await import(pathToFileURL(path.join(dist, "velo-runtime.mjs")).href);
   let out = "";
   createRuntime({ node: null, lang: "en", libBase: pathToFileURL(dist + path.sep).href, out: (s) => (out += s), err: (s) => (out += "ERR " + s) });

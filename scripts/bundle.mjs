@@ -7,7 +7,10 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const r = await build({ entryPoints: [path.join(root, "src/runtime/runtime.js")], bundle: true, format: "esm", platform: "neutral", write: false, minify: false, legalComments: "none" });
 const runtimeSrc = r.outputFiles[0].text;
 // the same runtime, small, for pages made with velo build --web --precompile
-const rw = await build({ entryPoints: [path.join(root, "src/runtime/runtime.js")], bundle: true, format: "esm", platform: "browser", write: false, minify: true, legalComments: "none" });
+// the worker threads code (with its new Function) is left out: in a page, parallel runs in the page itself
+const webOnly = { name: "web-only", setup(b) { b.onResolve({ filter: /parallel-worker\.js$/ }, () => ({ path: path.join(root, "src/runtime/std/parallel-worker.web.js") })); } };
+const rw = await build({ entryPoints: [path.join(root, "src/runtime/runtime.js")], bundle: true, format: "esm", platform: "browser", write: false, minify: true, legalComments: "none", plugins: [webOnly] });
+if (/new Function|\bFunction\(|\beval\(/.test(rw.outputFiles[0].text)) throw new Error("the web page runtime must not use new Function or eval");
 const runtimeWeb = "/* Velo runtime for web pages. https://github.com/iagolirapasssos/velo-lang */\n" + rw.outputFiles[0].text;
 fs.mkdirSync(path.join(root, "dist"), { recursive: true });
 fs.writeFileSync(path.join(root, "dist/velo-runtime.mjs"), runtimeSrc);

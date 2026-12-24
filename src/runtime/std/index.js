@@ -240,7 +240,8 @@ const http = {
       res.writeHead(o.status || 200, { "content-type": o.json !== undefined ? "application/json" : o.type || "text/html; charset=utf-8", "x-content-type-options": "nosniff", "referrer-policy": "strict-origin-when-cross-origin", "x-frame-options": "SAMEORIGIN", ...(o.headers || {}) });
       res.end(o.json !== undefined ? JSON.stringify(o.json) : str(o.body));
     });
-    srv.listen(port, o0.host);
+    // only this computer by default; host: "0.0.0.0" opens it to the network
+    srv.listen(port, o0.host || "127.0.0.1");
     return { stop: () => srv.close(), port };
   },
 };
@@ -298,18 +299,30 @@ const cryptoMod = {
     const got = C.scryptSync(str(pw), Buffer.from(m[4], "base64"), want.length, { N: +m[1], r: +m[2], p: +m[3] });
     return got.length === want.length && C.timingSafeEqual(got, want);
   },
-  // AES-256-GCM: encrypt(text, key) -> "iv.tag.data" in base64; the key is any text (made into 32 bytes with SHA-256) or 32 bytes
+  // AES-256-GCM. The key is a password (text) or 32 bytes (a list or crypto.random_bytes(32)).
+  // A password goes through scrypt with a random salt, so a short one is slow to guess:
+  //   text key  -> "s1.salt.iv.tag.data"        32-byte key -> "iv.tag.data"   (base64 parts)
   encrypt(text, key) {
     const { crypto: C } = node("crypto.encrypt");
-    const k = typeof key === "string" ? C.createHash("sha256").update(key).digest() : Buffer.from(key);
+    const parts = [];
+    let k;
+    if (typeof key === "string") { const salt = C.randomBytes(16); k = passKey(C, key, salt); parts.push(Buffer.from("s1"), salt); }
+    else k = rawKey(key);
     const iv = C.randomBytes(12), c = C.createCipheriv("aes-256-gcm", k, iv);
     const data = Buffer.concat([c.update(str(text), "utf8"), c.final()]);
-    return [iv, c.getAuthTag(), data].map((b) => b.toString("base64")).join(".");
+    const out = [iv, c.getAuthTag(), data].map((b) => b.toString("base64"));
+    return (parts.length ? ["s1", parts[1].toString("base64"), ...out] : out).join(".");
   },
   decrypt(box, key) {
     const { crypto: C } = node("crypto.decrypt");
-    const k = typeof key === "string" ? C.createHash("sha256").update(key).digest() : Buffer.from(key);
-    const [iv, tag, data] = str(box).split(".").map((x) => Buffer.from(x, "base64"));
+    let p = str(box).split(".");
+    let k;
+    if (p[0] === "s1" && p.length === 5) {
+      if (typeof key !== "string") throw new Error("crypto.decrypt: this box was made with a password: pass the same password");
+      k = passKey(C, key, Buffer.from(p[1], "base64")); p = p.slice(2);
+    } else if (typeof key === "string") k = C.createHash("sha256").update(key).digest(); // boxes made by Velo 1.4.2 and older
+    else k = rawKey(key);
+    const [iv, tag, data] = p.map((x) => Buffer.from(x, "base64"));
     const d = C.createDecipheriv("aes-256-gcm", k, iv);
     d.setAuthTag(tag);
     return Buffer.concat([d.update(data), d.final()]).toString("utf8"); // throws if the box was changed or the key is wrong
@@ -318,6 +331,12 @@ const cryptoMod = {
   token: (n = 16) => Array.from(globalThis.crypto.getRandomValues(new Uint8Array(n)), (x) => x.toString(16).padStart(2, "0")).join(""),
   hmac: (key, s) => node("crypto.hmac").crypto.createHmac("sha256", key).update(str(s)).digest("hex"),
 };
+function passKey(C, pw, salt) { return C.scryptSync(pw, salt, 32, { N: 16384, r: 8, p: 1 }); }
+function rawKey(key) {
+  const k = Buffer.from(key);
+  if (k.length !== 32) throw new Error("crypto: a key must be a password (text) or exactly 32 bytes (crypto.random_bytes(32))");
+  return k;
+}
 const uuid = { v4: () => globalThis.crypto.randomUUID(), short: () => globalThis.crypto.randomUUID().slice(0, 8), is_valid: (s) => /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(s) };
 const bits = {
   and: (a, c) => a & c, or: (a, c) => a | c, xor: (a, c) => a ^ c, not: (a) => ~a, shl: (a, n) => a << n, shr: (a, n) => a >> n, ushr: (a, n) => a >>> n,

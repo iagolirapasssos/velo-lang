@@ -2,12 +2,30 @@
 import { R, str, toList, Named, isPlainObject } from "../core.js";
 import { cleanupLater } from "./ui.js";
 // Links and sources with javascript: or vbscript: would run code when clicked or loaded: refuse them
-const URL_ATTRS = /^(href|src|action|formaction|xlink:href|poster|data)$/i;
-// browsers ignore spaces and control characters inside the scheme, so they are removed before the check
-const unsafeUrl = (v) => /^(javascript|vbscript):|^data:text\/html/i.test(String(v).replace(/[\u0000-\u0020]/g, ""));
+const URL_ATTRS = /^(href|src|action|formaction|xlink:href|poster|data|background|cite|srcset|ping)$/i;
+// browsers ignore spaces and control characters inside the scheme, so they are removed before the check.
+// data: is allowed only for plain pictures (png, jpeg, gif, webp, avif, bmp, ico): svg and html can hold scripts.
+const SAFE_DATA = /^data:image\/(png|jpe?g|gif|webp|avif|bmp|x-icon|vnd\.microsoft\.icon)[;,]/i;
+export const unsafeUrl = (v) => {
+  const u = String(v).replace(/[\u0000-\u0020]/g, "");
+  return /^(javascript|vbscript):/i.test(u) || (/^data:/i.test(u) && !SAFE_DATA.test(u));
+};
+// attributes that run code: onclick=..., onload=..., and iframe srcdoc (a whole page)
+const CODE_ATTR = /^(on|srcdoc$)/i;
 export function safeAttr(k, v) {
-  if (URL_ATTRS.test(k) && unsafeUrl(v)) throw new Error(`Blocked unsafe URL in ${k}: use http(s), mailto or a relative address`);
+  if (CODE_ATTR.test(k)) throw new Error(`Blocked attribute ${k}: use dom.on(element, "click", fn) for events`);
+  if (URL_ATTRS.test(k) && unsafeUrl(v)) throw new Error(`Blocked unsafe URL in ${k}: use http(s), mailto, a relative address or a picture`);
   return v;
+}
+// clean a fragment: also inside <template> elements, which querySelectorAll does not look into
+function clean(frag) {
+  for (const bad of frag.querySelectorAll("script, iframe, frame, frameset, object, embed, applet, link, meta, style, base, form, template, noscript")) {
+    if (bad.localName === "template" && bad.content) clean(bad.content);
+    bad.remove();
+  }
+  for (const e of frag.querySelectorAll("*")) for (const a of [...e.attributes]) {
+    if (CODE_ATTR.test(a.name) || (URL_ATTRS.test(a.name) && unsafeUrl(a.value)) || (/^style$/i.test(a.name) && /url\s*\(|expression\s*\(/i.test(a.value))) e.removeAttribute(a.name);
+  }
 }
 
 const need = () => { if (typeof document === "undefined") throw new Error("dom works in a web page (velo.js, the playground or velo run with a page)"); };
@@ -45,10 +63,7 @@ export const dom = {
     const n = el(x);
     const t = document.createElement("template");
     t.innerHTML = String(s);
-    for (const bad of t.content.querySelectorAll("script, iframe, object, embed, link, meta, style, base, form")) bad.remove();
-    for (const e of t.content.querySelectorAll("*")) for (const a of [...e.attributes]) {
-      if (/^on/i.test(a.name) || (URL_ATTRS.test(a.name) && unsafeUrl(a.value))) e.removeAttribute(a.name);
-    }
+    clean(t.content);
     n.replaceChildren(t.content);
     return n;
   },

@@ -55,8 +55,10 @@ Libraries written in Velo (`use qiskit`, `use pygame`, ...) work in both kinds o
 ## Safety in pages
 
 - Text you put with `dom.text`, `dom.create(..., "text")` and the `ui` widgets is always shown as text, never run as HTML.
-- `dom.html(el, s)` puts raw HTML in the page. Never pass it text that a person typed: use `dom.text`, or `dom.safe_html(el, s)`, which removes scripts, `on...` handlers and `javascript:` links.
-- `href`, `src` and `action` refuse `javascript:` and `vbscript:` addresses.
+- `dom.html(el, s)` puts raw HTML in the page. Never pass it text that a person typed: use `dom.text`, or `dom.safe_html(el, s)`, which removes scripts, frames, `<template>` blocks (and what is inside them), `on...` handlers and unsafe links.
+- `href`, `src`, `action` and the other address attributes refuse `javascript:` and `vbscript:` addresses, and `data:` addresses other than plain pictures (png, jpeg, gif, webp, avif, bmp, ico). `data:image/svg+xml` and `data:text/html` are refused, because they can hold scripts.
+- `dom.attr` and `dom.create` refuse `on...` attributes (such as `onclick`) and `srcdoc`: use `dom.on(el, "click", fn)` for events.
+- In a page, `parallel` runs its parts one after the other in the page itself, so pages made with `--precompile` hold no `new Function` or `eval` at all.
 - `use js "package"` in a page loads the package from esm.sh. Add a version, like `use js "lodash@4.17.21"`, so the page always gets the same code; without one, the browser console shows a warning.
 - `<meta name="velo-offline">` in the page stops `ui` from loading its icon font from Google Fonts.
 
