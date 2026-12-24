@@ -33,7 +33,7 @@ export function formatVelo(src, opts = {}) {
     while (i < s.length) {
       const c = s[i];
       if (state && state.str) {
-        if (c === "\\") { i += 2; continue; }
+        if (c === "\\" && !state.raw) { i += 2; continue; }
         if (state.triple ? s.startsWith(state.str.repeat(3), i) : c === state.str) { i += state.triple ? 3 : 1; state = state.interp ? state.parent : null; continue; }
         i++;
         continue;
@@ -58,6 +58,7 @@ export function formatVelo(src, opts = {}) {
       if (c === '"' || c === "'") {
         const triple = s.startsWith(c.repeat(3), i);
         if (i > 0 && s[i - 1] === "r" && !/\w/.test(s[i - 2] || "")) { // raw string
+          if (triple) { state = { str: c, triple: true, raw: true }; i += 3; continue; } // r"""...""" may span lines
           const j = s.indexOf(c, i + 1);
           i = j < 0 ? s.length : j + 1;
           continue;
@@ -69,7 +70,7 @@ export function formatVelo(src, opts = {}) {
           while (i < s.length) {
             if (s[i] === "\\") { i += 2; continue; }
             if (s[i] === c) { i++; break; }
-            if (s[i] === "{") { let n = 1; i++; while (i < s.length && n) { if (s[i] === "{") n++; else if (s[i] === "}") n--; else if (s[i] === '"' || s[i] === "'") { const q = s[i]; i++; while (i < s.length && s[i] !== q) i++; } i++; } continue; }
+            if (s[i] === "{") { let n = 1; i++; while (i < s.length && n) { if (s[i] === "{") n++; else if (s[i] === "}") n--; else if (s[i] === '"' || s[i] === "'") { const q = s[i]; i++; while (i < s.length && s[i] !== q) { if (s[i] === "\\") i++; i++; } } i++; } continue; }
             i++;
           }
           state = null;
