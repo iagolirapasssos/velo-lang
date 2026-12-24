@@ -42,6 +42,21 @@ class Particle {
 
 Variables that only ever receive numbers, and loop counters, are found by the compiler without help.
 
+Lists of numbers work the same way. Write `[float]` or `[int]` on a parameter or a variable, and reading or changing its items (`c[i * n + j] += x`) becomes plain arithmetic, with a quick check that the index is inside the list:
+
+```velo
+fn matmul(a: [float], b: [float], n: int) -> [float] {
+  var c: [float] = [0.0 for _ in 0..n * n]
+  for i in 0..n { for k in 0..n {
+    let aik = a[i * n + k]
+    for j in 0..n { c[i * n + j] += aik * b[k * n + j] }
+  } }
+  return c
+}
+```
+
+Objects of a class without `init` are built directly, so making many small objects (tree nodes, points) is fast.
+
 ## 3. Use the fast forms
 
 | Slower | Faster | Why |
@@ -55,7 +70,7 @@ Variables that only ever receive numbers, and loop counters, are found by the co
 
 ## 4. Build for release
 
-The checks that catch wrong types while the program runs cost a little time. When the program is tested, remove them:
+The checks that catch wrong types while the program runs cost a little time. When the program is tested, remove them. With `--release` the compiler also trusts the types you wrote, so a `[float]` list really must hold only numbers:
 
 ```sh
 velo run --release app.velo

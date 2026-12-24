@@ -206,7 +206,9 @@ export class CodeGen {
       else if (s.type === "VarDecl") {
         for (const n of this.patternNames(s.target)) {
           if (scope.vars.has(n)) this.err(t("redeclared", n), s);
-          scope.vars.set(n, { kind: s.kind, hoisted: s, ann: s.ann });
+          // `var c: [float]`: its items are numbers, like a [float] parameter (faster reads and writes)
+          const elem = s.ann && s.ann.kind === "list" && s.target.type === "Name" ? annType(s.ann.of) : undefined;
+          scope.vars.set(n, { kind: s.kind, hoisted: s, ann: s.ann, ...(elem ? { elem } : {}) });
         }
       } else if (s.type === "Use") {
         for (const n of this.useNames(s)) scope.vars.set(n, { kind: "let", hoisted: s });
@@ -435,7 +437,8 @@ export class CodeGen {
       case "Index": {
         if (e.optional || e.obj.type !== "Name") return null;
         const v = this.ctx.scope.lookup(e.obj.name);
-        return v && v.elem === "num" && this.infer(e.index) === "num" ? "fnum" : null;
+        // items of a [float]/[int] list: guarded fast math; with --release the annotation is trusted (plain math)
+        return v && v.elem === "num" && this.infer(e.index) === "num" ? (this.opts.checks ? "fnum" : "num") : null;
       }
       case "Member":
         if (e.prop === "length") return "num";
@@ -644,6 +647,22 @@ export class CodeGen {
     this.emit(`${exp}const ${this.id(s.name)} = __v.makeClass(${jsName}, ${JSON.stringify(s.name)}, ${JSON.stringify(fields)}${types});`);
     if (s.decorators) for (const d of s.decorators) this.emit(`${this.expr(d)}(${this.id(s.name)});`);
   }
+  // Node() or Node(a, b) for a simple class (no parent, no init, no decorators, no field checks):
+  // build the object right here, without the general constructor helper
+  directNew(e, info) {
+    if (!info || info.kind !== "class" || !info.hoisted || e.optional) return null;
+    const c = info.hoisted;
+    if (c.parent || (c.decorators && c.decorators.length) || c.methods.some((m) => m.name === "init" && !m.isStatic)) return null;
+    const fields = c.fields.filter((f) => !f.isStatic);
+    if (e.args.length > fields.length || e.args.some((a) => a.type === "NamedArg" || a.type === "Spread")) return null;
+    if (this.opts.checks && fields.slice(0, e.args.length).some((f) => f.ann)) return null;
+    const C = `__C_${c.name}`;
+    if (!e.args.length) return `new ${C}()`;
+    const ts = e.args.map(() => this.fresh("i")), o = this.fresh("i");
+    const vals = e.args.map((a, k) => `${ts[k]} = ${this.expr(a)}`);
+    const sets = fields.slice(0, e.args.length).map((f, k) => `${o}.${f.name} = ${ts[k]}`);
+    return `(${vals.join(", ")}, ${o} = new ${C}(), ${sets.join(", ")}, ${o})`;
+  }
   withMethodCtx(fn) {
     const saved = this.ctx;
     this.ctx = { ...saved, inMethod: true, fn: saved.fn };
@@ -776,6 +795,19 @@ export class CodeGen {
         return;
       }
       const plain = (x) => ["Name", "Num", "Str", "Self", "This"].includes(x.type);
+      if (binop && tg.obj.type === "Name" && this.infer(tg.index) === "num") {
+        // c[i * n + j] += x with a number index: work the index out once, then plain math when both are numbers
+        const it = this.fresh("k"), xt = this.fresh("x"), yt = this.fresh("y");
+        const quick = ["+", "-", "*", "/"].includes(binop) ? `typeof ${xt} === "number" && typeof ${yt} === "number" ? ${xt} ${binop} ${yt} : ${this.binop(binop, xt, yt)}` : this.binop(binop, xt, yt);
+        const ov = this.ctx.scope.lookup(tg.obj.name);
+        if (!this.opts.checks && ov && ov.elem === "num" && ["+", "-", "*", "/"].includes(binop) && ["num", "fnum"].includes(this.infer(s.value))) {
+          // --release and a [float]/[int] list: the annotation is trusted, so this is plain JavaScript
+          this.emit(`{ const ${it} = ${i}; if ((${it} >>> 0) === ${it} && ${it} < ${o}.length) ${o}[${it}] ${binop}= ${value}; else __v.setIdx(${o}, ${it}, ${this.binop(binop, `__v.idx(${o}, ${it})`, value)}); }`);
+          return;
+        }
+        this.emit(`{ const ${it} = ${i}, ${yt} = ${value}; if ((${it} >>> 0) === ${it} && ${it} < ${o}.length && (Array.isArray(${o}) || ArrayBuffer.isView(${o}))) { const ${xt} = ${o}[${it}]; ${o}[${it}] = ${quick}; } else __v.setIdx(${o}, ${it}, ${this.binop(binop, `__v.idx(${o}, ${it})`, yt)}); }`);
+        return;
+      }
       if (binop && !(plain(tg.obj) && plain(tg.index))) {
         // xs[f()] += 1: the list and the index are worked out once, so f() runs only once
         const ot = this.fresh("o"), it = this.fresh("k");
@@ -1145,6 +1177,8 @@ export class CodeGen {
           if (rv && rv.py) return `(await ${callee}(${this.callArgs(e.args)}))`;
         }
         if (e.callee.type === "Super") return `super.init(${this.callArgs(e.args)})`;
+        const direct = this.directNew(e, info);
+        if (direct) return direct;
         return `${callee}${e.optional ? "?." : ""}(${this.callArgs(e.args, info && info.kind === "fn" ? info : null)})`;
       }
       case "Member": return `${this.expr(e.obj)}${e.optional ? "?" : ""}${e.optional ? (/^\d+$/.test(e.prop) ? `.[${e.prop}]` : `.${e.prop}`) : this.prop(e.prop)}`;

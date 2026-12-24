@@ -437,21 +437,34 @@ export function makeClass(C, name, fields, types = null) {
   C.__veloData = true;
   C.__veloTypes = { ...(parent && parent.__veloTypes ? parent.__veloTypes : {}), ...(types || {}) };
   const T = C.__veloTypes;
-  const P = new Proxy(C, {
-    apply(target, _this, argList) {
-      const o = new target();
-      if (typeof o.init === "function") {
-        const r = o.init(...argList);
-        if (r instanceof Promise) return r.then(() => o);
-        return o;
-      }
-      const nm = argList.length && argList[argList.length - 1] instanceof Named ? argList.pop().o : null;
-      const fs = target.__veloFields;
-      for (let i = 0; i < argList.length && i < fs.length; i++) o[fs[i]] = T[fs[i]] ? check(argList[i], T[fs[i]], fs[i]) : argList[i];
-      if (nm) for (const k of Object.keys(nm)) o[k] = T[k] ? check(nm[k], T[k], k) : nm[k];
+  // a plain function instead of a Proxy: Node(...) makes an object much faster.
+  // `new` (from a child class's super) still builds the real class, and statics and instanceof
+  // reach C through the prototype chain.
+  const fs = C.__veloFields;
+  const hasInit = typeof C.prototype.init === "function";
+  const anyTyped = Object.keys(T).length > 0;
+  const P = function (...argList) {
+    if (new.target) return Reflect.construct(C, argList, new.target);
+    const o = new C();
+    if (hasInit || typeof o.init === "function") {
+      const r = o.init(...argList);
+      if (r instanceof Promise) return r.then(() => o);
       return o;
-    },
-  });
+    }
+    let n = argList.length;
+    const nm = n && argList[n - 1] instanceof Named ? argList[--n].o : null;
+    if (anyTyped) {
+      for (let i = 0; i < n && i < fs.length; i++) o[fs[i]] = T[fs[i]] ? check(argList[i], T[fs[i]], fs[i]) : argList[i];
+      if (nm) for (const k of Object.keys(nm)) o[k] = T[k] ? check(nm[k], T[k], k) : nm[k];
+    } else {
+      for (let i = 0; i < n && i < fs.length; i++) o[fs[i]] = argList[i];
+      if (nm) for (const k of Object.keys(nm)) o[k] = nm[k];
+    }
+    return o;
+  };
+  Object.setPrototypeOf(P, C);
+  P.prototype = C.prototype;
+  Object.defineProperty(P, "name", { value: name });
   return P;
 }
 export function enumOf(name, pairs) {

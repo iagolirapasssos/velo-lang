@@ -143,3 +143,33 @@ fn g(x) -> int { return x }
 try { g("s") } catch e { print("return type checked") }
 try { mem.ints(3)[5] } catch e { print("block index checked") }
 print(csv.parse("cpf,n\n01234567890,2")[0]["cpf"])
+
+# 1.4.9: classes without a Proxy, faster typed lists
+class PA {
+  x = 1
+  y = 2
+  static count = 7
+  fn sum() { return self.x + self.y }
+}
+class PB extends PA {
+  z = 3
+  fn sum() { return super.sum() + self.z }
+}
+class PW {
+  n: int = 0
+  fn init(n) { self.n = n * 2 }
+}
+let a = PA(10)
+let b = PB(4, 5, 6)
+print(a.sum(), b.sum(), PA.count, PB.count, a is PA, b is PA, b is PB, a is PB)
+print(PW(4).n, PA(y: 9).y, type(PA), PA)
+fn pf(xs: [float]) -> float {
+  var c: [float] = [0.0, 0.0]
+  c[1] += xs[0] * 2.0
+  c[0 + 0] -= 1.0
+  return c[0] + c[1]
+}
+print(pf([3.0]))
+var pm = {"k": 1}
+pm["k"] += 4
+print(pm)
