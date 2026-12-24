@@ -126,6 +126,11 @@ footer { border-top: 1px solid var(--line); margin-top: 40px; padding: 28px 24px
   .docs article { padding: 24px 18px 60px; }
   .nav a span.lbl { display: none; }
 }
+@media (max-width: 600px) {
+  .topbar { flex-wrap: wrap; gap: 8px; padding: 8px 12px; }
+  .nav { order: 3; width: 100%; margin-left: 0; flex-wrap: nowrap; justify-content: space-around; }
+  .nav a { padding: 6px 10px; }
+}
 
 /* install from the terminal */
 .install-tabs { display: flex; gap: 8px; margin: 12px 0; flex-wrap: wrap; }

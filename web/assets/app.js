@@ -1,10 +1,10 @@
 // Shared site code: interface languages (EN/PT/ES), theme and syntax highlighting.
 export const I18N = {
   en: {
-    home: "Home", playground: "Playground", docs: "Docs", download: "Download", github: "GitHub",
+    home: "Home", playground: "Playground", studioNav: "Velo Studio", docs: "Docs", download: "Download", github: "GitHub",
     tagline: "A modern language that is easy to learn and fast to run.",
     lead: "Velo is a compiled, high-level programming language built from scratch. Clean syntax for beginners, modern features for professionals, and it works with JavaScript, Python and C++.",
-    tryNow: "Try it online", getVelo: "Download Velo", readDocs: "Read the docs",
+    tryNow: "Try it online", openStudio: "Open the web editor", getVelo: "Download Velo", readDocs: "Read the docs",
     featuresTitle: "Everything you expect from a modern language", featuresSub: "Designed to be friendly on day one and powerful for years.",
     f1t: "Easy to read", f1d: "No semicolons, no boilerplate. Code that reads like plain English.",
     f2t: "Compiled and checked", f2d: "Typos and mistakes are found before the program runs, with the line and a suggestion.",
@@ -24,10 +24,10 @@ export const I18N = {
     terminalTitle: "Feels great in the terminal", reset: "Reset", lineCol: "Line {0}, column {1}",
   },
   pt: {
-    home: "Início", playground: "Playground", docs: "Documentação", download: "Baixar", github: "GitHub",
+    home: "Início", playground: "Playground", studioNav: "Velo Studio", docs: "Documentação", download: "Baixar", github: "GitHub",
     tagline: "Uma linguagem moderna, fácil de aprender e rápida de rodar.",
     lead: "Velo é uma linguagem de programação compilada e de alto nível criada do zero. Sintaxe limpa para iniciantes, recursos modernos para profissionais, e funciona junto com JavaScript, Python e C++.",
-    tryNow: "Experimente online", getVelo: "Baixar o Velo", readDocs: "Ler a documentação",
+    tryNow: "Experimente online", openStudio: "Abrir o editor web", getVelo: "Baixar o Velo", readDocs: "Ler a documentação",
     featuresTitle: "Tudo o que se espera de uma linguagem moderna", featuresSub: "Feita para ser amigável no primeiro dia e poderosa por anos.",
     f1t: "Fácil de ler", f1d: "Sem ponto e vírgula, sem código repetitivo. Código que se lê como texto.",
     f2t: "Compilada e verificada", f2d: "Erros de digitação e enganos aparecem antes de rodar, com a linha e uma sugestão.",
@@ -47,10 +47,10 @@ export const I18N = {
     terminalTitle: "Ótima no terminal", reset: "Restaurar", lineCol: "Linha {0}, coluna {1}",
   },
   es: {
-    home: "Inicio", playground: "Playground", docs: "Documentación", download: "Descargar", github: "GitHub",
+    home: "Inicio", playground: "Playground", studioNav: "Velo Studio", docs: "Documentación", download: "Descargar", github: "GitHub",
     tagline: "Un lenguaje moderno, fácil de aprender y rápido de ejecutar.",
     lead: "Velo es un lenguaje de programación compilado y de alto nivel creado desde cero. Sintaxis limpia para principiantes, funciones modernas para profesionales, y funciona junto con JavaScript, Python y C++.",
-    tryNow: "Pruébalo en línea", getVelo: "Descargar Velo", readDocs: "Leer la documentación",
+    tryNow: "Pruébalo en línea", openStudio: "Abrir el editor web", getVelo: "Descargar Velo", readDocs: "Leer la documentación",
     featuresTitle: "Todo lo que esperas de un lenguaje moderno", featuresSub: "Pensado para ser amigable desde el primer día y potente por años.",
     f1t: "Fácil de leer", f1d: "Sin punto y coma, sin código repetitivo. Código que se lee como texto.",
     f2t: "Compilado y verificado", f2d: "Los errores aparecen antes de ejecutar, con la línea y una sugerencia.",
