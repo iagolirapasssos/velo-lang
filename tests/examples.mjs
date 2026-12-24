@@ -1,3 +1,4 @@
+import os from "node:os";
 // Runs every program in examples/ and fails if any of them reports an error.
 import fs from "node:fs";
 import path from "node:path";
@@ -45,6 +46,13 @@ for (const f of fs.readdirSync(path.join(root, "examples")).filter((f) => f.ends
   const rows = (r.stdout.match(/ ms /g) || []).length;
   if (r.status !== 0 || rows < files.length || /different first lines/.test(r.stdout)) { bad++; console.log("FAIL velo bench\n" + r.stdout + r.stderr); }
   else console.log("ok   velo bench (" + files.length + " languages)");
+}
+{
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "velo-bench-ex-"));
+  const r = spawnSync(process.execPath, [cli, "bench", "--example", "--runs", "1"], { cwd: tmp, encoding: "utf8", timeout: 120000 });
+  if (r.status !== 0 || !fs.existsSync(path.join(tmp, "bench-example", "primes.velo")) || !/Velo\s+primes\.velo/.test(r.stdout)) { bad++; console.log("FAIL velo bench --example\n" + r.stdout + r.stderr); }
+  else console.log("ok   velo bench --example");
+  fs.rmSync(tmp, { recursive: true, force: true });
 }
 console.log(bad ? `${bad} example(s) failed` : "all examples ran");
 process.exit(bad ? 1 : 0);

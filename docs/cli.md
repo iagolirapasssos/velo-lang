@@ -42,6 +42,14 @@ velo build examples/19_benchmark.velo --time
 
 **Compare with other languages**: `velo bench` takes Velo, JavaScript, Python and C++ files that do the same work, compiles and runs each one several times, and prints the median times.
 
+To try it at once, `velo bench --example` writes a sample program in all four languages to a `bench-example` folder and compares them:
+
+```sh
+velo bench --example
+```
+
+With your own files, give each one's name:
+
 ```sh
 velo bench examples/19_benchmark.velo examples/benchmark/primes.js examples/benchmark/primes.py examples/benchmark/primes.cpp
 ```

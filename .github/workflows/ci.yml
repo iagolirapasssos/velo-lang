@@ -20,3 +20,24 @@ jobs:
           python-version: "3.12"
       - run: npm ci
       - run: npm test
+  install:
+    # the one-line installers from the README and the website, against the latest release
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - if: runner.os != 'Windows'
+        run: |
+          sh install.sh
+          ~/.local/bin/velo version
+          echo 'print("installed ok")' > t.velo && ~/.local/bin/velo run t.velo
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          ./install.ps1
+          & "$env:LOCALAPPDATA\Programs\Velo\velo.exe" version
+          'print("installed ok")' | Out-File -Encoding utf8 t.velo
+          & "$env:LOCALAPPDATA\Programs\Velo\velo.exe" run t.velo

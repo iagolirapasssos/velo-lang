@@ -90,6 +90,34 @@ extern cpp(data) {                       # real C++, compiled and cached
       <a class="dl" href="https://github.com/iagolirapasssos/velo-lang/releases/latest/download/velo-macos-x64"><span class="material-symbols-rounded">laptop_mac</span><div>macOS<small>Intel</small></div></a>
     </div>
     <br>
+    <h3 id="terminal-install" data-i18n="cliInstallTitle">Install from the terminal</h3>
+    <p class="sub" data-i18n="cliInstallSub">One command finds your system, downloads Velo and puts it on your PATH. Then type velo version.</p>
+    <div class="install-tabs" role="tablist">
+      <button class="itab active" data-os="unix" role="tab"><span class="material-symbols-rounded">terminal</span>Linux / macOS</button>
+      <button class="itab" data-os="win" role="tab"><span class="material-symbols-rounded">desktop_windows</span>Windows</button>
+      <button class="itab" data-os="manual" role="tab"><span class="material-symbols-rounded">build</span><span data-i18n="cliManual">By hand</span></button>
+    </div>
+    <div class="ipanel" data-os="unix">
+      <div class="term copyable"><button class="copy" data-i18n-title="copy" title="Copy"><span class="material-symbols-rounded">content_copy</span></button><span class="p">$</span> <span class="cmd">curl -fsSL https://iagolirapasssos.github.io/velo-lang/install.sh | sh</span></div>
+      <p class="hint" data-i18n="cliUnixHint">Open the Terminal app and paste the line. Read the script first: install.sh in the repository.</p>
+    </div>
+    <div class="ipanel" data-os="win" hidden>
+      <div class="term copyable"><button class="copy" data-i18n-title="copy" title="Copy"><span class="material-symbols-rounded">content_copy</span></button><span class="p">PS&gt;</span> <span class="cmd">irm https://iagolirapasssos.github.io/velo-lang/install.ps1 | iex</span></div>
+      <p class="hint" data-i18n="cliWinHint">Open PowerShell (Start menu, type PowerShell) and paste the line. No administrator needed.</p>
+    </div>
+    <div class="ipanel" data-os="manual" hidden>
+      <p class="hint">Linux x64</p>
+      <div class="term copyable"><button class="copy" data-i18n-title="copy" title="Copy"><span class="material-symbols-rounded">content_copy</span></button><span class="cmd">curl -fL -o velo https://github.com/iagolirapasssos/velo-lang/releases/latest/download/velo-linux-x64
+chmod +x velo &amp;&amp; sudo mv velo /usr/local/bin/</span></div>
+      <p class="hint">macOS Apple Silicon (Intel: velo-macos-x64)</p>
+      <div class="term copyable"><button class="copy" data-i18n-title="copy" title="Copy"><span class="material-symbols-rounded">content_copy</span></button><span class="cmd">curl -fL -o velo https://github.com/iagolirapasssos/velo-lang/releases/latest/download/velo-macos-arm64
+chmod +x velo &amp;&amp; xattr -d com.apple.quarantine velo; sudo mv velo /usr/local/bin/</span></div>
+      <p class="hint">Windows (cmd)</p>
+      <div class="term copyable"><button class="copy" data-i18n-title="copy" title="Copy"><span class="material-symbols-rounded">content_copy</span></button><span class="cmd">mkdir %LOCALAPPDATA%\Programs\Velo
+curl -fL -o %LOCALAPPDATA%\Programs\Velo\velo.exe https://github.com/iagolirapasssos/velo-lang/releases/latest/download/velo-windows-x64.exe
+setx PATH "%PATH%;%LOCALAPPDATA%\Programs\Velo"</span></div>
+    </div>
+    <br>
     <h3 id="studio" data-i18n="studioTitle">Velo Studio, the editor for Velo</h3>
     <p class="sub" data-i18n="studioSub">A code editor made only for Velo, like Sublime Text, with extensions like VS Code. Colors, completion, live errors and Run with Ctrl+B. The Velo compiler comes inside.</p>
     <a href="https://github.com/iagolirapasssos/velo-lang/tree/main/studio"><img class="studio-shot" src="assets/velo-studio.png" alt="Velo Studio editing and running a Velo program" loading="lazy"></a>
@@ -119,6 +147,19 @@ velo&gt; [n * n for n in 1..=5]
   import { setupChrome, highlight } from "./assets/app.js";
   document.querySelectorAll(".hl-src").forEach((el) => { el.innerHTML = highlight(el.textContent); });
   setupChrome();
+  // install tabs and copy buttons
+  document.querySelectorAll(".itab").forEach((b) => b.addEventListener("click", () => {
+    document.querySelectorAll(".itab").forEach((x) => x.classList.toggle("active", x === b));
+    document.querySelectorAll(".ipanel").forEach((p) => (p.hidden = p.dataset.os !== b.dataset.os));
+  }));
+  if (/Win/.test(navigator.platform || navigator.userAgent)) document.querySelector('.itab[data-os="win"]').click();
+  document.querySelectorAll(".copyable .copy").forEach((btn) => btn.addEventListener("click", async () => {
+    const text = btn.parentElement.querySelector(".cmd").textContent;
+    try { await navigator.clipboard.writeText(text); } catch {}
+    const icon = btn.querySelector(".material-symbols-rounded");
+    icon.textContent = "check";
+    setTimeout(() => (icon.textContent = "content_copy"), 1500);
+  }));
 </script>
 </body>
 </html>

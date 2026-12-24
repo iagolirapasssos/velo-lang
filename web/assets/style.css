@@ -126,3 +126,13 @@ footer { border-top: 1px solid var(--line); margin-top: 40px; padding: 28px 24px
   .docs article { padding: 24px 18px 60px; }
   .nav a span.lbl { display: none; }
 }
+
+/* install from the terminal */
+.install-tabs { display: flex; gap: 8px; margin: 12px 0; flex-wrap: wrap; }
+.itab { display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.itab.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+.itab .material-symbols-rounded { font-size: 18px; }
+.copyable { position: relative; padding-right: 52px; white-space: pre-wrap; word-break: break-all; margin-bottom: 8px; }
+.copyable .copy { position: absolute; top: 10px; right: 10px; border: 1px solid #2a2f3d; background: #11141c; color: #d7dbe6; border-radius: 8px; width: 34px; height: 34px; cursor: pointer; display: grid; place-items: center; }
+.copyable .copy:hover { border-color: var(--accent2); }
+.hint { color: var(--muted, #8b93a7); font-size: 14px; margin: 4px 0 14px; }

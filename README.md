@@ -48,9 +48,52 @@ print("Total {total:.2f} ({label})")
 
 ## Install
 
-Download the executable for your system from the [latest release](https://github.com/iagolirapasssos/velo-lang/releases/latest), rename it to `velo` (`velo.exe` on Windows) and put it on your `PATH`.
+### From the terminal (recommended)
 
-Or, with Node.js 18+:
+**Linux and macOS** (Terminal):
+
+```sh
+curl -fsSL https://iagolirapasssos.github.io/velo-lang/install.sh | sh
+```
+
+**Windows** (PowerShell):
+
+```powershell
+irm https://iagolirapasssos.github.io/velo-lang/install.ps1 | iex
+```
+
+The script finds your system and processor, downloads the right executable from the [latest release](https://github.com/iagolirapasssos/velo-lang/releases/latest) and puts it on your `PATH`: `~/.local/bin` on Linux and macOS, `%LOCALAPPDATA%\Programs\Velo` on Windows. Then check it with `velo version`. Read the scripts first if you like: [install.sh](install.sh), [install.ps1](install.ps1). For a specific version, set `VELO_VERSION=v1.3.3`; for another folder, `VELO_INSTALL=/usr/local/bin`.
+
+### By hand, without a script
+
+Linux (x64; for ARM use `velo-linux-arm64`):
+
+```sh
+curl -fL -o velo https://github.com/iagolirapasssos/velo-lang/releases/latest/download/velo-linux-x64
+chmod +x velo
+sudo mv velo /usr/local/bin/
+```
+
+macOS (Apple Silicon; for Intel use `velo-macos-x64`):
+
+```sh
+curl -fL -o velo https://github.com/iagolirapasssos/velo-lang/releases/latest/download/velo-macos-arm64
+chmod +x velo
+xattr -d com.apple.quarantine velo 2>/dev/null
+sudo mv velo /usr/local/bin/
+```
+
+Windows (Command Prompt or PowerShell, Windows 10 and 11 include `curl`):
+
+```bat
+mkdir %LOCALAPPDATA%\Programs\Velo
+curl -fL -o %LOCALAPPDATA%\Programs\Velo\velo.exe https://github.com/iagolirapasssos/velo-lang/releases/latest/download/velo-windows-x64.exe
+setx PATH "%PATH%;%LOCALAPPDATA%\Programs\Velo"
+```
+
+Open a new terminal after `setx`. You can also download the files from the [release page](https://github.com/iagolirapasssos/velo-lang/releases/latest) in the browser.
+
+### With Node.js 18+
 
 ```sh
 npm install -g github:iagolirapasssos/velo-lang
@@ -76,7 +119,8 @@ velo check main.velo  # errors only
 velo emit main.velo   # see the generated JavaScript
 velo repl             # interactive mode
 velo test             # run *_test.velo files
-velo bench a.velo a.js a.py a.cpp   # compare compile and run time with other languages
+velo bench --example # write one program in Velo, JavaScript, Python and C++ and compare their speed
+velo bench app.velo app.js app.py app.cpp   # compare your own files
 ```
 
 ## Interoperability, honestly

@@ -4,7 +4,7 @@ import { b, installMethods, truthy, cmp } from "./builtins.js";
 import * as interop from "./interop.js";
 import { STD } from "./std/index.js";
 
-export const VERSION = "1.3.3";
+export const VERSION = "1.3.4";
 const { R } = core;
 
 export function std(name) {

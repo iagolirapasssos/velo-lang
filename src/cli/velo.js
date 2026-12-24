@@ -385,7 +385,7 @@ async function bench(files, flags) {
   const line = (cells) => cells.map((c, i) => (i >= 2 ? c.padStart(w[i]) : c.padEnd(w[i]))).join("   ");
   process.stdout.write("\n" + bold(line(head)) + "\n" + w.map((n) => "-".repeat(n)).join("   ") + "\n");
   for (const b of body) process.stdout.write(line(b) + "\n");
-  process.stdout.write(dim(`\nMedian of ${runs} runs. Compile and run times are whole processes, start-up included.`) + "\n");
+  process.stdout.write(dim(`\n${runs === 1 ? "One run" : `Median of ${runs} runs`}. Compile and run times are whole processes, start-up included.`) + "\n");
   if (veloInner !== null) process.stdout.write(dim(`The Velo compiler itself took ${veloInner.toFixed(1)} ms; the rest of its compile time is start-up.`) + "\n");
   if (rows.some((r) => r.lang === "JavaScript")) process.stdout.write(dim("JavaScript has no separate compile step: its column is a syntax check, and the engine compiles while it runs.") + "\n");
   const outs = new Set(rows.map((r) => r.out));
@@ -487,9 +487,9 @@ async function runTests(dir = ".") {
 // ---------- main ----------
 function help() {
   const lines = {
-    en: ["run <file> [args]   Compile and run a Velo program (also runs .js, .py, .cpp files)", "build <file> [-o dist] [--exe] [--web] [--target bun-linux-x64] [--release]", "                    Compile; --exe makes a native executable, --web a web page", "check <file>        Find errors without running", "emit <file>         Show the generated JavaScript", "repl                Interactive mode", "new <name>          Create a new project", "test [dir]          Run *_test.velo files", "bench <files...>    Compare compile and run time (.velo .js .py .cpp)", "--time              Show how long compiling took (run, build)", "version             Show the version", "--lang en|pt|es     Language of messages (or set VELO_LANG)"],
-    pt: ["run <arquivo> [args]  Compila e roda um programa Velo (também roda .js, .py, .cpp)", "build <arquivo> [-o dist] [--exe] [--target bun-linux-x64] [--release]", "                      Compila para JavaScript; --exe gera um executável nativo (precisa do Bun)", "check <arquivo>       Procura erros sem rodar", "emit <arquivo>        Mostra o JavaScript gerado", "repl                  Modo interativo", "new <nome>            Cria um projeto novo", "test [pasta]          Roda arquivos *_test.velo", "bench <arquivos...>   Compara tempo de compilação e execução (.velo .js .py .cpp)", "--time                Mostra quanto tempo a compilação levou (run, build)", "version               Mostra a versão", "--lang en|pt|es       Idioma das mensagens (ou VELO_LANG)"],
-    es: ["run <archivo> [args]  Compila y ejecuta un programa Velo (también .js, .py, .cpp)", "build <archivo> [-o dist] [--exe] [--target bun-linux-x64] [--release]", "                      Compila a JavaScript; --exe crea un ejecutable nativo (necesita Bun)", "check <archivo>       Busca errores sin ejecutar", "emit <archivo>        Muestra el JavaScript generado", "repl                  Modo interactivo", "new <nombre>          Crea un proyecto nuevo", "test [carpeta]        Ejecuta archivos *_test.velo", "bench <archivos...>   Compara tiempo de compilación y ejecución (.velo .js .py .cpp)", "--time                Muestra cuánto tardó la compilación (run, build)", "version               Muestra la versión", "--lang en|pt|es       Idioma de los mensajes (o VELO_LANG)"],
+    en: ["run <file> [args]   Compile and run a Velo program (also runs .js, .py, .cpp files)", "build <file> [-o dist] [--exe] [--web] [--target bun-linux-x64] [--release]", "                    Compile; --exe makes a native executable, --web a web page", "check <file>        Find errors without running", "emit <file>         Show the generated JavaScript", "repl                Interactive mode", "new <name>          Create a new project", "test [dir]          Run *_test.velo files", "bench <files...>    Compare compile and run time (.velo .js .py .cpp); try: velo bench --example", "--time              Show how long compiling took (run, build)", "version             Show the version", "--lang en|pt|es     Language of messages (or set VELO_LANG)"],
+    pt: ["run <arquivo> [args]  Compila e roda um programa Velo (também roda .js, .py, .cpp)", "build <arquivo> [-o dist] [--exe] [--target bun-linux-x64] [--release]", "                      Compila para JavaScript; --exe gera um executável nativo (precisa do Bun)", "check <arquivo>       Procura erros sem rodar", "emit <arquivo>        Mostra o JavaScript gerado", "repl                  Modo interativo", "new <nome>            Cria um projeto novo", "test [pasta]          Roda arquivos *_test.velo", "bench <arquivos...>   Compara tempo de compilação e execução (.velo .js .py .cpp); teste: velo bench --example", "--time                Mostra quanto tempo a compilação levou (run, build)", "version               Mostra a versão", "--lang en|pt|es       Idioma das mensagens (ou VELO_LANG)"],
+    es: ["run <archivo> [args]  Compila y ejecuta un programa Velo (también .js, .py, .cpp)", "build <archivo> [-o dist] [--exe] [--target bun-linux-x64] [--release]", "                      Compila a JavaScript; --exe crea un ejecutable nativo (necesita Bun)", "check <archivo>       Busca errores sin ejecutar", "emit <archivo>        Muestra el JavaScript generado", "repl                  Modo interactivo", "new <nombre>          Crea un proyecto nuevo", "test [carpeta]        Ejecuta archivos *_test.velo", "bench <archivos...>   Compara tiempo de compilación y ejecución (.velo .js .py .cpp); prueba: velo bench --example", "--time                Muestra cuánto tardó la compilación (run, build)", "version               Muestra la versión", "--lang en|pt|es       Idioma de los mensajes (o VELO_LANG)"],
   }[currentLang];
   process.stdout.write(`${bold("Velo " + VERSION)}\n\n${t("usage")}: velo <command>\n\n${lines.map((l) => "  " + l).join("\n")}\n`);
 }
@@ -560,7 +560,23 @@ export async function main(argv) {
         throw e;
       }
     }
-    case "bench": if (!rest.length) { help(); return 1; } return bench(rest, flags);
+    case "bench": {
+      if (flags.example) {
+        // write the same program in four languages to a folder, then compare them
+        const { BENCH_EXAMPLE } = await import("./runtime-source.gen.js");
+        const dir = path.resolve("bench-example");
+        fs.mkdirSync(dir, { recursive: true });
+        const files = Object.entries(BENCH_EXAMPLE).map(([name, src]) => {
+          const f = path.join(dir, name);
+          fs.writeFileSync(f, name === "primes.velo" ? src.replace("The folder examples/benchmark has", "This folder has").replace(/examples\/benchmark\//g, "").replace(/examples\/19_benchmark\.velo/g, "primes.velo") : src);
+          return f;
+        });
+        process.stdout.write(dim(`Wrote ${Object.keys(BENCH_EXAMPLE).join(", ")} to ${relCwd(dir)}/`) + "\n");
+        return bench(files, flags);
+      }
+      if (!rest.length) { process.stderr.write("Usage: velo bench program.velo [program.js program.py program.cpp]\n       velo bench --example   (writes a sample program in four languages and compares them)\n"); return 1; }
+      return bench(rest, flags);
+    }
     case "repl": return repl();
     case "new": return newProject(file);
     case "test": return runTests(file || ".");

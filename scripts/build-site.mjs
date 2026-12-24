@@ -95,6 +95,8 @@ setupChrome();
 </script></body></html>`;
   fs.writeFileSync(path.join(out, "docs", d + ".html"), doc);
 });
+// install scripts: curl -fsSL .../install.sh | sh and irm .../install.ps1 | iex
+for (const f of ["install.sh", "install.ps1"]) fs.copyFileSync(path.join(root, f), path.join(out, f));
 // velo.js for web pages, and the downloadable web example
 fs.copyFileSync(path.join(root, "web/assets/velo.js"), path.join(out, "velo.js"));
 fs.mkdirSync(path.join(out, "downloads", "velo-web-example"), { recursive: true });
