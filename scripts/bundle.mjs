@@ -12,6 +12,7 @@ const runtimeSrc = r.outputFiles[0].text;
 const webOnly = { name: "web-only", setup(b) {
   b.onResolve({ filter: /parallel-worker\.js$/ }, () => ({ path: path.join(root, "src/runtime/std/parallel-worker.web.js") }));
   b.onResolve({ filter: /pq-load\.js$/ }, () => ({ path: path.join(root, "src/runtime/std/pq-load.web.js") }));
+  b.onResolve({ filter: /^\.\/aes\.js$/ }, () => ({ path: path.join(root, "src/runtime/std/aes.web.js") }));
 } };
 const rw = await build({ entryPoints: [path.join(root, "src/runtime/runtime.js")], bundle: true, format: "esm", platform: "browser", write: false, minify: true, legalComments: "none", plugins: [webOnly] });
 if (/new Function|\bFunction\(|\beval\(/.test(rw.outputFiles[0].text)) throw new Error("the web page runtime must not use new Function or eval");

@@ -7,9 +7,7 @@ import { g3d } from "./g3d.js";
 import { dom } from "./dom.js";
 import { parallel } from "./parallel.js";
 import { pq } from "./pq-load.js";
-import { gcm } from "@noble/ciphers/aes.js";
-import { scrypt as scryptN } from "@noble/hashes/scrypt.js";
-import { sha256 as sha256n } from "@noble/hashes/sha2.js";
+import { gcmEncrypt, gcmDecrypt, scrypt as scryptN, sha256 as sha256n } from "./aes.js";
 
 const node = (what) => {
   if (!R.node) throw new Error(rt("webOnlyNode", what));
@@ -307,13 +305,13 @@ const cryptoMod = {
   // AES-256-GCM. The key is a password (text) or 32 bytes (a list or crypto.random_bytes(32)).
   // A password goes through scrypt with a random salt, so a short one is slow to guess:
   //   text key  -> "s1.salt.iv.tag.data"        32-byte key -> "iv.tag.data"   (base64 parts)
-  // works in the terminal, executables and web pages (AES from @noble/ciphers; scrypt from Node.js when it is there)
+  // works in the terminal, executables and web pages (Node's crypto there, @noble/ciphers in pages: see aes.js)
   encrypt(text, key) {
     let salt = null, k;
     if (typeof key === "string") { salt = rndBytes(16); k = passKey(key, salt); }
     else k = rawKey(key);
     const iv = rndBytes(12);
-    const sealed = gcm(k, iv).encrypt(new TextEncoder().encode(str(text)));
+    const sealed = gcmEncrypt(k, iv, new TextEncoder().encode(str(text)));
     const out = [iv, sealed.subarray(sealed.length - 16), sealed.subarray(0, sealed.length - 16)].map(b64e);
     return (salt ? ["s1", b64e(salt), ...out] : out).join(".");
   },
@@ -328,7 +326,7 @@ const cryptoMod = {
     if (p.length !== 3) throw new Error("crypto.decrypt: this is not a box made by crypto.encrypt");
     const [iv, tag, data] = p.map(b64d);
     const both = new Uint8Array(data.length + tag.length); both.set(data); both.set(tag, data.length);
-    return new TextDecoder().decode(gcm(k, iv).decrypt(both)); // throws if the box was changed or the key is wrong
+    return new TextDecoder().decode(gcmDecrypt(k, iv, both)); // throws if the box was changed or the key is wrong
   },
   random_bytes: (n) => Array.from(globalThis.crypto.getRandomValues(new Uint8Array(n))),
   token: (n = 16) => Array.from(globalThis.crypto.getRandomValues(new Uint8Array(n)), (x) => x.toString(16).padStart(2, "0")).join(""),
@@ -339,8 +337,7 @@ const b64e = (u8) => { let s = ""; for (let i = 0; i < u8.length; i += 0x8000) s
 const b64d = (s) => { const b = atob(s); const u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; };
 const SCRYPT = { N: 16384, r: 8, p: 1, dkLen: 32 };
 function passKey(pw, salt) {
-  if (R.node && R.node.crypto) return new Uint8Array(R.node.crypto.scryptSync(pw, salt, 32, { N: SCRYPT.N, r: SCRYPT.r, p: SCRYPT.p }));
-  return scryptN(new TextEncoder().encode(pw), salt, SCRYPT); // in a web page: the same scrypt in JavaScript
+  return scryptN(new TextEncoder().encode(pw), salt, SCRYPT);
 }
 function rawKey(key) {
   const k = Uint8Array.from(toList(key));
