@@ -1,5 +1,5 @@
 // Draws build/icon.png (1024 px) from the Velo logo. electron-builder makes the
-// Windows .ico and macOS .icns from it. Needs @napi-rs/canvas (a dev dependency of the Velo repository).
+// Windows .ico and macOS .icns from it. Linux menus need the usual sizes, so build/icons/<n>x<n>.png too. Needs @napi-rs/canvas (a dev dependency of the Velo repository).
 import fs from "node:fs";
 import path from "node:path";
 import url from "node:url";
@@ -19,4 +19,13 @@ g.shadowOffsetY = 10;
 g.drawImage(img, pad, pad, size - pad * 2, size - pad * 2);
 fs.mkdirSync(path.join(here, "../build"), { recursive: true });
 fs.writeFileSync(path.join(here, "../build/icon.png"), c.toBuffer("image/png"));
-console.log("build/icon.png written");
+// Linux: desktops look for 16 to 512 px icons in the hicolor theme (a 1024 px icon alone shows no icon there)
+fs.mkdirSync(path.join(here, "../build/icons"), { recursive: true });
+for (const n of [16, 24, 32, 48, 64, 128, 256, 512]) {
+  const s = createCanvas(n, n);
+  const p = n >= 64 ? Math.round(n * pad / size) : 0;
+  const im = await loadImage(Buffer.from(svg.replace("<svg ", `<svg width="${n}" height="${n}" `)));
+  s.getContext("2d").drawImage(im, p, p, n - p * 2, n - p * 2);
+  fs.writeFileSync(path.join(here, `../build/icons/${n}x${n}.png`), s.toBuffer("image/png"));
+}
+console.log("build/icon.png and build/icons/*.png written");

@@ -29,6 +29,18 @@ fs.mkdirSync(vendor, { recursive: true });
 fs.cpSync(path.join(velo, "src"), path.join(vendor, "src"), { recursive: true });
 fs.writeFileSync(path.join(vendor, "package.json"), JSON.stringify({ name: "velo-lang-bundled", type: "module", private: true, version: JSON.parse(fs.readFileSync(path.join(velo, "package.json"), "utf8")).version }, null, 2));
 for (const f of ["LICENSE"]) if (fs.existsSync(path.join(velo, f))) fs.copyFileSync(path.join(velo, f), path.join(vendor, f));
+// the packages the Velo runtime imports (like @noble/post-quantum for crypto.pq), with what they need in turn
+const veloDeps = JSON.parse(fs.readFileSync(path.join(velo, "package.json"), "utf8")).dependencies || {};
+const copied = new Set();
+const copyDep = (name) => {
+  if (copied.has(name)) return;
+  copied.add(name);
+  const from = path.join(velo, "node_modules", name);
+  if (!fs.existsSync(from)) { console.error(`The Velo package ${name} is missing: run \`npm ci\` in the Velo repository first.`); process.exit(1); }
+  fs.cpSync(from, path.join(vendor, "node_modules", name), { recursive: true, filter: (p) => !/[\\/](test|tests|\.github)([\\/]|$)/.test(p.slice(from.length)) });
+  for (const d of Object.keys(JSON.parse(fs.readFileSync(path.join(from, "package.json"), "utf8")).dependencies || {})) copyDep(d);
+};
+for (const d of Object.keys(veloDeps)) copyDep(d);
 
 // 4. window code
 fs.rmSync(out, { recursive: true, force: true });

@@ -1,7 +1,7 @@
 {
   "name": "velo-studio",
   "productName": "Velo Studio",
-  "version": "1.0.2",
+  "version": "1.0.12",
   "description": "Velo Studio: a fast, modern code editor made only for the Velo programming language, with an extension API.",
   "main": "app/main.js",
   "author": {
@@ -64,6 +64,11 @@
         "to": "velo"
       },
       {
+        "from": "vendor/velo/node_modules",
+        "to": "velo/node_modules",
+        "filter": ["**/*"]
+      },
+      {
         "from": "extensions",
         "to": "extensions"
       }
@@ -110,6 +115,7 @@
         }
       ],
       "category": "Development",
+      "icon": "build/icons",
       "executableName": "velo-studio",
       "synopsis": "Code editor for the Velo programming language",
       "maintainer": "Francisco Iago Lira Passos",

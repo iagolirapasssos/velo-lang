@@ -102,6 +102,12 @@ jobs:
               console.log("Velo Studio", out.version, "with Velo", out.veloVersion);
               await app.close();
             })().catch((e) => { console.error(e); process.exit(1); });'
+          # the Velo inside the package runs a program that needs Velo's own packages (crypto.pq)
+          cd ..
+          OUT=$(ELECTRON_RUN_AS_NODE=1 studio/release/linux-unpacked/velo-studio studio/release/linux-unpacked/resources/velo/src/cli/velo.js run examples/24_post_quantum.velo)
+          echo "$OUT"
+          echo "$OUT" | grep -q "Ana opens it: The meeting is at 10."
+          ls studio/release/linux-unpacked/resources/velo/node_modules/@noble
       - uses: actions/upload-artifact@v4
         with:
           name: installers-${{ matrix.os }}
