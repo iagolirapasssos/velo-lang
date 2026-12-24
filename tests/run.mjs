@@ -17,7 +17,7 @@ for (const f of fs.readdirSync(dir).filter((f) => f.endsWith(".velo")).sort()) {
   const got = (r.stdout + (r.stderr ? "[stderr]\n" + r.stderr : "")).replace(/\r/g, "");
   const expFile = file.replace(/\.velo$/, ".out");
   if (update || !fs.existsSync(expFile)) { fs.writeFileSync(expFile, got); console.log("wrote", f); continue; }
-  const exp = fs.readFileSync(expFile, "utf8");
+  const exp = fs.readFileSync(expFile, "utf8").replace(/\r/g, "");
   if (got === exp) { pass++; console.log("ok  ", f); }
   else { fail++; console.log("FAIL", f); console.log("--- expected\n" + exp + "--- got\n" + got); }
 }
