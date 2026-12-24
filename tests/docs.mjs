@@ -1,12 +1,13 @@
 // Every ```velo example in the docs must compile.
+import { fileURLToPath } from "node:url";
 import fs from "node:fs";
 import path from "node:path";
 import { compile, formatError } from "../src/compiler/index.js";
-const dir = path.join(path.dirname(new URL(import.meta.url).pathname), "..", "docs");
+const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "docs");
 let n = 0, bad = 0;
 // names used in snippets that come from the surrounding text
-const prelude = "let x = 1\nlet ok = true\nlet day = \"sat\"\nlet n = 5\nlet age = 3\nlet temp = 20\nlet result = {}\nlet v = 1\nlet people = []\nlet items = [1]\nvar user = {}\nfn task_a() = 1\nfn task_b() = 2\nfn slow_task() = 3\nfn flaky() = 4\n";
-const MODS = ["math", "text", "http", "log", "async", "time", "collections"];
+const prelude = "let x = 1\nlet ok = true\nlet day = \"sat\"\nlet n = 5\nlet age = 3\nlet temp = 20\nlet result = {}\nlet v = 1\nlet people = []\nlet items = [1]\nvar user = {}\nfn task_a() = 1\nfn task_b() = 2\nfn slow_task() = 3\nfn flaky() = 4\nlet model = nil\nlet y = 1\n";
+const MODS = ["ai", "math", "text", "http", "log", "async", "time", "collections"];
 for (const f of fs.readdirSync(dir).filter((f) => f.endsWith(".md"))) {
   const md = fs.readFileSync(path.join(dir, f), "utf8");
   for (const m of md.matchAll(/```velo\n([\s\S]*?)```/g)) {

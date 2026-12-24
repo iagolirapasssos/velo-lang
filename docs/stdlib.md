@@ -1,6 +1,6 @@
 # Standard library reference
 
-Velo comes with 44 standard modules. Import one with `use name`.
+Velo comes with 46 standard modules. Import one with `use name`.
 
 | Module | What it is for |
 |---|---|
@@ -33,6 +33,8 @@ Velo comes with 44 standard modules. Import one with `use name`.
 | [`test`](#test) | Unit tests. |
 | [`log`](#log) | Leveled logging. |
 | [`term`](#term) | Terminal colors, tables and progress bars. |
+| [`ai`](#ai) | Artificial intelligence: tensors, neural networks, machine learning, text, language models. |
+| [`ml`](#ml) | Same as ai. |
 | [`queue`](#queue) | First-in first-out queue. |
 | [`stack`](#stack) | Last-in first-out stack. |
 | [`heap`](#heap) | Priority queue. |
@@ -344,6 +346,26 @@ use term
 ```
 
 `term.blue()` &middot; `term.bold()` &middot; `term.clear()` &middot; `term.cyan()` &middot; `term.dim()` &middot; `term.gray()` &middot; `term.green()` &middot; `term.magenta()` &middot; `term.progress()` &middot; `term.red()` &middot; `term.table()` &middot; `term.underline()` &middot; `term.width()` &middot; `term.yellow()`
+
+## ai
+
+Artificial intelligence: tensors, neural networks, machine learning, text, language models.
+
+```velo
+use ai
+```
+
+`ai.accuracy()` &middot; `ai.activations()` &middot; `ai.bag_of_words()` &middot; `ai.chat()` &middot; `ai.confusion_matrix()` &middot; `ai.conversation()` &middot; `ai.cosine()` &middot; `ai.dense()` &middot; `ai.dropout()` &middot; `ai.embed()` &middot; `ai.eye()` &middot; `ai.kmeans()` &middot; `ai.knn()` &middot; `ai.linear_regression()` &middot; `ai.load()` &middot; `ai.losses()` &middot; `ai.markov()` &middot; `ai.matmul()` &middot; `ai.model()` &middot; `ai.naive_bayes()` &middot; `ai.normalize()` &middot; `ai.one_hot()` &middot; `ai.ones()` &middot; `ai.providers()` &middot; `ai.randn()` &middot; `ai.relu()` &middot; `ai.seed()` &middot; `ai.sigmoid()` &middot; `ai.softmax()` &middot; `ai.standardize()` &middot; `ai.tanh()` &middot; `ai.tensor()` &middot; `ai.tfidf()` &middot; `ai.tokenize()` &middot; `ai.train_test_split()` &middot; `ai.zeros()`
+
+## ml
+
+Same as ai.
+
+```velo
+use ml
+```
+
+`ml.accuracy()` &middot; `ml.activations()` &middot; `ml.bag_of_words()` &middot; `ml.chat()` &middot; `ml.confusion_matrix()` &middot; `ml.conversation()` &middot; `ml.cosine()` &middot; `ml.dense()` &middot; `ml.dropout()` &middot; `ml.embed()` &middot; `ml.eye()` &middot; `ml.kmeans()` &middot; `ml.knn()` &middot; `ml.linear_regression()` &middot; `ml.load()` &middot; `ml.losses()` &middot; `ml.markov()` &middot; `ml.matmul()` &middot; `ml.model()` &middot; `ml.naive_bayes()` &middot; `ml.normalize()` &middot; `ml.one_hot()` &middot; `ml.ones()` &middot; `ml.providers()` &middot; `ml.randn()` &middot; `ml.relu()` &middot; `ml.seed()` &middot; `ml.sigmoid()` &middot; `ml.softmax()` &middot; `ml.standardize()` &middot; `ml.tanh()` &middot; `ml.tensor()` &middot; `ml.tfidf()` &middot; `ml.tokenize()` &middot; `ml.train_test_split()` &middot; `ml.zeros()`
 
 ## queue
 

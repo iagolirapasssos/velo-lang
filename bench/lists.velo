@@ -1,0 +1,7 @@
+let t0 = now()
+var xs = []
+for i in 0..1000000 { xs.append(i * 2) }
+var s = 0
+for j in 0..len(xs) { s += xs[j] }
+let evens = [x for x in xs if x % 4 == 0]
+print(s, len(evens), "lists:", now() - t0, "ms")

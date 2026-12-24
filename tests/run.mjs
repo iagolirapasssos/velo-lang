@@ -1,9 +1,10 @@
 // Runs every tests/cases/*.velo file and compares its output with the .out file next to it.
 // Use `node tests/run.mjs --update` to write new expected output.
+import { fileURLToPath } from "node:url";
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-const dir = path.join(path.dirname(new URL(import.meta.url).pathname), "cases");
+const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "cases");
 const cli = path.join(dir, "..", "..", "src", "cli", "velo.js");
 const update = process.argv.includes("--update");
 const only = process.argv.slice(2).filter((a) => !a.startsWith("--"));

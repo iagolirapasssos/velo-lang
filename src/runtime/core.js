@@ -253,6 +253,8 @@ export function mod(a, b) {
 }
 export function eq(a, b) {
   if (a === b) return true;
+  if (a == null || b == null) return a == null && b == null;
+  if (typeof a !== "object" || typeof b !== "object") return false;
   if (a === null || a === undefined || b === null || b === undefined) return (a == null) && (b == null);
   if (typeof a !== "object" || typeof b !== "object") return a === b || (Number.isNaN(a) && Number.isNaN(b) && false);
   if (typeof a.op_eq === "function") return !!a.op_eq(b);
@@ -269,8 +271,11 @@ export function eq(a, b) {
     if (ka.length !== kb.length) return false;
     return ka.every((k) => k in b && eq(a[k], b[k]));
   }
-  if (a.constructor && a.constructor === b.constructor && a.constructor.__veloName && a.constructor.__veloData) {
-    return (a.constructor.__veloFields || []).every((f) => eq(a[f], b[f]));
+  const C = a.constructor;
+  if (C && C === b.constructor && C.__veloData) {
+    const fs = C.__veloFields;
+    for (let i = 0; i < fs.length; i++) if (!eq(a[fs[i]], b[fs[i]])) return false;
+    return true;
   }
   return false;
 }

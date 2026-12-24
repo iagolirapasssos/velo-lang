@@ -1,0 +1,13 @@
+XOR predictions: [0, 1, 1, 0]
+XOR classes:     [0, 1, 1, 0]
+Model (binary_crossentropy, adam, lr 0.05)
+  1. Dense(8, tanh)         params: 24
+  2. Dense(1, sigmoid)      params: 9
+  total params: 33
+Softmax guesses: ["green", "blue", "red"]
+Line: y = 2.0x + 1.0, predict(10) = 21.0
+KNN: green
+K-means found 3 groups
+'click to win a prize' is spam
+Similarity doc1/doc2: 0.54
+Providers: ["openai", "groq", "deepseek", "openrouter", "ollama", "anthropic", "gemini"]

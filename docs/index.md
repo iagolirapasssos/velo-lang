@@ -15,7 +15,8 @@ print(greet("world"))
 - **Compiled.** The Velo compiler checks your whole program before it runs. Typos, undefined names and changes to constants are caught with a clear message, the line, and a suggestion.
 - **Fast.** Velo compiles to optimized JavaScript, which runs on a JIT engine (V8 or JavaScriptCore). `velo build --exe` produces a single native executable.
 - **Works with the languages you know.** Use any JavaScript or npm library directly, run Python code and modules, and embed C++ for heavy work (see [Interoperability](interop.html)).
-- **Batteries included.** 44 standard modules: math, text, json, csv, http, fs, regex, dates, stats, matrices, graphs, testing and more.
+- **Its own AI library.** Neural networks with training, machine learning, text tools and language model clients in `use ai`. See [Artificial intelligence](ai.html).
+- **Batteries included.** 46 standard modules: ai, math, text, json, csv, http, fs, regex, dates, stats, matrices, graphs, testing and more.
 - **Runs everywhere.** Terminal on Windows, Linux and macOS, plus the browser playground.
 - **Speaks your language.** Compiler and CLI messages in English, Portuguese and Spanish.
 
@@ -32,7 +33,8 @@ print(greet("world"))
 9. [Async programming](async.html)
 10. [Modules](modules.html)
 11. [Interoperability: JavaScript, Python and C++](interop.html)
-12. [Standard library reference](stdlib.html)
-13. [Command line (CLI)](cli.html)
-14. [How the compiler works](compiler.html)
-15. [Cheat sheet](cheatsheet.html)
+12. [Artificial intelligence (ai)](ai.html)
+13. [Standard library reference](stdlib.html)
+14. [Command line (CLI)](cli.html)
+15. [How the compiler works](compiler.html)
+16. [Cheat sheet](cheatsheet.html)

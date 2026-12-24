@@ -1,0 +1,8 @@
+let t0 = now()
+var total = 0
+var i = 0
+while i < 20000000 {
+  total += i % 7
+  i += 1
+}
+print(total, "loops:", now() - t0, "ms")

@@ -41,7 +41,8 @@ function makeRuntime(argv = []) {
 
 let currentLang = "en";
 if (process.setSourceMapsEnabled) process.setSourceMapsEnabled(true);
-const sourceMaps = new Map(); // compiled file path -> { src, map, file }
+const sourceMaps = new Map();
+const relCwd = (f) => (path.relative(process.cwd(), f) || f).split(path.sep).join("/"); // compiled file path -> { src, map, file }
 
 // ---------- compile a project (entry + local imports) ----------
 function compileProject(entry, outDir, opts = {}) {
@@ -58,7 +59,7 @@ function compileProject(entry, outDir, opts = {}) {
     const rel = path.relative(root, file);
     let res;
     try {
-      res = compile(src, { file: path.relative(process.cwd(), file) || file, checks: opts.checks !== false });
+      res = compile(src, { file: relCwd(file), checks: opts.checks !== false });
     } catch (e) {
       if (e instanceof VeloError) { e.src = src; }
       throw e;
@@ -66,7 +67,7 @@ function compileProject(entry, outDir, opts = {}) {
     const outFile = path.join(outDir, rel + ".mjs");
     fs.mkdirSync(path.dirname(outFile), { recursive: true });
     fs.writeFileSync(outFile, res.code + inlineSourceMap(res.map, url.pathToFileURL(file).href) + "\n");
-    sourceMaps.set(outFile, { src, map: res.map, file: path.relative(process.cwd(), file) || file });
+    sourceMaps.set(outFile, { src, map: res.map, file: relCwd(file) });
     outputs.push(outFile);
     for (const d of res.deps) queue.push(path.resolve(path.dirname(file), d));
   }
@@ -84,7 +85,7 @@ function reportRuntimeError(e) {
     const f = m[1].startsWith("file:") ? url.fileURLToPath(m[1]) : m[1];
     let srcLine = "";
     try { srcLine = fs.readFileSync(f, "utf8").split("\n")[+m[2] - 1] || ""; } catch {}
-    process.stderr.write(`  ${dim("-->")} ${path.relative(process.cwd(), f) || f}:${m[2]}\n${dim(m[2].padStart(4) + " |")} ${srcLine}\n`);
+    process.stderr.write(`  ${dim("-->")} ${relCwd(f)}:${m[2]}\n${dim(m[2].padStart(4) + " |")} ${srcLine}\n`);
     break;
   }
   if (!/\.velo:\d+/.test(stack)) {

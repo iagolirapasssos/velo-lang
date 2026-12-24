@@ -1,0 +1,49 @@
+# Artificial intelligence with Velo's own ai library
+use ai
+
+ai.seed(7)
+
+# 1. A neural network learns XOR
+let x = [[0, 0], [0, 1], [1, 0], [1, 1]]
+let y = [0, 1, 1, 0]
+let net = ai.model([
+  ai.dense(8, "tanh"),
+  ai.dense(1, "sigmoid"),
+], loss: "binary_crossentropy", optimizer: "adam", lr: 0.05)
+net.fit(x, y, epochs: 500, batch: 4)
+print("XOR predictions:", [round(p, 2) for p in net.predict(x)])
+print("XOR classes:    ", net.classify(x))
+net.summary()
+
+# 2. Classify flowers with softmax (3 classes)
+let points = [[1.0, 1.1], [1.2, 0.9], [0.9, 1.0], [5.0, 5.2], [5.1, 4.9], [4.8, 5.0], [9.0, 1.0], [9.2, 1.1], [8.9, 0.8]]
+let labels = ["red", "red", "red", "green", "green", "green", "blue", "blue", "blue"]
+let names = ["blue", "green", "red"]
+let clf = ai.model([ai.dense(16, "relu"), ai.dense(3, "softmax")], loss: "cross_entropy", lr: 0.05)
+clf.fit(points, ai.one_hot(labels), epochs: 300)
+let guess = clf.classify([[5.0, 5.0], [9.0, 0.9], [1.0, 1.0]])
+print("Softmax guesses:", [names[i] for i in guess])
+
+# 3. Classic machine learning
+let lr = ai.linear_regression([1, 2, 3, 4, 5], [3, 5, 7, 9, 11])
+print("Line: y = {lr.coef[0]:.1f}x + {lr.intercept:.1f}, predict(10) = {lr.predict(10):.1f}")
+
+let knn = ai.knn(3).fit(points, labels)
+print("KNN:", knn.predict([4.9, 5.1]))
+
+let groups = ai.kmeans(points, 3)
+print("K-means found", len(set(groups.labels)), "groups")
+
+# 4. Text
+let spam = ai.naive_bayes(
+  ["win money now", "cheap prize click", "meeting at noon", "lunch with the team"],
+  ["spam", "spam", "ok", "ok"],
+)
+print("'click to win a prize' is", spam.predict("click to win a prize"))
+let docs = ai.tfidf(["the cat sat", "the dog sat", "cats and dogs"])
+print("Similarity doc1/doc2: {ai.cosine(docs.vectors[0], docs.vectors[1]):.2f}")
+
+# 5. Large language models (needs an API key, for example OPENAI_API_KEY):
+#    let answer = await ai.chat("Explain recursion in one sentence", provider: "openai")
+#    Providers: openai, anthropic, gemini, groq, deepseek, openrouter, ollama
+print("Providers:", ai.providers())

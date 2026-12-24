@@ -1,11 +1,12 @@
 // Builds the website (home, playground, docs) into _site/ for GitHub Pages.
+import { fileURLToPath } from "node:url";
 import fs from "node:fs";
 import path from "node:path";
 import { marked } from "marked";
 import { createRuntime } from "../src/runtime/runtime.js";
 import { VERSION } from "../src/compiler/index.js";
 
-const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const out = path.join(root, "_site");
 fs.rmSync(out, { recursive: true, force: true });
 fs.mkdirSync(path.join(out, "docs"), { recursive: true });
@@ -22,7 +23,7 @@ for (const [name, active] of [["index", "a_home"], ["playground", "a_pg"]]) {
 }
 
 // examples for the playground
-const ICONS = ["waving_hand", "tag", "function", "category", "data_array", "error", "schedule", "code", "memory", "javascript", "casino", "table_chart", "dns", "check_circle", "alt_route"];
+const ICONS = ["waving_hand", "tag", "function", "category", "data_array", "error", "schedule", "code", "memory", "javascript", "casino", "table_chart", "dns", "check_circle", "alt_route", "psychology"];
 const examples = fs.readdirSync(path.join(root, "examples")).filter((f) => f.endsWith(".velo")).sort().map((f, i) => {
   const code = fs.readFileSync(path.join(root, "examples", f), "utf8");
   const title = code.split("\n")[0].replace(/^#\s*/, "").replace(/\s*\(.*$/, "").replace(/[.:]$/, "");
@@ -33,6 +34,7 @@ fs.writeFileSync(path.join(out, "assets/examples.js"), "export default " + JSON.
 // standard library reference, generated from the runtime itself
 const v = createRuntime();
 const ABOUT = {
+  ai: "Artificial intelligence: tensors, neural networks, machine learning, text, language models.", ml: "Same as ai.",
   math: "Numbers: roots, powers, trigonometry, primes, combinatorics.", text: "Text tools: case, slugs, wrapping, distance.", string: "Same as text.",
   lists: "List helpers.", maps: "Map helpers.", sets: "Set operations.", json: "Read and write JSON.", time: "Clocks, timers and measuring.",
   date: "Dates: create, format, compare.", random: "Random numbers, choices, shuffling, seeds.", regex: "Regular expressions.",
@@ -57,7 +59,7 @@ for (const [m, mod] of Object.entries(v.STD)) {
 fs.writeFileSync(path.join(root, "docs/stdlib.md"), md);
 
 // docs
-const ORDER = ["index", "getting-started", "basics", "control-flow", "functions", "collections", "classes", "pattern-matching", "errors", "async", "modules", "interop", "stdlib", "cli", "compiler", "cheatsheet"];
+const ORDER = ["index", "getting-started", "basics", "control-flow", "functions", "collections", "classes", "pattern-matching", "errors", "async", "modules", "interop", "ai", "stdlib", "cli", "compiler", "cheatsheet"];
 const titles = {};
 for (const d of ORDER) titles[d] = fs.readFileSync(path.join(root, "docs", d + ".md"), "utf8").match(/^#\s+(.*)/m)[1];
 const renderer = new marked.Renderer();

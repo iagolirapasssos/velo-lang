@@ -1,0 +1,7 @@
+let t0 = now()
+var parts = []
+for i in 0..300000 { parts.append("item{i}") }
+let joined = join(parts, ",")
+var count = 0
+for p in joined.split(",") { if p.ends_with("7") { count += 1 } }
+print(count, "strings:", now() - t0, "ms")

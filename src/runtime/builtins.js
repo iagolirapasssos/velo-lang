@@ -147,7 +147,7 @@ export function installMethods() {
   if (installed) return;
   installed = true;
   addMethods(Array.prototype, {
-    append(...xs) { this.push(...xs); return this; },
+    append(x) { if (arguments.length === 1) this.push(x); else this.push(...arguments); return this; },
     extend(xs) { for (const x of iter(xs)) this.push(x); return this; },
     insert(i, x) { this.splice(i < 0 ? this.length + i : i, 0, x); return this; },
     remove(x) { const i = this.findIndex((y) => eq(x, y)); if (i >= 0) this.splice(i, 1); return i >= 0; },

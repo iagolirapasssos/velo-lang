@@ -1,0 +1,9 @@
+use ai
+ai.seed(1)
+# 4000 samples, 64 features, network 64 -> 128 -> 10
+let x = [[rand() for j in 0..64] for i in 0..4000]
+let y = ai.one_hot([i % 10 for i in 0..4000])
+let net = ai.model([ai.dense(128, "relu"), ai.dense(10, "softmax")], loss: "cross_entropy")
+let t0 = now()
+net.fit(x, y, epochs: 5, batch: 64)
+print("trained", "ai:", now() - t0, "ms")

@@ -1,8 +1,9 @@
 // Bundles the runtime (for `velo build`) and the browser compiler (for the playground).
+import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import fs from "node:fs";
 import path from "node:path";
-const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const r = await build({ entryPoints: [path.join(root, "src/runtime/runtime.js")], bundle: true, format: "esm", platform: "neutral", write: false, minify: false, legalComments: "none" });
 const runtimeSrc = r.outputFiles[0].text;
 fs.mkdirSync(path.join(root, "dist"), { recursive: true });
