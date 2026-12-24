@@ -9,9 +9,13 @@
 // modules (math, random, ...) and functions defined inside it, but not variables from outside.
 import { R, rt, Named } from "../core.js";
 
+// Node.js modules: process.getBuiltinModule (Node 20.16+, Bun), or the ones the velo command passes in (R.node)
 const builtin = (name) => {
-  if (typeof process === "undefined" || !process.getBuiltinModule) return null;
-  try { return process.getBuiltinModule(name); } catch { return null; }
+  if (typeof process !== "undefined" && process.getBuiltinModule) {
+    try { return process.getBuiltinModule(name); } catch { /* fall through */ }
+  }
+  const short = name.replace(/^node:/, "");
+  try { return (R.node && R.node[short]) || null; } catch { return null; }
 };
 
 export const cpus = () => {
@@ -137,7 +141,13 @@ class Pool {
         if (m.ok) p.resolve(m.value);
         else { const e = new Error(m.error); e.name = m.name || "Error"; p.reject(e); }
       });
-      w.on("error", (e) => { for (const [, p] of this.pending) p.reject(e); this.pending.clear(); });
+      w.on("error", (e) => this.failAll(e));
+      w.on("exit", (code) => {
+        if (w.stopped || !this.workers.includes(w)) return; // closed by the pool, not a crash
+        // a worker that stops on its own takes the pool down: every waiting task gets an error
+        this.failAll(new Error(rt("parallelWorkerExit", code)));
+        this.close();
+      });
       w.unref(); // the program can end while the pool waits
       this.workers.push(w);
     }
@@ -146,6 +156,7 @@ class Pool {
   idle() { const busy = this.pending.size > 0; for (const w of this.workers) busy ? w.ref() : w.unref(); }
   send(i, msg) {
     return new Promise((resolve, reject) => {
+      if (!this.workers.length) return reject(new Error(rt("parallelClosed")));
       const id = this.next++;
       this.pending.set(id, { resolve, reject });
       this.idle();
@@ -182,7 +193,19 @@ class Pool {
     await this.start();
     return Promise.all(this.workers.map((_, i) => this.send(i, { kind: "ranges", src, start: i, end: this.size, args })));
   }
-  close() { for (const w of this.workers) w.terminate(); this.workers = []; return null; }
+  failAll(e) {
+    const waiting = [...this.pending.values()];
+    this.pending.clear();
+    for (const p of waiting) p.reject(e);
+  }
+  // stop the workers; tasks still running end with an error instead of waiting forever
+  close() {
+    const ws = this.workers;
+    this.workers = [];
+    if (this.pending.size) this.failAll(new Error(rt("parallelClosed")));
+    for (const w of ws) { w.stopped = true; w.terminate(); }
+    return null;
+  }
   get workers_count() { return this.size; }
   to_str() { return `Pool(${this.size} workers)`; }
 }

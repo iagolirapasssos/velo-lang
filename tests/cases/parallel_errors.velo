@@ -1,0 +1,21 @@
+use parallel
+use os
+use time
+let pool = parallel.pool(2)
+try {
+  await pool.map(fn(x) {
+    if x == 3 { os.exit(7) }
+    return x
+  }, [1, 2, 3, 4])
+} catch e { print("crash:", e.message) }
+print(await pool.map(fn(x) => x * 10, [1, 2]))
+let slow = pool.map(fn(x) {
+  var s = 0
+  for i in 0..3000000000 { s += i }
+  return s
+}, [1, 2])
+await time.sleep(0.3)
+pool.close()
+try { await slow } catch e { print("closed:", e.message) }
+print(await pool.map(fn(x) => x + 1, [1]))
+pool.close()

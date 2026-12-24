@@ -1179,7 +1179,13 @@ export class CodeGen {
         case "+": case "-": case "*": case "/": case "**": case "<": case ">": case "<=": case ">=":
         case "&": case "|": case "^": case "<<": case ">>": return `(${a} ${op} ${b})`;
         case "//": return `Math.floor(${a} / ${b})`;
-        case "%": return R.type === "Num" && R.value > 0 ? `((${a} % ${b} + ${b}) % ${b})` : `__v.mod(${a}, ${b})`;
+        case "%": {
+          if (!(R.type === "Num" && R.value > 0)) return `__v.mod(${a}, ${b})`;
+          // result is never negative (like Python): one division, and a fix only when a % b < 0
+          if (L.type === "Name" || L.type === "Num") return `(${a} % ${b} < 0 ? ${a} % ${b} + ${b} : ${a} % ${b})`;
+          const t = this.fresh("i");
+          return `((${t} = ${a} % ${b}) < 0 ? ${t} + ${b} : ${t})`;
+        }
         case "==": return `(${a} === ${b})`;
         case "!=": return `(${a} !== ${b})`;
       }

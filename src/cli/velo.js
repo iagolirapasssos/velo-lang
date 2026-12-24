@@ -10,7 +10,7 @@ import { compile, formatError, VeloError, setLang, detectLang, t, VERSION, LANGS
 // Modules that only some commands need load on first use, so `velo` starts faster.
 const req = module.createRequire(import.meta.url);
 const lazyMod = (n) => { let m; return new Proxy({}, { get: (_, k) => (m ??= req("node:" + n))[k] }); };
-const crypto = lazyMod("crypto"), child_process = lazyMod("child_process"), readline = lazyMod("readline"), http = lazyMod("http");
+const crypto = lazyMod("crypto"), child_process = lazyMod("child_process"), readline = lazyMod("readline"), http = lazyMod("http"), worker_threads = lazyMod("worker_threads");
 let RT = null; // the Velo runtime, loaded by commands that run programs
 const loadRuntime = async () => (RT ??= { ...(await import("../runtime/runtime.js")), ...(await import("../runtime/core.js")) });
 const str = (v) => RT.str(v), repr = (v) => RT.repr(v);
@@ -34,7 +34,7 @@ function readStdinLine() {
 
 function makeRuntime(argv = []) {
   return RT.createRuntime({
-    node: { fs, path, os, url, crypto, child_process, http, module },
+    node: { fs, path, os, url, crypto, child_process, http, module, worker_threads },
     readLine: readStdinLine,
     argv,
     lang: currentLang,
@@ -269,7 +269,7 @@ import { createRuntime } from "./velo-runtime.mjs";
 ${flags.exe ? `import runtimeSource from "./velo-runtime.txt" with { type: "text" };\n` : ""}${jsImports}
 // Node.js modules load only when the program uses them, so programs start faster.
 const req = module.createRequire(import.meta.url), node = { fs, module };
-for (const m of ["path", "os", "url", "crypto", "child_process", "http"]) Object.defineProperty(node, m, { get: () => req("node:" + m), enumerable: true });
+for (const m of ["path", "os", "url", "crypto", "child_process", "http", "worker_threads"]) Object.defineProperty(node, m, { get: () => req("node:" + m), enumerable: true });
 function readLine() { const b = Buffer.alloc(1), o = []; for (;;) { let n = 0; try { n = fs.readSync(0, b, 0, 1, null); } catch (e) { if (e.code === "EAGAIN") continue; break; } if (!n || b[0] === 10) break; o.push(b[0]); } return Buffer.from(o).toString("utf8").replace(/\\r$/, ""); }
 createRuntime({ node, readLine, argv: process.argv.slice(2), runtimeUrl: new URL("./velo-runtime.mjs", import.meta.url).href${flags.exe ? ", runtimeSource" : ""}${jsMap} });
 await import(${JSON.stringify(entryRel)});

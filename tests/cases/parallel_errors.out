@@ -1,0 +1,4 @@
+crash: A parallel worker stopped unexpectedly (exit code 7); the pool was closed
+[10, 20]
+closed: The pool was closed before this task finished
+[2]
