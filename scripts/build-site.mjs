@@ -100,10 +100,12 @@ for (const f of ["install.sh", "install.ps1"]) fs.copyFileSync(path.join(root, f
 // velo.js for web pages, and the downloadable web example
 fs.copyFileSync(path.join(root, "web/assets/velo.js"), path.join(out, "velo.js"));
 fs.copyFileSync(path.join(root, "web/assets/velo-libs.json"), path.join(out, "velo-libs.json"));
+fs.copyFileSync(path.join(root, "web/assets/velo-pq.mjs"), path.join(out, "velo-pq.mjs"));
 fs.mkdirSync(path.join(out, "downloads", "velo-web-example"), { recursive: true });
 for (const f of ["index.html", "README.txt"]) fs.copyFileSync(path.join(root, "examples/web", f), path.join(out, "downloads", "velo-web-example", f));
 fs.copyFileSync(path.join(root, "web/assets/velo.js"), path.join(out, "downloads", "velo-web-example", "velo.js"));
 fs.copyFileSync(path.join(root, "web/assets/velo-libs.json"), path.join(out, "downloads", "velo-web-example", "velo-libs.json"));
+fs.copyFileSync(path.join(root, "web/assets/velo-pq.mjs"), path.join(out, "downloads", "velo-web-example", "velo-pq.mjs"));
 const { spawnSync } = await import("node:child_process");
 const z = spawnSync("zip", ["-qr", "../velo-web-example.zip", "."], { cwd: path.join(out, "downloads", "velo-web-example") });
 if (z.status !== 0) console.log("zip is not installed: the example folder is published without a .zip");

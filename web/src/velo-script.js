@@ -3,9 +3,9 @@
 //   <script type="text/velo"> print("Hello from Velo") </script>
 // Scripts run in order when the page loads. `print` goes to the browser console and to an element
 // with id="velo-output" if the page has one. Errors appear in a box at the bottom of the page.
-import { run, compile, VERSION, setLang, setLibsUrl } from "./velo-web.js";
+import { run, compile, VERSION, setLang, setLibsUrl, setPqUrl } from "./velo-web.js";
 // velo-libs.json (the libraries written in Velo) sits next to velo.js
-try { if (document.currentScript && document.currentScript.src) setLibsUrl(new URL("velo-libs.json?v=" + VERSION, document.currentScript.src).href); } catch {}
+try { if (document.currentScript && document.currentScript.src) { setLibsUrl(new URL("velo-libs.json?v=" + VERSION, document.currentScript.src).href); setPqUrl(new URL("velo-pq.mjs?v=" + VERSION, document.currentScript.src).href); } } catch {}
 
 function showError(text) {
   let box = document.getElementById("velo-error");

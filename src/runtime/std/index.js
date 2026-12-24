@@ -6,7 +6,10 @@ import { ui } from "./ui.js";
 import { g3d } from "./g3d.js";
 import { dom } from "./dom.js";
 import { parallel } from "./parallel.js";
-import { pq } from "./pq.js";
+import { pq } from "./pq-load.js";
+import { gcm } from "@noble/ciphers/aes.js";
+import { scrypt as scryptN } from "@noble/hashes/scrypt.js";
+import { sha256 as sha256n } from "@noble/hashes/sha2.js";
 
 const node = (what) => {
   if (!R.node) throw new Error(rt("webOnlyNode", what));
@@ -304,38 +307,43 @@ const cryptoMod = {
   // AES-256-GCM. The key is a password (text) or 32 bytes (a list or crypto.random_bytes(32)).
   // A password goes through scrypt with a random salt, so a short one is slow to guess:
   //   text key  -> "s1.salt.iv.tag.data"        32-byte key -> "iv.tag.data"   (base64 parts)
+  // works in the terminal, executables and web pages (AES from @noble/ciphers; scrypt from Node.js when it is there)
   encrypt(text, key) {
-    const { crypto: C } = node("crypto.encrypt");
-    const parts = [];
-    let k;
-    if (typeof key === "string") { const salt = C.randomBytes(16); k = passKey(C, key, salt); parts.push(Buffer.from("s1"), salt); }
+    let salt = null, k;
+    if (typeof key === "string") { salt = rndBytes(16); k = passKey(key, salt); }
     else k = rawKey(key);
-    const iv = C.randomBytes(12), c = C.createCipheriv("aes-256-gcm", k, iv);
-    const data = Buffer.concat([c.update(str(text), "utf8"), c.final()]);
-    const out = [iv, c.getAuthTag(), data].map((b) => b.toString("base64"));
-    return (parts.length ? ["s1", parts[1].toString("base64"), ...out] : out).join(".");
+    const iv = rndBytes(12);
+    const sealed = gcm(k, iv).encrypt(new TextEncoder().encode(str(text)));
+    const out = [iv, sealed.subarray(sealed.length - 16), sealed.subarray(0, sealed.length - 16)].map(b64e);
+    return (salt ? ["s1", b64e(salt), ...out] : out).join(".");
   },
   decrypt(box, key) {
-    const { crypto: C } = node("crypto.decrypt");
     let p = str(box).split(".");
     let k;
     if (p[0] === "s1" && p.length === 5) {
       if (typeof key !== "string") throw new Error("crypto.decrypt: this box was made with a password: pass the same password");
-      k = passKey(C, key, Buffer.from(p[1], "base64")); p = p.slice(2);
-    } else if (typeof key === "string") k = C.createHash("sha256").update(key).digest(); // boxes made by Velo 1.4.2 and older
+      k = passKey(key, b64d(p[1])); p = p.slice(2);
+    } else if (typeof key === "string") k = sha256n(new TextEncoder().encode(key)); // boxes made by Velo 1.4.2 and older
     else k = rawKey(key);
-    const [iv, tag, data] = p.map((x) => Buffer.from(x, "base64"));
-    const d = C.createDecipheriv("aes-256-gcm", k, iv);
-    d.setAuthTag(tag);
-    return Buffer.concat([d.update(data), d.final()]).toString("utf8"); // throws if the box was changed or the key is wrong
+    if (p.length !== 3) throw new Error("crypto.decrypt: this is not a box made by crypto.encrypt");
+    const [iv, tag, data] = p.map(b64d);
+    const both = new Uint8Array(data.length + tag.length); both.set(data); both.set(tag, data.length);
+    return new TextDecoder().decode(gcm(k, iv).decrypt(both)); // throws if the box was changed or the key is wrong
   },
   random_bytes: (n) => Array.from(globalThis.crypto.getRandomValues(new Uint8Array(n))),
   token: (n = 16) => Array.from(globalThis.crypto.getRandomValues(new Uint8Array(n)), (x) => x.toString(16).padStart(2, "0")).join(""),
   hmac: (key, s) => node("crypto.hmac").crypto.createHmac("sha256", key).update(str(s)).digest("hex"),
 };
-function passKey(C, pw, salt) { return C.scryptSync(pw, salt, 32, { N: 16384, r: 8, p: 1 }); }
+const rndBytes = (n) => globalThis.crypto.getRandomValues(new Uint8Array(n));
+const b64e = (u8) => { let s = ""; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(s); };
+const b64d = (s) => { const b = atob(s); const u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; };
+const SCRYPT = { N: 16384, r: 8, p: 1, dkLen: 32 };
+function passKey(pw, salt) {
+  if (R.node && R.node.crypto) return new Uint8Array(R.node.crypto.scryptSync(pw, salt, 32, { N: SCRYPT.N, r: SCRYPT.r, p: SCRYPT.p }));
+  return scryptN(new TextEncoder().encode(pw), salt, SCRYPT); // in a web page: the same scrypt in JavaScript
+}
 function rawKey(key) {
-  const k = Buffer.from(key);
+  const k = Uint8Array.from(toList(key));
   if (k.length !== 32) throw new Error("crypto: a key must be a password (text) or exactly 32 bytes (crypto.random_bytes(32))");
   return k;
 }

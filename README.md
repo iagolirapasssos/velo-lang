@@ -96,11 +96,16 @@ setx PATH "%PATH%;%LOCALAPPDATA%\Programs\Velo"
 
 Open a new terminal after `setx`. You can also download the files from the [release page](https://github.com/iagolirapasssos/velo-lang/releases/latest) in the browser.
 
-### With Node.js 20+
+### From npm (Node.js 20+)
+
+Velo is on npm as [velo-lang](https://www.npmjs.com/package/velo-lang):
 
 ```sh
-npm install -g github:iagolirapasssos/velo-lang
+npm install -g velo-lang
+velo version
 ```
+
+To use Velo inside one project only: `npm install velo-lang`, then `npx velo run main.velo`. To get a new version: `npm update -g velo-lang`. The latest code from GitHub, before it reaches npm: `npm install -g github:iagolirapasssos/velo-lang`.
 
 ## Velo Studio, the editor
 

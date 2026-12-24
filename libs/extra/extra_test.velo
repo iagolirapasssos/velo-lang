@@ -135,6 +135,12 @@ test.run("markdown: HTML, TOC, strip e frontmatter", fn() {
   test.ok(text.contains(html, "<ul>"))
   test.ok(text.contains(html, "<blockquote>"))
   test.ok(text.contains(markdown.strip("**Olá** [Velo](https://velo.dev)"), "Olá Velo"))
+  # links that would run code are turned into "#"
+  test.ok(text.contains(markdown.to_html("[x](javascript:alert(1))"), "href=\"#\""))
+  test.ok(text.contains(markdown.to_html("[x](JaVa Script:alert(1))"), "href=\"#\""))
+  test.ok(text.contains(markdown.to_html("![a](data:image/svg+xml,x)"), "src=\"#\""))
+  test.ok(text.contains(markdown.to_html("![a](data:image/png;base64,AA)"), "data:image/png"))
+  test.ok(text.contains(markdown.to_html("[Velo](https://velo.dev)"), "href=\"https://velo.dev\""))
 })
 
 test.run("cli: flags, typed options and App", fn() {

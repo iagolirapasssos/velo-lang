@@ -17,8 +17,10 @@ import {
 } from "@noble/post-quantum/slh-dsa.js";
 import { ml_kem768_x25519 } from "@noble/post-quantum/hybrid.js";
 import { gcm } from "@noble/ciphers/aes.js";
-import { Named, str } from "../core.js";
 
+// createPq({ Named, str }) builds crypto.pq. It takes Named and str from the runtime, so web pages can
+// load this file only when a program uses crypto.pq (velo-pq.mjs) and still share the runtime's classes.
+export function createPq({ Named, str }) {
 const KEM = { "ml-kem-512": ml_kem512, "ml-kem-768": ml_kem768, "ml-kem-1024": ml_kem1024, "x-wing": ml_kem768_x25519 };
 const SIG = {
   "ml-dsa-44": ml_dsa44, "ml-dsa-65": ml_dsa65, "ml-dsa-87": ml_dsa87,
@@ -48,7 +50,7 @@ function readKey(text, kind, table) {
 }
 const keyPair = (name, k) => ({ algorithm: name, public: `${name}:public:${b64(k.publicKey)}`, secret: `${name}:secret:${b64(k.secretKey)}` });
 
-export const pq = {
+return {
   algorithms: () => ({ kem: Object.keys(KEM), sign: Object.keys(SIG) }),
 
   // key exchange (KEM): both sides end up with the same 32 secret bytes, usable with crypto.encrypt
@@ -94,3 +96,4 @@ export const pq = {
     return new TextDecoder().decode(gcm(shared, unb64(p[3]), utf8(name)).decrypt(unb64(p[4])));
   },
 };
+}

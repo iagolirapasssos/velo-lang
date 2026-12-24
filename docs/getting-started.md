@@ -21,11 +21,13 @@ sudo mv velo /usr/local/bin/
 
 On macOS the first run may be blocked. Allow it in System Settings > Privacy & Security, or run `xattr -d com.apple.quarantine velo`.
 
-**Option 2: with Node.js 20 or newer.**
+**Option 2: from npm, with Node.js 20 or newer.** Velo is on npm as [velo-lang](https://www.npmjs.com/package/velo-lang).
 
 ```sh
-npm install -g github:iagolirapasssos/velo-lang
+npm install -g velo-lang
 ```
+
+For one project only: `npm install velo-lang` and then `npx velo run main.velo`. To update: `npm update -g velo-lang`.
 
 **Option 3: no install.** Use the [online playground](../playground.html).
 

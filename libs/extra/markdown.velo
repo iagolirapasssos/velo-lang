@@ -10,14 +10,25 @@ pub fn escape_html(s: str) -> str {
   return out
 }
 
+# Addresses that would run code when clicked or loaded become "#"
+fn _safe_url(u: str, image: bool) -> str {
+  let t = regex.replace(r"[\s\x00-\x1f]", u, "")
+  if regex.test(r"^(javascript|vbscript):", t, "i") { return "#" }
+  if regex.test(r"^data:", t, "i") {
+    if image and regex.test(r"^data:image/(png|jpe?g|gif|webp|avif|bmp)[;,]", t, "i") { return u }
+    return "#"
+  }
+  return u
+}
+
 fn _render_inline(raw: str) -> str {
   var s = escape_html(raw)
   # Inline `code`
   s = regex.replace(r"`([^`]+)`", s, "<code>$1</code>")
   # Imagens ![alt](url)
-  s = regex.replace(r"!\[([^\]]*)\]\(([^)]+)\)", s, "<img src=\"$2\" alt=\"$1\">")
+  s = regex.replace(r"!\[([^\]]*)\]\(([^)]+)\)", s, fn(m, alt, url) => "<img src=\"{_safe_url(url, true)}\" alt=\"{alt}\">")
   # Links [texto](url)
-  s = regex.replace(r"\[([^\]]+)\]\(([^)]+)\)", s, "<a href=\"$2\">$1</a>")
+  s = regex.replace(r"\[([^\]]+)\]\(([^)]+)\)", s, fn(m, label, url) => "<a href=\"{_safe_url(url, false)}\">{label}</a>")
   # Negrito **texto**
   s = regex.replace(r"\*\*([^*]+)\*\*", s, "<strong>$1</strong>")
   # Tachado ~~texto~~

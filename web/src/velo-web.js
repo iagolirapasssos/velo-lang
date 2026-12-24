@@ -1,6 +1,6 @@
 // Browser entry: the Velo compiler and runtime together.
 import { compile, formatError, VeloError, setLang, VERSION } from "../../src/compiler/index.js";
-import { createRuntime, R } from "../../src/runtime/runtime.js";
+import { createRuntime, R, installPq, pqReady } from "../../src/runtime/runtime.js";
 import { str, repr } from "../../src/runtime/core.js";
 
 export { compile, formatError, VeloError, setLang, VERSION, str, repr };
@@ -21,6 +21,11 @@ export async function run(src, { onOut = (s) => console.log(s.replace(/\n$/, "")
   } catch (e) {
     onErr(formatError(e, src, false), "error");
     return { ok: false, compileError: e };
+  }
+  // crypto.pq comes from velo-pq.mjs, loaded the first time a program uses it
+  if (/\bpq\s*\./.test(src) && !pqReady()) {
+    try { const m = await import(/* @vite-ignore */ pqUrl); installPq(m.createPq); }
+    catch (e) { onErr(`crypto.pq: could not load ${pqUrl} (${e.message}). Put velo-pq.mjs next to velo.js and open the page from a web server.\n`, "error"); return { ok: false }; }
   }
   createRuntime({ out: (s) => onOut(s), err: (s) => onErr(s, "error"), node: null, lang, readLine: input || null, uiRoot: appRoot, loadLib: (p) => loadLib(p, release) });
   const t0 = performance.now();
@@ -49,6 +54,8 @@ function mapLine(e, map) {
 // ?v= makes browsers fetch the libraries again after each new Velo
 let libsUrl = (() => { try { return new URL("velo-libs.json?v=" + VERSION, import.meta.url).href; } catch { return null; } })();
 let libSources = null;
+let pqUrl = (() => { try { return new URL("velo-pq.mjs?v=" + VERSION, import.meta.url).href; } catch { return "./velo-pq.mjs?v=" + VERSION; } })();
+export function setPqUrl(u) { pqUrl = u; }
 export function setLibsUrl(u) { libsUrl = u; libSources = null; }
 export function setLibSources(obj) { libSources = Promise.resolve(obj); }
 async function loadLib(p, release) {

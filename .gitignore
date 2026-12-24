@@ -6,3 +6,4 @@ web/assets/velo.web.js
 *.log
 .DS_Store
 web/assets/velo.js
+web/assets/velo-pq.mjs

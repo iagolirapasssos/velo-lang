@@ -1,6 +1,6 @@
 {
   "name": "velo-lang",
-  "version": "1.4.4",
+  "version": "1.4.5",
   "description": "Velo: a modern, beginner-friendly compiled programming language that works with JavaScript, Python and C++.",
   "main": "src/compiler/index.js",
   "directories": {
@@ -37,7 +37,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/iagolirapasssos/velo-lang.git"
+    "url": "git+https://github.com/iagolirapasssos/velo-lang.git"
   },
   "homepage": "https://iagolirapasssos.github.io/velo-lang/",
   "files": [
@@ -50,6 +50,7 @@
   ],
   "dependencies": {
     "@noble/ciphers": "2.5.0",
+    "@noble/hashes": "2.5.1",
     "@noble/post-quantum": "0.8.1"
   }
 }

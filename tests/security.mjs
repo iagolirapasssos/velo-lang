@@ -115,6 +115,33 @@ if (spawnSync("g++", ["--version"]).status === 0 && typeof process.getuid === "f
   const want = fs.readFileSync(path.join(root, "tests/cases/velo_libs.out"), "utf8").replace(/\r/g, "");
   check("precompiled page runs the program and its Velo libraries", out === want, out);
 }
+// 8. crypto.pq in pages is a separate file (velo-pq.mjs), written only for programs that use it;
+//    crypto.encrypt works in pages too
+{
+  const plain = path.join(tmp, "page", "dist");
+  check("pages without crypto.pq get no velo-pq.mjs and a small runtime", !fs.existsSync(path.join(plain, "velo-pq.mjs")) && fs.statSync(path.join(plain, "velo-runtime.mjs")).size < 200000 && !/ml_kem|ML-KEM|x-wing/i.test(fs.readFileSync(path.join(plain, "velo-runtime.mjs"), "utf8")), String(fs.statSync(path.join(plain, "velo-runtime.mjs")).size));
+  const d = path.join(tmp, "pqpage");
+  fs.mkdirSync(d);
+  fs.writeFileSync(path.join(d, "main.velo"), `use crypto
+let k = crypto.pq.seal_keys()
+print(crypto.pq.open(crypto.pq.seal("pq page", k.public), k.secret))
+let key = crypto.random_bytes(32)
+print(crypto.decrypt(crypto.encrypt("aes page", key), key))
+print(crypto.decrypt(crypto.encrypt("pw page", "senha"), "senha"))
+`);
+  const b = spawnSync(process.execPath, [cli, "build", "--web", "--precompile", "main.velo"], { cwd: d, encoding: "utf8", env });
+  const dist = path.join(d, "dist");
+  const app = b.status === 0 ? fs.readFileSync(path.join(dist, "app.js"), "utf8") : "";
+  check("pages with crypto.pq get velo-pq.mjs, loaded by app.js", b.status === 0 && fs.existsSync(path.join(dist, "velo-pq.mjs")) && /velo-pq\.mjs/.test(app) && !/new Function|\beval\(/.test(fs.readFileSync(path.join(dist, "velo-pq.mjs"), "utf8")), b.stdout + b.stderr);
+  // run it the way app.js does, with no Node.js modules (like a browser)
+  const rtm = await import(pathToFileURL(path.join(dist, "velo-runtime.mjs")).href);
+  const pqm = await import(pathToFileURL(path.join(dist, "velo-pq.mjs")).href);
+  rtm.installPq(pqm.createPq);
+  let out = "";
+  rtm.createRuntime({ node: null, lang: "en", libBase: pathToFileURL(dist + path.sep).href, out: (s) => (out += s), err: (s) => (out += "ERR " + s) });
+  await import(pathToFileURL(path.join(dist, "main.velo.mjs")).href);
+  check("crypto.pq, crypto.encrypt and decrypt work in a page without Node.js", out === "pq page\naes page\npw page\n", out);
+}
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(bad ? `${bad} security check(s) failed` : "security checks passed");
 process.exit(bad ? 1 : 0);

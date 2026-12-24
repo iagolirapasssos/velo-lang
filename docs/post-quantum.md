@@ -15,6 +15,8 @@ The numbers are security levels: 512/44/128 is level 1, 768/65/192 is level 3 (t
 
 It works the same in the terminal, in executables and in web pages, with no extra install.
 
+In web pages, `crypto.pq` lives in its own file, `velo-pq.mjs` (about 125 KB), so pages that do not use it stay small. `velo build --web` puts it next to `velo.js`, and `velo build --web --precompile` adds it only when the program uses `crypto.pq`. Open such pages from a web server, not from a file on disk.
+
 ## Encrypt for someone: seal and open
 
 ```velo

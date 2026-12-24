@@ -4,7 +4,7 @@ import { b, installMethods, truthy, cmp } from "./builtins.js";
 import * as interop from "./interop.js";
 import { STD } from "./std/index.js";
 
-export const VERSION = "1.4.4";
+export const VERSION = "1.4.5";
 const { R } = core;
 
 export function std(name) {
@@ -17,9 +17,14 @@ export function std(name) {
 export function createRuntime(host = {}) {
   installMethods();
   Object.assign(R, host);
+  // Node.js 18 has Web Crypto only as require("crypto").webcrypto: make it global, like Node 20+, Bun and browsers
+  if (!globalThis.crypto && host.node && host.node.crypto && host.node.crypto.webcrypto) {
+    Object.defineProperty(globalThis, "crypto", { value: host.node.crypto.webcrypto, configurable: true, writable: true });
+  }
   const and = (a, fb) => (truthy(a) ? fb() : a), or = (a, fb) => (truthy(a) ? a : fb());
   const v = { ...core, ...interop, b, std, truthy, cmp, and, or, R, VERSION, STD };
   globalThis.__velo = v;
   return v;
 }
 export { R, b, STD };
+export { installPq, pqReady } from "./std/pq-load.js";
