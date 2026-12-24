@@ -1,0 +1,136 @@
+{
+  "name": "velo-studio",
+  "productName": "Velo Studio",
+  "version": "1.0.0",
+  "description": "Velo Studio: a fast, modern code editor made only for the Velo programming language, with an extension API.",
+  "main": "app/main.js",
+  "author": {
+    "name": "Francisco Iago Lira Passos",
+    "email": "noreply@users.noreply.github.com",
+    "url": "https://github.com/iagolirapasssos"
+  },
+  "homepage": "https://iagolirapasssos.github.io/velo-lang/studio.html",
+  "license": "SEE LICENSE IN LICENSE",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/iagolirapasssos/velo-lang.git",
+    "directory": "studio"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "start": "node scripts/build.mjs && electron .",
+    "test": "node scripts/build.mjs && node tests/unit.mjs && node tests/e2e.mjs",
+    "test:unit": "node tests/unit.mjs",
+    "test:e2e": "node tests/e2e.mjs",
+    "dist": "node scripts/build.mjs && electron-builder --publish never",
+    "icons": "node scripts/icons.mjs"
+  },
+  "dependencies": {
+    "fflate": "^0.8.4"
+  },
+  "devDependencies": {
+    "@fontsource/jetbrains-mono": "^5.3.1",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "material-symbols": "^0.51.0",
+    "monaco-editor": "^0.58.0",
+    "playwright-core": "1.66"
+  },
+  "build": {
+    "appId": "io.github.iagolirapasssos.velostudio",
+    "productName": "Velo Studio",
+    "artifactName": "Velo-Studio-${os}-${arch}.${ext}",
+    "copyright": "Copyright (c) 2026 Francisco Iago Lira Passos",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "app/main.js",
+      "app/main/**",
+      "app/preload.js",
+      "app/renderer/index.html",
+      "app/renderer/preview.html",
+      "app/renderer/dist/**",
+      "package.json",
+      "LICENSE"
+    ],
+    "extraResources": [
+      {
+        "from": "vendor/velo",
+        "to": "velo"
+      },
+      {
+        "from": "extensions",
+        "to": "extensions"
+      }
+    ],
+    "fileAssociations": [
+      {
+        "ext": "velo",
+        "name": "Velo source file",
+        "description": "Velo source file",
+        "role": "Editor"
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Velo Studio"
+    },
+    "linux": {
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "deb",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "category": "Development",
+      "executableName": "velo-studio",
+      "synopsis": "Code editor for the Velo programming language",
+      "maintainer": "Francisco Iago Lira Passos",
+      "mimeTypes": [
+        "text/x-velo"
+      ]
+    },
+    "deb": {
+      "packageName": "velo-studio"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg"
+        }
+      ],
+      "category": "public.app-category.developer-tools",
+      "identity": null,
+      "hardenedRuntime": false
+    },
+    "dmg": {
+      "title": "Velo Studio ${version}"
+    }
+  },
+  "desktopName": "velo-studio.desktop"
+}

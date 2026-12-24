@@ -1,0 +1,147 @@
+{
+ "name": "Velo Ember",
+ "type": "dark",
+ "colors": {
+  "background": "#1b1714",
+  "sidebar": "#15120f",
+  "panel": "#15120f",
+  "elevated": "#241f1a",
+  "foreground": "#eadfd2",
+  "muted": "#9a8b7d",
+  "border": "#2e2721",
+  "accent": "#ff7a45",
+  "accent2": "#ffd27a",
+  "accentForeground": "#1b1714",
+  "hover": "#251f1a",
+  "active": "#332a22",
+  "selection": "#ff7a4535",
+  "tabActive": "#1b1714",
+  "tabInactive": "#15120f",
+  "statusBar": "#15120f",
+  "statusBarForeground": "#b8a99a",
+  "input": "#110e0c",
+  "error": "#ff6b5b",
+  "warning": "#ffd27a",
+  "info": "#7fd1c1",
+  "success": "#c9d878",
+  "lineHighlight": "#221d19",
+  "scrollbar": "#ffffff14"
+ },
+ "tokenColors": [
+  {
+   "token": "comment",
+   "foreground": "7d7064",
+   "fontStyle": "italic"
+  },
+  {
+   "token": "keyword",
+   "foreground": "ff8c5a"
+  },
+  {
+   "token": "constant.language",
+   "foreground": "d3a4ff"
+  },
+  {
+   "token": "constant",
+   "foreground": "d3a4ff"
+  },
+  {
+   "token": "number",
+   "foreground": "d3a4ff"
+  },
+  {
+   "token": "number.hex",
+   "foreground": "d3a4ff"
+  },
+  {
+   "token": "number.float",
+   "foreground": "d3a4ff"
+  },
+  {
+   "token": "number.binary",
+   "foreground": "d3a4ff"
+  },
+  {
+   "token": "number.octal",
+   "foreground": "d3a4ff"
+  },
+  {
+   "token": "string",
+   "foreground": "c9d878"
+  },
+  {
+   "token": "string.raw",
+   "foreground": "c9d878"
+  },
+  {
+   "token": "string.escape",
+   "foreground": "7fd1c1"
+  },
+  {
+   "token": "string.format",
+   "foreground": "7fd1c1"
+  },
+  {
+   "token": "string.embedded",
+   "foreground": "c9d878"
+  },
+  {
+   "token": "delimiter.interpolation",
+   "foreground": "7fd1c1"
+  },
+  {
+   "token": "function",
+   "foreground": "ffd27a"
+  },
+  {
+   "token": "function.declaration",
+   "foreground": "ffd27a",
+   "fontStyle": "bold"
+  },
+  {
+   "token": "predefined",
+   "foreground": "7fd1c1"
+  },
+  {
+   "token": "predefined.function",
+   "foreground": "7fd1c1"
+  },
+  {
+   "token": "type",
+   "foreground": "f2a2c0"
+  },
+  {
+   "token": "type.identifier",
+   "foreground": "f2a2c0"
+  },
+  {
+   "token": "type.declaration",
+   "foreground": "f2a2c0",
+   "fontStyle": "bold"
+  },
+  {
+   "token": "namespace",
+   "foreground": "ff8c5a"
+  },
+  {
+   "token": "operator",
+   "foreground": "b8a99a"
+  },
+  {
+   "token": "delimiter",
+   "foreground": "9a8b7d"
+  },
+  {
+   "token": "identifier",
+   "foreground": "eadfd2"
+  },
+  {
+   "token": "annotation",
+   "foreground": "7fd1c1"
+  },
+  {
+   "token": "string.escape.invalid",
+   "foreground": "ff6b5b"
+  }
+ ]
+}

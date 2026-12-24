@@ -1,0 +1,21 @@
+# A small Velo program
+use math
+
+# Adds two numbers.
+fn add(a, b = 0) = a + b
+
+class Point {
+  x = 0
+  y = 0
+  fn init(x, y) {
+    self.x = x
+    self.y = y
+  }
+  fn length() = math.sqrt(self.x ** 2 + self.y ** 2)
+}
+
+let p = Point(3, 4)
+print("Length: {p.length():.2f}")
+print(add(2, 3))
+let name = input("Name: ")
+print("Hi {name}")

@@ -1,0 +1,14 @@
+{
+  "name": "word-count",
+  "displayName": "Word Count",
+  "publisher": "velo-examples",
+  "version": "1.0.0",
+  "description": "Shows the number of lines and words of the open file in the status bar.",
+  "icon": "format_list_numbered",
+  "engines": { "velo-studio": "^1.0.0" },
+  "main": "extension.js",
+  "activationEvents": ["onStartup"],
+  "contributes": {
+    "commands": [{ "command": "wordCount.show", "title": "Show Word Count", "category": "Word Count", "icon": "format_list_numbered" }]
+  }
+}

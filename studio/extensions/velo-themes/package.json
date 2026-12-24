@@ -1,0 +1,40 @@
+{
+  "name": "velo-themes",
+  "displayName": "Velo Themes",
+  "publisher": "velo",
+  "version": "1.0.0",
+  "description": "The color themes of Velo Studio: Velo Dark, Velo Light, Velo Midnight, Velo Ember and Velo High Contrast.",
+  "engines": {
+    "velo-studio": "^1.0.0"
+  },
+  "icon": "palette",
+  "contributes": {
+    "themes": [
+      {
+        "label": "Velo Dark",
+        "uiTheme": "dark",
+        "path": "themes/velo-dark.json"
+      },
+      {
+        "label": "Velo Light",
+        "uiTheme": "light",
+        "path": "themes/velo-light.json"
+      },
+      {
+        "label": "Velo Midnight",
+        "uiTheme": "dark",
+        "path": "themes/velo-midnight.json"
+      },
+      {
+        "label": "Velo Ember",
+        "uiTheme": "dark",
+        "path": "themes/velo-ember.json"
+      },
+      {
+        "label": "Velo High Contrast",
+        "uiTheme": "dark",
+        "path": "themes/velo-contrast.json"
+      }
+    ]
+  }
+}

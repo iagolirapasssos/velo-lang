@@ -1,0 +1,21 @@
+{
+  "name": "todo-highlights",
+  "displayName": "TODO Highlights",
+  "publisher": "velo-examples",
+  "version": "1.0.0",
+  "description": "Marks TODO and FIXME comments in Velo files, lists them and removes them with a quick fix.",
+  "icon": "checklist",
+  "engines": { "velo-studio": "^1.0.0" },
+  "main": "extension.js",
+  "activationEvents": ["onLanguage:velo"],
+  "contributes": {
+    "commands": [{ "command": "todo.list", "title": "List TODOs in This File", "category": "TODO", "icon": "checklist" }],
+    "keybindings": [{ "command": "todo.list", "key": "ctrl+alt+t", "mac": "cmd+alt+t" }],
+    "menus": { "tools": [{ "command": "todo.list" }] },
+    "configuration": {
+      "properties": {
+        "todo.words": { "type": "array", "default": ["TODO", "FIXME"], "description": "Words that mark a comment as something to do." }
+      }
+    }
+  }
+}

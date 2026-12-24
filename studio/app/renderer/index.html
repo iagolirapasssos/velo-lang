@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob: https:; worker-src 'self' blob:; connect-src 'self' velo-ext: https:; frame-src 'self' blob: data:; child-src 'self' blob:">
+<title>Velo Studio</title>
+<link rel="stylesheet" href="dist/main.css">
+</head>
+<body class="hide-panel">
+<div id="app">
+  <div id="menubar" role="menubar"></div>
+  <div id="workbench">
+    <nav id="activitybar" aria-label="Views"></nav>
+    <aside id="sidebar"></aside>
+    <div id="sash-side" class="sash vertical"></div>
+    <main id="main">
+      <div id="editors"></div>
+      <div id="sash-panel" class="sash horizontal"></div>
+      <section id="panel"></section>
+    </main>
+  </div>
+  <footer id="statusbar"></footer>
+</div>
+<div id="overlay"></div>
+<div id="notifications" aria-live="polite"></div>
+<script type="module" src="dist/main.js"></script>
+</body>
+</html>

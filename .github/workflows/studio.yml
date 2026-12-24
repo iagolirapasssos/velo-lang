@@ -1,0 +1,149 @@
+name: Velo Studio
+# Tests Velo Studio on every change to studio/ and, when studio/package.json has a new version,
+# builds the installers for Windows, Linux and macOS and publishes the release studio-vX.Y.Z.
+# The release studio-latest always holds the newest installers, for fixed download links.
+on:
+  push:
+    branches: [main]
+    paths: ["studio/**", "src/**", ".github/workflows/studio.yml"]
+  pull_request:
+    paths: ["studio/**", ".github/workflows/studio.yml"]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish a release even if the version did not change"
+        type: boolean
+        default: false
+permissions:
+  contents: write
+concurrency:
+  group: studio-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      release: ${{ steps.v.outputs.release }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm ci
+        working-directory: studio
+      - name: Unit tests
+        working-directory: studio
+        run: node scripts/build.mjs && node tests/unit.mjs
+      - name: End-to-end tests (the real app, with a virtual screen)
+        working-directory: studio
+        run: xvfb-run -a -s "-screen 0 1400x900x24" node tests/e2e.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: studio/test-results/
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=$(node -p "require('./studio/package.json').version")
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          if [ "${{ github.event_name }}" = "pull_request" ]; then echo "release=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if [ "${{ github.event.inputs.publish }}" = "true" ]; then echo "release=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if gh release view "studio-v$V" >/dev/null 2>&1; then echo "release=false" >> "$GITHUB_OUTPUT"; else echo "release=true" >> "$GITHUB_OUTPUT"; fi
+
+  installers:
+    needs: test
+    if: needs.test.outputs.release == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            args: --win nsis --x64
+          - os: ubuntu-latest
+            args: --linux AppImage deb --x64
+          # Intel Mac runners are the ones available to this repository; they build both Mac versions
+          - os: macos-15-intel
+            args: --mac dmg --x64 --arm64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm ci
+        working-directory: studio
+      - name: Build the installers
+        working-directory: studio
+        shell: bash
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: node scripts/build.mjs && npx electron-builder ${{ matrix.args }} --publish never
+      - name: Check that the installed app starts (Linux)
+        if: runner.os == 'Linux'
+        working-directory: studio
+        run: |
+          xvfb-run -a timeout 60 node -e '
+            const { _electron } = require("playwright-core");
+            (async () => {
+              const app = await _electron.launch({ executablePath: "release/linux-unpacked/velo-studio", args: ["--no-sandbox"], env: { ...process.env, VELO_STUDIO_USER_DATA: "/tmp/vs-ud" } });
+              const w = await app.firstWindow();
+              await w.waitForFunction(() => window.__veloStudioReady === true, null, { timeout: 45000 });
+              const out = await w.evaluate(() => window.studio.call("app:info"));
+              console.log("Velo Studio", out.version, "with Velo", out.veloVersion);
+              await app.close();
+            })().catch((e) => { console.error(e); process.exit(1); });'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installers-${{ matrix.os }}
+          path: |
+            studio/release/*.exe
+            studio/release/*.dmg
+            studio/release/*.AppImage
+            studio/release/*.deb
+          if-no-files-found: error
+
+  publish:
+    needs: [test, installers]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: installers-*
+          path: dist
+          merge-multiple: true
+      - name: Publish studio-vX.Y.Z and update studio-latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V="${{ needs.test.outputs.version }}"
+          ls -la dist
+          cat > notes.md <<EOF
+          Velo Studio $V, the code editor for the Velo language.
+
+          | System | File |
+          |---|---|
+          | Windows 10/11 (64-bit) | Velo-Studio-win-x64.exe |
+          | macOS Apple Silicon | Velo-Studio-mac-arm64.dmg |
+          | macOS Intel | Velo-Studio-mac-x64.dmg |
+          | Linux (any) | Velo-Studio-linux-x86_64.AppImage |
+          | Debian, Ubuntu, Mint | Velo-Studio-linux-amd64.deb |
+
+          The installers are not signed yet. Windows: SmartScreen > More info > Run anyway. macOS: right-click the app > Open (or run xattr -cr "/Applications/Velo Studio.app").
+          See https://github.com/iagolirapasssos/velo-lang/tree/main/studio
+          EOF
+          sed -i 's/^          //' notes.md
+          if gh release view "studio-v$V" >/dev/null 2>&1; then
+            gh release upload "studio-v$V" dist/* --clobber
+          else
+            gh release create "studio-v$V" dist/* --title "Velo Studio $V" --notes-file notes.md --target "$GITHUB_SHA" --latest=false
+          fi
+          # studio-latest: the same files under a tag that never changes name
+          gh release delete studio-latest --cleanup-tag --yes || true
+          sleep 5
+          gh release create studio-latest dist/* --title "Velo Studio (latest: $V)" --notes-file notes.md --target "$GITHUB_SHA" --latest=false --prerelease

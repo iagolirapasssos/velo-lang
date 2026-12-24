@@ -1,0 +1,147 @@
+{
+ "name": "Velo Midnight",
+ "type": "dark",
+ "colors": {
+  "background": "#0b0d14",
+  "sidebar": "#080a10",
+  "panel": "#080a10",
+  "elevated": "#151a28",
+  "foreground": "#c8d3f5",
+  "muted": "#7a88cf",
+  "border": "#1a2033",
+  "accent": "#4f8cff",
+  "accent2": "#86e1fc",
+  "accentForeground": "#ffffff",
+  "hover": "#141a2a",
+  "active": "#1d2540",
+  "selection": "#4f8cff40",
+  "tabActive": "#0b0d14",
+  "tabInactive": "#080a10",
+  "statusBar": "#080a10",
+  "statusBarForeground": "#8b97c7",
+  "input": "#06080d",
+  "error": "#ff5370",
+  "warning": "#ffc777",
+  "info": "#86e1fc",
+  "success": "#c3e88d",
+  "lineHighlight": "#121626",
+  "scrollbar": "#ffffff14"
+ },
+ "tokenColors": [
+  {
+   "token": "comment",
+   "foreground": "5f6a94",
+   "fontStyle": "italic"
+  },
+  {
+   "token": "keyword",
+   "foreground": "c099ff"
+  },
+  {
+   "token": "constant.language",
+   "foreground": "ff966c"
+  },
+  {
+   "token": "constant",
+   "foreground": "ff966c"
+  },
+  {
+   "token": "number",
+   "foreground": "ff966c"
+  },
+  {
+   "token": "number.hex",
+   "foreground": "ff966c"
+  },
+  {
+   "token": "number.float",
+   "foreground": "ff966c"
+  },
+  {
+   "token": "number.binary",
+   "foreground": "ff966c"
+  },
+  {
+   "token": "number.octal",
+   "foreground": "ff966c"
+  },
+  {
+   "token": "string",
+   "foreground": "c3e88d"
+  },
+  {
+   "token": "string.raw",
+   "foreground": "c3e88d"
+  },
+  {
+   "token": "string.escape",
+   "foreground": "86e1fc"
+  },
+  {
+   "token": "string.format",
+   "foreground": "86e1fc"
+  },
+  {
+   "token": "string.embedded",
+   "foreground": "c3e88d"
+  },
+  {
+   "token": "delimiter.interpolation",
+   "foreground": "86e1fc"
+  },
+  {
+   "token": "function",
+   "foreground": "82aaff"
+  },
+  {
+   "token": "function.declaration",
+   "foreground": "82aaff",
+   "fontStyle": "bold"
+  },
+  {
+   "token": "predefined",
+   "foreground": "86e1fc"
+  },
+  {
+   "token": "predefined.function",
+   "foreground": "86e1fc"
+  },
+  {
+   "token": "type",
+   "foreground": "ffc777"
+  },
+  {
+   "token": "type.identifier",
+   "foreground": "ffc777"
+  },
+  {
+   "token": "type.declaration",
+   "foreground": "ffc777",
+   "fontStyle": "bold"
+  },
+  {
+   "token": "namespace",
+   "foreground": "ff757f"
+  },
+  {
+   "token": "operator",
+   "foreground": "89ddff"
+  },
+  {
+   "token": "delimiter",
+   "foreground": "7a88cf"
+  },
+  {
+   "token": "identifier",
+   "foreground": "c8d3f5"
+  },
+  {
+   "token": "annotation",
+   "foreground": "86e1fc"
+  },
+  {
+   "token": "string.escape.invalid",
+   "foreground": "ff5370"
+  }
+ ]
+}

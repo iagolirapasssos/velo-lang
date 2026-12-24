@@ -1,0 +1,8 @@
+# Shapes used by main.velo
+fn area(w, h) = w * h
+
+class Square {
+  side = 1
+  fn init(side) { self.side = side }
+  fn area() = self.side ** 2
+}

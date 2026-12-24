@@ -1,0 +1,16 @@
+{
+  "name": "python-runner",
+  "displayName": "Python Runner",
+  "publisher": "velo-examples",
+  "version": "1.0.0",
+  "description": "A build system with no code: runs the open Python file with python3 (Ctrl+Shift+B > Run Python File).",
+  "icon": "terminal",
+  "engines": { "velo-studio": "^1.0.0" },
+  "contributes": {
+    "buildSystems": [
+      { "name": "Run Python File", "cmd": ["python3", "${file}"], "cwd": "${fileDirname}" },
+      { "name": "Velo: Run With Timing", "cmd": ["velo", "run", "--time", "${file}"] }
+    ],
+    "snippets": [{ "language": "python", "path": "snippets.json" }]
+  }
+}
