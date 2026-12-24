@@ -365,7 +365,7 @@ async function bench(files, flags) {
       const runMs = [];
       let out = "";
       for (let i = 0; i < runs; i++) { const r = run(); runMs.push(r.ms); out = r.out; }
-      rows.push({ lang, name, compile: compileMs.length ? median(compileMs) : null, run: median(runMs), out: out.trim().split("\n")[0] || "" });
+      rows.push({ lang, name, compile: compileMs.length ? median(compileMs) : null, run: median(runMs), out: out.replace(/\r/g, "").trim().split("\n")[0] || "" });
     } catch (e) {
       process.stderr.write(red(`${name}: ${e.message}`) + "\n");
       return 1;
