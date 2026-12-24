@@ -1,6 +1,6 @@
 # Standard library reference
 
-Velo comes with 49 standard modules. Import one with `use name`.
+Velo comes with 51 standard modules. Import one with `use name`.
 
 | Module | What it is for |
 |---|---|
@@ -53,6 +53,8 @@ Velo comes with 49 standard modules. Import one with `use name`.
 | [`units`](#units) | Convert units (length, mass, time, temperature, data). |
 | [`money`](#money) | Currency formatting and safe money math. |
 | [`storage`](#storage) | Save small values between runs (localStorage on the web, ~/.velo in the terminal). |
+| [`mem`](#mem) | Memory: see how much is used, free it now, pools, number blocks, weak references. |
+| [`memory`](#memory) | Same as mem. |
 
 ## Built-in functions
 
@@ -549,4 +551,24 @@ use storage
 ```
 
 `storage.get()` &middot; `storage.remove()` &middot; `storage.set()`
+
+## mem
+
+Memory: see how much is used, free it now, pools, number blocks, weak references.
+
+```velo
+use mem
+```
+
+`mem.bytes()` &middot; `mem.collect()` &middot; `mem.floats()` &middot; `mem.ints()` &middot; `mem.on_free()` &middot; `mem.pool()` &middot; `mem.size_of()` &middot; `mem.usage()` &middot; `mem.used()` &middot; `mem.weak()` &middot; `mem.weak_map()`
+
+## memory
+
+Same as mem.
+
+```velo
+use memory
+```
+
+`memory.bytes()` &middot; `memory.collect()` &middot; `memory.floats()` &middot; `memory.ints()` &middot; `memory.on_free()` &middot; `memory.pool()` &middot; `memory.size_of()` &middot; `memory.usage()` &middot; `memory.used()` &middot; `memory.weak()` &middot; `memory.weak_map()`
 

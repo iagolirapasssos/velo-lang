@@ -1,0 +1,14 @@
+use mem
+var big = [i for i in 0..100000]
+big = nil
+print(type(mem.collect()), mem.used() > 0)
+let f = mem.floats(4, 1.5)
+f[2] = 7
+print(len(f), f[0], f[2])
+let p = mem.pool(fn() => {x: 0}, fn(o) { o.x = 0 })
+let a = p.take()
+a.x = 5
+p.give(a)
+print(p.take().x, p.made, p.free)
+let w = mem.weak(a)
+print(w.alive(), mem.size_of([1, 2, 3]))

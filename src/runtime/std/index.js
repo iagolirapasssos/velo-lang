@@ -504,9 +504,68 @@ function storePath() { return R.node.path.join(R.node.os.homedir(), ".velo", "st
 function storeFile() { try { return JSON.parse(R.node.fs.readFileSync(storePath(), "utf8")); } catch { return {}; } }
 function saveStore(o) { R.node.fs.mkdirSync(R.node.path.dirname(storePath()), { recursive: true }); R.node.fs.writeFileSync(storePath(), JSON.stringify(o, null, 2)); }
 
+// ---------- mem: see and control memory ----------
+const MB = 1024 * 1024;
+const v8mod = () => (typeof process !== "undefined" && process.getBuiltinModule ? process.getBuiltinModule("node:v8") : null);
+const vmmod = () => (typeof process !== "undefined" && process.getBuiltinModule ? process.getBuiltinModule("node:vm") : null);
+let gcFn = null;
+const mem = {
+  // memory in use right now, in megabytes
+  usage() {
+    if (typeof process !== "undefined" && process.memoryUsage) {
+      const m = process.memoryUsage();
+      return { heap_used: m.heapUsed / MB, heap_total: m.heapTotal / MB, rss: m.rss / MB, external: (m.external + (m.arrayBuffers || 0)) / MB };
+    }
+    const pm = typeof performance !== "undefined" && performance.memory;
+    if (pm) return { heap_used: pm.usedJSHeapSize / MB, heap_total: pm.totalJSHeapSize / MB, rss: null, external: null };
+    return { heap_used: null, heap_total: null, rss: null, external: null };
+  },
+  used: () => mem.usage().heap_used,
+  // ask the engine to free unused memory now; returns true when it could
+  collect() {
+    if (typeof Bun !== "undefined" && Bun.gc) { Bun.gc(true); return true; }
+    if (typeof globalThis.gc === "function") { globalThis.gc(); return true; }
+    if (!gcFn) {
+      const v8 = v8mod(), vm = vmmod();
+      if (!v8 || !vm) return false;
+      v8.setFlagsFromString("--expose-gc");
+      gcFn = vm.runInNewContext("gc");
+    }
+    gcFn();
+    return true;
+  },
+  // fixed-size blocks of numbers, stored side by side like C arrays
+  floats: (n, fill = 0) => new Float64Array(n).fill(fill),
+  ints: (n, fill = 0) => new Int32Array(n).fill(fill),
+  bytes: (n, fill = 0) => new Uint8Array(n).fill(fill),
+  // keep objects to use again instead of making new ones
+  pool(make, reset = null) {
+    const free = [];
+    let made = 0;
+    return {
+      take() { if (free.length) return free.pop(); made++; return make(); },
+      give(x) { if (reset) reset(x); free.push(x); return null; },
+      get free() { return free.length; },
+      get made() { return made; },
+      clear() { free.length = 0; },
+    };
+  },
+  // a reference that does not keep the object alive
+  weak(obj) {
+    const r = new WeakRef(obj);
+    return { get: () => r.deref() ?? null, alive: () => r.deref() !== undefined };
+  },
+  // a map whose keys (objects) do not stay in memory because of the map
+  weak_map: () => new WeakMap(),
+  // run a function when an object is freed
+  on_free(obj, f, info = null) { if (!mem._reg) mem._reg = new FinalizationRegistry((x) => x.f(x.info)); mem._reg.register(obj, { f, info }); return obj; },
+  // how many bytes a value takes when saved as JSON (a rough size)
+  size_of(v) { try { return new TextEncoder().encode(JSON.stringify(v)).length; } catch { return null; } },
+};
+
 export const STD = {
   math, text, string: text, lists, maps, sets, json, time, date, random, regex, fs, path, os, env, process: processMod,
   http, url, crypto: cryptoMod, base64, uuid, csv, color, vector, matrix, stats, test, log, term,
-  ai, ml: ai, ui, g3d, dom, queue, stack, heap, graph, collections, bits, iter: iterMod, async: asyncMod, events, format: formatMod, sort, geometry, units, money, storage,
+  ai, ml: ai, ui, g3d, dom, queue, stack, heap, graph, collections, bits, iter: iterMod, async: asyncMod, events, format: formatMod, sort, geometry, units, money, storage, mem, memory: mem,
 };
 export { Vec, Mat, Queue, Stack, Heap, Graph, typeOf };
