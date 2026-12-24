@@ -5,7 +5,7 @@ The Velo compiler is written from scratch. It has four stages:
 1. **Lexer** (`src/compiler/lexer.js`) reads characters and produces tokens: names, numbers, strings with `{}` parts, operators and line ends. Newlines end statements, except inside brackets, after an operator, or before a line that starts with `.` or `|>`.
 2. **Parser** (`src/compiler/parser.js`) is a hand-written recursive descent parser with operator precedence. It builds a syntax tree.
 3. **Checker and code generator** (`src/compiler/codegen.js`) walks the tree with scopes. It reports undefined names (with suggestions), changes to `let` constants, duplicated names, `break` outside loops, `await` outside `async fn`, type mismatches in literals, and unknown modules. It then emits modern JavaScript.
-4. **Runtime** (`src/runtime/`) provides the built-in functions, the 46 standard modules, structural equality, safe indexing, formatting and the bridges to Python and C++.
+4. **Runtime** (`src/runtime/`) provides the built-in functions, the 49 standard modules, structural equality, safe indexing, formatting and the bridges to Python and C++.
 
 ## Speed
 

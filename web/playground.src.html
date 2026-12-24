@@ -32,16 +32,18 @@
       <button class="btn" id="js"><span class="material-symbols-rounded">javascript</span><span data-i18n="showJs">JS</span></button>
       <button class="btn" id="clear"><span class="material-symbols-rounded">mop</span><span data-i18n="clear">Clear</span></button>
     </div>
+    <div class="apppane" id="app" hidden></div>
     <pre class="output" id="out"></pre>
     <div class="status"><span id="state" data-i18n="ready">Ready</span></div>
   </section>
 </div>
 <script type="module">
   import { setupChrome, highlight, tr, getLang } from "./assets/app.js";
-  import { run, compile, formatError, setLang } from "./assets/velo.web.js";
+  import { run, compile, formatError, setLang, usesPage, cleanup } from "./assets/velo.web.js";
   import EXAMPLES from "./assets/examples.js";
 
   const code = document.getElementById("code"), hl = document.getElementById("hl"), gutter = document.getElementById("gutter");
+  const appEl = document.getElementById("app");
   const out = document.getElementById("out"), state = document.getElementById("state"), pos = document.getElementById("pos");
   let showingJs = false;
 
@@ -86,7 +88,10 @@
     out.textContent = "";
     state.textContent = tr("running");
     state.className = "";
-    const r = await run(code.value, { onOut: (s) => print(s), onErr: (s) => print(s, "error"), lang: getLang(), input: (p) => window.prompt(p || "input") ?? "" });
+    cleanup();
+    appEl.innerHTML = "";
+    appEl.hidden = !usesPage(code.value);
+    const r = await run(code.value, { onOut: (s) => print(s), onErr: (s) => print(s, "error"), lang: getLang(), appRoot: appEl, input: (p) => window.prompt(p || "input") ?? "" });
     state.textContent = r.ok ? tr("compiledIn", r.ms.toFixed(1)) : tr("failed");
     state.className = r.ok ? "ok" : "bad";
   }

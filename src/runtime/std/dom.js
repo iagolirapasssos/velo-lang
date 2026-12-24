@@ -1,0 +1,47 @@
+// dom: use the web page from Velo, so pages can be written in Velo instead of JavaScript.
+import { R, str, toList, Named, isPlainObject } from "../core.js";
+import { cleanupLater } from "./ui.js";
+
+const need = () => { if (typeof document === "undefined") throw new Error("dom works in a web page (velo.js, the playground or velo run with a page)"); };
+const root = () => R.uiRoot || document.body;
+const el = (x) => { need(); return typeof x === "string" ? (R.uiRoot && R.uiRoot.querySelector(x)) || document.querySelector(x) : x; };
+
+export const dom = {
+  get: (sel) => el(sel),
+  all: (sel) => { need(); return [...(R.uiRoot || document).querySelectorAll(sel)]; },
+  body: () => { need(); return root(); },
+  create(tag, ...a) {
+    need();
+    const o = a.length && a[a.length - 1] instanceof Named ? a.pop().o : {};
+    let props = isPlainObject(a[0]) ? a.shift() : {};
+    props = { ...props, ...o };
+    const node = document.createElement(tag);
+    for (const [k, v] of Object.entries(props)) {
+      if (k === "text") node.textContent = str(v);
+      else if (k === "class") node.className = v;
+      else if (k === "style" && isPlainObject(v)) Object.assign(node.style, v);
+      else if (k.startsWith("on_") || k.startsWith("on")) node.addEventListener(k.replace(/^on_?/, ""), v);
+      else node.setAttribute(k, v === true ? "" : str(v));
+    }
+    for (const c of a.flat()) if (c !== null && c !== undefined) node.append(c instanceof Node ? c : document.createTextNode(str(c)));
+    return node;
+  },
+  add(parent, ...children) { const p = el(parent) || root(); for (const c of children.flat()) p.append(c instanceof Node ? c : document.createTextNode(str(c))); return p; },
+  mount(...children) { return dom.add(root(), ...children); },
+  remove: (x) => { const n = el(x); if (n) n.remove(); },
+  text(x, s) { const n = el(x); if (s === undefined) return n.textContent; n.textContent = str(s); return n; },
+  html(x, s) { const n = el(x); if (s === undefined) return n.innerHTML; n.innerHTML = String(s); return n; },
+  value(x, v) { const n = el(x); if (v === undefined) return n.value; n.value = v; return n; },
+  attr(x, k, v) { const n = el(x); if (v === undefined) return n.getAttribute(k); n.setAttribute(k, str(v)); return n; },
+  css(x, styles) { const n = el(x); Object.assign(n.style, styles); return n; },
+  add_class: (x, c) => el(x).classList.add(c),
+  remove_class: (x, c) => el(x).classList.remove(c),
+  toggle_class: (x, c) => el(x).classList.toggle(c),
+  on(x, ev, f) { const n = x === "window" ? window : x === "document" ? document : el(x); const h = (e) => f(e); n.addEventListener(ev, h); cleanupLater(() => n.removeEventListener(ev, h)); return n; },
+  ready(f) { need(); if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => f()); else f(); },
+  style(css) { need(); const s = document.createElement("style"); s.textContent = String(css); document.head.appendChild(s); return s; },
+  title(t) { need(); if (t === undefined) return document.title; document.title = str(t); },
+  every(seconds, f) { const id = setInterval(f, seconds * 1000); cleanupLater(() => clearInterval(id)); return { stop: () => clearInterval(id) }; },
+  frame(f) { let on = true, last = performance.now(); const t = (now) => { if (!on) return; f((now - last) / 1000); last = now; requestAnimationFrame(t); }; requestAnimationFrame(t); cleanupLater(() => (on = false)); return { stop: () => (on = false) }; },
+  url: () => (typeof location !== "undefined" ? location.href : ""),
+};

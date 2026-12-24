@@ -442,7 +442,8 @@ class Parser {
     this.skipNl();
     while (!this.is(close)) {
       // named argument: name: value
-      if (this.tk.type === "ident" && this.peek().value === ":" && this.peek().type === "op" && close === ")") {
+      const namedOk = this.tk.type === "ident" || (this.tk.type === "keyword" && !["true", "false", "nil", "self", "not"].includes(this.tk.value));
+      if (namedOk && this.peek().value === ":" && this.peek().type === "op" && close === ")") {
         const ntk = this.next(); this.next();
         args.push(this.node("NamedArg", ntk, { name: ntk.value, value: this.expression() }));
       } else args.push(this.expression());
@@ -488,7 +489,8 @@ class Parser {
     return e;
   }
   isArrowAhead() {
-    // ( a, b ) =>   or   ident =>
+    // ( a, b ) =>   or   ident =>   (never inside a match pattern or guard, where => ends the arm)
+    if (this.noArrow) return false;
     if (this.tk.type === "ident" && this.peek().value === "=>") return true;
     if (!this.is("(")) return false;
     let d = 0, k = this.pos;
@@ -669,13 +671,17 @@ class Parser {
     this.skipNl();
     const arms = [];
     while (!this.is("}")) {
+      this.noArrow = true;
       const patterns = [this.pattern()];
       while (this.is("|") || this.isKw("or")) { this.next(); patterns.push(this.pattern()); }
+      this.noArrow = false;
       let guard = null;
-      if (this.isKw("if")) { this.next(); guard = this.expression(); }
+      if (this.isKw("if")) { this.next(); this.noArrow = true; try { guard = this.expression(); } finally { this.noArrow = false; } }
       this.expect("=>");
       this.skipNl();
-      const body = this.is("{") ? this.block() : this.expression();
+      // `{key: value}` after => is a map; any other `{` starts a block
+      const mapAhead = this.is("{") && ((["ident", "string", "keyword", "number"].includes(this.peek().type) && this.peek(2).value === ":" && this.peek(2).type === "op") || this.peek().value === "...");
+      const body = this.is("{") && !mapAhead ? this.block() : this.expression();
       arms.push({ patterns, guard, body });
       this.skipNl();
       if (this.is(",")) this.next();

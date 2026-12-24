@@ -11,7 +11,7 @@ export const BUILTINS = [
 ];
 
 export const STD_MODULES = [
-  "ai", "ml", "math", "text", "lists", "maps", "sets", "json", "time", "date", "random", "regex", "fs", "path", "os", "env",
+  "ai", "ml", "ui", "g3d", "dom", "math", "text", "lists", "maps", "sets", "json", "time", "date", "random", "regex", "fs", "path", "os", "env",
   "http", "url", "crypto", "base64", "uuid", "csv", "color", "vector", "matrix", "stats", "test", "log", "term",
   "queue", "stack", "heap", "graph", "bits", "iter", "async", "events", "format", "sort", "geometry", "units",
   "money", "storage", "process", "string", "collections",

@@ -2,6 +2,9 @@
 import { R, rt, str, repr, typeOf, toList, iter, eq, isPlainObject, fmt, named } from "../core.js";
 import { b, cmp, truthy } from "../builtins.js";
 import { ai } from "./ai.js";
+import { ui } from "./ui.js";
+import { g3d } from "./g3d.js";
+import { dom } from "./dom.js";
 
 const node = (what) => {
   if (!R.node) throw new Error(rt("webOnlyNode", what));
@@ -504,6 +507,6 @@ function saveStore(o) { R.node.fs.mkdirSync(R.node.path.dirname(storePath()), { 
 export const STD = {
   math, text, string: text, lists, maps, sets, json, time, date, random, regex, fs, path, os, env, process: processMod,
   http, url, crypto: cryptoMod, base64, uuid, csv, color, vector, matrix, stats, test, log, term,
-  ai, ml: ai, queue, stack, heap, graph, collections, bits, iter: iterMod, async: asyncMod, events, format: formatMod, sort, geometry, units, money, storage,
+  ai, ml: ai, ui, g3d, dom, queue, stack, heap, graph, collections, bits, iter: iterMod, async: asyncMod, events, format: formatMod, sort, geometry, units, money, storage,
 };
 export { Vec, Mat, Queue, Stack, Heap, Graph, typeOf };

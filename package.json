@@ -1,6 +1,6 @@
 {
   "name": "velo-lang",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Velo: a modern, beginner-friendly compiled programming language that works with JavaScript, Python and C++.",
   "main": "src/compiler/index.js",
   "directories": {
@@ -10,7 +10,7 @@
   },
   "scripts": {
     "bundle": "node scripts/bundle.mjs",
-    "test": "node scripts/bundle.mjs && node tests/run.mjs && node tests/unit.mjs && node tests/docs.mjs",
+    "test": "node scripts/bundle.mjs && node tests/run.mjs && node tests/unit.mjs && node tests/docs.mjs && node tests/examples.mjs && node tests/ui.mjs",
     "site": "node scripts/bundle.mjs && node scripts/build-site.mjs",
     "velo": "node src/cli/velo.js",
     "prepare": "node scripts/bundle.mjs",
@@ -24,7 +24,9 @@
   ],
   "license": "SEE LICENSE IN LICENSE",
   "devDependencies": {
+    "@napi-rs/canvas": "^1.2.1",
     "esbuild": "^0.28.2",
+    "jsdom": "^31.3.0",
     "marked": "^18.4.4"
   },
   "type": "module",

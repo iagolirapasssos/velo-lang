@@ -109,6 +109,7 @@ function cacheDir(entry) {
 }
 
 async function runVelo(file, args, opts = {}) {
+  if (usesPage(fs.readFileSync(file, "utf8"))) return runWindow(file);
   const out = cacheDir(file);
   fs.rmSync(out, { recursive: true, force: true });
   let entryOut;
@@ -157,10 +158,83 @@ function runForeign(file, args) {
   return null;
 }
 
+
+// ---------- programs with a window (ui, g3d, dom) ----------
+const usesPage = (src) => /^\s*use\s+(ui|g3d|dom)\b/m.test(src);
+function pageHtml(title, src) {
+  const safe = src.replace(/<\/script/gi, "<\\/script");
+  const esc = (t) => String(t).replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]);
+  return `<!doctype html>
+<html lang="${currentLang}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${esc(title)}</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+<style>html,body{margin:0;min-height:100%;background:#0f1218;color:#eef1f7;font-family:Inter,system-ui,sans-serif}#velo-output{margin:0;padding:12px 20px;font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;color:#9aa3b5;white-space:pre-wrap}#velo-output:empty{display:none}</style>
+<script src="velo.js"></script>
+</head>
+<body>
+<script type="text/velo">
+${safe}
+</script>
+<pre id="velo-output"></pre>
+</body>
+</html>
+`;
+}
+function openWindow(url) {
+  if (process.env.VELO_NO_OPEN) return;
+  const env = process.env;
+  const cands = process.platform === "win32"
+    ? [`${env.ProgramFiles}\\Google\\Chrome\\Application\\chrome.exe`, `${env["ProgramFiles(x86)"]}\\Google\\Chrome\\Application\\chrome.exe`, `${env.LOCALAPPDATA}\\Google\\Chrome\\Application\\chrome.exe`, `${env["ProgramFiles(x86)"]}\\Microsoft\\Edge\\Application\\msedge.exe`, `${env.ProgramFiles}\\Microsoft\\Edge\\Application\\msedge.exe`]
+    : process.platform === "darwin"
+      ? ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge", "/Applications/Chromium.app/Contents/MacOS/Chromium", "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser"]
+      : ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge", "brave-browser"];
+  for (const c of cands) {
+    if (!c || c.includes("undefined")) continue;
+    const exists = c.includes("/") || c.includes("\\") ? fs.existsSync(c) : child_process.spawnSync(process.platform === "win32" ? "where" : "which", [c]).status === 0;
+    if (!exists) continue;
+    // app mode: a window without tabs or address bar, like a desktop app
+    child_process.spawn(c, [`--app=${url}`, "--new-window"], { detached: true, stdio: "ignore" }).unref();
+    return;
+  }
+  const opener = process.platform === "win32" ? ["cmd", ["/c", "start", "", url]] : process.platform === "darwin" ? ["open", [url]] : ["xdg-open", [url]];
+  try { child_process.spawn(opener[0], opener[1], { detached: true, stdio: "ignore" }).unref(); } catch {}
+}
+async function runWindow(file) {
+  const src = fs.readFileSync(file, "utf8");
+  try { compile(src, { file: relCwd(file), target: "web" }); }
+  catch (e) { if (e instanceof VeloError) { process.stderr.write(formatError(e, src, color)); return 1; } throw e; }
+  const { VELO_JS } = await import("./runtime-source.gen.js");
+  const html = pageHtml(path.basename(file, ".velo"), src);
+  const server = http.createServer((req, res) => {
+    if (req.url.startsWith("/velo.js")) { res.writeHead(200, { "content-type": "text/javascript; charset=utf-8" }); res.end(VELO_JS); return; }
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    res.end(html);
+  });
+  await new Promise((r) => server.listen(+(process.env.VELO_PORT || 0), "127.0.0.1", r));
+  const addr = `http://127.0.0.1:${server.address().port}/`;
+  process.stdout.write(cyan(`Velo window: ${addr}`) + dim("   (Ctrl+C to stop)") + "\n");
+  openWindow(addr);
+  await new Promise(() => {});
+  return 0;
+}
+
 // ---------- build ----------
 async function build(file, flags) {
   const outDir = path.resolve(flags.o || flags.out || "dist");
   fs.mkdirSync(outDir, { recursive: true });
+  if (flags.web || usesPage(fs.readFileSync(file, "utf8"))) {
+    const src = fs.readFileSync(file, "utf8");
+    try { compile(src, { file: relCwd(file), target: "web" }); }
+    catch (e) { if (e instanceof VeloError) { process.stderr.write(formatError(e, src, color)); return 1; } throw e; }
+    const { VELO_JS } = await import("./runtime-source.gen.js");
+    fs.writeFileSync(path.join(outDir, "index.html"), pageHtml(path.basename(file, ".velo"), src));
+    fs.writeFileSync(path.join(outDir, "velo.js"), VELO_JS);
+    process.stdout.write(green(t("compiled", 1, relCwd(outDir) || ".")) + dim("  (open index.html in a browser)") + "\n");
+    return 0;
+  }
   let res;
   try {
     res = compileProject(file, outDir, { checks: !flags.release });
@@ -294,7 +368,7 @@ async function runTests(dir = ".") {
 // ---------- main ----------
 function help() {
   const lines = {
-    en: ["run <file> [args]   Compile and run a Velo program (also runs .js, .py, .cpp files)", "build <file> [-o dist] [--exe] [--target bun-linux-x64] [--release]", "                    Compile to JavaScript; --exe makes a native executable (needs Bun)", "check <file>        Find errors without running", "emit <file>         Show the generated JavaScript", "repl                Interactive mode", "new <name>          Create a new project", "test [dir]          Run *_test.velo files", "version             Show the version", "--lang en|pt|es     Language of messages (or set VELO_LANG)"],
+    en: ["run <file> [args]   Compile and run a Velo program (also runs .js, .py, .cpp files)", "build <file> [-o dist] [--exe] [--web] [--target bun-linux-x64] [--release]", "                    Compile; --exe makes a native executable, --web a web page", "check <file>        Find errors without running", "emit <file>         Show the generated JavaScript", "repl                Interactive mode", "new <name>          Create a new project", "test [dir]          Run *_test.velo files", "version             Show the version", "--lang en|pt|es     Language of messages (or set VELO_LANG)"],
     pt: ["run <arquivo> [args]  Compila e roda um programa Velo (também roda .js, .py, .cpp)", "build <arquivo> [-o dist] [--exe] [--target bun-linux-x64] [--release]", "                      Compila para JavaScript; --exe gera um executável nativo (precisa do Bun)", "check <arquivo>       Procura erros sem rodar", "emit <arquivo>        Mostra o JavaScript gerado", "repl                  Modo interativo", "new <nome>            Cria um projeto novo", "test [pasta]          Roda arquivos *_test.velo", "version               Mostra a versão", "--lang en|pt|es       Idioma das mensagens (ou VELO_LANG)"],
     es: ["run <archivo> [args]  Compila y ejecuta un programa Velo (también .js, .py, .cpp)", "build <archivo> [-o dist] [--exe] [--target bun-linux-x64] [--release]", "                      Compila a JavaScript; --exe crea un ejecutable nativo (necesita Bun)", "check <archivo>       Busca errores sin ejecutar", "emit <archivo>        Muestra el JavaScript generado", "repl                  Modo interactivo", "new <nombre>          Crea un proyecto nuevo", "test [carpeta]        Ejecuta archivos *_test.velo", "version               Muestra la versión", "--lang en|pt|es       Idioma de los mensajes (o VELO_LANG)"],
   }[currentLang];

@@ -23,11 +23,11 @@ for (const [name, active] of [["index", "a_home"], ["playground", "a_pg"]]) {
 }
 
 // examples for the playground
-const ICONS = ["waving_hand", "tag", "function", "category", "data_array", "error", "schedule", "code", "memory", "javascript", "casino", "table_chart", "dns", "check_circle", "alt_route", "psychology"];
+const ICONS = ["waving_hand", "tag", "function", "category", "data_array", "error", "schedule", "code", "memory", "javascript", "casino", "table_chart", "dns", "check_circle", "alt_route", "psychology", "dashboard", "view_in_ar"];
 const examples = fs.readdirSync(path.join(root, "examples")).filter((f) => f.endsWith(".velo")).sort().map((f, i) => {
   const code = fs.readFileSync(path.join(root, "examples", f), "utf8");
   const title = code.split("\n")[0].replace(/^#\s*/, "").replace(/\s*\(.*$/, "").replace(/[.:]$/, "");
-  return { file: f, title: title.length > 34 ? title.slice(0, 32) + "..." : title, icon: ICONS[i % ICONS.length], code, web: !/\(web: no\)/.test(code.split("\n")[0]) };
+  return { file: f, title, icon: ICONS[i % ICONS.length], code, web: !/\(web: no\)/.test(code.split("\n")[0]) };
 }).filter((e) => e.web);
 fs.writeFileSync(path.join(out, "assets/examples.js"), "export default " + JSON.stringify(examples) + ";\n");
 
@@ -35,6 +35,7 @@ fs.writeFileSync(path.join(out, "assets/examples.js"), "export default " + JSON.
 const v = createRuntime();
 const ABOUT = {
   ai: "Artificial intelligence: tensors, neural networks, machine learning, text, language models.", ml: "Same as ai.",
+  ui: "Graphical interfaces: windows, buttons, inputs, lists, tables, charts, state.", g3d: "3D graphics written from scratch: scenes, meshes, lights, cameras, animation.", dom: "Web pages: elements, events and timers, in place of JavaScript.",
   math: "Numbers: roots, powers, trigonometry, primes, combinatorics.", text: "Text tools: case, slugs, wrapping, distance.", string: "Same as text.",
   lists: "List helpers.", maps: "Map helpers.", sets: "Set operations.", json: "Read and write JSON.", time: "Clocks, timers and measuring.",
   date: "Dates: create, format, compare.", random: "Random numbers, choices, shuffling, seeds.", regex: "Regular expressions.",
@@ -59,7 +60,7 @@ for (const [m, mod] of Object.entries(v.STD)) {
 fs.writeFileSync(path.join(root, "docs/stdlib.md"), md);
 
 // docs
-const ORDER = ["index", "getting-started", "basics", "control-flow", "functions", "collections", "classes", "pattern-matching", "errors", "async", "modules", "interop", "ai", "stdlib", "cli", "compiler", "cheatsheet"];
+const ORDER = ["index", "getting-started", "basics", "control-flow", "functions", "collections", "classes", "pattern-matching", "errors", "async", "modules", "interop", "ai", "ui", "3d", "web", "stdlib", "cli", "compiler", "cheatsheet"];
 const titles = {};
 for (const d of ORDER) titles[d] = fs.readFileSync(path.join(root, "docs", d + ".md"), "utf8").match(/^#\s+(.*)/m)[1];
 const renderer = new marked.Renderer();
@@ -94,5 +95,13 @@ setupChrome();
 </script></body></html>`;
   fs.writeFileSync(path.join(out, "docs", d + ".html"), doc);
 });
+// velo.js for web pages, and the downloadable web example
+fs.copyFileSync(path.join(root, "web/assets/velo.js"), path.join(out, "velo.js"));
+fs.mkdirSync(path.join(out, "downloads", "velo-web-example"), { recursive: true });
+for (const f of ["index.html", "README.txt"]) fs.copyFileSync(path.join(root, "examples/web", f), path.join(out, "downloads", "velo-web-example", f));
+fs.copyFileSync(path.join(root, "web/assets/velo.js"), path.join(out, "downloads", "velo-web-example", "velo.js"));
+const { spawnSync } = await import("node:child_process");
+const z = spawnSync("zip", ["-qr", "../velo-web-example.zip", "."], { cwd: path.join(out, "downloads", "velo-web-example") });
+if (z.status !== 0) console.log("zip is not installed: the example folder is published without a .zip");
 fs.writeFileSync(path.join(out, ".nojekyll"), "");
 console.log(`site built: ${ORDER.length} docs pages, ${examples.length} playground examples`);

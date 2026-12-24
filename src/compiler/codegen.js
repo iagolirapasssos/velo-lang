@@ -579,6 +579,7 @@ export class CodeGen {
     } else if (s.lang === "js") {
       bind(`await __v.importJs(${JSON.stringify(s.source)})`);
     } else if (s.lang === "py") {
+      if (!s.names) { const v = this.ctx.scope.lookup(defName); if (v) v.py = true; }
       bind(`__v.pyModule(${JSON.stringify(s.source)})`);
     } else if (s.lang === "cpp") {
       bind(`__v.cppModule(${JSON.stringify(s.source)}, ${this.opts.target === "web" ? "null" : "import.meta.url"})`);
@@ -940,6 +941,13 @@ export class CodeGen {
           return `(await ${callee}(${this.callArgs(e.args)}))`;
         }
         if (e.callee.type === "Name" && (!info || info.kind === "global") && JS_CTORS.has(e.callee.name)) return `new ${callee}(${this.callArgs(e.args)})`;
+        // calls into Python modules can be async (in the browser); wait for them automatically
+        let root = e.callee;
+        while (root.type === "Member") root = root.obj;
+        if (root.type === "Name" && (this.ctx.isAsync || !this.ctx.fn)) {
+          const rv = this.ctx.scope.lookup(root.name);
+          if (rv && rv.py) return `(await ${callee}(${this.callArgs(e.args)}))`;
+        }
         if (e.callee.type === "Super") return `super.init(${this.callArgs(e.args)})`;
         return `${callee}${e.optional ? "?." : ""}(${this.callArgs(e.args, info && info.kind === "fn" ? info : null)})`;
       }

@@ -1,0 +1,11 @@
+import { JSDOM } from "jsdom";
+import fs from "node:fs";
+const win = new JSDOM("<!doctype html><body><div id=app></div></body>", { pretendToBeVisual: true }).window;
+for (const k of ["window", "document", "Node", "HTMLElement", "requestAnimationFrame", "cancelAnimationFrame"]) globalThis[k] = win[k];
+const { run } = await import("/home/user/velo/web/src/velo-web.js");
+const app = document.getElementById("app");
+const r = await run(fs.readFileSync(process.argv[2], "utf8"), { appRoot: app, onErr: (s) => console.log(s) });
+const c = app.querySelector("canvas");
+fs.writeFileSync("/tmp/shot.png", Buffer.from(c.toDataURL("image/png").split(",")[1], "base64"));
+console.log(r.ok);
+process.exit(0);

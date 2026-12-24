@@ -6,7 +6,7 @@ export { setLang, getLang, detectLang, t, LANGS } from "./i18n.js";
 export { BUILTINS, STD_MODULES } from "./names.js";
 export { VeloError, tokenize, parse };
 
-export const VERSION = "1.1.0";
+export const VERSION = "1.2.0";
 
 /**
  * Compile Velo source to JavaScript.

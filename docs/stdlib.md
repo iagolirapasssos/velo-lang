@@ -1,6 +1,6 @@
 # Standard library reference
 
-Velo comes with 46 standard modules. Import one with `use name`.
+Velo comes with 49 standard modules. Import one with `use name`.
 
 | Module | What it is for |
 |---|---|
@@ -35,6 +35,9 @@ Velo comes with 46 standard modules. Import one with `use name`.
 | [`term`](#term) | Terminal colors, tables and progress bars. |
 | [`ai`](#ai) | Artificial intelligence: tensors, neural networks, machine learning, text, language models. |
 | [`ml`](#ml) | Same as ai. |
+| [`ui`](#ui) | Graphical interfaces: windows, buttons, inputs, lists, tables, charts, state. |
+| [`g3d`](#g3d) | 3D graphics written from scratch: scenes, meshes, lights, cameras, animation. |
+| [`dom`](#dom) | Web pages: elements, events and timers, in place of JavaScript. |
 | [`queue`](#queue) | First-in first-out queue. |
 | [`stack`](#stack) | Last-in first-out stack. |
 | [`heap`](#heap) | Priority queue. |
@@ -366,6 +369,36 @@ use ml
 ```
 
 `ml.accuracy()` &middot; `ml.activations()` &middot; `ml.bag_of_words()` &middot; `ml.chat()` &middot; `ml.confusion_matrix()` &middot; `ml.conversation()` &middot; `ml.cosine()` &middot; `ml.dense()` &middot; `ml.dropout()` &middot; `ml.embed()` &middot; `ml.eye()` &middot; `ml.kmeans()` &middot; `ml.knn()` &middot; `ml.linear_regression()` &middot; `ml.load()` &middot; `ml.losses()` &middot; `ml.markov()` &middot; `ml.matmul()` &middot; `ml.model()` &middot; `ml.naive_bayes()` &middot; `ml.normalize()` &middot; `ml.one_hot()` &middot; `ml.ones()` &middot; `ml.providers()` &middot; `ml.randn()` &middot; `ml.relu()` &middot; `ml.seed()` &middot; `ml.sigmoid()` &middot; `ml.softmax()` &middot; `ml.standardize()` &middot; `ml.tanh()` &middot; `ml.tensor()` &middot; `ml.tfidf()` &middot; `ml.tokenize()` &middot; `ml.train_test_split()` &middot; `ml.zeros()`
+
+## ui
+
+Graphical interfaces: windows, buttons, inputs, lists, tables, charts, state.
+
+```velo
+use ui
+```
+
+`ui.app()` &middot; `ui.badge()` &middot; `ui.button()` &middot; `ui.canvas()` &middot; `ui.card()` &middot; `ui.chart()` &middot; `ui.checkbox()` &middot; `ui.col()` &middot; `ui.column()` &middot; `ui.divider()` &middot; `ui.element()` &middot; `ui.every()` &middot; `ui.grid()` &middot; `ui.heading()` &middot; `ui.html()` &middot; `ui.icon()` &middot; `ui.image()` &middot; `ui.input()` &middot; `ui.link()` &middot; `ui.list()` &middot; `ui.progress()` &middot; `ui.refresh()` &middot; `ui.row()` &middot; `ui.select()` &middot; `ui.slider()` &middot; `ui.spacer()` &middot; `ui.stat()` &middot; `ui.state()` &middot; `ui.table()` &middot; `ui.tabs()` &middot; `ui.text()` &middot; `ui.textarea()` &middot; `ui.title()` &middot; `ui.toast()`
+
+## g3d
+
+3D graphics written from scratch: scenes, meshes, lights, cameras, animation.
+
+```velo
+use g3d
+```
+
+`g3d.box()` &middot; `g3d.camera()` &middot; `g3d.color()` &middot; `g3d.cone()` &middot; `g3d.cube()` &middot; `g3d.cylinder()` &middot; `g3d.deg()` &middot; `g3d.group()` &middot; `g3d.light()` &middot; `g3d.mesh()` &middot; `g3d.obj()` &middot; `g3d.plane()` &middot; `g3d.scene()` &middot; `g3d.sphere()` &middot; `g3d.torus()` &middot; `g3d.vec3()` &middot; `g3d.view()`
+
+## dom
+
+Web pages: elements, events and timers, in place of JavaScript.
+
+```velo
+use dom
+```
+
+`dom.add()` &middot; `dom.add_class()` &middot; `dom.all()` &middot; `dom.attr()` &middot; `dom.body()` &middot; `dom.create()` &middot; `dom.css()` &middot; `dom.every()` &middot; `dom.frame()` &middot; `dom.get()` &middot; `dom.html()` &middot; `dom.mount()` &middot; `dom.on()` &middot; `dom.ready()` &middot; `dom.remove()` &middot; `dom.remove_class()` &middot; `dom.style()` &middot; `dom.text()` &middot; `dom.title()` &middot; `dom.toggle_class()` &middot; `dom.url()` &middot; `dom.value()`
 
 ## queue
 

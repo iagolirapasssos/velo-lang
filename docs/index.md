@@ -16,7 +16,8 @@ print(greet("world"))
 - **Fast.** Velo compiles to optimized JavaScript, which runs on a JIT engine (V8 or JavaScriptCore). `velo build --exe` produces a single native executable.
 - **Works with the languages you know.** Use any JavaScript or npm library directly, run Python code and modules, and embed C++ for heavy work (see [Interoperability](interop.html)).
 - **Its own AI library.** Neural networks with training, machine learning, text tools and language model clients in `use ai`. See [Artificial intelligence](ai.html).
-- **Batteries included.** 46 standard modules: ai, math, text, json, csv, http, fs, regex, dates, stats, matrices, graphs, testing and more.
+- **Apps, 3D and web pages in Velo.** `ui` for windows and apps, `g3d` for 3D written from scratch, and `velo.js` to use Velo in web pages in place of JavaScript.
+- **Batteries included.** 49 standard modules: ai, ui, g3d, dom, math, text, json, csv, http, fs, regex, dates, stats, matrices, graphs, testing and more.
 - **Runs everywhere.** Terminal on Windows, Linux and macOS, plus the browser playground.
 - **Speaks your language.** Compiler and CLI messages in English, Portuguese and Spanish.
 
@@ -34,7 +35,10 @@ print(greet("world"))
 10. [Modules](modules.html)
 11. [Interoperability: JavaScript, Python and C++](interop.html)
 12. [Artificial intelligence (ai)](ai.html)
-13. [Standard library reference](stdlib.html)
-14. [Command line (CLI)](cli.html)
-15. [How the compiler works](compiler.html)
-16. [Cheat sheet](cheatsheet.html)
+13. [Graphical interfaces (ui)](ui.html)
+14. [3D graphics (g3d)](3d.html)
+15. [Web pages in Velo (velo.js)](web.html)
+16. [Standard library reference](stdlib.html)
+17. [Command line (CLI)](cli.html)
+18. [How the compiler works](compiler.html)
+19. [Cheat sheet](cheatsheet.html)

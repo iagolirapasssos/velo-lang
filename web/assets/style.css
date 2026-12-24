@@ -89,6 +89,10 @@ footer { border-top: 1px solid var(--line); margin-top: 40px; padding: 28px 24px
 .editor pre.hl { position: absolute; inset: 0 auto auto 0; pointer-events: none; color: var(--text); min-width: 100%; }
 .editor textarea { position: relative; background: transparent; color: transparent; caret-color: var(--text); resize: none; outline: none; z-index: 1; }
 .editor textarea::selection { background: color-mix(in srgb, var(--accent) 35%, transparent); color: transparent; }
+.apppane { flex: 1.6; overflow: auto; border-bottom: 1px solid var(--line); background: var(--bg); }
+.apppane .vu { min-height: 100%; }
+.apppane[hidden] + .output { flex: 1; }
+.apppane:not([hidden]) + .output { flex: 0 0 26%; }
 .output { flex: 1; overflow: auto; margin: 0; padding: 16px; font-family: var(--mono); font-size: 14px; line-height: 1.6; white-space: pre-wrap; background: var(--bg); }
 .output .err { color: var(--err); } .output .info { color: var(--muted); }
 .status { font-size: 13px; color: var(--muted); padding: 6px 12px; border-top: 1px solid var(--line); background: var(--bg2); display: flex; gap: 14px; }

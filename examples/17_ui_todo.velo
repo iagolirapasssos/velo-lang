@@ -1,0 +1,39 @@
+# A to-do app with Velo's own ui library (opens a window)
+use ui
+
+var tasks = ui.state([{text: "Learn Velo", done: true}, {text: "Build an app", done: false}])
+var draft = ui.state("")
+var filter = ui.state(0)
+
+fn add_task() {
+  let text = draft.value.strip()
+  if text == "" { return }
+  tasks.push({text: text, done: false})
+  draft.value = ""
+}
+
+fn visible() {
+  return match filter.value {
+    1 => [t for t in tasks.value if not t.done]
+    2 => [t for t in tasks.value if t.done]
+    _ => tasks.value
+  }
+}
+
+ui.app("Velo To-do", fn() {
+  let left = len([t for t in tasks.value if not t.done])
+  return ui.column([
+    ui.row([ui.icon("task_alt", size: 32), ui.title("My tasks")]),
+    ui.text("{left} left of {len(tasks.value)}", muted: true),
+    ui.progress(len(tasks.value) - left, max(1, len(tasks.value))),
+    ui.row([
+      ui.input(bind: draft, placeholder: "What needs doing?", on_enter: fn(v) { add_task() }),
+      ui.button("Add", add_task, icon: "add"),
+    ]),
+    ui.tabs(["All", "To do", "Done"], filter),
+    ui.list(visible(), fn(t, i) => [
+      ui.checkbox(t.text, value: t.done, on_change: fn(v) { t.done = v; tasks.refresh() }),
+      ui.button("", fn() { tasks.value = [x for x in tasks.value if x != t] }, icon: "delete", kind: "ghost", title: "Delete"),
+    ]),
+  ], gap: 14)
+}, accent: "#7c5cff")

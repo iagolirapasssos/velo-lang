@@ -1,0 +1,32 @@
+# 3D with Velo's own g3d library: drag to orbit, scroll to zoom (opens a window)
+use g3d
+use math
+
+let scene = g3d.scene(background: "#0b0d12", fog: 0.03)
+let floor = g3d.plane(20, 20, color: "#1f2533", shading: "lambert").at(0, -1, 0)
+let cube = g3d.box(1.4, 1.4, 1.4, color: "#7c5cff")
+let ball = g3d.sphere(0.7, color: "#22d3ee").at(-2.4, -0.3, 0)
+let ring = g3d.torus(0.8, 0.25, color: "#fbbf24").at(2.4, 0, 0)
+let cone = g3d.cone(0.6, 1.4, color: "#f87171").at(0, -0.3, 2)
+
+# a ring of small cubes in a group
+let orbit = g3d.group()
+for i in 0..12 {
+  let a = i / 12 * 2 * pi
+  orbit.add(g3d.box(0.3, 0.3, 0.3, color: "#34d399").at(4 * math.cos(a), 0.5, 4 * math.sin(a)))
+}
+
+scene.add(floor, cube, ball, ring, cone, orbit)
+scene.add(g3d.light("ambient", intensity: 0.3), g3d.light("directional", direction: [-1, -2, -1]), g3d.light("point", position: [0, 3, 0], color: "#ff88cc", intensity: 0.6))
+
+let cam = g3d.camera(position: [0, 3, 8])
+let view = g3d.view(scene, cam, width: 900, height: 520, controls: "orbit")
+print("Renderer: {view.renderer}")
+
+view.loop(fn(dt, t) {
+  cube.rotation.x += dt * 0.6
+  cube.rotation.y += dt
+  ball.position.y = -0.3 + abs(math.sin(t * 2)) * 1.2
+  ring.rotation.z += dt * 1.5
+  orbit.rotation.y -= dt * 0.4
+})
