@@ -5,7 +5,7 @@ Velo comes with 52 standard modules. Import one with `use name`.
 | Module | What it is for |
 |---|---|
 | [`math`](#math) | Numbers: roots, powers, trigonometry, primes, combinatorics. |
-| [`text`](#text) | Text tools: case, slugs, wrapping, distance. |
+| [`text`](#text) | Text tools: case, slugs, wrapping, distance, and text.escape_html for text that visitors sent. |
 | [`string`](#string) | Same as text. |
 | [`lists`](#lists) | List helpers. |
 | [`maps`](#maps) | Map helpers. |
@@ -20,9 +20,9 @@ Velo comes with 52 standard modules. Import one with `use name`.
 | [`os`](#os) | System information and running commands. |
 | [`env`](#env) | Environment variables. |
 | [`process`](#process) | The running process. |
-| [`http`](#http) | HTTP client and a small web server: http.serve(port, handler, max_body: bytes, host: "0.0.0.0"); bodies over 10 MB get 413, errors in the handler get 500, and answers carry safe headers (nosniff, frame and referrer policies). |
+| [`http`](#http) | HTTP client and a small web server: http.serve(port, handler, max_body: bytes, host: "0.0.0.0"); it listens only on this computer unless you pass host: "0.0.0.0"; bodies over 10 MB get 413, errors in the handler get 500, and answers carry safe headers (nosniff, frame and referrer policies). A text answer is sent as HTML: put text that visitors sent through text.escape_html, or answer {body: ..., type: "text/plain"}. |
 | [`url`](#url) | Parse and build URLs. |
-| [`crypto`](#crypto) | Hashes, secure tokens, password hashing (scrypt) and AES-256-GCM encryption. md5 and sha1 are legacy: not for passwords or signatures. |
+| [`crypto`](#crypto) | Hashes, secure tokens, password hashing (scrypt), post-quantum cryptography in crypto.pq (ML-KEM, ML-DSA, SLH-DSA, X-Wing) and AES-256-GCM encryption (crypto.encrypt(text, password) slows down guessing with scrypt and a random salt). md5 and sha1 are legacy: not for passwords or signatures. |
 | [`base64`](#base64) | Base64 encoding. |
 | [`uuid`](#uuid) | Unique ids. |
 | [`csv`](#csv) | Read and write CSV. |
@@ -75,13 +75,13 @@ use math
 
 ## text
 
-Text tools: case, slugs, wrapping, distance.
+Text tools: case, slugs, wrapping, distance, and text.escape_html for text that visitors sent.
 
 ```velo
 use text
 ```
 
-`text.camel_case()` &middot; `text.capitalize()` &middot; `text.center()` &middot; `text.chars()` &middot; `text.chr()` &middot; `text.contains()` &middot; `text.count()` &middot; `text.ends_with()` &middot; `text.find()` &middot; `text.format()` &middot; `text.is_alpha()` &middot; `text.is_digit()` &middot; `text.is_palindrome()` &middot; `text.join()` &middot; `text.kebab_case()` &middot; `text.levenshtein()` &middot; `text.lines()` &middot; `text.lower()` &middot; `text.ord()` &middot; `text.pad_left()` &middot; `text.pad_right()` &middot; `text.remove_accents()` &middot; `text.repeat()` &middot; `text.replace()` &middot; `text.reverse()` &middot; `text.slug()` &middot; `text.snake_case()` &middot; `text.split()` &middot; `text.starts_with()` &middot; `text.strip()` &middot; `text.title()` &middot; `text.truncate()` &middot; `text.upper()` &middot; `text.words()` &middot; `text.wrap()`
+`text.camel_case()` &middot; `text.capitalize()` &middot; `text.center()` &middot; `text.chars()` &middot; `text.chr()` &middot; `text.contains()` &middot; `text.count()` &middot; `text.ends_with()` &middot; `text.escape_html()` &middot; `text.find()` &middot; `text.format()` &middot; `text.is_alpha()` &middot; `text.is_digit()` &middot; `text.is_palindrome()` &middot; `text.join()` &middot; `text.kebab_case()` &middot; `text.levenshtein()` &middot; `text.lines()` &middot; `text.lower()` &middot; `text.ord()` &middot; `text.pad_left()` &middot; `text.pad_right()` &middot; `text.remove_accents()` &middot; `text.repeat()` &middot; `text.replace()` &middot; `text.reverse()` &middot; `text.slug()` &middot; `text.snake_case()` &middot; `text.split()` &middot; `text.starts_with()` &middot; `text.strip()` &middot; `text.title()` &middot; `text.truncate()` &middot; `text.upper()` &middot; `text.words()` &middot; `text.wrap()`
 
 ## string
 
@@ -91,7 +91,7 @@ Same as text.
 use string
 ```
 
-`string.camel_case()` &middot; `string.capitalize()` &middot; `string.center()` &middot; `string.chars()` &middot; `string.chr()` &middot; `string.contains()` &middot; `string.count()` &middot; `string.ends_with()` &middot; `string.find()` &middot; `string.format()` &middot; `string.is_alpha()` &middot; `string.is_digit()` &middot; `string.is_palindrome()` &middot; `string.join()` &middot; `string.kebab_case()` &middot; `string.levenshtein()` &middot; `string.lines()` &middot; `string.lower()` &middot; `string.ord()` &middot; `string.pad_left()` &middot; `string.pad_right()` &middot; `string.remove_accents()` &middot; `string.repeat()` &middot; `string.replace()` &middot; `string.reverse()` &middot; `string.slug()` &middot; `string.snake_case()` &middot; `string.split()` &middot; `string.starts_with()` &middot; `string.strip()` &middot; `string.title()` &middot; `string.truncate()` &middot; `string.upper()` &middot; `string.words()` &middot; `string.wrap()`
+`string.camel_case()` &middot; `string.capitalize()` &middot; `string.center()` &middot; `string.chars()` &middot; `string.chr()` &middot; `string.contains()` &middot; `string.count()` &middot; `string.ends_with()` &middot; `string.escape_html()` &middot; `string.find()` &middot; `string.format()` &middot; `string.is_alpha()` &middot; `string.is_digit()` &middot; `string.is_palindrome()` &middot; `string.join()` &middot; `string.kebab_case()` &middot; `string.levenshtein()` &middot; `string.lines()` &middot; `string.lower()` &middot; `string.ord()` &middot; `string.pad_left()` &middot; `string.pad_right()` &middot; `string.remove_accents()` &middot; `string.repeat()` &middot; `string.replace()` &middot; `string.reverse()` &middot; `string.slug()` &middot; `string.snake_case()` &middot; `string.split()` &middot; `string.starts_with()` &middot; `string.strip()` &middot; `string.title()` &middot; `string.truncate()` &middot; `string.upper()` &middot; `string.words()` &middot; `string.wrap()`
 
 ## lists
 
@@ -225,7 +225,7 @@ use process
 
 ## http
 
-HTTP client and a small web server: http.serve(port, handler, max_body: bytes, host: "0.0.0.0"); bodies over 10 MB get 413, errors in the handler get 500, and answers carry safe headers (nosniff, frame and referrer policies).
+HTTP client and a small web server: http.serve(port, handler, max_body: bytes, host: "0.0.0.0"); it listens only on this computer unless you pass host: "0.0.0.0"; bodies over 10 MB get 413, errors in the handler get 500, and answers carry safe headers (nosniff, frame and referrer policies). A text answer is sent as HTML: put text that visitors sent through text.escape_html, or answer {body: ..., type: "text/plain"}.
 
 ```velo
 use http
@@ -245,13 +245,13 @@ use url
 
 ## crypto
 
-Hashes, secure tokens, password hashing (scrypt) and AES-256-GCM encryption. md5 and sha1 are legacy: not for passwords or signatures.
+Hashes, secure tokens, password hashing (scrypt), post-quantum cryptography in crypto.pq (ML-KEM, ML-DSA, SLH-DSA, X-Wing) and AES-256-GCM encryption (crypto.encrypt(text, password) slows down guessing with scrypt and a random salt). md5 and sha1 are legacy: not for passwords or signatures.
 
 ```velo
 use crypto
 ```
 
-`crypto.decrypt()` &middot; `crypto.encrypt()` &middot; `crypto.hash_password()` &middot; `crypto.hmac()` &middot; `crypto.md5()` &middot; `crypto.random_bytes()` &middot; `crypto.sha1()` &middot; `crypto.sha256()` &middot; `crypto.token()` &middot; `crypto.verify_password()`
+`crypto.decrypt()` &middot; `crypto.encrypt()` &middot; `crypto.hash_password()` &middot; `crypto.hmac()` &middot; `crypto.md5()` &middot; `crypto.pq` &middot; `crypto.random_bytes()` &middot; `crypto.sha1()` &middot; `crypto.sha256()` &middot; `crypto.token()` &middot; `crypto.verify_password()`
 
 ## base64
 
