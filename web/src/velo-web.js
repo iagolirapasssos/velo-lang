@@ -46,7 +46,8 @@ function mapLine(e, map) {
 
 // Libraries written in Velo (`use qiskit`, `use pygame`, ...): compiled here, the first time a program uses one
 // The sources come from velo-libs.json, next to velo.js (or set them with setLibSources).
-let libsUrl = (() => { try { return new URL("velo-libs.json", import.meta.url).href; } catch { return null; } })();
+// ?v= makes browsers fetch the libraries again after each new Velo
+let libsUrl = (() => { try { return new URL("velo-libs.json?v=" + VERSION, import.meta.url).href; } catch { return null; } })();
 let libSources = null;
 export function setLibsUrl(u) { libsUrl = u; libSources = null; }
 export function setLibSources(obj) { libSources = Promise.resolve(obj); }

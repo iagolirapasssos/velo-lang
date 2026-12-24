@@ -39,8 +39,8 @@
 </div>
 <script type="module">
   import { setupChrome, highlight, tr, getLang } from "./assets/app.js";
-  import { run, compile, formatError, setLang, usesPage, cleanup } from "./assets/velo.web.js";
-  import EXAMPLES from "./assets/examples.js";
+  import { run, compile, formatError, setLang, usesPage, cleanup } from "./assets/velo.web.js?v={{version}}";
+  import EXAMPLES from "./assets/examples.js?v={{version}}";
 
   const code = document.getElementById("code"), hl = document.getElementById("hl"), gutter = document.getElementById("gutter");
   const appEl = document.getElementById("app");
