@@ -60,7 +60,7 @@ for (const [m, mod] of Object.entries(v.STD)) {
 fs.writeFileSync(path.join(root, "docs/stdlib.md"), md);
 
 // docs
-const ORDER = ["index", "getting-started", "basics", "control-flow", "functions", "collections", "classes", "pattern-matching", "errors", "async", "modules", "interop", "ai", "ui", "3d", "web", "stdlib", "cli", "compiler", "cheatsheet"];
+const ORDER = ["index", "getting-started", "basics", "control-flow", "functions", "collections", "classes", "pattern-matching", "errors", "async", "modules", "interop", "libraries", "ai", "ui", "3d", "web", "stdlib", "executables", "optimizing", "cli", "compiler", "cheatsheet"];
 const titles = {};
 for (const d of ORDER) titles[d] = fs.readFileSync(path.join(root, "docs", d + ".md"), "utf8").match(/^#\s+(.*)/m)[1];
 const renderer = new marked.Renderer();

@@ -582,7 +582,7 @@ export class CodeGen {
       if (!s.names) { const v = this.ctx.scope.lookup(defName); if (v) v.py = true; }
       bind(`__v.pyModule(${JSON.stringify(s.source)})`);
     } else if (s.lang === "cpp") {
-      bind(`__v.cppModule(${JSON.stringify(s.source)}, ${this.opts.target === "web" ? "null" : "import.meta.url"})`);
+      bind(`__v.cppModule(${JSON.stringify(s.source)}, ${this.opts.target === "web" ? "null" : this.opts.srcUrl ? JSON.stringify(this.opts.srcUrl) : "import.meta.url"})`);
     } else {
       // local .velo file
       let src = s.source;

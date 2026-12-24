@@ -13,6 +13,8 @@ export async function importJs(spec) {
     if (m.default !== undefined && (ks.length === 1 || (ks.length === 2 && ks.includes("module.exports")))) return m.default;
     return m;
   };
+  // packages bundled into a native executable by `velo build --exe`
+  if (R.jsModules && Object.prototype.hasOwnProperty.call(R.jsModules, spec)) return unwrap(R.jsModules[spec]);
   if (!R.node) {
     // browser: bare names come from esm.sh
     const url = /^(https?:|\.|\/)/.test(spec) ? spec : `https://esm.sh/${spec}`;
@@ -147,6 +149,8 @@ function findCxx(cp) {
 }
 export function compileCpp(source, extraFlags = []) {
   const { child_process: cp, fs, path, os, crypto } = need("cpp");
+  // extra compiler flags, for example include folders and libraries: VELO_CXXFLAGS="-I/opt/include -lsqlite3"
+  extraFlags = [...extraFlags, ...String(process.env.VELO_CXXFLAGS || "").split(/\s+/).filter(Boolean)];
   const h = crypto.createHash("sha1").update(source + extraFlags.join(" ")).digest("hex").slice(0, 16);
   const dir = path.join(os.tmpdir(), "velo-cpp");
   fs.mkdirSync(dir, { recursive: true });
@@ -174,8 +178,12 @@ export function cpp(code, vars = {}, echo = true) {
   return echo ? null : (r.stdout || "").replace(/\n$/, "");
 }
 export function cppModule(file, base) {
-  const { fs, url } = need("cpp");
-  const p = file.startsWith(".") && base ? url.fileURLToPath(new URL(file, R.sourceBase || base)) : file;
+  const { fs, url, path } = need("cpp");
+  let p = file.startsWith(".") && base ? url.fileURLToPath(new URL(file, R.sourceBase || base)) : file;
+  // an executable moved to another folder looks next to itself, then in the current folder
+  if (!fs.existsSync(p) && !path.isAbsolute(file)) {
+    p = [path.join(path.dirname(process.execPath), file), path.resolve(file)].find((c) => fs.existsSync(c)) || p;
+  }
   return {
     path: p,
     run(...args) {

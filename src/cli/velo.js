@@ -61,7 +61,7 @@ function compileProject(entry, outDir, opts = {}) {
     const rel = path.relative(root, file);
     let res;
     try {
-      res = compile(src, { file: relCwd(file), checks: opts.checks !== false });
+      res = compile(src, { file: relCwd(file), checks: opts.checks !== false, srcUrl: url.pathToFileURL(file).href });
     } catch (e) {
       if (e instanceof VeloError) { e.src = src; }
       throw e;
@@ -254,15 +254,20 @@ async function build(file, flags) {
   const stem = path.basename(file).replace(/\.velo$/, "");
   const launcher = path.join(outDir, stem + ".mjs");
   const entryRel = "./" + path.relative(outDir, res.entryOut).split(path.sep).join("/");
+  // For --exe, JavaScript packages from `use js` are imported here so Bun puts them inside the executable.
+  const jsSpecs = flags.exe ? [...new Set(res.outputs.flatMap((f) => [...fs.readFileSync(f, "utf8").matchAll(/__v\.importJs\("((?:[^"\\]|\\.)*)"\)/g)].map((m) => JSON.parse(`"${m[1]}"`))))].filter((sp) => !/^(\.|\/|https?:)/.test(sp)) : [];
+  const jsImports = jsSpecs.map((sp, i) => `import * as __js${i} from ${JSON.stringify(sp)};`).join("\n");
+  const jsMap = jsSpecs.length ? `, jsModules: { ${jsSpecs.map((sp, i) => `${JSON.stringify(sp)}: __js${i}`).join(", ")} }` : "";
   fs.writeFileSync(launcher, `#!/usr/bin/env node
 // Built by Velo ${VERSION}. Run with: node ${stem}.mjs
 import fs from "node:fs"; import module from "node:module";
 import { createRuntime } from "./velo-runtime.mjs";
+${jsImports}
 // Node.js modules load only when the program uses them, so programs start faster.
 const req = module.createRequire(import.meta.url), node = { fs, module };
 for (const m of ["path", "os", "url", "crypto", "child_process", "http"]) Object.defineProperty(node, m, { get: () => req("node:" + m), enumerable: true });
 function readLine() { const b = Buffer.alloc(1), o = []; for (;;) { let n = 0; try { n = fs.readSync(0, b, 0, 1, null); } catch (e) { if (e.code === "EAGAIN") continue; break; } if (!n || b[0] === 10) break; o.push(b[0]); } return Buffer.from(o).toString("utf8").replace(/\\r$/, ""); }
-createRuntime({ node, readLine, argv: process.argv.slice(2) });
+createRuntime({ node, readLine, argv: process.argv.slice(2)${jsMap} });
 await import(${JSON.stringify(entryRel)});
 `);
   process.stdout.write(green(t("compiled", res.outputs.length, path.relative(process.cwd(), outDir) || ".")) + "\n");
