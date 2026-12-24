@@ -1146,7 +1146,7 @@ export class CodeGen {
   fnumLeaves(e, out) {
     if (e.type === "Paren") return this.fnumLeaves(e.expr, out);
     if (e.type === "Unary" && e.op === "-") return this.fnumLeaves(e.arg, out);
-    if (e.type === "Binary" && ["+", "-", "*", "/", "**", "==", "!=", "<", ">", "<=", ">="].includes(e.op)) return this.fnumLeaves(e.left, out) && this.fnumLeaves(e.right, out);
+    if (e.type === "Binary" && ["+", "-", "*", "/", "//", "%", "**", "==", "!=", "<", ">", "<=", ">="].includes(e.op)) return this.fnumLeaves(e.left, out) && this.fnumLeaves(e.right, out);
     if (this.infer(e) === "fnum") {
       if (!this.simpleOperand(e)) return false;
       const saved = this.numMode; this.numMode = "slow";
@@ -1164,7 +1164,8 @@ export class CodeGen {
       // math on typed class fields: plain and fast when every field read really holds a number,
       // otherwise the general helpers (the object may not be of that class, for example json data)
       const leaves = [];
-      if (this.fnumLeaves(e, leaves)) {
+      // look at both sides (the operator itself may be one fnumLeaves does not walk, like //), and only guard when there is something to check
+      if (this.fnumLeaves(L, leaves) && this.fnumLeaves(R, leaves) && leaves.length) {
         const guard = [...new Set(leaves)].map((x) => `typeof ${x} === "number"`).join(" && ");
         const run = (mode) => { const saved = this.numMode; this.numMode = mode; try { return this.binary(e); } finally { this.numMode = saved; } };
         return `(${guard} ? ${run("fast")} : ${run("slow")})`;

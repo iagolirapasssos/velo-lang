@@ -24,3 +24,4 @@ ababab [1, 2, 1, 2] V(25)
 default 1 [1] [] 5 zero
 range: The step cannot be 0
 1 2 3
+3 1 -4 5 10
