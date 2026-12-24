@@ -1,20 +1,25 @@
 # Publishes velo-lang to the npm registry (https://www.npmjs.com/package/velo-lang).
-# Runs when a GitHub release is published (release.yml makes one for each version) or by hand.
+# Runs after "Release executables" (release.yml) finishes well, or by hand.
+# (A release made by a workflow does not start other workflows, so this waits for release.yml itself.)
 # Login: npm "trusted publishing" (no token), or an NPM_TOKEN secret if you prefer a token.
 name: Publish to npm
 on:
-  release:
-    types: [published]
+  workflow_run:
+    workflows: ["Release executables"]
+    types: [completed]
   workflow_dispatch:
 permissions:
   contents: read
   id-token: write # trusted publishing and provenance
 jobs:
   publish:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     environment: npm
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: 24
