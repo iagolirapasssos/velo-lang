@@ -68,6 +68,8 @@ jobs:
           ./release/${{ matrix.file }} check examples/04_classes.velo
   publish:
     needs: [build, smoke]
+    # A failed test stops the release. A test that GitHub cancels because no Mac was free does not.
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.build.outputs.exists == 'false' && needs.smoke.result != 'failure' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
