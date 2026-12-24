@@ -28,6 +28,22 @@ ok("English is the default, whatever the system language", () => {
   assert.equal(detectLang({ LANG: "pt_BR.UTF-8", LC_ALL: "pt_BR.UTF-8" }), "en");
   assert.equal(detectLang({ VELO_LANG: "pt" }), "pt");
 });
+ok("bad escapes and numbers are compile errors, not hangs", () => {
+  for (const src of ['let s = "\\u{1234"', 'let s = "\\u{ZZ}"', 'let s = "\\u{}"', 'let s = "\\u{110000}"']) assert.match(err(src).message, /Invalid escape/);
+  for (const src of ["let a = 0b123", "let a = 0o89", "let a = 0x", "let a = 1e+"]) assert.match(err(src).message, /Invalid number/);
+});
+ok("extern blocks allow braces in comments and C++ digit separators", () => {
+  compile("extern js { // } brace\n console.log(1) }");
+  compile("extern py { # } brace\nprint(1) }");
+  compile("extern cpp { int x = 1'000; /* } */ cout << x; }");
+});
+ok("line continuation with Windows line endings", () => compile("let a = 1 + \\\r\n 2\r\nprint(a)\r\n"));
+ok("let cannot change through destructuring", () => assert.match(err("let a = 1\n[a] = [2]").message, /declared with 'let'/));
+ok("yield and super only where they belong", () => {
+  assert.match(err("fn f() { yield 1 }").message, /generator/);
+  assert.match(err("print(super)").message, /'super'/);
+});
+ok("return inside an if that gives a value is an error", () => assert.match(err("fn f(x) {\n  let y = if x > 0 { return 99 } else { 1 }\n  return y\n}").message, /if or match that gives a value/));
 ok("runtime type checks", () => {
   createRuntime();
   const { code } = compile("fn f(x: int) = x\nf(\"a\")", { target: "web" });

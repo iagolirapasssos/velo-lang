@@ -15,6 +15,9 @@ export const R = {
 // ---------- messages ----------
 const RT = {
   index: ["Index {0} is out of range (size {1})", "Índice {0} fora do intervalo (tamanho {1})", "Índice {0} fuera de rango (tamaño {1})"],
+  stepZero: ["The step of a slice cannot be 0", "O passo de um fatiamento não pode ser 0", "El paso de una porción no puede ser 0"],
+  chunkSize: ["chunk() needs a size of 1 or more, got {0}", "chunk() precisa de um tamanho 1 ou maior, recebeu {0}", "chunk() necesita un tamaño de 1 o más, recibió {0}"],
+  indexInt: ["Index {0} must be a whole number", "O índice {0} precisa ser um número inteiro", "El índice {0} debe ser un número entero"],
   type: ["'{0}' should be {1} but got {2}", "'{0}' deveria ser {1} mas recebeu {2}", "'{0}' debería ser {1} pero recibió {2}"],
   notIter: ["Cannot loop over {0}", "Não é possível percorrer {0}", "No se puede recorrer {0}"],
   assert: ["Assertion failed", "Verificação falhou", "Verificación fallida"],
@@ -251,33 +254,38 @@ export function mod(a, b) {
   if (a && typeof a.op_mod === "function") return a.op_mod(b);
   return a % b;
 }
-export function eq(a, b) {
+export function eq(a, b, seen) {
   if (a === b) return true;
   if (a == null || b == null) return a == null && b == null;
+  // operator overloading works with any right side, numbers too: V(42) == 42
+  if (typeof a === "object" && typeof a.op_eq === "function") return !!a.op_eq(b);
+  if (typeof b === "object" && typeof b.op_eq === "function" && typeof a !== "object") return !!b.op_eq(a);
   if (typeof a !== "object" || typeof b !== "object") return false;
-  if (a === null || a === undefined || b === null || b === undefined) return (a == null) && (b == null);
-  if (typeof a !== "object" || typeof b !== "object") return a === b || (Number.isNaN(a) && Number.isNaN(b) && false);
-  if (typeof a.op_eq === "function") return !!a.op_eq(b);
-  if (Array.isArray(a)) {
-    if (!Array.isArray(b) || a.length !== b.length) return false;
-    for (let i = 0; i < a.length; i++) if (!eq(a[i], b[i])) return false;
-    return true;
-  }
-  if (a instanceof Set) return b instanceof Set && a.size === b.size && [...a].every((x) => b.has(x));
-  if (a instanceof Map) return b instanceof Map && a.size === b.size && [...a].every(([k, v]) => b.has(k) && eq(v, b.get(k)));
-  if (a instanceof Range && b instanceof Range) return a.start === b.start && a.end === b.end && a.inclusive === b.inclusive;
-  if (isPlainObject(a) && isPlainObject(b)) {
-    const ka = Object.keys(a), kb = Object.keys(b);
-    if (ka.length !== kb.length) return false;
-    return ka.every((k) => k in b && eq(a[k], b[k]));
-  }
-  const C = a.constructor;
-  if (C && C === b.constructor && C.__veloData) {
-    const fs = C.__veloFields;
-    for (let i = 0; i < fs.length; i++) if (!eq(a[fs[i]], b[fs[i]])) return false;
-    return true;
-  }
-  return false;
+  // lists and maps that contain themselves: a pair already being compared counts as equal
+  if (seen) { for (const [x, y] of seen) if (x === a && y === b) return true; } else seen = [];
+  seen.push([a, b]);
+  try {
+    if (Array.isArray(a)) {
+      if (!Array.isArray(b) || a.length !== b.length) return false;
+      for (let i = 0; i < a.length; i++) if (!eq(a[i], b[i], seen)) return false;
+      return true;
+    }
+    if (a instanceof Set) return b instanceof Set && a.size === b.size && [...a].every((x) => b.has(x));
+    if (a instanceof Map) return b instanceof Map && a.size === b.size && [...a].every(([k, v]) => b.has(k) && eq(v, b.get(k), seen));
+    if (a instanceof Range && b instanceof Range) return a.start === b.start && a.end === b.end && a.inclusive === b.inclusive;
+    if (isPlainObject(a) && isPlainObject(b)) {
+      const ka = Object.keys(a), kb = Object.keys(b);
+      if (ka.length !== kb.length) return false;
+      return ka.every((k) => k in b && eq(a[k], b[k], seen));
+    }
+    const C = a.constructor;
+    if (C && C === b.constructor && C.__veloData) {
+      const fs = C.__veloFields;
+      for (let i = 0; i < fs.length; i++) if (!eq(a[fs[i]], b[fs[i]], seen)) return false;
+      return true;
+    }
+    return false;
+  } finally { seen.pop(); }
 }
 export function has(container, item) {
   if (container === null || container === undefined) return false;
@@ -297,8 +305,9 @@ export function has(container, item) {
 export function idx(o, i) {
   if (typeof i === "number" && (Array.isArray(o) || typeof o === "string")) {
     const n = o.length;
+    if (!Number.isInteger(i)) throw new RangeError(rt("indexInt", i));
     const j = i < 0 ? n + i : i;
-    if (j < 0 || j >= n || !Number.isInteger(j)) throw new RangeError(rt("index", i, n));
+    if (j < 0 || j >= n) throw new RangeError(rt("index", i, n));
     return o[j];
   }
   if (o instanceof Map) return o.get(i);
@@ -308,6 +317,7 @@ export function idx(o, i) {
 }
 export function setIdx(o, i, v) {
   if (typeof i === "number" && Array.isArray(o)) {
+    if (!Number.isInteger(i)) throw new RangeError(rt("indexInt", i));
     const j = i < 0 ? o.length + i : i;
     if (j < 0) throw new RangeError(rt("index", i, o.length));
     o[j] = v;
@@ -318,9 +328,14 @@ export function setIdx(o, i, v) {
   o[i] = v;
   return v;
 }
+export function stepOf(s) {
+  if (typeof s !== "number" || s === 0 || Number.isNaN(s)) throw new RangeError(rt("stepZero"));
+  return s;
+}
 export function slice(o, s, e, step) {
   const n = o.length;
   step = step ?? 1;
+  if (step === 0) throw new RangeError(rt("stepZero"));
   const norm = (x, d) => (x === null || x === undefined ? d : x < 0 ? Math.max(0, n + x) : Math.min(n, x));
   let out;
   if (step > 0) {
@@ -373,7 +388,7 @@ export function toList(x) {
 }
 
 // ---------- classes & enums ----------
-export function makeClass(C, name, fields) {
+export function makeClass(C, name, fields, types = null) {
   Object.defineProperty(C, "name", { value: name });
   C.__veloName = name;
   C.__veloClass = true;
@@ -382,6 +397,8 @@ export function makeClass(C, name, fields) {
   const parentFields = parent && parent.__veloFields ? parent.__veloFields : [];
   C.__veloFields = [...parentFields, ...fields.filter((f) => !parentFields.includes(f))];
   C.__veloData = true;
+  C.__veloTypes = { ...(parent && parent.__veloTypes ? parent.__veloTypes : {}), ...(types || {}) };
+  const T = C.__veloTypes;
   const P = new Proxy(C, {
     apply(target, _this, argList) {
       const o = new target();
@@ -392,8 +409,8 @@ export function makeClass(C, name, fields) {
       }
       const nm = argList.length && argList[argList.length - 1] instanceof Named ? argList.pop().o : null;
       const fs = target.__veloFields;
-      for (let i = 0; i < argList.length && i < fs.length; i++) o[fs[i]] = argList[i];
-      if (nm) for (const k of Object.keys(nm)) o[k] = nm[k];
+      for (let i = 0; i < argList.length && i < fs.length; i++) o[fs[i]] = T[fs[i]] ? check(argList[i], T[fs[i]], fs[i]) : argList[i];
+      if (nm) for (const k of Object.keys(nm)) o[k] = T[k] ? check(nm[k], T[k], k) : nm[k];
       return o;
     },
   });

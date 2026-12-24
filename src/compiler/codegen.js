@@ -303,6 +303,8 @@ export class CodeGen {
       case "For": return this.forStmt(s);
       case "Return":
         if (!this.ctx.fn) this.err(t("returnOutside"), s);
+        // an if or match used as a value is compiled to its own small function, so return would leave only that
+        if (this.ctx.exprBlock) this.err(t("returnInExpr"), s);
         this.emit(s.arg ? `return ${this.expr(s.arg)};` : "return;");
         return;
       case "Break": case "Continue":
@@ -330,7 +332,16 @@ export class CodeGen {
     }
   }
 
-  cond(e) { return this.expr(e); }
+  // conditions follow Velo truthiness: empty lists, maps, sets and text are false
+  cond(e) {
+    if (e.type === "Binary" && (e.op === "and" || e.op === "&&")) return `(${this.cond(e.left)} && ${this.cond(e.right)})`;
+    if (e.type === "Binary" && (e.op === "or" || e.op === "||")) return `(${this.cond(e.left)} || ${this.cond(e.right)})`;
+    if (e.type === "Unary" && (e.op === "not" || e.op === "!")) return `!${this.cond(e.arg)}`;
+    if (e.type === "Paren") return this.cond(e.expr);
+    const code = this.expr(e);
+    if (e.type === "Bool" || this.infer(e) === "bool" || this.infer(e) === "num") return code;
+    return `__v.truthy(${code})`;
+  }
 
   // Type of an expression when it can be known at compile time: "num", "str", "bool" or null.
   infer(e, self) {
@@ -351,6 +362,15 @@ export class CodeGen {
       case "Cond": { const a = this.infer(e.cons, self); return a && a === this.infer(e.alt, self) ? a : null; }
       case "Binary": {
         const a = this.infer(e.left, self), b = this.infer(e.right, self);
+        // numbers read from typed class fields stay "fnum": fast, with a run-time check
+        if (this.numMode && (a === "fnum" || b === "fnum")) {
+          const ok = (x) => x === "num" || x === "fnum";
+          if (this.numMode === "fast" && ok(a) && ok(b)) return ["==", "!=", "<", ">", "<=", ">=", "in", "not in", "is"].includes(e.op) ? "bool" : e.op === "+" || ["-", "*", "/", "//", "%", "**", "&", "|", "^", "<<", ">>"].includes(e.op) ? "num" : null;
+          if (this.numMode === "slow") return ["==", "!=", "<", ">", "<=", ">=", "in", "not in", "is"].includes(e.op) ? "bool" : null;
+        }
+        if ((a === "fnum" || b === "fnum") && (a === "num" || a === "fnum") && (b === "num" || b === "fnum")) {
+          return ["+", "-", "*", "/", "**"].includes(e.op) ? "fnum" : ["==", "!=", "<", ">", "<=", ">="].includes(e.op) ? "bool" : null;
+        }
         switch (e.op) {
           case "+": if (a === "str" || b === "str") return "str"; return a === "num" && b === "num" ? "num" : null;
           case "-": case "*": case "/": case "//": case "%": case "**": case "&": case "|": case "^": case "<<": case ">>":
@@ -377,7 +397,12 @@ export class CodeGen {
       }
       case "Member":
         if (e.prop === "length") return "num";
-        if (this.fieldTypes.has(e.prop) && !e.optional) return this.fieldTypes.get(e.prop);
+        if (this.fieldTypes.has(e.prop) && !e.optional) {
+          // a typed class field: sure for self.x, only a hint for other objects (json data may share the name)
+          const ft = this.fieldTypes.get(e.prop);
+          if (e.obj.type === "Self" || (e.obj.type === "Name" && e.obj.name === "self")) return ft;
+          return ft === "num" ? "fnum" : null;
+        }
         if (e.obj.type === "Name") { const v = this.ctx.scope.lookup(e.obj.name); if (v && v.std === "math" && NUM_CONST.has(e.prop)) return "num"; }
         return null;
     }
@@ -463,7 +488,10 @@ export class CodeGen {
     const names = params.map((p) => p.name);
     const prologue = [];
     let head;
-    if (hasDefault && !params.some((p) => p.rest)) {
+    // methods are called through objects, so the compiler cannot reorder named arguments for them:
+    // methods with two or more parameters read named arguments when they run
+    const namedAtRunTime = hasDefault || (isMethod && params.length > 1);
+    if (namedAtRunTime && !params.some((p) => p.rest)) {
       head = "(...__a)";
       const pats = params.map((p) => (p.def ? `${this.id(p.name)} = ${this.expr(p.def)}` : this.id(p.name)));
       prologue.push(`let [${pats.join(", ")}] = __v.args(__a, ${JSON.stringify(names)});`);
@@ -481,7 +509,7 @@ export class CodeGen {
   }
   fnBodyLines(f, { isAsync, isMethod = false, gen = false }) {
     const saved = this.ctx;
-    this.ctx = { ...saved, fn: f, loops: 0, isAsync, gen, inMethod: isMethod || saved.inMethod };
+    this.ctx = { ...saved, fn: f, loops: 0, isAsync, gen, inMethod: isMethod || saved.inMethod, exprBlock: false };
     const outerLines = this.lines, outerMap = this.map, outerInd = this.ind;
     // Names declared in a function can only be changed inside it, so the type of a local
     // variable only depends on the assignments in this function (and the functions inside it).
@@ -563,7 +591,10 @@ export class CodeGen {
     this.emit("}");
     const exp = s.isPub && this.ctx.scope.kind === "top" && this.opts.target !== "web" ? "export " : "";
     const fields = s.fields.filter((f) => !f.isStatic).map((f) => f.name);
-    this.emit(`${exp}const ${this.id(s.name)} = __v.makeClass(${jsName}, ${JSON.stringify(s.name)}, ${JSON.stringify(fields)});`);
+    // field types, so the automatic constructor checks the values it receives
+    const typed = this.opts.checks ? s.fields.filter((f) => !f.isStatic && f.ann).map((f) => [f.name, this.typeSpec(f.ann)]).filter(([, t]) => t) : [];
+    const types = typed.length ? `, { ${typed.map(([n, t]) => `${JSON.stringify(n)}: ${t}`).join(", ")} }` : "";
+    this.emit(`${exp}const ${this.id(s.name)} = __v.makeClass(${jsName}, ${JSON.stringify(s.name)}, ${JSON.stringify(fields)}${types});`);
     if (s.decorators) for (const d of s.decorators) this.emit(`${this.expr(d)}(${this.id(s.name)});`);
   }
   withMethodCtx(fn) {
@@ -612,10 +643,18 @@ export class CodeGen {
     if (it.type === "Range" && names.length === 1) {
       const v = this.id(names[0]);
       const end = this.fresh("end");
-      let stepCode = s.step ? this.expr(s.step) : "1";
-      const negative = s.step && ((s.step.type === "Unary" && s.step.op === "-") || (s.step.type === "Num" && s.step.value < 0));
-      const cmp = negative ? (it.inclusive ? ">=" : ">") : (it.inclusive ? "<=" : "<");
-      this.emit(`for (let ${v} = ${this.expr(it.start)}, ${end} = ${this.expr(it.end)}; ${v} ${cmp} ${end}; ${v} += ${stepCode}) {`);
+      const literalStep = !s.step || s.step.type === "Num" || (s.step.type === "Unary" && s.step.op === "-" && s.step.arg.type === "Num");
+      if (literalStep) {
+        const stepCode = s.step ? this.expr(s.step) : "1";
+        const negative = s.step && ((s.step.type === "Unary" && s.step.op === "-") || (s.step.type === "Num" && s.step.value < 0));
+        const cmp = negative ? (it.inclusive ? ">=" : ">") : (it.inclusive ? "<=" : "<");
+        this.emit(`for (let ${v} = ${this.expr(it.start)}, ${end} = ${this.expr(it.end)}; ${v} ${cmp} ${end}; ${v} += ${stepCode}) {`);
+      } else {
+        // the step is only known when the program runs: count up or down by its sign
+        const st = this.fresh("step");
+        const up = it.inclusive ? "<=" : "<", down = it.inclusive ? ">=" : ">";
+        this.emit(`for (let ${v} = ${this.expr(it.start)}, ${end} = ${this.expr(it.end)}, ${st} = __v.stepOf(${this.expr(s.step)}); ${st} > 0 ? ${v} ${up} ${end} : ${v} ${down} ${end}; ${v} += ${st}) {`);
+      }
     } else if (names.length === 1) {
       const src = s.step ? `__v.stepIter(${this.expr(it)}, ${this.expr(s.step)})` : `__v.iter(${this.expr(it)})`;
       this.emit(`for (let ${this.id(names[0])} of ${src}) {`);
@@ -649,6 +688,14 @@ export class CodeGen {
       }
     }
     if (tg.type === "List") {
+      // [a, b] = ... changes a and b, so they must be var
+      const check = (x) => {
+        if (x.type === "List") return x.items.forEach(check);
+        if (x.type !== "Name") return;
+        const v = this.resolve(x.name, x);
+        if (v && (v.kind === "let" || v.kind === "fn" || v.kind === "class" || v.kind === "enum")) this.err(t("assignToLet", x.name), x);
+      };
+      tg.items.forEach(check);
       this.emit(`[${tg.items.map((x) => this.lvalue(x)).join(", ")}] = __v.toList(${this.expr(s.value)});`);
       return;
     }
@@ -660,7 +707,7 @@ export class CodeGen {
         // fast path for lists with a number index; maps and negative indexes use the full version
         const fast = binop ? this.binop(binop, `${o}[${i}]`, value) : value;
         const slow = binop ? this.binop(binop, `__v.idx(${o}, ${i})`, value) : value;
-        this.emit(`if (${i} >= 0 && ${i} < ${o}.length && Array.isArray(${o})) ${o}[${i}] = ${fast}; else __v.setIdx(${o}, ${i}, ${slow});`);
+        this.emit(`if ((${i} >>> 0) === ${i} && ${i} < ${o}.length && Array.isArray(${o})) ${o}[${i}] = ${fast}; else __v.setIdx(${o}, ${i}, ${slow});`);
         return;
       }
       const rhs = binop ? this.binop(binop, `__v.idx(${o}, ${i})`, value) : value;
@@ -668,7 +715,16 @@ export class CodeGen {
       return;
     }
     const lv = this.lvalue(tg);
-    if (tg.type === "Member" && this.fieldTypes.has(tg.prop) && this.opts.checks && this.infer(s.value) !== this.fieldTypes.get(tg.prop)) {
+    // compound assignment to a typed field: reuse the guarded math of binary()
+    if (binop && tg.type === "Member" && this.fieldTypes.has(tg.prop) && ["+", "-", "*", "/"].includes(binop)) {
+      const rhs = this.binary({ type: "Binary", op: binop, left: tg, right: s.value, line: s.line, col: s.col });
+      const isSelf = tg.obj.type === "Self" || (tg.obj.type === "Name" && tg.obj.name === "self");
+      const ft = this.fieldTypes.get(tg.prop);
+      if (isSelf && this.opts.checks && this.infer(s.value) !== ft) this.emit(`${lv} = __v.check(${rhs}, ${JSON.stringify(ft)}, ${JSON.stringify(tg.prop)});`);
+      else this.emit(`${lv} = ${rhs};`);
+      return;
+    }
+    if (tg.type === "Member" && (tg.obj.type === "Self" || (tg.obj.type === "Name" && tg.obj.name === "self")) && this.fieldTypes.has(tg.prop) && this.opts.checks && this.infer(s.value) !== this.fieldTypes.get(tg.prop)) {
       const ft = this.fieldTypes.get(tg.prop) === "num" ? "num" : this.fieldTypes.get(tg.prop);
       const rhs = binop ? this.binop(binop, lv, value) : value;
       this.emit(`${lv} = __v.check(${rhs}, ${JSON.stringify(ft)}, ${JSON.stringify(tg.prop)});`);
@@ -704,7 +760,8 @@ export class CodeGen {
     this.err(t("invalidAssign"), e);
   }
   prop(p) { return /^\d+$/.test(p) ? `[${p}]` : `.${p}`; }
-  simpleIndex(e) { return e.type === "Str"; }
+  // every index goes through __v.idx/__v.setIdx (or the inline list fast path), so maps and op_index work
+  simpleIndex(e) { return false; }
 
   resolve(name, node) {
     const v = this.ctx.scope.lookup(name);
@@ -752,18 +809,30 @@ export class CodeGen {
   }
   matchArms(e, subj, onBody) {
     for (const arm of e.arms) {
-      const conds = [];
-      let armBinds = null;
+      const conds = [], allBinds = [];
       for (const p of arm.patterns) {
         const binds = [];
         conds.push(this.patCond(p, subj, binds));
-        if (!armBinds) armBinds = binds;
+        allBinds.push(binds);
+      }
+      // with "a | b" patterns, each name takes its value from the pattern that matched
+      let armBinds = allBinds[0];
+      if (allBinds.length > 1) {
+        const names = [...new Set(allBinds.flat().map(([n]) => n))];
+        armBinds = names.map((n) => {
+          let code = "null";
+          for (let k = allBinds.length - 1; k >= 0; k--) {
+            const b = allBinds[k].find(([x]) => x === n);
+            code = `(${conds[k]}) ? ${b ? b[1] : "null"} : ${code}`;
+          }
+          return [n, code];
+        });
       }
       this.emit(`if (${conds.map((c) => `(${c})`).join(" || ")}) {`);
       this.ind++;
       this.withScope("block", (sc) => {
         for (const [n, v] of armBinds) { sc.vars.set(n, { kind: "let" }); this.emit(`const ${this.id(n)} = ${v};`); }
-        if (arm.guard) { this.emit(`if (${this.expr(arm.guard)}) {`); this.ind++; }
+        if (arm.guard) { this.emit(`if (${this.cond(arm.guard)}) {`); this.ind++; }
         onBody(arm.body);
         if (arm.guard) { this.ind--; this.emit("}"); }
       });
@@ -803,7 +872,7 @@ export class CodeGen {
     const outerLines = this.lines, outerMap = this.map, outerInd = this.ind;
     this.lines = []; this.map = []; this.ind = 1;
     const saved = this.ctx;
-    this.ctx = { ...saved, loops: 0, fn: saved.fn || { iife: true } };
+    this.ctx = { ...saved, loops: 0, fn: saved.fn || { iife: true }, exprBlock: true };
     try { build(); } finally { this.ctx = saved; }
     const body = this.lines;
     this.lines = outerLines; this.map = outerMap; this.ind = outerInd;
@@ -832,7 +901,9 @@ export class CodeGen {
       const subj = "__s";
       this.emit(`const ${subj} = ${this.expr(e.subject)};`);
       this.matchArms(e, subj, (body) => {
-        if (body.type === "Block") this.valueBlock(body);
+        // in a match that gives a value, "=> {}" is an empty map
+        if (body.type === "Block" && body.body.length === 0) this.emit("return {};");
+        else if (body.type === "Block") { this.valueBlock(body); this.emit("return null;"); }
         else this.emit(`return ${this.expr(body)};`);
       });
       this.emit("return null;");
@@ -909,7 +980,9 @@ export class CodeGen {
       case "Self":
         if (!this.ctx.cls && !this.ctx.inMethod) this.err(t("selfOutside"), e);
         return "this";
-      case "Super": return "super";
+      case "Super":
+        if (!this.ctx.cls || !this.ctx.inMethod) this.err(t("superOutside"), e);
+        return "super";
       case "Paren": return `(${this.expr(e.expr)})`;
       case "List": return `[${e.items.map((x) => this.expr(x)).join(", ")}]`;
       case "Map": {
@@ -948,15 +1021,17 @@ export class CodeGen {
       }
       case "Unary": {
         const a = this.expr(e.arg);
-        if (e.op === "not") return `!(${a})`;
+        if (e.op === "not") return this.infer(e.arg) === "bool" ? `!(${a})` : `!__v.truthy(${a})`;
         return `(${e.op}${a})`;
       }
       case "Await":
         if (!this.ctx.isAsync && this.ctx.fn && !this.ctx.fn.iife) this.err(t("awaitOutside"), e);
         return `(await ${this.expr(e.arg)})`;
-      case "Yield": return `(yield ${e.arg ? this.expr(e.arg) : ""})`;
+      case "Yield":
+        if (!this.ctx.gen || this.ctx.exprBlock) this.err(t("yieldOutside"), e);
+        return `(yield ${e.arg ? this.expr(e.arg) : ""})`;
       case "Binary": return this.binary(e);
-      case "Cond": return `(${this.expr(e.test)} ? ${this.expr(e.cons)} : ${this.expr(e.alt)})`;
+      case "Cond": return `(${this.cond(e.test)} ? ${this.expr(e.cons)} : ${this.expr(e.alt)})`;
       case "Pipe": {
         const r = e.right;
         const l = this.expr(e.left);
@@ -993,7 +1068,7 @@ export class CodeGen {
         const ix = this.expr(e.index);
         if (e.obj.type === "Name" && (e.index.type === "Name" || (e.index.type === "Num" && e.index.value >= 0)) && this.infer(e.index) === "num") {
           // inline bounds check, falls back to the full version for maps and negative indexes
-          return `(${ix} >= 0 && ${ix} < ${o}.length ? ${o}[${ix}] : __v.idx(${o}, ${ix}))`;
+          return `((${ix} >>> 0) === ${ix} && ${ix} < ${o}.length ? ${o}[${ix}] : __v.idx(${o}, ${ix}))`;
         }
         return `__v.idx(${o}, ${ix})`;
       }
@@ -1001,10 +1076,10 @@ export class CodeGen {
       case "Lambda": return this.lambda(e);
       case "IfExpr": {
         if (!this.containsAwait(e) && e.cons.body.length === 1 && e.alt.body.length === 1 && e.cons.body[0].type === "ExprStmt" && e.alt.body[0].type === "ExprStmt") {
-          return `(${this.expr(e.test)} ? ${this.expr(e.cons.body[0].expr)} : ${this.expr(e.alt.body[0].expr)})`;
+          return `(${this.cond(e.test)} ? ${this.expr(e.cons.body[0].expr)} : ${this.expr(e.alt.body[0].expr)})`;
         }
         return this.iife(e, () => {
-          this.emit(`if (${this.expr(e.test)}) {`);
+          this.emit(`if (${this.cond(e.test)}) {`);
           this.ind++; this.valueBlock(e.cons); this.ind--;
           this.emit("} else {");
           this.ind++; this.valueBlock(e.alt); this.ind--;
@@ -1019,11 +1094,43 @@ export class CodeGen {
     }
     this.err(`Unsupported expression ${e.type}`, e);
   }
+  // an expression that is safe and cheap to read twice
+  simpleOperand(e) {
+    if (e.type === "Num" || e.type === "Name" || e.type === "Self") return true;
+    if (e.type === "Member" && !e.optional) return this.simpleOperand(e.obj);
+    if (e.type === "Paren") return this.simpleOperand(e.expr);
+    return false;
+  }
+  // the field reads (and names holding them) that decide whether fast math is safe; false if one cannot be read twice
+  fnumLeaves(e, out) {
+    if (e.type === "Paren") return this.fnumLeaves(e.expr, out);
+    if (e.type === "Unary" && e.op === "-") return this.fnumLeaves(e.arg, out);
+    if (e.type === "Binary" && ["+", "-", "*", "/", "**", "==", "!=", "<", ">", "<=", ">="].includes(e.op)) return this.fnumLeaves(e.left, out) && this.fnumLeaves(e.right, out);
+    if (this.infer(e) === "fnum") {
+      if (!this.simpleOperand(e)) return false;
+      const saved = this.numMode; this.numMode = "slow";
+      try { out.push(this.expr(e)); } finally { this.numMode = saved; }
+    }
+    return true;
+  }
   binary(e) {
     const { op } = e;
     const L = e.left, R = e.right;
     const a = this.expr(L), b = this.expr(R);
-    const ta = this.infer(L), tb = this.infer(R);
+    let ta = this.infer(L), tb = this.infer(R);
+    if (this.numMode === "fast") { if (ta === "fnum") ta = "num"; if (tb === "fnum") tb = "num"; }
+    if (!this.numMode && (ta === "fnum" || tb === "fnum") && (ta === "num" || ta === "fnum") && (tb === "num" || tb === "fnum")) {
+      // math on typed class fields: plain and fast when every field read really holds a number,
+      // otherwise the general helpers (the object may not be of that class, for example json data)
+      const leaves = [];
+      if (this.fnumLeaves(e, leaves)) {
+        const guard = [...new Set(leaves)].map((x) => `typeof ${x} === "number"`).join(" && ");
+        const run = (mode) => { const saved = this.numMode; this.numMode = mode; try { return this.binary(e); } finally { this.numMode = saved; } };
+        return `(${guard} ? ${run("fast")} : ${run("slow")})`;
+      }
+    }
+    if (ta === "fnum") ta = null;
+    if (tb === "fnum") tb = null;
     if (ta === "num" && tb === "num") {
       // both sides are numbers: plain, fast JavaScript arithmetic
       switch (op) {
@@ -1041,22 +1148,24 @@ export class CodeGen {
     if (op === "+" && tb === "str") return `(__v.str(${a}) + ${b})`;
     switch (op) {
       case "+":
-        if (L.type === "Num" || R.type === "Num") return `(${a} + ${b})`;
+        if ((L.type === "Num" && tb === "num") || (R.type === "Num" && ta === "num")) return `(${a} + ${b})`;
         if (L.type === "Str" || L.type === "Template") return `(${a} + __v.str(${b}))`;
         if (R.type === "Str" || R.type === "Template") return `(__v.str(${a}) + ${b})`;
         return `__v.add(${a}, ${b})`;
       case "-": case "*": case "/": case "<": case ">": case "<=": case ">=": case "**":
       case "&": case "|": case "^": case "<<": case ">>":
-        if (op === "*" && (L.type === "Str" || L.type === "List")) return `__v.mul(${a}, ${b})`;
-        if (op === "*" && !(L.type === "Num" || R.type === "Num")) return `__v.mul(${a}, ${b})`;
-        if (op === "-" && !(L.type === "Num" || R.type === "Num")) return `__v.sub(${a}, ${b})`;
+        // * repeats text and lists, and - and * call op_mul/op_sub on objects, so they need the helper
+        if (op === "*") return `__v.mul(${a}, ${b})`;
+        if (op === "-") return `__v.sub(${a}, ${b})`;
         return `(${a} ${op} ${b})`;
       case "//": return `Math.floor(${a} / ${b})`;
       case "%": return R.type === "Num" && R.value > 0 && L.type !== "Str" ? `__v.mod(${a}, ${b})` : `__v.mod(${a}, ${b})`;
       case "==": case "!=": {
         const neg = op === "!=";
         if (R.type === "Nil" || L.type === "Nil") return `(${a} ${neg ? "!=" : "=="} ${b})`;
-        if (this.isLit(L) || this.isLit(R)) return `(${a} ${neg ? "!==" : "==="} ${b})`;
+        // strict comparison is right only when neither side can be an object with op_eq
+        const prim = (t) => t === "num" || t === "str" || t === "bool";
+        if ((this.isLit(L) && prim(tb)) || (this.isLit(R) && prim(ta)) || (this.isLit(L) && this.isLit(R))) return `(${a} ${neg ? "!==" : "==="} ${b})`;
         return `${neg ? "!" : ""}__v.eq(${a}, ${b})`;
       }
       case "and": case "&&": return `(${a} && ${b})`;

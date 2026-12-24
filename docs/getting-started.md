@@ -21,7 +21,7 @@ sudo mv velo /usr/local/bin/
 
 On macOS the first run may be blocked. Allow it in System Settings > Privacy & Security, or run `xattr -d com.apple.quarantine velo`.
 
-**Option 2: with Node.js 18 or newer.**
+**Option 2: with Node.js 20 or newer.**
 
 ```sh
 npm install -g github:iagolirapasssos/velo-lang

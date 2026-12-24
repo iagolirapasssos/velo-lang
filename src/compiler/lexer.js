@@ -58,7 +58,7 @@ export function tokenize(src, file = "<input>") {
     // whitespace
     if (ch === " " || ch === "\t" || ch === "\r") { adv(); continue; }
     // line continuation with backslash
-    if (ch === "\\" && src[i + 1] === "\n") { adv(2); continue; }
+    if (ch === "\\" && (src[i + 1] === "\n" || (src[i + 1] === "\r" && src[i + 2] === "\n"))) { adv(src[i + 1] === "\r" ? 3 : 2); continue; }
     if (ch === "\n") {
       const inParens = depth.length && depth[depth.length - 1] !== "{";
       const last = lastSignificant();
@@ -97,8 +97,10 @@ export function tokenize(src, file = "<input>") {
       let s = "";
       if (ch === "0" && /[xXbBoO]/.test(src[i + 1] || "")) {
         s = src[i] + src[i + 1]; adv(2);
-        while (i < src.length && /[0-9a-fA-F_]/.test(src[i])) { if (src[i] !== "_") s += src[i]; adv(); }
-        push("number", Number(s), l0, c0, { raw: s });
+        while (i < src.length && /[0-9a-zA-Z_]/.test(src[i])) { if (src[i] !== "_") s += src[i]; adv(); }
+        const num = Number(s);
+        if (Number.isNaN(num) || s.length < 3) err(t("badNumber", s), l0, c0);
+        push("number", num, l0, c0, { raw: s });
         continue;
       }
       while (i < src.length && /[0-9_]/.test(src[i])) { if (src[i] !== "_") s += src[i]; adv(); }
@@ -110,6 +112,7 @@ export function tokenize(src, file = "<input>") {
       if (/[eE]/.test(src[i] || "") && /[0-9+-]/.test(src[i + 1] || "")) {
         isFloat = true; s += "e"; adv();
         if (src[i] === "+" || src[i] === "-") { s += src[i]; adv(); }
+        if (!/[0-9]/.test(src[i] || "")) err(t("badNumber", s), l0, c0);
         while (i < src.length && /[0-9]/.test(src[i])) { s += src[i]; adv(); }
       }
       push("number", Number(s), l0, c0, { raw: s, float: isFloat });
@@ -121,11 +124,13 @@ export function tokenize(src, file = "<input>") {
       while (i < src.length && /[A-Za-z0-9_\u00C0-\uFFFF]/.test(src[i])) { s += src[i]; adv(); }
       // raw string r"..."
       if (s === "r" && (src[i] === '"' || src[i] === "'")) {
-        const q = src[i]; adv();
+        const q = src.slice(i, i + 3) === src[i].repeat(3) ? src[i].repeat(3) : src[i];
+        adv(q.length);
         let v = "";
-        while (i < src.length && src[i] !== q) { v += src[i]; adv(); }
-        if (i >= src.length) err(t("unterminatedString"), l0, c0);
-        adv();
+        while (i < src.length && !src.startsWith(q, i) && (q.length === 3 || src[i] !== "\n")) { v += src[i]; adv(); }
+        if (!src.startsWith(q, i)) err(t("unterminatedString"), l0, c0);
+        adv(q.length);
+        if (q.length === 3) v = v.replace(/\r\n/g, "\n");
         push("string", [v], l0, c0, { raw: true });
         continue;
       }
@@ -160,8 +165,22 @@ export function tokenize(src, file = "<input>") {
         const bl = line, bc = col;
         adv(); // '{'
         let nest = 1, code = "";
+        const isPy = /^py/i.test(lang), isCpp = /^(cpp|c\+\+|c)$/i.test(lang);
         while (i < src.length) {
           const c = src[i];
+          // comments may hold braces and quotes: copy them as they are
+          const lineComment = isPy ? c === "#" : c === "/" && src[i + 1] === "/";
+          if (lineComment) {
+            while (i < src.length && src[i] !== "\n") { code += src[i]; adv(); }
+            continue;
+          }
+          if (!isPy && c === "/" && src[i + 1] === "*") {
+            while (i < src.length && !(src[i] === "*" && src[i + 1] === "/")) { code += src[i]; adv(); }
+            if (i < src.length) { code += "*/"; adv(2); }
+            continue;
+          }
+          // C++14 digit separators: 1'000'000
+          if (isCpp && c === "'" && /[0-9A-Fa-f]/.test(src[i - 1] || "") && /[0-9A-Fa-f]/.test(src[i + 1] || "")) { code += c; adv(); continue; }
           if (c === '"' || c === "'" || c === "`") {
             const q = c; code += c; adv();
             while (i < src.length && src[i] !== q) {
@@ -200,8 +219,10 @@ export function tokenize(src, file = "<input>") {
           const map = { n: "\n", t: "\t", r: "\r", "0": "\0", "\\": "\\", '"': '"', "'": "'", "{": "{", "}": "}" };
           if (n === "u" && src[i + 2] === "{") {
             let k = i + 3, hex = "";
-            while (src[k] !== "}") hex += src[k++];
-            cur += String.fromCodePoint(parseInt(hex, 16));
+            while (k < src.length && src[k] !== "}" && src[k] !== "\n" && hex.length <= 8) hex += src[k++];
+            const code = /^[0-9a-fA-F]{1,6}$/.test(hex) ? parseInt(hex, 16) : NaN;
+            if (src[k] !== "}" || !(code <= 0x10ffff)) err(t("badEscape", "\\u{" + hex + (src[k] === "}" ? "}" : "")), line, col);
+            cur += String.fromCodePoint(code);
             adv(k - i + 1);
             continue;
           }
@@ -219,7 +240,10 @@ export function tokenize(src, file = "<input>") {
             if (src[i] === "}") { nest--; if (nest === 0) break; }
             if (src[i] === '"' || src[i] === "'") {
               const qq = src[i]; expr += qq; adv();
-              while (i < src.length && src[i] !== qq) { expr += src[i]; adv(); }
+              while (i < src.length && src[i] !== qq && src[i] !== "\n") {
+                if (src[i] === "\\") { expr += src[i]; adv(); }
+                expr += src[i]; adv();
+              }
             }
             expr += src[i]; adv();
           }
@@ -229,7 +253,10 @@ export function tokenize(src, file = "<input>") {
           // format spec: {value:.2f}
           let spec = null;
           const m = expr.match(/^(.*?):([<>^]?\d*(?:\.\d+)?[fdxXobe%]?)$/s);
-          if (m && m[2] && !/["'(\[]/.test(m[2])) { expr = m[1]; spec = m[2]; }
+          // a colon that closes a ternary (a ? 1:2) is not a format spec
+          const ternaries = m ? (m[1].replace(/\?\?|\?\.|\?\[/g, "").match(/\?/g) || []).length : 0;
+          const colons = m ? (m[1].match(/:/g) || []).length : 0;
+          if (m && m[2] && !/["'(\[]/.test(m[2]) && ternaries <= colons) { expr = m[1]; spec = m[2]; }
           const sub = tokenize(expr, file).filter((x) => x.type !== "newline");
           for (const x of sub) { x.line += il - 1; if (x.line === il) x.col += ic; }
           parts.push({ tokens: sub, spec });

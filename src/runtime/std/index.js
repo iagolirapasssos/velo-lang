@@ -209,7 +209,16 @@ const http = {
     const srv = H.createServer(async (req, res) => {
       let body = "";
       for await (const c of req) body += c;
-      const out = await handler({ method: req.method, path: req.url.split("?")[0], query: Object.fromEntries(new URL(req.url, "http://x").searchParams), headers: req.headers, body, json: () => JSON.parse(body || "null") });
+      let out;
+      try {
+        out = await handler({ method: req.method, path: req.url.split("?")[0], query: Object.fromEntries(new URL(req.url, "http://x").searchParams), headers: req.headers, body, json: () => JSON.parse(body || "null") });
+      } catch (e) {
+        // an error in the handler answers 500 instead of leaving the request waiting
+        R.err(`http.serve: ${e && e.message !== undefined ? e.message : str(e)}\n`);
+        res.writeHead(500, { "content-type": "text/plain; charset=utf-8" });
+        res.end("Internal Server Error");
+        return;
+      }
       const o = typeof out === "string" ? { body: out } : out && out.body !== undefined ? out : { json: out };
       res.writeHead(o.status || 200, { "content-type": o.json !== undefined ? "application/json" : o.type || "text/html; charset=utf-8", ...(o.headers || {}) });
       res.end(o.json !== undefined ? JSON.stringify(o.json) : str(o.body));

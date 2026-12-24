@@ -20,6 +20,9 @@ jobs:
           python-version: "3.12"
       - run: npm ci
       - run: npm test
+      - name: The bundled runtime in the repository is up to date (npm install from GitHub uses it)
+        if: runner.os == 'Linux'
+        run: git diff --exit-code src/cli/runtime-source.gen.js
   install:
     # the one-line installers from the README and the website, against the latest release
     strategy:

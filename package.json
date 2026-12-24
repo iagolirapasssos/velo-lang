@@ -1,6 +1,6 @@
 {
   "name": "velo-lang",
-  "version": "1.3.4",
+  "version": "1.3.5",
   "description": "Velo: a modern, beginner-friendly compiled programming language that works with JavaScript, Python and C++.",
   "main": "src/compiler/index.js",
   "directories": {
@@ -13,7 +13,6 @@
     "test": "node scripts/bundle.mjs && node tests/run.mjs && node tests/unit.mjs && node tests/docs.mjs && node tests/examples.mjs && node tests/ui.mjs",
     "site": "node scripts/bundle.mjs && node scripts/build-site.mjs",
     "velo": "node src/cli/velo.js",
-    "prepare": "node scripts/bundle.mjs",
     "build:exe": "node scripts/bundle.mjs && node scripts/build-exe.mjs"
   },
   "keywords": [
@@ -34,7 +33,7 @@
     "velo": "src/cli/velo.js"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=20"
   },
   "repository": {
     "type": "git",

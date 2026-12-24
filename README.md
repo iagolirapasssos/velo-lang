@@ -93,7 +93,7 @@ setx PATH "%PATH%;%LOCALAPPDATA%\Programs\Velo"
 
 Open a new terminal after `setx`. You can also download the files from the [release page](https://github.com/iagolirapasssos/velo-lang/releases/latest) in the browser.
 
-### With Node.js 18+
+### With Node.js 20+
 
 ```sh
 npm install -g github:iagolirapasssos/velo-lang

@@ -24,7 +24,7 @@ for (const f of fs.readdirSync(path.join(root, "examples")).filter((f) => f.ends
     p.stdout.on("data", (d) => (out += d));
     await new Promise((r) => setTimeout(r, 1500));
     try {
-      const body = await get("http://localhost:8080/todos");
+      const body = await get("http://127.0.0.1:8080/todos");
       if (!body.includes("Learn Velo")) throw new Error("bad body " + body);
       console.log("ok  ", f);
     } catch (e) { bad++; console.log("FAIL", f, e.message, out); }

@@ -168,7 +168,7 @@ export function installMethods() {
     reversed() { return this.slice().reverse(); },
     unique() { const out = []; for (const x of this) if (!out.some((y) => eq(x, y))) out.push(x); return out; },
     shuffled() { const a = this.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; },
-    chunk(n) { const out = []; for (let i = 0; i < this.length; i += n) out.push(this.slice(i, i + n)); return out; },
+    chunk(n) { if (!(n >= 1) || !Number.isInteger(n)) throw new RangeError(rt("chunkSize", n)); const out = []; for (let i = 0; i < this.length; i += n) out.push(this.slice(i, i + n)); return out; },
     take(n) { return this.slice(0, n); },
     skip(n) { return this.slice(n); },
     each(f) { this.forEach((x, i) => f(x, i)); return this; },

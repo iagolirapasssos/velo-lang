@@ -69,7 +69,7 @@ The `velo` executable already contains what it needs to build executables. If yo
 
 ## Plain JavaScript files
 
-Without `--exe`, `velo build` writes JavaScript files to `dist/`. Run them with Node.js 18 or newer:
+Without `--exe`, `velo build` writes JavaScript files to `dist/`. Run them with Node.js 20 or newer:
 
 ```sh
 velo build game.velo -o dist

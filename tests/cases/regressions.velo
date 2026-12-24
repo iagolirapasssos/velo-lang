@@ -1,0 +1,89 @@
+# Bugs found in a review of Velo 1.3.3 (one line or block each)
+use json
+
+# text and list repetition with a number on either side
+fn rep(s) = s * 3
+print(rep("ab"), 3 * "ab", [1, 2] * 2)
+
+# operator overloading with literals
+class V {
+  n = 0
+  fn op_add(o) = V(self.n + (o is V ? o.n : o))
+  fn op_sub(o) = V(self.n - o)
+  fn op_mul(o) = V(self.n * o)
+  fn op_eq(o) = (o is V ? o.n : o) == self.n
+  fn to_str() = "V({self.n})"
+}
+print(V(10) + 5, V(10) - 3, V(10) * 3, V(42) == 42, 42 == V(42))
+
+# op_index and op_set_index with text keys
+class Box {
+  data = {}
+  fn op_index(k) = self.data[k] ?? -1
+  fn op_set_index(k, v) { self.data[k] = v * 10 }
+}
+let bx = Box()
+bx["a"] = 2
+print(bx["missing"], bx["a"])
+
+# a typed field in one class does not change other objects with the same field name
+class P { x: float = 0.0 }
+let ja = json.parse(r'{"x": [1, 2]}')
+let jb = json.parse(r'{"x": [1, 2]}')
+let jt = json.parse(r'{"x": "hi"}')
+print(ja.x == jb.x, jt.x * 2)
+let p = P(1.0)
+p.x += 0.5
+print(p.x * 2)
+
+# for with a negative step held in a variable
+let st = -3
+print([i for i in 0..2])
+for i in 9..=0 step st { print(i) }
+
+# a | b patterns bind from the pattern that matched
+match [10, 20] {
+  [a] | [_, a] => print("bound", a)
+}
+
+# empty lists and maps are false in conditions
+print(if [] { "yes" } else { "no" }, if {} { "yes" } else { "no" }, not [])
+
+# an empty map in a match that gives a value
+let r = match 1 {
+  1 => {}
+  _ => {a: 1}
+}
+print(r)
+
+# lists and maps that contain themselves can be compared
+var c1 = [1]
+c1.append(c1)
+var c2 = [1]
+c2.append(c2)
+print(c1 == c2)
+
+# named arguments for init without defaults
+class Pt {
+  x = 0
+  y = 0
+  fn init(x, y) {
+    self.x = x
+    self.y = y
+  }
+}
+let pt = Pt(y: 20, x: 10)
+print(pt.x, pt.y)
+
+# text escapes and interpolation
+let q = 2
+print("\u{41}\u{1F600}" == "A😀", "{ "a\"b" }", "{q > 1 ? 1:2}", "{3.14159:.2f}")
+print(r"""raw "quoted"
+text""")
+
+# errors instead of endless loops
+try { print([1, 2, 3][::0]) } catch e { print("slice:", e.message) }
+try { print([1, 2, 3].chunk(0)) } catch e { print("chunk:", e.message) }
+let xs = [10, 20, 30]
+let fi = 1.5
+try { print(xs[fi]) } catch e { print("index:", e.message) }

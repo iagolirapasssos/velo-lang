@@ -123,20 +123,26 @@ export function pyModule(name) {
 }
 
 // ---------- C++ ----------
+function cppNum(v, ints) {
+  if (Number.isNaN(v)) return "std::nan(\"\")";
+  if (v === Infinity) return "std::numeric_limits<double>::infinity()";
+  if (v === -Infinity) return "(-std::numeric_limits<double>::infinity())";
+  return ints ? `${v}LL` : Number.isInteger(v) ? `${v}.0` : String(v);
+}
 function cppLiteral(v) {
-  if (typeof v === "number") return Number.isInteger(v) ? `${v}LL` : String(v);
+  if (typeof v === "number") return Number.isFinite(v) && Number.isInteger(v) ? `${v}LL` : cppNum(v, false);
   if (typeof v === "boolean") return v ? "true" : "false";
   if (typeof v === "string") return `std::string(${JSON.stringify(v)})`;
   if (Array.isArray(v)) {
     if (v.every((x) => typeof x === "number")) {
       const ints = v.every(Number.isInteger);
-      return `std::vector<${ints ? "long long" : "double"}>{${v.join(", ")}}`;
+      return `std::vector<${ints ? "long long" : "double"}>{${v.map((x) => cppNum(x, ints)).join(", ")}}`;
     }
     if (v.every((x) => typeof x === "string")) return `std::vector<std::string>{${v.map((x) => JSON.stringify(x)).join(", ")}}`;
   }
   return `std::string(${JSON.stringify(JSON.stringify(v))})`;
 }
-const CPP_HEADERS = ["iostream", "vector", "string", "cmath", "map", "unordered_map", "set", "algorithm", "numeric", "sstream", "iomanip", "functional", "memory", "array", "chrono", "cstdint"]
+const CPP_HEADERS = ["iostream", "vector", "string", "cmath", "map", "unordered_map", "set", "algorithm", "numeric", "sstream", "iomanip", "functional", "memory", "array", "chrono", "cstdint", "limits"]
   .map((h) => `#include <${h}>`).join("\n");
 let cxx = null;
 function findCxx(cp) {

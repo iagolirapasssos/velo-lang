@@ -7,6 +7,8 @@ const M = {
   // compiler errors
   unexpectedChar: ["Unexpected character '{0}'", "Caractere inesperado '{0}'", "Carácter inesperado '{0}'"],
   unterminatedString: ["Unterminated string", "Texto (string) sem fechamento", "Cadena sin cerrar"],
+  badEscape: ["Invalid escape {0}: use \\u{hex} with 1 to 6 hex digits, up to 10FFFF", "Escape inválido {0}: use \\u{hex} com 1 a 6 dígitos hexadecimais, até 10FFFF", "Escape no válido {0}: usa \\u{hex} con 1 a 6 dígitos hexadecimales, hasta 10FFFF"],
+  badNumber: ["Invalid number '{0}'", "Número inválido '{0}'", "Número no válido '{0}'"],
   unterminatedComment: ["Unterminated block comment", "Comentário de bloco sem fechamento", "Comentario de bloque sin cerrar"],
   unterminatedExtern: ["Unterminated extern block", "Bloco extern sem fechamento", "Bloque extern sin cerrar"],
   expected: ["Expected {0} but found {1}", "Esperava {0} mas encontrou {1}", "Se esperaba {0} pero se encontró {1}"],
@@ -17,6 +19,9 @@ const M = {
   redeclared: ["'{0}' is already declared in this scope", "'{0}' já foi declarado neste escopo", "'{0}' ya está declarado en este ámbito"],
   invalidAssign: ["Invalid assignment target", "Alvo de atribuição inválido", "Destino de asignación inválido"],
   breakOutside: ["'{0}' can only be used inside a loop", "'{0}' só pode ser usado dentro de um laço", "'{0}' solo se puede usar dentro de un bucle"],
+  returnInExpr: ["'return' cannot be used inside an if or match that gives a value; use an if statement instead", "'return' não pode ser usado dentro de um if ou match que produz um valor; use um if comum", "'return' no se puede usar dentro de un if o match que produce un valor; usa un if normal"],
+  yieldOutside: ["'yield' can only be used inside a generator function (fn*)", "'yield' só pode ser usado dentro de uma função geradora (fn*)", "'yield' solo se puede usar dentro de una función generadora (fn*)"],
+  superOutside: ["'super' can only be used inside a method of a class that extends another", "'super' só pode ser usado dentro de um método de uma classe que herda de outra", "'super' solo se puede usar dentro de un método de una clase que hereda de otra"],
   returnOutside: ["'return' can only be used inside a function", "'return' só pode ser usado dentro de uma função", "'return' solo se puede usar dentro de una función"],
   awaitOutside: ["'await' can only be used inside an 'async fn' or at the top level", "'await' só pode ser usado dentro de 'async fn' ou no nível principal", "'await' solo se puede usar dentro de 'async fn' o en el nivel principal"],
   selfOutside: ["'self' can only be used inside a class", "'self' só pode ser usado dentro de uma classe", "'self' solo se puede usar dentro de una clase"],
