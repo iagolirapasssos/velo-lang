@@ -90,6 +90,18 @@ Strings can be indexed and sliced: `s[0]`, `s[-1]`, `s[1:4]`, `s[::-1]`.
 
 `+` joins strings and lists, `*` repeats them: `"ab" * 3`, `[0] * 5`.
 
+### True and false
+
+In `if`, `while`, `not`, `and` and `or`, these values count as false: `false`, `nil`, `0`, empty text `""`, and empty lists, maps and sets. Everything else counts as true. `bool(x)` gives the same answer.
+
+`a or b` gives `a` when it counts as true and `b` otherwise, so it is handy for defaults; `a and b` gives `a` when it counts as false and `b` otherwise:
+
+```velo
+let items = []
+print(items or ["nothing yet"])   # ["nothing yet"]
+print("" or "anonymous")          # anonymous
+```
+
 ## Printing and input
 
 ```velo

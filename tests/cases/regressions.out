@@ -16,6 +16,11 @@ true
 true a"b 1 3.14
 raw "quoted"
 text
-slice: The step of a slice cannot be 0
+slice: The step cannot be 0
 chunk: chunk() needs a size of 1 or more, got 0
 index: Index 1.5 must be a whole number
+[4, 6]
+ababab [1, 2, 1, 2] V(25)
+default 1 [1] [] 5 zero
+range: The step cannot be 0
+1 2 3

@@ -159,11 +159,15 @@ class Parser {
     let target;
     if (this.is("[")) {
       // destructuring: let [a, b] = ...
-      this.next();
-      const names = [];
-      while (!this.is("]")) { names.push(this.expectIdent().value); if (this.is(",")) this.next(); }
-      this.expect("]");
-      target = { type: "ListPattern", names };
+      // nested lists work too: let [a, [b, c]] = ...
+      const list = () => {
+        this.next();
+        const names = [];
+        while (!this.is("]")) { names.push(this.is("[") ? { list: list() } : this.expectIdent().value); if (this.is(",")) this.next(); }
+        this.expect("]");
+        return names;
+      };
+      target = { type: "ListPattern", names: list() };
     } else if (this.is("{")) {
       this.next();
       const names = [];

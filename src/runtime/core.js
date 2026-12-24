@@ -15,7 +15,7 @@ export const R = {
 // ---------- messages ----------
 const RT = {
   index: ["Index {0} is out of range (size {1})", "Índice {0} fora do intervalo (tamanho {1})", "Índice {0} fuera de rango (tamaño {1})"],
-  stepZero: ["The step of a slice cannot be 0", "O passo de um fatiamento não pode ser 0", "El paso de una porción no puede ser 0"],
+  stepZero: ["The step cannot be 0", "O passo não pode ser 0", "El paso no puede ser 0"],
   chunkSize: ["chunk() needs a size of 1 or more, got {0}", "chunk() precisa de um tamanho 1 ou maior, recebeu {0}", "chunk() necesita un tamaño de 1 o más, recibió {0}"],
   indexInt: ["Index {0} must be a whole number", "O índice {0} precisa ser um número inteiro", "El índice {0} debe ser un número entero"],
   type: ["'{0}' should be {1} but got {2}", "'{0}' deveria ser {1} mas recebeu {2}", "'{0}' debería ser {1} pero recibió {2}"],
@@ -55,7 +55,8 @@ export function popNamed(arr) {
 
 export class Range {
   constructor(start, end, inclusive = false, step = 1) {
-    this.start = start; this.end = end; this.inclusive = inclusive; this.step = step || 1;
+    this.start = start; this.end = end; this.inclusive = inclusive; this.step = step === undefined || step === null ? 1 : step;
+    if (this.step === 0 || Number.isNaN(this.step)) throw new RangeError(rt("stepZero"));
   }
   *[Symbol.iterator]() {
     const { start, end, step } = this;

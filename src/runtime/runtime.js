@@ -4,7 +4,7 @@ import { b, installMethods, truthy, cmp } from "./builtins.js";
 import * as interop from "./interop.js";
 import { STD } from "./std/index.js";
 
-export const VERSION = "1.3.5";
+export const VERSION = "1.3.6";
 const { R } = core;
 
 export function std(name) {
@@ -17,7 +17,8 @@ export function std(name) {
 export function createRuntime(host = {}) {
   installMethods();
   Object.assign(R, host);
-  const v = { ...core, ...interop, b, std, truthy, cmp, R, VERSION, STD };
+  const and = (a, fb) => (truthy(a) ? fb() : a), or = (a, fb) => (truthy(a) ? a : fb());
+  const v = { ...core, ...interop, b, std, truthy, cmp, and, or, R, VERSION, STD };
   globalThis.__velo = v;
   return v;
 }

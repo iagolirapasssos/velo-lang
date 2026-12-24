@@ -216,7 +216,8 @@ export class CodeGen {
   }
   patternNames(p) {
     if (p.type === "Name") return [p.name];
-    return p.names;
+    const flat = (xs) => xs.flatMap((x) => (typeof x === "string" ? [x] : flat(x.list)));
+    return flat(p.names);
   }
   useNames(u) {
     if (u.names) return u.names.map((n) => n.as);
@@ -450,7 +451,8 @@ export class CodeGen {
       if (s.ann && this.opts.checks && s.value && !literalType(s.value)) v = this.checkWrap(v, s.ann, s.target.name);
       this.emit(`${exp}${kw} ${this.id(s.target.name)} = ${v};`);
     } else if (s.target.type === "ListPattern") {
-      this.emit(`${exp}${kw} [${s.target.names.map((n) => this.id(n)).join(", ")}] = __v.toList(${this.expr(s.value)});`);
+      const pat = (xs) => `[${xs.map((n) => (typeof n === "string" ? this.id(n) : pat(n.list))).join(", ")}]`;
+      this.emit(`${exp}${kw} ${pat(s.target.names)} = __v.toList(${this.expr(s.value)});`);
     } else {
       this.emit(`${exp}${kw} { ${s.target.names.map((n) => this.id(n)).join(", ")} } = ${this.expr(s.value)};`);
     }
@@ -745,10 +747,14 @@ export class CodeGen {
     if (binop === "+") { this.emit(`${lv} = __v.add(${lv}, ${value});`); return; }
     if (binop === "//") { this.emit(`${lv} = Math.floor(${lv} / ${value});`); return; }
     if (binop === "%") { this.emit(`${lv} = __v.mod(${lv}, ${value});`); return; }
+    // -= and *= also work on text, lists and objects with op_sub/op_mul
+    if (binop === "-" || binop === "*") { this.emit(`${lv} = ${this.binop(binop, lv, value)};`); return; }
     this.emit(`${lv} ${binop}= ${value};`);
   }
   binop(op, a, b) {
     if (op === "+") return `__v.add(${a}, ${b})`;
+    if (op === "-") return `__v.sub(${a}, ${b})`;
+    if (op === "*") return `__v.mul(${a}, ${b})`;
     if (op === "//") return `Math.floor(${a} / ${b})`;
     if (op === "%") return `__v.mod(${a}, ${b})`;
     return `(${a} ${op} ${b})`;
@@ -1006,7 +1012,8 @@ export class CodeGen {
         const body = this.expr(e.expr);
         const cond = e.cond ? this.expr(e.cond) : null;
         this.ctx.scope = saved;
-        if (this.containsAwait(e)) return `Array.from(${src})${cond ? `.filter((${params}) => ${cond})` : ""}.map((${params}) => ${body})`;
+        // await inside: build the list in an async loop, one item after the other
+        if (this.containsAwait(e)) return `(await (async () => { const __r = []; for (const ${params} of ${src}) ${cond ? `if (${cond}) ` : ""}__r.push(${body}); return __r; })())`;
         // a single loop that builds the list: faster than filter + map
         if (e.names.length === 1 && e.iter.type === "Range" && this.infer(e.iter.start) === "num") {
           const v = this.id(e.names[0]);
@@ -1168,8 +1175,12 @@ export class CodeGen {
         if ((this.isLit(L) && prim(tb)) || (this.isLit(R) && prim(ta)) || (this.isLit(L) && this.isLit(R))) return `(${a} ${neg ? "!==" : "==="} ${b})`;
         return `${neg ? "!" : ""}__v.eq(${a}, ${b})`;
       }
-      case "and": case "&&": return `(${a} && ${b})`;
-      case "or": case "||": return `(${a} || ${b})`;
+      // and/or give one of their values, chosen by Velo truthiness (empty lists and maps are false)
+      case "and": case "&&": case "or": case "||": {
+        const js = op === "and" || op === "&&" ? "&&" : "||", fn = js === "&&" ? "and" : "or";
+        if (ta === "bool" || ta === "num") return `(${a} ${js} ${b})`;
+        return this.containsAwait(R) ? `(await __v.${fn}(${a}, async () => ${b}))` : `__v.${fn}(${a}, () => ${b})`;
+      }
       case "??": return `(${a} ?? ${b})`;
       case "in": return `__v.has(${b}, ${a})`;
       case "not in": return `!__v.has(${b}, ${a})`;

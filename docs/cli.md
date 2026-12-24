@@ -19,7 +19,7 @@ velo version                Show the version
 --lang en|pt|es             Message language (also VELO_LANG)
 ```
 
-`velo program.velo` is a short form of `velo run program.velo`. Arguments after the file go to the program and are available as `argv` (or `os.args()`).
+`velo program.velo` is a short form of `velo run program.velo`. Options for Velo go before the file, either before or after the command (`velo --time run app.velo` and `velo run --time app.velo` are the same). Everything after the file goes to the program and is available as `argv` (or `os.args()`).
 
 ## Measuring speed
 
