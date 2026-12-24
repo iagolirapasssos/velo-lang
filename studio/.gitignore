@@ -4,3 +4,4 @@ app/renderer/dist/
 release/
 app/renderer/src/velo-api.gen.json
 test-results/
+web-dist

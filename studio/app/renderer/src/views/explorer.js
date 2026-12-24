@@ -259,7 +259,8 @@ function itemMenu(ent, e) {
     "-",
     { label: t("Copy Path"), run: () => navigator.clipboard.writeText(ent.path) },
     { label: t("Copy Relative Path"), run: () => navigator.clipboard.writeText(relative(root, ent.path)) },
-    { label: isMac ? t("Reveal in Finder") : t("Show in Folder"), run: () => call("app:show-in-folder", ent.path) },
+    window.studio.web ? { label: ent.dir ? t("Download Folder as .zip") : t("Download File"), icon: "download", run: () => window.studio.download(ent.path) }
+      : { label: isMac ? t("Reveal in Finder") : t("Show in Folder"), run: () => call("app:show-in-folder", ent.path) },
     ...host.extensionMenu("explorer/context", { path: ent.path, isDirectory: !!ent.dir }),
   ], { x: e.clientX, y: e.clientY });
 }

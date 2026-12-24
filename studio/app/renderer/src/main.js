@@ -74,6 +74,10 @@ const wb = {
   openFolder: (p, o) => openFolder(p, o),
 };
 
+const WEB = !!window.studio.web;
+// the web back end (web/backend.js) uses these for its dialogs
+if (WEB) window.studio._ui = { quickPick, inputBox, notify, t };
+
 // ---------- start ----------
 async function boot() {
   info = await call("app:info");
@@ -354,6 +358,7 @@ function wireEvents() {
   window.studio.on("app:open-paths", (list) => list.forEach((p) => openPath(p)));
   window.studio.on("app:command", (id) => cmd.execute(id));
   window.studio.on("app:before-close", () => closeWindow());
+  if (WEB) addEventListener("beforeunload", (e) => { saveSession(); if (!settings.get("workbench.hotExit") && editors.dirtyDocs().length) e.preventDefault(); });
   window.addEventListener("focus", () => editors.checkDiskChanges());
   // keyboard: our shortcuts come before the editor's
   window.addEventListener("keydown", (e) => {
@@ -419,7 +424,7 @@ function buildStatusbar() {
     h("span.ext-right"),
     item("uilang", { click: () => cmd.execute("preferences.language"), title: t("Display Language") }),
     item("velo", { click: () => cmd.execute("help.about"), title: "Velo" }),
-    item("bell", { click: () => cmd.execute("help.checkUpdates"), title: t("Check for Updates") }));
+    ...(WEB ? [] : [item("bell", { click: () => cmd.execute("help.checkUpdates"), title: t("Check for Updates") })]));
 }
 function renderStatus() {
   if (!statusEls.problems) return;
@@ -447,8 +452,8 @@ function renderStatus() {
   }
   statusEls.uilang.replaceChildren(icon("translate"), getLang().toUpperCase());
   statusEls.velo.textContent = "Velo " + (info && info.veloVersion ? info.veloVersion : "");
-  statusEls.bell.replaceChildren(icon(updateAvailable ? "notifications_active" : "notifications", updateAvailable ? "fill" : ""));
-  statusEls.bell.style.color = updateAvailable ? "var(--accent2)" : "";
+  if (statusEls.bell) statusEls.bell.replaceChildren(icon(updateAvailable ? "notifications_active" : "notifications", updateAvailable ? "fill" : ""));
+  if (statusEls.bell) statusEls.bell.style.color = updateAvailable ? "var(--accent2)" : "";
   // extension items
   const sb = $("#statusbar");
   const left = sb.querySelector(".ext-left"), right = sb.querySelector(".ext-right");
@@ -502,8 +507,9 @@ function menus() {
       item("file.new", "New File"), item("window.new", "New Window"), item("build.newProject", "New Velo Project…"), "-",
       item("file.open", "Open File…"), item("file.openFolder", "Open Folder…"), { label: t("Open Recent"), run: () => cmd.execute("file.openRecent"), keys: "" }, "-",
       item("file.save", "Save"), item("file.saveAs", "Save As…"), item("file.saveAll", "Save All"), "-",
-      item("file.revert", "Revert File"), item("view.closeTab", "Close File"), item("view.closeAllTabs", "Close All Files"), item("file.closeFolder", "Close Folder"), "-",
-      item("window.close", "Close Window"), ...(isMac ? [] : [item("app.quit", "Exit")]),
+      ...(WEB ? [item("file.download", "Download File"), item("file.downloadFolder", "Download Folder as .zip"), item("file.upload", "Upload Files…"), "-"] : []),
+      item("file.revert", "Revert File"), item("view.closeTab", "Close File"), item("view.closeAllTabs", "Close All Files"), item("file.closeFolder", "Close Folder"),
+      ...(WEB ? [] : ["-", item("window.close", "Close Window"), ...(isMac ? [] : [item("app.quit", "Exit")])]),
     ]],
     [t("Edit"), () => [
       item("edit.undo", "Undo", { keys: isMac ? "⌘Z" : "Ctrl+Z" }), item("edit.redo", "Redo", { keys: isMac ? "⇧⌘Z" : "Ctrl+Y" }), "-",
@@ -566,13 +572,13 @@ function menus() {
       item("view.extensions", "Manage Extensions"), item("extensions.reload", "Reload Extensions"), item("extensions.openFolder", "Open Extensions Folder"), "-",
       item("editor.action.formatDocument", "Format Document"), item("velo.insertSnippet", "Insert Snippet…"), "-",
       ...ext.menuItems("tools").map((m) => ({ label: cmd.get(m.command) ? cmd.label(cmd.get(m.command)) : m.command, run: () => cmd.execute(m.command), keys: cmd.keyLabel(m.command) })),
-      item("developer.toggleDevTools", "Developer Tools"), item("developer.reload", "Reload Window"),
+      ...(WEB ? [item("developer.reload", "Reload Window")] : [item("developer.toggleDevTools", "Developer Tools"), item("developer.reload", "Reload Window")]),
     ]],
     [t("Preferences"), preferencesMenu],
     [t("Help"), () => [
       item("help.welcome", "Welcome"), item("help.docs", "Velo Documentation"), item("help.extensionApi", "Extension API"), item("help.shortcuts", "Keyboard Shortcuts"), "-",
       item("help.playground", "Velo Playground"), item("help.repository", "Velo on GitHub"), item("help.reportIssue", "Report a Problem"), "-",
-      item("help.checkUpdates", "Check for Updates"), item("help.about", "About Velo Studio"),
+      ...(WEB ? [item("help.desktopApp", "Get the Desktop App")] : [item("help.checkUpdates", "Check for Updates")]), item("help.about", "About Velo Studio"),
     ]],
   ];
 }
@@ -866,7 +872,13 @@ function registerCommands() {
   R("help.reportIssue", "Report a Problem", () => call("app:open-external", "https://github.com/iagolirapasssos/velo-lang/issues"), { category: H });
   R("help.shortcuts", "Keyboard Shortcuts Reference", () => openSettings("keys"), { category: H });
   R("help.checkUpdates", "Check for Updates", () => checkUpdates(true), { category: H });
-  R("help.about", "About Velo Studio", () => ask(`Velo Studio ${info.version}`, [t("OK")], { type: "info", detail: `Velo ${info.veloVersion || "?"}\nElectron ${info.electron}\n${info.platform} ${info.arch}\n\n${t("Code editor component: Monaco Editor (MIT). Icons: Material Symbols (Apache 2.0).")}` }), { category: H, icon: "info" });
+  R("help.about", "About Velo Studio", () => ask(`Velo Studio ${info.version}`, [t("OK")], { type: "info", detail: `Velo ${info.veloVersion || "?"}\n${info.web ? t("Web version, in your browser") : `Electron ${info.electron}\n${info.platform} ${info.arch}`}\n\n${t("Code editor component: Monaco Editor (MIT). Icons: Material Symbols (Apache 2.0).")}` }), { category: H, icon: "info" });
+  R("help.desktopApp", "Get the Desktop App", () => call("app:open-external", "https://iagolirapasssos.github.io/velo-lang/#studio"), { category: H, icon: "download" });
+  if (WEB) {
+    R("file.download", "Download File", async () => { const d = editors.activeDoc(); if (!d || !d.path) { notify(t("Save the file first, then download it."), { kind: "info" }); return; } if (editors.isDirty(d)) await editors.save(d); await window.studio.download(d.path); }, { category: F, icon: "download" });
+    R("file.downloadFolder", "Download Folder as .zip", async () => { if (!root) { notify(t("Open a folder first."), { kind: "info" }); return; } await editors.saveAll(); await window.studio.download(root); }, { category: F, icon: "folder_zip" });
+    R("file.upload", "Upload Files…", async () => { if (!root) { notify(t("Open a folder first."), { kind: "info" }); return; } const list = await window.studio.upload(root); if (list.length) { openPath(list[0]); } }, { category: F, icon: "upload" });
+  }
   R("developer.toggleDevTools", "Toggle Developer Tools", () => call("app:devtools"), { category: "Developer" });
   R("developer.reload", "Reload Window", () => restart(), { category: "Developer" });
   R("developer.inspectTokens", "Inspect Editor Tokens", () => cmd.execute("editor.action.inspectTokens"), { category: "Developer" });

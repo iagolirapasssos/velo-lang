@@ -4,6 +4,15 @@
 
 It comes with the Velo compiler inside, so you can write and run Velo programs right after installing, with nothing else to set up.
 
+## Use it in the browser
+
+**[Open Velo Studio on the web](https://iagolirapasssos.github.io/velo-lang/studio/)**: the same editor, with nothing to install. It runs Velo programs inside the browser (`input()` reads the Output panel, and programs with a window open in a preview window), runs tests, builds web pages and runs extensions.
+
+- Your projects are kept in the browser, under **Velo Projects**. In Chrome, Edge and Opera, **File > Open Folder** can also open a folder on your computer and save there directly.
+- **File > Download File** and **Download Folder as .zip** take your work out of the browser; **Upload Files** brings files in (you can also drop files on the window).
+- In a browser tab, `Ctrl+N`, `Ctrl+W` and `Ctrl+Shift+T` belong to the browser, so use `Alt+N` (new file), `Alt+W` (close the file) and `Alt+Shift+T` (reopen it).
+- The desktop app is needed for shell commands (Run a Command, build systems with commands), native executables (`--exe`), `velo bench`, and Python, C++ and the terminal modules (`fs`, `os`, `http` server).
+
 ## Download
 
 | System | File |
@@ -13,6 +22,8 @@ It comes with the Velo compiler inside, so you can write and run Velo programs r
 | macOS, Intel | [Velo-Studio-mac-x64.dmg](https://github.com/iagolirapasssos/velo-lang/releases/download/studio-latest/Velo-Studio-mac-x64.dmg) |
 | Linux (64-bit), any distribution | [Velo-Studio-linux-x86_64.AppImage](https://github.com/iagolirapasssos/velo-lang/releases/download/studio-latest/Velo-Studio-linux-x86_64.AppImage) |
 | Debian, Ubuntu, Mint | [Velo-Studio-linux-amd64.deb](https://github.com/iagolirapasssos/velo-lang/releases/download/studio-latest/Velo-Studio-linux-amd64.deb) |
+
+Velo Studio carries its own copy of the Velo compiler. Every new version of Velo publishes new installers, and Velo Studio tells you when one is available.
 
 All versions are on the [releases page](https://github.com/iagolirapasssos/velo-lang/releases?q=studio) (tags `studio-v...`).
 

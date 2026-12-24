@@ -55,6 +55,8 @@ export const DEFAULT_KEYS = [
   ["primary+s", "file.save"], ["primary+shift+s", "file.saveAs"], ["primary+alt+s", "file.saveAll"],
   ["primary+w", "view.closeTab"], ["primary+f4", "view.closeTab", "", "win"], ["primary+shift+t", "view.reopenClosedTab"], ["primary+k primary+w", "view.closeAllTabs"],
   ["primary+shift+w", "window.close"],
+  // in a browser tab Ctrl+N, Ctrl+W and Ctrl+Shift+T belong to the browser: these work there
+  ["alt+n", "file.new", "", "web"], ["alt+w", "view.closeTab", "", "web"], ["alt+shift+t", "view.reopenClosedTab", "", "web"],
   // find and go to
   ["primary+p", "goto.anything"], ["primary+e", "goto.anything"], ["primary+shift+p", "commandPalette.show"], ["f1", "commandPalette.show"],
   ["primary+r", "goto.symbol"], ["primary+shift+r", "goto.symbolInProject"], ["primary+g", "goto.line", "", "notmac"], ["ctrl+g", "goto.line", "", "mac"],
@@ -117,7 +119,7 @@ function norm(key, platform) {
   });
 }
 const PLATFORM = isMac ? "mac" : window.studio.platform === "win32" ? "win" : "linux";
-const platformOk = (p) => !p || p === PLATFORM || (p === "notmac" && PLATFORM !== "mac");
+const platformOk = (p) => !p || p === PLATFORM || (p === "notmac" && PLATFORM !== "mac") || (p === "web" && !!window.studio.web);
 
 export async function loadBindings() {
   const list = DEFAULT_KEYS.filter((b) => platformOk(b[3])).map(([key, command, when]) => ({ keys: norm(key, PLATFORM), command, when, source: "default" }));

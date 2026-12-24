@@ -1,7 +1,7 @@
 {
   "name": "velo-studio",
   "productName": "Velo Studio",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Velo Studio: a fast, modern code editor made only for the Velo programming language, with an extension API.",
   "main": "app/main.js",
   "author": {
@@ -21,6 +21,8 @@
     "start": "node scripts/build.mjs && electron .",
     "test": "node scripts/build.mjs && node tests/unit.mjs && node tests/e2e.mjs",
     "test:unit": "node tests/unit.mjs",
+    "build:web": "node scripts/build-web.mjs",
+    "test:web": "node tests/web-e2e.mjs",
     "test:e2e": "node tests/e2e.mjs",
     "dist": "node scripts/build.mjs && electron-builder --publish never",
     "icons": "node scripts/icons.mjs"

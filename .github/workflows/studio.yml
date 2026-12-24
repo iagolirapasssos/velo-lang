@@ -1,11 +1,12 @@
 name: Velo Studio
-# Tests Velo Studio on every change to studio/ and, when studio/package.json has a new version,
-# builds the installers for Windows, Linux and macOS and publishes the release studio-vX.Y.Z.
+# Tests Velo Studio on every change to studio/ or to Velo itself. It builds the installers for Windows, Linux and macOS
+# and publishes the release studio-vX.Y.Z when studio/package.json has a new version, and also when Velo has a new
+# version (Velo Studio carries its own copy of the Velo compiler, so it always ships the newest Velo).
 # The release studio-latest always holds the newest installers, for fixed download links.
 on:
   push:
     branches: [main]
-    paths: ["studio/**", "src/**", ".github/workflows/studio.yml"]
+    paths: ["studio/**", "src/**", "package.json", ".github/workflows/studio.yml"]
   pull_request:
     paths: ["studio/**", ".github/workflows/studio.yml"]
   workflow_dispatch:
@@ -24,6 +25,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.v.outputs.version }}
+      velo: ${{ steps.v.outputs.velo }}
       release: ${{ steps.v.outputs.release }}
     steps:
       - uses: actions/checkout@v4
@@ -39,6 +41,11 @@ jobs:
       - name: End-to-end tests (the real app, with a virtual screen)
         working-directory: studio
         run: xvfb-run -a -s "-screen 0 1400x900x24" node tests/e2e.mjs
+      - name: Web version tests (built into the website, opened in a browser)
+        run: |
+          npm run site
+          node studio/scripts/build-web.mjs _site/studio
+          xvfb-run -a -s "-screen 0 1400x900x24" node studio/tests/web-e2e.mjs _site
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -47,12 +54,10 @@ jobs:
       - id: v
         env:
           GH_TOKEN: ${{ github.token }}
+          FORCE: ${{ github.event.inputs.publish }}
         run: |
-          V=$(node -p "require('./studio/package.json').version")
-          echo "version=$V" >> "$GITHUB_OUTPUT"
-          if [ "${{ github.event_name }}" = "pull_request" ]; then echo "release=false" >> "$GITHUB_OUTPUT"; exit 0; fi
-          if [ "${{ github.event.inputs.publish }}" = "true" ]; then echo "release=true" >> "$GITHUB_OUTPUT"; exit 0; fi
-          if gh release view "studio-v$V" >/dev/null 2>&1; then echo "release=false" >> "$GITHUB_OUTPUT"; else echo "release=true" >> "$GITHUB_OUTPUT"; fi
+          node studio/scripts/release-version.mjs | tee -a "$GITHUB_OUTPUT"
+          if [ "${{ github.event_name }}" = "pull_request" ]; then echo "release=false" >> "$GITHUB_OUTPUT"; fi
 
   installers:
     needs: test
@@ -82,7 +87,7 @@ jobs:
         shell: bash
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
-        run: node scripts/build.mjs && npx electron-builder ${{ matrix.args }} --publish never
+        run: node scripts/build.mjs && npx electron-builder ${{ matrix.args }} --publish never -c.extraMetadata.version=${{ needs.test.outputs.version }}
       - name: Check that the installed app starts (Linux)
         if: runner.os == 'Linux'
         working-directory: studio
@@ -125,6 +130,8 @@ jobs:
           ls -la dist
           cat > notes.md <<EOF
           Velo Studio $V, the code editor for the Velo language.
+
+          Bundled Velo: ${{ needs.test.outputs.velo }}
 
           | System | File |
           |---|---|

@@ -101,7 +101,9 @@ npm install -g github:iagolirapasssos/velo-lang
 
 ## Velo Studio, the editor
 
-[Velo Studio](studio/README.md) is a code editor made only for Velo, like Sublime Text, with an extension API like VS Code: colors, completion, live errors from the compiler, Go to Anything, many cursors, split layouts and Run with `Ctrl+B`. The Velo compiler comes inside.
+[Velo Studio](studio/README.md) is a code editor made only for Velo, like Sublime Text, with an extension API like VS Code: colors, completion, live errors from the compiler, Go to Anything, many cursors, split layouts and Run with `Ctrl+B`. The Velo compiler comes inside, and every new Velo version gets new installers.
+
+**[Open Velo Studio in your browser](https://iagolirapasssos.github.io/velo-lang/studio/)**, nothing to install, or download it:
 
 | Windows | macOS | Linux |
 |---|---|---|

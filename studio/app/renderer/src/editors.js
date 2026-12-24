@@ -346,7 +346,7 @@ function tabMenu(d, g, e) {
     { label: t("Copy Path"), hidden: !d.path, run: () => navigator.clipboard.writeText(d.path) },
     { label: t("Copy Relative Path"), hidden: !d.path, run: () => navigator.clipboard.writeText(relative(host.root(), d.path)) },
     { label: t("Reveal in Side Bar"), hidden: !d.path, run: () => host.revealInTree(d.path, true) },
-    { label: isMac ? t("Reveal in Finder") : t("Show in Folder"), hidden: !d.path, run: () => call("app:show-in-folder", d.path) },
+    window.studio.web ? { label: t("Download File"), hidden: !d.path, run: () => window.studio.download(d.path) } : { label: isMac ? t("Reveal in Finder") : t("Show in Folder"), hidden: !d.path, run: () => call("app:show-in-folder", d.path) },
     "-",
     { label: t("Split Right"), run: () => { if (groups.length === 1) setLayout("columns2"); const to = groups[(groups.indexOf(g) + 1) % groups.length]; openDocIn(d, to); } },
     { label: t("Keep Open"), hidden: !d.preview, run: () => { d.preview = false; renderTabs(g); } },

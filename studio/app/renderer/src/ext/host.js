@@ -114,7 +114,7 @@ async function activate(x) {
   }
   const st = await loadState();
   x.active = true;
-  const r = await send({ t: "activate", ext: { id: x.id, url: `velo-ext://${x.id}/`, manifest: x.manifest, process: allowProcess, globalState: (st[x.id] || {}).global || {}, workspaceState: ((st[x.id] || {}).workspace || {})[wb.root() || ""] || {} } }, "activated");
+  const r = await send({ t: "activate", ext: { id: x.id, url: window.studio.extensionUrl ? window.studio.extensionUrl(x) : `velo-ext://${x.id}/`, manifest: x.manifest, process: allowProcess, globalState: (st[x.id] || {}).global || {}, workspaceState: ((st[x.id] || {}).workspace || {})[wb.root() || ""] || {} } }, "activated");
   if (!r.ok) {
     x.activationError = r.error;
     wb.log("extensions", `[${x.id}] ${r.error}`, "error");
