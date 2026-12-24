@@ -70,7 +70,7 @@ How to read it (Linux, Node.js 22):
 
 ## Message language
 
-Messages follow your system language when it is English, Portuguese or Spanish. Choose one with `--lang pt` or the `VELO_LANG` environment variable:
+Messages are in English. To see them in Portuguese or Spanish, add `--lang pt` or `--lang es`, or set the `VELO_LANG` environment variable:
 
 ```sh
 velo run --lang pt app.velo

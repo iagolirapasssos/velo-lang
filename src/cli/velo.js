@@ -514,6 +514,8 @@ process.stdout.on?.("error", (e) => { if (e.code === "EPIPE") process.exit(0); }
 
 export async function main(argv) {
   currentLang = setLang(detectLang());
+  // `velo --lang pt run app.velo` works like `velo run --lang pt app.velo`
+  if (argv[0] === "--lang" && argv.length > 2) argv = [argv[2], "--lang", argv[1], ...argv.slice(3)];
   // only flags before the program file are for Velo; the rest go to the program
   const cmd = argv[0];
   const fileIdx = argv.findIndex((a, i) => i > 0 && !a.startsWith("-") && argv[i - 1] !== "--lang" && argv[i - 1] !== "-o" && argv[i - 1] !== "--target");

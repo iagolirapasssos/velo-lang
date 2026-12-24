@@ -42,7 +42,8 @@ const M = {
 let current = "en";
 
 export function detectLang(env = typeof process !== "undefined" ? process.env : {}) {
-  const raw = (env.VELO_LANG || env.LC_ALL || env.LC_MESSAGES || env.LANG || "en").toLowerCase();
+  // English unless the user asks for another language (--lang or VELO_LANG); the system language is not used
+  const raw = (env.VELO_LANG || "en").toLowerCase();
   for (const l of LANGS) if (raw.startsWith(l)) return l;
   return "en";
 }

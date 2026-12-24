@@ -1,6 +1,6 @@
 // Unit tests for the compiler: errors, messages and the runtime surface.
 import assert from "node:assert/strict";
-import { compile, setLang, VeloError, BUILTINS, STD_MODULES } from "../src/compiler/index.js";
+import { compile, setLang, detectLang, VeloError, BUILTINS, STD_MODULES } from "../src/compiler/index.js";
 import { createRuntime } from "../src/runtime/runtime.js";
 
 let n = 0;
@@ -23,6 +23,10 @@ ok("messages are translated", () => {
   setLang("es");
   assert.match(err("print(zz)").message, /no está definido/);
   setLang("en");
+});
+ok("English is the default, whatever the system language", () => {
+  assert.equal(detectLang({ LANG: "pt_BR.UTF-8", LC_ALL: "pt_BR.UTF-8" }), "en");
+  assert.equal(detectLang({ VELO_LANG: "pt" }), "pt");
 });
 ok("runtime type checks", () => {
   createRuntime();
