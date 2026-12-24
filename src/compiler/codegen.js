@@ -1177,7 +1177,9 @@ export class CodeGen {
   binary(e) {
     const { op } = e;
     const L = e.left, R = e.right;
-    const a = this.expr(L), b = this.expr(R);
+    // `x is map`: a type name on the right is not a variable, so it is not compiled as one
+    const typeRight = op === "is" && R.type === "Name" && TYPE_NAMES.includes(R.name);
+    const a = this.expr(L), b = typeRight ? null : this.expr(R);
     let ta = this.infer(L), tb = this.infer(R);
     if (this.numMode === "fast") { if (ta === "fnum") ta = "num"; if (tb === "fnum") tb = "num"; }
     if (!this.numMode && (ta === "fnum" || tb === "fnum") && (ta === "num" || ta === "fnum") && (tb === "num" || tb === "fnum")) {

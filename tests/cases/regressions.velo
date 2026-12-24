@@ -122,3 +122,7 @@ class JsBox {
 }
 let jsbox = JsBox()
 print(jsbox.bump(), jsbox.get())
+
+# x is map / dict / set: type names on the right of is
+let rm = {a: 1}
+print(rm is map, rm is dict, set([1]) is set, rm is not map, [] is map)

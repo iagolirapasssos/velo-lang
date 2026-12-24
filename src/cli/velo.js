@@ -617,7 +617,9 @@ async function runTests(dir = ".") {
   let pass = 0, fail = 0;
   for (const f of files) {
     process.stdout.write(bold(f) + "\n");
-    const self = /\.m?js$/.test(process.argv[1] || "") ? [process.argv[1]] : [];
+    // this file when Velo runs from source or npm (where the velo command is a link without .js); nothing inside an executable
+    const me = url.fileURLToPath(import.meta.url);
+    const self = /\.m?js$/.test(process.argv[1] || "") ? [process.argv[1]] : fs.existsSync(me) ? [me] : [];
     const r = child_process.spawnSync(process.execPath, [...self, "run", f], { encoding: "utf8" });
     process.stdout.write(r.stdout || "");
     process.stderr.write(r.stderr || "");

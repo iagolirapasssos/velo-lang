@@ -26,3 +26,4 @@ range: The step cannot be 0
 1 2 3
 3 1 -4 5 10
 42 42
+true true true false false
