@@ -1,0 +1,29 @@
+# Tests the Apple Silicon executable of the latest release on a real M1 Mac.
+# GitHub often has no Apple Silicon Mac free, so this runs only when started by hand
+# (Actions > Apple Silicon check > Run workflow) and never holds or fails a release.
+name: Apple Silicon check
+on:
+  workflow_dispatch:
+jobs:
+  smoke-arm:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    strategy:
+      matrix:
+        include:
+          - os: macos-latest
+            file: velo-macos-arm64
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download --pattern velo-macos-arm64 --dir release
+      - shell: bash
+        run: |
+          chmod +x release/* || true
+          ./release/${{ matrix.file }} version
+          ./release/${{ matrix.file }} run examples/01_hello.velo
+          ./release/${{ matrix.file }} run examples/15_enums_match.velo
+          ./release/${{ matrix.file }} run --lang pt tests/cases/runtime_error.velo || true
+          ./release/${{ matrix.file }} check examples/04_classes.velo
+          ./release/${{ matrix.file }} run tests/cases/parallel.velo
