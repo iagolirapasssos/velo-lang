@@ -35,6 +35,7 @@ Options on the script tag:
 |---|---|
 | `src="app.velo"` | load the code from a file (the page must be served by a web server, not opened from disk) |
 | `data-target="#app"` | where `ui` apps and `g3d` views are placed (default: the end of the page) |
+| `data-release` | compile without the run-time type checks, like `velo build --release` (faster number crunching) |
 
 From JavaScript, `Velo.run(code)` and `Velo.compile(code)` are also available.
 

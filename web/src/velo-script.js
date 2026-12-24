@@ -33,7 +33,7 @@ async function runAll() {
       catch { showError(`Could not load ${file}. Pages opened from a file on disk can only use inline Velo scripts; use a local server or put the code inside the script tag.\n`); continue; }
     }
     const target = s.dataset.target ? document.querySelector(s.dataset.target) : null;
-    await run(src, { file, onOut: out, onErr: (t) => showError(t), lang: ["en", "pt", "es"].includes(lang) ? lang : "en", appRoot: target, keep: true, input: (p) => window.prompt(p || "") ?? "" });
+    await run(src, { file, onOut: out, onErr: (t) => showError(t), lang: ["en", "pt", "es"].includes(lang) ? lang : "en", appRoot: target, keep: true, release: s.hasAttribute("data-release"), input: (p) => window.prompt(p || "") ?? "" });
   }
 }
 

@@ -28,6 +28,7 @@ Tips for the fastest code:
 
 - Give parameters and results a type when a function does math: `fn fib(n: int) -> int`.
 - Give class fields a type: `x: float = 0.0`.
+- Give running totals a type: `var total: float = 0.0`. A `var` with a type keeps fast arithmetic in every loop that changes it.
 - Build with `--release` to remove the run-time type checks.
 
 Other details:

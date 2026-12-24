@@ -30,6 +30,16 @@ ok("runtime type checks", () => {
   const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
   return new AsyncFunction(code)().then(() => assert.fail("no error"), (e) => assert.match(e.message, /should be int/));
 });
+ok("a typed var keeps plain arithmetic even when its uses come later", () => {
+  const { code } = compile("fn f(a: list, n: int) -> float {\n  var s: float = 0.0\n  for i in 0..n {\n    let v: float = a[i]\n    s += v * v\n  }\n  return s\n}\nprint(f([1.0, 2.0], 2))", { checks: false });
+  assert.match(code, /s \+= \(v \* v\)/);
+});
+ok("a typed var is checked when it gets a value of another type", () => {
+  createRuntime();
+  const { code } = compile("fn g() = \"text\"\nvar s: float = 0.0\ns = g()", { target: "web" });
+  const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+  return new AsyncFunction(code)().then(() => assert.fail("no error"), (e) => assert.match(e.message, /should be float/));
+});
 ok("every builtin and module exists in the runtime", () => {
   const v = createRuntime();
   for (const b of BUILTINS) assert.ok(b in v.b, "missing builtin " + b);

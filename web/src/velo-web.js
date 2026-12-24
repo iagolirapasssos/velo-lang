@@ -12,12 +12,12 @@ export function cleanup() {
 }
 
 /** Compile and run Velo code in the browser. Output goes to onOut(text). */
-export async function run(src, { onOut = (s) => console.log(s.replace(/\n$/, "")), onErr = (s) => console.error(s), lang = "en", input, appRoot = null, file = "main.velo", keep = false } = {}) {
+export async function run(src, { onOut = (s) => console.log(s.replace(/\n$/, "")), onErr = (s) => console.error(s), lang = "en", input, appRoot = null, file = "main.velo", keep = false, release = false } = {}) {
   setLang(lang);
   if (!keep) cleanup();
   let res;
   try {
-    res = compile(src, { file, target: "web" });
+    res = compile(src, { file, target: "web", checks: !release });
   } catch (e) {
     onErr(formatError(e, src, false), "error");
     return { ok: false, compileError: e };

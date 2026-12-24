@@ -199,6 +199,7 @@ export class CodeGen {
       if (!t0) continue;
       const info = scope.vars.get(s.target.name);
       info.t = t0;
+      if (s.kind === "var" && annType(s.ann)) info.ann = s.ann;
       cands.push([s.target.name, info, s.kind]);
     }
     const saved = this.ctx.scope;
@@ -206,7 +207,7 @@ export class CodeGen {
     for (let changed = true; changed;) {
       changed = false;
       for (const [name, info, kind] of cands) {
-        if (!info.t || kind === "let") continue;
+        if (!info.t || kind === "let" || info.ann) continue;
         if (!this.settle(name, info.t)) { info.t = null; changed = true; }
       }
     }
@@ -410,8 +411,15 @@ export class CodeGen {
     if (s.target.type === "Name") {
       const info = this.ctx.scope.vars.get(s.target.name);
       if (info && !info.decided) {
-        const t0 = annType(s.ann) || (s.value ? this.infer(s.value) : null);
-        info.t = s.kind === "let" ? t0 : this.settle(s.target.name, t0);
+        const at = annType(s.ann);
+        const t0 = at || (s.value ? this.infer(s.value) : null);
+        if (s.kind === "var" && at) {
+          // a `var` with a type keeps that type: changes are checked at run time (unless --release)
+          info.t = at;
+          info.ann = s.ann;
+        } else {
+          info.t = s.kind === "let" ? t0 : this.settle(s.target.name, t0);
+        }
       }
       let v = s.value ? this.expr(s.value) : (s.kind === "let" ? "null" : "null");
       if (s.ann && this.opts.checks && s.value && !literalType(s.value)) v = this.checkWrap(v, s.ann, s.target.name);
@@ -475,6 +483,10 @@ export class CodeGen {
     const saved = this.ctx;
     this.ctx = { ...saved, fn: f, loops: 0, isAsync, gen, inMethod: isMethod || saved.inMethod };
     const outerLines = this.lines, outerMap = this.map, outerInd = this.ind;
+    // Names declared in a function can only be changed inside it, so the type of a local
+    // variable only depends on the assignments in this function (and the functions inside it).
+    const outerAssigns = this.assigns;
+    this.assigns = collectAssigns(f.body);
     this.lines = []; this.map = []; this.ind = 1;
     let head;
     this.withScope("fn", (sc) => {
@@ -488,6 +500,7 @@ export class CodeGen {
     });
     const body = this.lines, bmap = this.map;
     this.lines = outerLines; this.map = outerMap; this.ind = outerInd;
+    this.assigns = outerAssigns;
     this.ctx = saved;
     return { head, body, bmap };
   }
@@ -625,6 +638,15 @@ export class CodeGen {
     if (tg.type === "Name") {
       const v = this.resolve(tg.name, tg);
       if (v && (v.kind === "let" || v.kind === "fn" || v.kind === "class" || v.kind === "enum")) this.err(t("assignToLet", tg.name), tg);
+      if (v && v.ann && this.infer(s.value) !== v.t) {
+        // typed `var` that receives a value of unknown type: check it (or trust it with --release)
+        const value = this.expr(s.value);
+        const binop = s.op === "=" ? null : s.op.slice(0, -1);
+        const lv = this.lvalue(tg);
+        const rhs = binop ? this.binop(binop, lv, value) : value;
+        this.emit(`${lv} = ${this.opts.checks ? this.checkWrap(rhs, v.ann, tg.name) : rhs};`);
+        return;
+      }
     }
     if (tg.type === "List") {
       this.emit(`[${tg.items.map((x) => this.lvalue(x)).join(", ")}] = __v.toList(${this.expr(s.value)});`);
