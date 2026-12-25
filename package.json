@@ -1,6 +1,6 @@
 {
   "name": "velo-lang",
-  "version": "1.4.12",
+  "version": "1.4.13",
   "description": "Velo: a modern, beginner-friendly compiled programming language that works with JavaScript, Python and C++.",
   "main": "src/compiler/index.js",
   "directories": {
