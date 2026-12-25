@@ -7,7 +7,7 @@
 //
 // A function sent to workers must be self-contained: it can use its parameters, the standard
 // modules (math, random, ...) and functions defined inside it, but not variables from outside.
-import { R, rt, Named } from "../core.js";
+import { R, rt, Named, veloMaps } from "../core.js";
 import { privateDir, writeAtomic } from "../tmpdir.js";
 
 // Node.js modules: process.getBuiltinModule (Node 20.16+, Bun), or the ones the velo command passes in (R.node)
@@ -101,7 +101,7 @@ class Pool {
         if (!p) return;
         this.pending.delete(m.id);
         this.idle();
-        if (m.ok) p.resolve(m.value);
+        if (m.ok) p.resolve(veloMaps(m.value));
         else { const e = new Error(m.error); e.name = m.name || "Error"; p.reject(e); }
       });
       w.on("error", (e) => this.failAll(e));

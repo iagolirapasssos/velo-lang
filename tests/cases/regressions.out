@@ -40,3 +40,16 @@ block index checked
 8 9 class <class PA>
 5
 {k: 5}
+nil nil nil
+2 map
+map false
+1 a
+2 b
+["a", "b"] [5, 6]
+5 1
+true false
+int too big
+1180591620717411303424 121.5
+42
+5 0.1273
+[[1, 2], [13, 8]] 2 [1, 1] abab

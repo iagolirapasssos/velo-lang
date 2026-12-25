@@ -173,3 +173,49 @@ print(pf([3.0]))
 var pm = {"k": 1}
 pm["k"] += 4
 print(pm)
+
+# 1.4.10: the rest of the maps, pairs kept in variables, g().n += 1, f is fn, big ints, faster math
+use maps
+use url
+use regex
+let pj = json.parse(r'{"__proto__": {"admin": true}, "constructor": 1}')
+print(maps.merge({"nome": "Ana"}, pj).admin, copy(pj).admin, ({"a": 1} + pj).admin)
+print(url.parse("http://x/?__proto__=1&a=2").query["a"], type(regex.groups(r"(?<a>\w+)", "hi")))
+print(type(extern js { ({ x: { y: 1 } }) }["x"]), "constructor" in copy({}))
+let pz = zip([1, 2], ["a", "b"])
+for pa, pb in pz { print(pa, pb) }
+print([pb for pa, pb in pz], [pa for pa, pb in zip([5, 6], [7, 8])])
+class PC { n = 0 }
+let pcobj = PC()
+var pcalls = 0
+fn pg() {
+  pcalls += 1
+  return pcobj
+}
+pg().n += 5
+print(pcobj.n, pcalls)
+fn pfun(x) { return x }
+print(pfun is fn, 3 is fn)
+fn pbig(n: int) -> int { return n * 1000 }
+try { print(pbig(90071992547409)) } catch e { print("int too big") }
+print(bigint(2) ** bigint(70), str(12) + str(1.5))
+var __v = 41
+print(__v + 1)
+var mx = 0.0
+var my = 0.0
+var mit = 0
+while mx * mx + my * my < 4.0 and mit < 5 {
+  let mxt = mx * mx - my * my + 0.3
+  my = 2.0 * mx * my + 0.2
+  mx = mxt
+  mit += 1
+}
+print(mit, round(mx, 4))
+var untyped = [[1, 2], [3, 4]]
+let urow = untyped[1]
+urow[0] += 10
+urow[1] *= 2
+var ut = 0
+ut += untyped[0][0]
+ut += "x" in {"x": 1} ? 1 : 0
+print(untyped, ut, [1] * 2, "ab" * 2)

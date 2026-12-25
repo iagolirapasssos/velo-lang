@@ -2,6 +2,7 @@
 // Keep in sync with src/runtime/runtime.js (tests check this).
 
 export const BUILTINS = [
+  "bigint",
   "print", "println", "input", "len", "str", "int", "float", "num", "bool", "type", "range", "list", "dict", "set",
   "abs", "min", "max", "sum", "round", "floor", "ceil", "sqrt", "sorted", "reversed", "enumerate", "zip", "keys",
   "values", "items", "assert", "Error", "panic", "sleep", "repr", "chr", "ord", "hex", "bin", "all", "any",

@@ -8,13 +8,16 @@ import module from "node:module";
 import { compile, formatError, VeloError, setLang, detectLang, t, VERSION, LANGS, inlineSourceMap } from "../compiler/index.js";
 import { privateDir, writeAtomic } from "../runtime/tmpdir.js";
 
+// Node keeps the compiled form of the runtime between runs (in a folder only this user can open), so programs start faster
+try { if (module.enableCompileCache && !process.env.VELO_NO_CACHE) module.enableCompileCache(privateDir({ fs, path, os }, "velo-compile-cache")); } catch {}
+
 // Modules that only some commands need load on first use, so `velo` starts faster.
 const req = module.createRequire(import.meta.url);
 const lazyMod = (n) => { let m; return new Proxy({}, { get: (_, k) => (m ??= req("node:" + n))[k] }); };
 const crypto = lazyMod("crypto"), child_process = lazyMod("child_process"), readline = lazyMod("readline"), http = lazyMod("http"), worker_threads = lazyMod("worker_threads");
 let RT = null; // the Velo runtime, loaded by commands that run programs
 const loadRuntime = async () => {
-  if (!RT) { RT = { ...(await import("../runtime/runtime.js")), ...(await import("../runtime/core.js")) }; await RT.pqWait(); }
+  if (!RT) { RT = { ...(await import("../runtime/runtime.js")), ...(await import("../runtime/core.js")) }; }
   return RT;
 };
 const str = (v) => RT.str(v), repr = (v) => RT.repr(v);
@@ -135,18 +138,26 @@ function reportRuntimeError(e) {
 // each run compiles into its own folder (in a folder only this user can open), so the same file can run
 // many times at once; the folder is removed when the run ends
 function cacheDir(entry) {
-  const h = crypto.createHash("sha1").update(path.resolve(entry)).digest("hex").slice(0, 12);
-  const dir = path.join(privateDir({ fs, path, os }, "velo-cache"), `${h}-${process.pid}-${crypto.randomBytes(4).toString("hex")}`);
+  // a quick name for the folder (loading node:crypto just for this would slow every start)
+  let h = 0x811c9dc5;
+  for (const ch of path.resolve(entry)) h = Math.imul(h ^ ch.codePointAt(0), 16777619) >>> 0;
+  const rand = Math.floor(Math.random() * 0x100000000).toString(16).padStart(8, "0");
+  const dir = path.join(privateDir({ fs, path, os }, "velo-cache"), `${h.toString(16).padStart(8, "0")}-${process.pid}-${rand}`);
   process.once("exit", () => { try { fs.rmSync(dir, { recursive: true, force: true }); } catch {} });
   return dir;
 }
 
+// does a compiled program (any .js file in its folder) use crypto.pq?
+function usesPqDir(dir) {
+  const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).some((e) => e.isDirectory() ? walk(path.join(d, e.name)) : /\.m?js$/.test(e.name) && /\.pq\b/.test(fs.readFileSync(path.join(d, e.name), "utf8")));
+  try { return walk(dir); } catch { return true; }
+}
 async function runVelo(file, args, opts = {}) {
   if (usesPage(fs.readFileSync(file, "utf8"))) return runWindow(file);
   const out = cacheDir(file);
   fs.rmSync(out, { recursive: true, force: true });
   let entryOut;
-  const t0 = performance.now();
+  const t0 = opts.time ? performance.now() : 0;
   try {
     ({ entryOut } = compileProject(file, out, { ...opts, libRoot: await libRoot() }));
     if (opts.time) process.stderr.write(dim(`Compiled in ${(performance.now() - t0).toFixed(1)} ms`) + "\n");
@@ -156,6 +167,7 @@ async function runVelo(file, args, opts = {}) {
     return 1;
   }
   makeRuntime(args, url.pathToFileURL(out + path.sep).href);
+  if (usesPqDir(out)) await RT.pqWait();
   try {
     await import(url.pathToFileURL(entryOut).href);
   } catch (e) {
@@ -363,8 +375,7 @@ const req = module.createRequire(import.meta.url), node = { fs, module };
 for (const m of ["path", "os", "url", "crypto", "child_process", "http", "worker_threads"]) Object.defineProperty(node, m, { get: () => req("node:" + m), enumerable: true });
 function readLine() { const b = Buffer.alloc(1), o = []; for (;;) { let n = 0; try { n = fs.readSync(0, b, 0, 1, null); } catch (e) { if (e.code === "EAGAIN") continue; break; } if (!n || b[0] === 10) break; o.push(b[0]); } return Buffer.from(o).toString("utf8").replace(/\\r$/, ""); }
 createRuntime({ node, readLine, argv: process.argv.slice(2), libBase: new URL("./", import.meta.url).href, runtimeUrl: new URL("./velo-runtime.mjs", import.meta.url).href${flags.exe ? ", runtimeSource" : ""}${jsMap}${bundled} });
-await pqWait();
-await import(${JSON.stringify(entryRel)});
+${res.outputs.some((o) => /\.pq\b/.test(fs.readFileSync(o, "utf8"))) ? "await pqWait();\n" : ""}await import(${JSON.stringify(entryRel)});
 `);
   process.stdout.write(green(t("compiled", res.outputs.length, path.relative(process.cwd(), outDir) || ".")) + "\n");
   if (flags.exe) {
@@ -757,5 +768,5 @@ const isMain = (() => {
   try { return process.argv[1] && (url.pathToFileURL(fs.realpathSync(process.argv[1])).href === import.meta.url || /velo(\.exe)?$/.test(process.argv[1])); } catch { return true; }
 })();
 if (isMain || typeof Bun !== "undefined") {
-  main(process.argv.slice(2)).then((code) => { process.exitCode = code; });
+  main(process.argv.slice(2)).then((code) => { process.exitCode = code || process.exitCode || 0; });
 }

@@ -35,7 +35,7 @@ parentPort.on("message", async (m) => {
   } catch (e) {
     let error = e && e.message !== undefined ? e.message : String(e);
     const free = e instanceof ReferenceError && /^(\\w+) is not defined/.exec(error);
-    if (free) error = workerData.messages.outside.replaceAll("{0}", free[1]);
+    if (free) error = workerData.messages.outside.replaceAll("{0}", free[1].replace(/^__C_/, "").replace(/^\\$(?=__)/, ""));
     parentPort.postMessage({ id: m.id, ok: false, error, name: e && e.name });
   }
 });

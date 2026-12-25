@@ -1,5 +1,5 @@
 // The Velo standard library. Each entry is a module: `use math`, `use text`, ...
-import { R, rt, str, repr, typeOf, toList, iter, eq, isPlainObject, fmt, named, Named, newMap, mapFrom, parseJson } from "../core.js";
+import { R, rt, str, repr, typeOf, toList, iter, eq, isPlainObject, fmt, named, Named, newMap, mapFrom, mapMerge, veloMaps, parseJson, pairs } from "../core.js";
 import { b, cmp, truthy } from "../builtins.js";
 import { ai } from "./ai.js";
 import { ui } from "./ui.js";
@@ -75,11 +75,11 @@ const maps = {
   get: (m, k, d = null) => (m instanceof Map ? (m.has(k) ? m.get(k) : d) : Object.prototype.hasOwnProperty.call(m, k) ? m[k] : d),
   set: (m, k, v) => { if (m instanceof Map) m.set(k, v); else m[k] = v; return m; },
   remove: (m, k) => { if (m instanceof Map) return m.delete(k); const h = k in m; delete m[k]; return h; },
-  merge: (...ms) => Object.assign({}, ...ms), size: (m) => (m instanceof Map ? m.size : Object.keys(m).length),
+  merge: (...ms) => mapMerge(...ms), size: (m) => (m instanceof Map ? m.size : Object.keys(m).length),
   map_values: (m, f) => mapFrom(Object.entries(m).map(([k, v]) => [k, f(v, k)])),
   filter: (m, f) => mapFrom(Object.entries(m).filter(([k, v]) => truthy(f(k, v)))),
   invert: (m) => mapFrom(Object.entries(m).map(([k, v]) => [str(v), k])),
-  from_pairs: (ps) => mapFrom(ps), to_pairs: (m) => Object.entries(m),
+  from_pairs: (ps) => mapFrom(ps), to_pairs: (m) => pairs(m instanceof Map ? [...m.entries()] : Object.entries(m)),
   counter: (xs) => { const o = newMap(); for (const x of iter(xs)) { const k = str(x); o[k] = (o[k] || 0) + 1; } return o; },
   default_get: (m, k, f) => (k in m ? m[k] : (m[k] = f())),
 };
@@ -176,7 +176,7 @@ const regex = {
   find_all: (p, s, f = "") => [...s.matchAll(re(p, f.includes("g") ? f : f + "g"))].map((m) => (m.length > 1 ? m.slice(1) : m[0])),
   replace: (p, s, r, f = "g") => s.replace(re(p, f), typeof r === "function" ? (...m) => r(m[0], ...m.slice(1, -2)) : r),
   split: (p, s, f) => s.split(re(p, f)), escape: (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
-  groups: (p, s, f) => { const m = re(p, f).exec(s); return m && m.groups ? { ...m.groups } : null; },
+  groups: (p, s, f) => { const m = re(p, f).exec(s); return m && m.groups ? mapMerge(m.groups) : null; },
 };
 
 // ---------------- fs / path / os / env / process ----------------
@@ -206,7 +206,7 @@ const os = {
 };
 const env = {
   get: (k, d = null) => (typeof process !== "undefined" && process.env && k in process.env ? process.env[k] : d),
-  set: (k, v) => { process.env[k] = str(v); }, all: () => ({ ...(typeof process !== "undefined" ? process.env : {}) }),
+  set: (k, v) => { process.env[k] = str(v); }, all: () => mapMerge(typeof process !== "undefined" ? process.env : {}),
   has: (k) => typeof process !== "undefined" && k in process.env,
 };
 const processMod = { ...os, pid: () => (typeof process !== "undefined" ? process.pid : 0), env };
@@ -274,7 +274,7 @@ async function wrapResp(r) {
   return { status: r.status, ok: r.ok, text: textBody, json: j, headers: mapFrom(r.headers) };
 }
 const url = {
-  parse(u) { const x = new URL(u); return { scheme: x.protocol.replace(":", ""), host: x.host, path: x.pathname, query: Object.fromEntries(x.searchParams), hash: x.hash.slice(1) }; },
+  parse(u) { const x = new URL(u); return mapFrom([["scheme", x.protocol.replace(":", "")], ["host", x.host], ["path", x.pathname], ["query", mapFrom(x.searchParams)], ["hash", x.hash.slice(1)]]); },
   encode: encodeURIComponent, decode: decodeURIComponent, query: (o) => new URLSearchParams(o).toString(),
   join: (a, c) => new URL(c, a).href,
 };
@@ -491,7 +491,8 @@ const results = { passed: 0, failed: 0, failures: [] };
 const test = {
   run(name, f) {
     const pass = () => { results.passed++; R.out(term.green("  PASS ") + name + "\n"); };
-    const failed = (e) => { results.failed++; results.failures.push({ name, error: str(e && e.message || e) }); R.out(term.red("  FAIL ") + name + " - " + str(e && e.message || e) + "\n"); };
+    // a failed test makes the program end with exit code 1, so `velo test` and CI see it
+    const failed = (e) => { results.failed++; if (typeof process !== "undefined" && process && "exitCode" in process) process.exitCode = 1; results.failures.push({ name, error: str(e && e.message || e) }); R.out(term.red("  FAIL ") + name + " - " + str(e && e.message || e) + "\n"); };
     try {
       const r = f();
       if (r instanceof Promise) return r.then(pass, failed);
@@ -503,8 +504,8 @@ const test = {
   ok(x, msg) { if (!truthy(x)) throw new Error(msg || `expected a true value but got ${repr(x)}`); },
   throws(f, msg) { try { f(); } catch { return; } throw new Error(msg || "expected an error"); },
   close(a, c, tol = 1e-9) { if (Math.abs(a - c) > tol) throw new Error(`expected ${c} +- ${tol} but got ${a}`); },
-  summary() { R.out(`\n${results.passed} passed, ${results.failed} failed\n`); return { ...results }; },
-  results: () => ({ ...results }),
+  summary() { R.out(`\n${results.passed} passed, ${results.failed} failed\n`); return mapMerge(results); },
+  results: () => mapMerge(results),
 };
 
 // ---------------- collections: queue / stack / heap / graph ----------------
@@ -537,7 +538,7 @@ const queue = { new: (xs) => new Queue(xs), Queue: (xs) => new Queue(xs) };
 const stack = { new: (xs) => new Stack(xs), Stack: (xs) => new Stack(xs) };
 const heap = { new: (key, xs) => new Heap(key, xs), min: (xs = []) => new Heap((x) => x, xs), max: (xs = []) => new Heap((x) => -x, xs), Heap: (key, xs) => new Heap(key, xs) };
 const graph = { new: (directed = false) => new Graph(directed), Graph: (directed = false) => new Graph(directed) };
-class Counter { constructor(xs = []) { this.m = new Map(); for (const x of iter(xs)) this.add(x); } add(x, n = 1) { this.m.set(x, (this.m.get(x) || 0) + n); return this; } get(x) { return this.m.get(x) || 0; } most_common(n = Infinity) { return [...this.m].sort((a, c) => c[1] - a[1]).slice(0, n); } to_map() { return Object.fromEntries(this.m); } to_str() { return `Counter(${str(this.to_map())})`; } }
+class Counter { constructor(xs = []) { this.m = new Map(); for (const x of iter(xs)) this.add(x); } add(x, n = 1) { this.m.set(x, (this.m.get(x) || 0) + n); return this; } get(x) { return this.m.get(x) || 0; } most_common(n = Infinity) { return [...this.m].sort((a, c) => c[1] - a[1]).slice(0, n); } to_map() { return mapFrom(this.m); } to_str() { return `Counter(${str(this.to_map())})`; } }
 const collections = { ...queue, ...stack, Queue: queue.new, Stack: stack.new, Heap: heap.new, Graph: graph.new, Counter: (xs) => new Counter(xs), queue: queue.new, stack: stack.new, heap: heap.new, counter: (xs) => new Counter(xs) };
 
 // ---------------- iter / async / events ----------------

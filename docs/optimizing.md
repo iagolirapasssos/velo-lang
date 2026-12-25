@@ -57,6 +57,8 @@ fn matmul(a: [float], b: [float], n: int) -> [float] {
 
 Objects of a class without `init` are built directly, so making many small objects (tree nodes, points) is fast.
 
+Even without types, `+`, `-` and `*` on two numbers are plain arithmetic: the compiler adds a quick test, and only text, lists and objects go through the general code. Variables that a loop changes, like `x` and `y` in a Mandelbrot loop, are found to be numbers even when they depend on a `let` inside the loop.
+
 ## 3. Use the fast forms
 
 | Slower | Faster | Why |

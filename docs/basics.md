@@ -90,6 +90,16 @@ Strings can be indexed and sliced: `s[0]`, `s[-1]`, `s[1:4]`, `s[::-1]`.
 
 `+` joins strings and lists, `*` repeats them: `"ab" * 3`, `[0] * 5`.
 
+### Very big whole numbers
+
+Ordinary numbers are exact up to 9007199254740991 (2^53 - 1). Past that they lose digits. A value that a function or a variable declares as `int` is checked: when it passes the limit, the program stops with a clear message instead of going on with a wrong number. For exact numbers of any size, use `bigint`:
+
+```velo
+let big = bigint(2) ** bigint(100)
+print(big + bigint(1))                       # 1267650600228229401496703205377
+print(bigint("123456789012345678901234567890") * bigint(3))
+```
+
 ### True and false
 
 In `if`, `while`, `not`, `and` and `or`, these values count as false: `false`, `nil`, `0`, empty text `""`, and empty lists, maps and sets. Everything else counts as true. `bool(x)` gives the same answer.

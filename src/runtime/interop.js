@@ -1,6 +1,6 @@
 // Interoperability with JavaScript, Python and C++.
 import { privateDir } from "./tmpdir.js";
-import { R, rt, str } from "./core.js";
+import { R, rt, str, veloMaps } from "./core.js";
 
 function need(name) {
   if (!R.node) throw new Error(rt("webOnlyNode", name));
@@ -112,7 +112,7 @@ export function py(code, vars = {}, echo = true) {
       await p.runPythonAsync("globals().update(__velo_vars.to_py() if hasattr(__velo_vars,'to_py') else dict(__velo_vars))\n" + dedent(code));
       if (echo && buf) R.out(buf);
       const r = p.globals.get("result");
-      if (r !== undefined) { const v = r && r.toJs ? r.toJs({ dict_converter: Object.fromEntries }) : r; p.globals.delete("result"); return v; }
+      if (r !== undefined) { const v = r && r.toJs ? r.toJs({ dict_converter: Object.fromEntries }) : r; p.globals.delete("result"); return veloMaps(v); }
       return echo ? null : buf.replace(/\n$/, "");
     })();
   }
@@ -123,7 +123,7 @@ export function py(code, vars = {}, echo = true) {
   if (echo && text) R.out(text.endsWith("\n") ? text : text + "\n");
   if (r.status !== 0) throw new Error("Python: " + (r.stderr || "").trim().split("\n").slice(-3).join("\n"));
   if (r.stderr && echo) R.err(r.stderr);
-  if (has) return value;
+  if (has) return veloMaps(value);
   return echo ? null : text;
 }
 export function pyModule(name) {

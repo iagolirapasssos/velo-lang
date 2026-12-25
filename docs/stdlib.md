@@ -61,7 +61,7 @@ Velo comes with 52 standard modules. Import one with `use name`.
 
 These work without `use`:
 
-`print`, `println`, `input`, `len`, `str`, `repr`, `int`, `float`, `num`, `bool`, `type`, `range`, `list`, `tuple`, `dict`, `set`, `freeze`, `abs`, `min`, `max`, `sum`, `round`, `floor`, `ceil`, `sqrt`, `sign`, `clamp`, `lerp`, `sorted`, `reversed`, `enumerate`, `zip`, `keys`, `values`, `items`, `all`, `any`, `filter`, `reduce`, `each`, `join`, `split`, `char_list`, `copy`, `deepcopy`, `hash`, `assert`, `Error`, `panic`, `sleep`, `chr`, `ord`, `hex`, `bin`, `exit`, `now`, `rand`, `isnil`, `is_int`, `is_float`, `is_str`, `is_list`, `is_map`, `is_fn`, `format`, `debug`, `fetch_json`, `fetch_text`, `pi`, `inf`, `nan`, `argv`
+`print`, `println`, `input`, `len`, `str`, `repr`, `int`, `bigint`, `float`, `num`, `bool`, `type`, `range`, `list`, `tuple`, `dict`, `set`, `freeze`, `abs`, `min`, `max`, `sum`, `round`, `floor`, `ceil`, `sqrt`, `sign`, `clamp`, `lerp`, `sorted`, `reversed`, `enumerate`, `zip`, `keys`, `values`, `items`, `all`, `any`, `filter`, `reduce`, `each`, `join`, `split`, `char_list`, `copy`, `deepcopy`, `hash`, `assert`, `Error`, `panic`, `sleep`, `chr`, `ord`, `hex`, `bin`, `exit`, `now`, `rand`, `isnil`, `is_int`, `is_float`, `is_str`, `is_list`, `is_map`, `is_fn`, `format`, `debug`, `fetch_json`, `fetch_text`, `pi`, `inf`, `nan`, `argv`
 
 ## math
 

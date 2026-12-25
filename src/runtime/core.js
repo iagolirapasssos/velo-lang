@@ -16,6 +16,7 @@ export const R = {
 const RT = {
   index: ["Index {0} is out of range (size {1})", "Índice {0} fora do intervalo (tamanho {1})", "Índice {0} fuera de rango (tamaño {1})"],
   parallelFn: ["parallel needs a Velo function (fn) that uses only its parameters and standard modules", "parallel precisa de uma função Velo (fn) que use só os seus parâmetros e módulos padrão", "parallel necesita una función Velo (fn) que use solo sus parámetros y módulos estándar"],
+  intTooBig: ["'{0}' should be an exact int, but {1} is past 9007199254740991, where numbers lose digits. Use bigint() for exact big numbers, or float if an approximate value is fine", "'{0}' deveria ser um int exato, mas {1} passou de 9007199254740991, onde os números perdem dígitos. Use bigint() para números grandes exatos, ou float se um valor aproximado servir", "'{0}' debería ser un int exacto, pero {1} pasó de 9007199254740991, donde los números pierden dígitos. Usa bigint() para números grandes exactos, o float si un valor aproximado sirve"],
   parallelOutside: ["'{0}' is not known inside the worker: a function sent to parallel can use only its parameters and standard modules, so pass '{0}' as an argument", "'{0}' não existe dentro do worker: uma função enviada ao parallel só pode usar os seus parâmetros e módulos padrão, então passe '{0}' como argumento", "'{0}' no existe dentro del worker: una función enviada a parallel solo puede usar sus parámetros y módulos estándar, así que pasa '{0}' como argumento"],
   parallelWorkerExit: ["A parallel worker stopped unexpectedly (exit code {0}); the pool was closed", "Um worker do parallel parou de repente (código {0}); o pool foi fechado", "Un worker de parallel se detuvo de repente (código {0}); el pool se cerró"],
   sumText: ["sum() adds numbers. To join texts use join(list, \"\") or list.join(\"\")", "sum() soma números. Para juntar textos use join(lista, \"\") ou lista.join(\"\")", "sum() suma números. Para unir textos use join(lista, \"\") o lista.join(\"\")"],
@@ -103,13 +104,33 @@ export { isPlainObject };
 // Velo maps use MAP_PROTO (above): a key like "constructor" or "__proto__" is just a key,
 // and JSON from a visitor cannot change other maps (prototype pollution).
 export const newMap = () => Object.create(MAP_PROTO);
+// copy maps into a new Velo map, key by key (never Object.assign or {...}, which can carry a __proto__)
+export function mapMerge(...ms) {
+  const o = Object.create(MAP_PROTO);
+  for (const m of ms) {
+    if (m instanceof Map) { for (const [k, v] of m) o[k] = v; continue; }
+    if (m == null || typeof m !== "object") continue;
+    for (const k of Object.keys(m)) o[k] = m[k];
+  }
+  return o;
+}
 export function mapFrom(entries) { const o = Object.create(MAP_PROTO); for (const [k, v] of entries) o[k] = v; return o; }
 // turn every plain object inside x (from JSON, structuredClone, ...) into a Velo map
-export function veloMaps(x) {
-  if (Array.isArray(x)) { for (let i = 0; i < x.length; i++) x[i] = veloMaps(x[i]); return x; }
-  if (x !== null && typeof x === "object" && Object.getPrototypeOf(x) === Object.prototype) {
+export function veloMaps(x, seen) {
+  if (x === null || typeof x !== "object") return x;
+  if (Array.isArray(x)) {
+    seen = seen || new Map();
+    if (seen.has(x)) return x;
+    seen.set(x, x);
+    for (let i = 0; i < x.length; i++) x[i] = veloMaps(x[i], seen);
+    return x;
+  }
+  if (Object.getPrototypeOf(x) === Object.prototype) {
+    seen = seen || new Map();
+    if (seen.has(x)) return seen.get(x);
     const o = Object.create(MAP_PROTO);
-    for (const k of Object.keys(x)) o[k] = veloMaps(x[k]);
+    seen.set(x, o);
+    for (const k of Object.keys(x)) o[k] = veloMaps(x[k], seen);
     return o;
   }
   return x;
@@ -157,6 +178,8 @@ export function isType(v, spec) {
   return typeOf(v) === spec;
 }
 export function check(v, spec, name) {
+  // an int past 2^53 has already lost digits: say so instead of going on with a wrong number
+  if ((spec === "int" || (Array.isArray(spec) && spec.includes("int"))) && typeof v === "number" && Number.isInteger(v) && !Number.isSafeInteger(v)) throw new RangeError(rt("intTooBig", name, String(v)));
   if (isType(v, spec)) return v;
   const want = Array.isArray(spec) ? spec.map((s) => (typeof s === "function" ? s.__veloName || s.name : s)).join(" | ") : typeof spec === "function" ? spec.__veloName || spec.name : spec;
   const e = new TypeError(rt("type", name, want, `${typeOf(v)} ${repr(v)}`.slice(0, 80)));
@@ -255,7 +278,7 @@ export function add(a, b) {
   if (Array.isArray(a) && Array.isArray(b)) return a.concat(b);
   if (a && typeof a.op_add === "function") return a.op_add(b);
   if (a instanceof Set && b instanceof Set) return new Set([...a, ...b]);
-  if (isPlainObject(a) && isPlainObject(b)) return { ...a, ...b };
+  if (isPlainObject(a) && isPlainObject(b)) return mapMerge(a, b);
   if (ta === "bigint" || tb === "bigint") return BigInt(a) + BigInt(b);
   return a + b;
 }
@@ -402,8 +425,13 @@ export function iter(x) {
   if (typeof x === "object") return Object.keys(x);
   throw new TypeError(rt("notIter", typeOf(x)));
 }
+// lists made by zip, enumerate, items and to_pairs remember it, so `for a, b in z` takes the pairs apart
+// even when the list was kept in a variable first (let z = zip(xs, ys))
+export const PAIRS = Symbol("velo.pairs");
+export function pairs(list) { Object.defineProperty(list, PAIRS, { value: true }); return list; }
 export function* entries(x) {
   if (x === null || x === undefined) throw new TypeError(rt("notIter", "nil"));
+  if (Array.isArray(x) && x[PAIRS]) { for (const v of x) yield Array.isArray(v) ? v : [v]; return; }
   if (Array.isArray(x) || typeof x === "string") { for (let i = 0; i < x.length; i++) yield [i, x[i]]; return; }
   if (x instanceof Map) { yield* x.entries(); return; }
   if (isPlainObject(x)) { yield* Object.entries(x); return; }

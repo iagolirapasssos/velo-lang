@@ -412,7 +412,9 @@ class Parser {
       if (op === "is" && this.isKw("not")) { this.next(); isNot = true; }
       this.skipNl();
       // ranges are non-associative; ** is right-associative
-      const right = op === "**" ? this.binary(prec) : this.binary(prec + 1);
+      // `f is fn`: fn is a keyword, but after `is` (and not followed by `(`) it names the type of functions
+      const fnType = op === "is" && this.isKw("fn") && !(this.peek && this.peek().value === "(");
+      const right = fnType ? this.node("Name", this.next(), { name: "fn" }) : op === "**" ? this.binary(prec) : this.binary(prec + 1);
       if (op === ".." || op === "..=") left = this.node("Range", tk, { start: left, end: right, inclusive: op === "..=" });
       else left = this.node("Binary", tk, { op, left, right, isNot });
     }

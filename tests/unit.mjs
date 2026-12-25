@@ -17,6 +17,7 @@ ok("redeclaration is an error", () => assert.match(err("let a = 1\nlet a = 2").m
 ok("two functions with one name are an error", () => assert.match(err("fn a() { return 1 }\nfn a() { return 2 }").message, /already declared/));
 ok("the same use twice is an error", () => assert.match(err("use math\nuse math").message, /already declared/));
 ok("a parameter twice is an error", () => assert.match(err("fn f(x, x) { return x }").message, /appears twice/));
+ok("a field named constructor is an error", () => assert.match(err("class K {\n  constructor = 1\n}").message, /cannot be the name/));
 ok("pub after a top-level defer is an error", () => assert.match(err('defer print("x")\npub fn g() { return 1 }').message, /before 'defer'/));
 ok("the return type is checked", () => assert.match(err('fn f() -> int { return "abc" }').message, /returns int/));
 ok("whole numbers past 2^53 are an error", () => assert.match(err("print(9007199254740993)").message, /too big/));
