@@ -1,5 +1,13 @@
 # Changes
 
+## 1.6.5
+
+- A type alias can be used from another file: `pub type Id = int | str` and then `use "./types" { Id }` or `t.Id`, checked while the program runs (it stopped correct programs with "should be undefined").
+- `fn f(t: t.Box)`: a parameter with the name of a module no longer hides the module's type.
+- `t.Nada`, a type that the other file does not have, is an error when the program is compiled.
+- `copy` and `deepcopy` keep enum values as they are (`deepcopy(C.A) == C.A`), and `deepcopy` keeps the class of objects.
+- Enum values can go to `parallel.map` and come back as the same values. A value that cannot go to the workers is a clear error instead of a program that never ends.
+
 ## 1.6.4
 
 - An enum works as a type of a parameter, variable, result or field: `fn f(c: Color)` no longer stops with "should be [object Object]", and `Color.Red is Color` is `true`.

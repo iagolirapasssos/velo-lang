@@ -107,6 +107,6 @@ fn paint(c: Color, id: Id) = "{id}: {c.name}"
 print(paint(Color.Green, 7))   # 7: Green
 ```
 
-With `use "./shapes" as s`, write `fn area(b: s.Box)`.
+With `use "./shapes" as s`, write `fn area(b: s.Box)`. A `pub type` can be used from other files too: `use "./shapes" { Size }` or `s.Size`.
 
 Use `velo build --release` to remove these checks in production builds.

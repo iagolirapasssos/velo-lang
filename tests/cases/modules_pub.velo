@@ -8,3 +8,11 @@ fn boxw(b: geo.Box) -> int = b.w
 fn shapename(s: geo.Shape) = s.name
 print(boxw(geo.Box(6)), shapename(geo.Shape.Square))
 try { boxw(5) } catch e { print(str(e).split(" but")[0]) }
+# 1.6.5: a type alias of the module, a parameter with the module's name, enums copied and sent to workers
+use "./lib/geometry" { Size }
+fn sz(s: Size) = s
+fn geosize(g: geo.Size) = g
+fn geow(geo: geo.Box) = geo.w
+print(sz(3), geosize("big"), geow(geo.Box(9)))
+try { sz([1]) } catch e { print(str(e).split(" but")[0]) }
+print(deepcopy(geo.Shape.Circle) == geo.Shape.Circle, copy(geo.Shape.Square) is geo.Shape)

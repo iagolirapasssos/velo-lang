@@ -21,6 +21,8 @@ const RT = {
   orderTextHint: ["Text is compared only with text: turn it into a number first with int(x) or float(x), or the number into text with str(x).", "Texto só se compara com texto: transforme antes com int(x) ou float(x), ou o número em texto com str(x).", "Un texto solo se compara con texto: conviértelo antes con int(x) o float(x), o el número en texto con str(x)."],
   argNilHint: ["The value is nil (no value): check where it should get its value, or use x ?? 0.", "O valor é nil (sem valor): veja onde ele deveria receber o valor, ou use x ?? 0.", "El valor es nil (sin valor): revisa dónde debería recibir su valor, o usa x ?? 0."],
   badDate: ["{0} is not a day on the calendar", "{0} não é um dia do calendário", "{0} no es un día del calendario"],
+  parallelSend: ["parallel could not send a value to its workers ({0}). Send numbers, text, lists, maps and enum values", "parallel não conseguiu enviar um valor aos workers ({0}). Envie números, textos, listas, mapas e valores de enum", "parallel no pudo enviar un valor a sus workers ({0}). Envía números, textos, listas, mapas y valores de enum"],
+  noType: ["'{0}' is not a type: check the name and that its file says pub", "'{0}' não é um tipo: confira o nome e se o arquivo dele diz pub", "'{0}' no es un tipo: revisa el nombre y que su archivo diga pub"],
   dateArg: ["date.{0}() needs a date (from date.now, date.parse or a text like \"2026-03-05\"), not {1}.", "date.{0}() precisa de uma data (de date.now, date.parse ou um texto como \"2026-03-05\"), não de {1}.", "date.{0}() necesita una fecha (de date.now, date.parse o un texto como \"2026-03-05\"), no {1}."],
   numArg: ["{0}() needs a number, not {1}.", "{0}() precisa de um número, não de {1}.", "{0}() necesita un número, no {1}."],
   mathNeg: ["Cannot do -{0}.", "Não dá para fazer -{0}.", "No se puede hacer -{0}."],
@@ -137,7 +139,7 @@ export function veloMaps(x, seen) {
     for (let i = 0; i < x.length; i++) x[i] = veloMaps(x[i], seen);
     return x;
   }
-  if (Object.getPrototypeOf(x) === Object.prototype) {
+  if (Object.getPrototypeOf(x) === Object.prototype && !x.__enum) {
     seen = seen || new Map();
     if (seen.has(x)) return seen.get(x);
     const o = Object.create(MAP_PROTO);
@@ -168,7 +170,21 @@ export function typeOf(x) {
   return (c && (c.__veloName || c.name)) || "object";
 }
 
+// a type known by name (type Id = ..., t.Box from another file), worked out the first time a value is checked
+export class TypeRef {
+  constructor(get, label) { this.get = get; this.label = label; this.spec = undefined; }
+  resolve() {
+    if (this.spec === undefined) {
+      const s = this.get();
+      if (s === undefined || s === null) throw new TypeError(rt("noType", this.label));
+      this.spec = s;
+    }
+    return this.spec;
+  }
+}
+export const typeRef = (get, label) => new TypeRef(get, label);
 export function isType(v, spec) {
+  if (spec instanceof TypeRef) spec = spec.resolve();
   if (Array.isArray(spec)) return spec.some((s) => isType(v, s));
   // an enum as a type: one of its own values (Cor.Azul is Cor)
   if (spec && typeof spec === "object" && spec.__veloEnum) return !!v && typeof v === "object" && v.__enum === spec.__veloEnum && spec[v.name] === v;
@@ -218,10 +234,11 @@ export function checkField(spec, v, o, k) {
 }
 export function check(v, spec, name) {
   if (spec instanceof Late) spec = spec.spec || (spec.spec = spec.get());
+  if (spec instanceof TypeRef) spec = spec.resolve();
   // an int past 2^53 has already lost digits: say so instead of going on with a wrong number
   if ((spec === "int" || (Array.isArray(spec) && spec.includes("int"))) && typeof v === "number" && Number.isInteger(v) && !Number.isSafeInteger(v)) { const e = new RangeError(rt("intTooBig", name, String(v))); e.name = "OverflowError"; throw e; }
   if (isType(v, spec)) return v;
-  const nameOf = (s) => (typeof s === "function" ? s.__veloName || s.name : s && typeof s === "object" && s.__veloEnum ? s.__veloEnum : s);
+  const nameOf = (s) => (s instanceof TypeRef ? s.label : typeof s === "function" ? s.__veloName || s.name : s && typeof s === "object" && s.__veloEnum ? s.__veloEnum : s);
   const want = Array.isArray(spec) ? spec.map(nameOf).join(" | ") : nameOf(spec);
   const e = new TypeError(rt("type", name, want, v === null || v === undefined ? "nil" : `${typeOf(v)} ${repr(v)}`.slice(0, 80)));
   throw e;
@@ -641,6 +658,29 @@ export function makeClass(C, name, fields, types = null) {
   Object.defineProperty(P, "name", { value: name });
   return P;
 }
+// enum values sent to parallel workers and back keep being the same values
+export const ENUMS = new Map();
+export function toWire(x, seen = new Set()) {
+  if (x === null || typeof x !== "object") return x;
+  if (x.__enum) return { __veloEnumRef: x.__enum, name: x.name, value: x.value };
+  if (seen.has(x)) return x;
+  seen.add(x);
+  if (Array.isArray(x)) return x.map((y) => toWire(y, seen));
+  if (isPlainObject(x)) { const o = {}; for (const k of Object.keys(x)) o[k] = toWire(x[k], seen); return o; }
+  return x;
+}
+export function fromWire(x) {
+  if (x === null || typeof x !== "object") return x;
+  if (x.__veloEnumRef) {
+    const E = ENUMS.get(x.__veloEnumRef);
+    if (E && E[x.name]) return E[x.name];
+    const n = x.__veloEnumRef, m = x.name;
+    return Object.freeze({ name: m, value: x.value, __enum: n, toString() { return `${n}.${m}`; } });
+  }
+  if (Array.isArray(x)) { for (let i = 0; i < x.length; i++) x[i] = fromWire(x[i]); return x; }
+  if (isPlainObject(x)) { for (const k of Object.keys(x)) x[k] = fromWire(x[k]); return x; }
+  return x;
+}
 export function enumOf(name, pairs) {
   const E = {};
   const all = [];
@@ -652,7 +692,9 @@ export function enumOf(name, pairs) {
   Object.defineProperty(E, "values", { value: () => all.slice() });
   Object.defineProperty(E, "from", { value: (v) => all.find((m) => m.value === v || m.name === v) ?? null });
   Object.defineProperty(E, "__veloEnum", { value: name });
-  return Object.freeze(E);
+  Object.freeze(E);
+  if (!ENUMS.has(name)) ENUMS.set(name, E);
+  return E;
 }
 export function toError(x) {
   if (x instanceof Error) return x;

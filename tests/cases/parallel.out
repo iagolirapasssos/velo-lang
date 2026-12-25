@@ -9,3 +9,5 @@ Pool(2 workers)
 error in worker
 []
 'outside' is not known inside the worker: a function sent to parallel can use only its parameters and standard modules, so pass 'outside' as an argument
+["Hearts", "Spades"]
+true true

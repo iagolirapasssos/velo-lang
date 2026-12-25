@@ -37,3 +37,10 @@ try {
 } catch e {
   print(e.message)
 }
+# 1.6.5: enum values go to the workers and come back as the same values
+enum Suit { Hearts, Spades }
+fn suit_name(s) = s.name
+fn same(s) = s
+print(await parallel.map(suit_name, [Suit.Hearts, Suit.Spades]))
+let back = await parallel.map(same, [Suit.Spades])
+print(back[0] == Suit.Spades, back[0] is Suit)

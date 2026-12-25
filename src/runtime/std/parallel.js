@@ -7,7 +7,7 @@
 //
 // A function sent to workers must be self-contained: it can use its parameters, the standard
 // modules (math, random, ...) and functions defined inside it, but not variables from outside.
-import { R, rt, Named, veloMaps } from "../core.js";
+import { R, rt, Named, veloMaps, toWire, fromWire } from "../core.js";
 import { privateDir, writeAtomic } from "../tmpdir.js";
 
 // Node.js modules: process.getBuiltinModule (Node 20.16+, Bun), or the ones the velo command passes in (R.node)
@@ -101,7 +101,7 @@ class Pool {
         if (!p) return;
         this.pending.delete(m.id);
         this.idle();
-        if (m.ok) p.resolve(veloMaps(m.value));
+        if (m.ok) p.resolve(veloMaps(fromWire(m.value)));
         else { const e = new Error(m.error); e.name = m.name || "Error"; p.reject(e); }
       });
       w.on("error", (e) => this.failAll(e));
@@ -123,7 +123,9 @@ class Pool {
       const id = this.next++;
       this.pending.set(id, { resolve, reject });
       this.idle();
-      this.workers[i % this.workers.length].postMessage({ ...msg, id });
+      // a value that cannot travel to a worker is an error for this task, not a program that waits for ever
+      try { this.workers[i % this.workers.length].postMessage(toWire({ ...msg, id })); }
+      catch (e) { this.pending.delete(id); this.idle(); reject(new TypeError(rt("parallelSend", e && e.message ? e.message.split("\n")[0] : String(e)))); }
     });
   }
   async runLocal(src, msg) {

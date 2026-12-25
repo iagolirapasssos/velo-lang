@@ -80,6 +80,7 @@ function compileProject(entry, outDir, opts = {}) {
   const queue = [path.resolve(entry)];
   const done = new Set();
   const outputs = [];
+  const exportsOf = new Map(), typeUses = []; // t.Box checks: the pub names of each file, and the uses to check
   while (queue.length) {
     const item = queue.shift();
     const lib = item.startsWith("velo-lib:") ? item.slice(9) : null;
@@ -104,12 +105,21 @@ function compileProject(entry, outDir, opts = {}) {
       for (const w of res.warnings) process.stderr.write(formatError(w, src, color, opts.strict ? "error" : t("tcWarning")));
       if (opts.strict) { const e = new VeloError(t("tcFound", res.warnings.length), 0, 0, relCwd(file)); e.src = null; e.summary = true; throw e; }
     }
+    if (!lib) {
+      exportsOf.set(asked, res.exports || []);
+      for (const u of res.typeUses || []) typeUses.push({ ...u, from: file, src, target: path.resolve(path.dirname(file), u.dep) });
+    }
     const outFile = path.join(outDir, rel + ".mjs");
     fs.mkdirSync(path.dirname(outFile), { recursive: true });
     fs.writeFileSync(outFile, res.code + inlineSourceMap(res.map, url.pathToFileURL(file).href) + "\n");
     sourceMaps.set(outFile, { src, map: res.map, file: relCwd(file) });
     outputs.push(outFile);
     for (const d of res.deps) queue.push(d.startsWith("velo-lib:") ? d : path.resolve(path.dirname(file), d));
+  }
+  // fn f(b: t.Nada) where the file of t has no pub Nada: an error now, not when the program runs
+  for (const u of typeUses) {
+    const names = exportsOf.get(u.target);
+    if (names && !names.includes(u.name)) { const e = new VeloError(t("noTypeInFile", u.full, u.dep), u.line, u.col, relCwd(u.from)); e.src = u.src; throw e; }
   }
   return { entryOut: path.join(outDir, path.relative(root, path.resolve(entry)) + ".mjs"), outputs };
 }

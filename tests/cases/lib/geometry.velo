@@ -4,3 +4,4 @@ pub class Box {
   w: int = 1
 }
 pub enum Shape { Circle, Square }
+pub type Size = int | str

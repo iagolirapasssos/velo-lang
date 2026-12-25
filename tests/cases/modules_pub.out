@@ -2,3 +2,6 @@
 'Box.w' should be int but got str "a"
 6 Square
 TypeError: 'b' should be Box
+3 big 9
+TypeError: 's' should be int | str
+true true

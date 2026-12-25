@@ -172,6 +172,11 @@ export class CodeGen {
     this.fieldSpecs = new Map();
     this.preWalk(program);
     const top = new Scope(null, "top");
+    this.topScope = top;
+    this.typeRefLines = []; // const __tyN = __v.typeRef(() => t.Box, "t.Box"), at the top of the file
+    this.typeRefs = new Map();
+    this.typeUses = []; // t.Box where t is another file: checked against that file's pub names
+    this.fileAliases = new Map();
     this.ctx = { fn: null, loops: 0, scope: top, cls: null, isAsync: true, inMethod: false, temps: [] };
     const t0 = this.opts.target;
     if (t0 === "node") this.emit(`const __v = globalThis.__velo;`);
@@ -198,7 +203,14 @@ export class CodeGen {
     }
     this.stmts(program.body);
     this.declareTemps();
-    return { code: this.lines.join("\n") + "\n", map: this.map, deps: this.deps };
+    if (this.typeRefLines.length) { this.lines.splice(1, 0, ...this.typeRefLines); this.map.splice(1, 0, ...this.typeRefLines.map(() => this.map[0] || 1)); }
+    // the names other files can use from this one (pub), so t.Nada can be an error when the program is compiled
+    const exports = [];
+    for (const s of program.body) if (s.isPub) {
+      if (s.type === "VarDecl") exports.push(...this.patternNames(s.target));
+      else if (s.name) exports.push(s.name);
+    }
+    return { code: this.lines.join("\n") + "\n", map: this.map, deps: this.deps, exports, typeUses: this.typeUses };
   }
 
   declare(scope, name, kind, node, extra = {}) {
@@ -320,7 +332,13 @@ export class CodeGen {
         this.emit(`${s.isPub && this.opts.target !== "web" ? "export " : ""}const ${this.id(s.name)} = __v.enumOf(${JSON.stringify(s.name)}, [${members}]);`);
         return;
       }
-      case "TypeDecl": return;
+      case "TypeDecl": {
+        // type Id = int | str: a value too, so other files that import Id can check it
+        const exp = s.isPub && this.ctx.scope.kind === "top" && this.opts.target !== "web" ? "export " : "";
+        const spec = this.typeSpec(s.ty) || `"any"`;
+        this.emit(`${exp}const ${this.id(s.name)} = __v.typeRef(() => ${spec}, ${JSON.stringify(s.name)});`);
+        return;
+      }
       case "Use": return this.useStmt(s);
       case "ExprStmt": {
         const e = s.expr;
@@ -622,11 +640,18 @@ export class CodeGen {
     let base;
     if (TYPE_NAMES.includes(n)) { if (n === "any" || n === "void") return null; base = JSON.stringify(n); }
     else if (n.includes(".")) {
-      // t.Box: a class or enum from a module imported with an alias
+      // t.Box: a class, enum or type of a module imported with an alias. It is read through a name at the top
+      // of the file, so a parameter called t (fn f(t: t.Box)) does not hide the module
       const [head, ...rest] = n.split(".");
-      const v = this.ctx.scope.lookup(head);
+      const v = this.topScope.vars.get(head);
       if (!v) return null;
-      base = this.id(head) + rest.map((r) => this.prop(r)).join("");
+      if (!this.typeRefs.has(n)) {
+        const ref = this.fresh("ty");
+        this.typeRefs.set(n, ref);
+        this.typeRefLines.push(`const ${ref} = __v.typeRef(() => ${this.id(head)}${rest.map((r) => this.prop(r)).join("")}, ${JSON.stringify(n)});`);
+        if (this.fileAliases.has(head)) this.typeUses.push({ dep: this.fileAliases.get(head), alias: head, name: rest[0], full: n, line: ann.line || this.curLine, col: ann.col || 1 });
+      }
+      base = this.typeRefs.get(n);
     } else {
       const v = this.ctx.scope.lookup(n);
       if (!v) return null;
@@ -860,6 +885,7 @@ export class CodeGen {
         return;
       }
       this.deps.push(src);
+      if (s.alias) this.fileAliases.set(s.alias, src);
       bind(`await __v.importVelo(${JSON.stringify(src)}, ${this.opts.target === "web" ? "null" : "import.meta.url"})`);
     }
   }

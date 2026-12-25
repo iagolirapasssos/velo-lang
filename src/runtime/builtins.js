@@ -128,8 +128,9 @@ export const b = {
   join: (xs, sep = "") => toList(xs).map((x) => str(x)).join(sep),
   split: (s, sep) => (sep === undefined ? s.trim().split(/\s+/).filter(Boolean) : s.split(sep)),
   char_list: (s) => [...s],
-  copy: (x) => (Array.isArray(x) ? keepPairs(x, x.slice()) : x instanceof Set ? new Set(x) : x instanceof Map ? new Map(x) : isPlainObject(x) ? mapMerge(x) : x),
-  deepcopy(x) { try { return veloMaps(structuredClone(x)); } catch { return parseJson(JSON.stringify(x)); } },
+  // an enum value is one of a kind: a copy of Color.Red is Color.Red itself
+  copy: (x) => (x && x.__enum ? x : Array.isArray(x) ? keepPairs(x, x.slice()) : x instanceof Set ? new Set(x) : x instanceof Map ? new Map(x) : isPlainObject(x) ? mapMerge(x) : x),
+  deepcopy(x) { return deepCopy(x, new Map()); },
   hash(x) { const s = typeof x === "string" ? x : repr(x); let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; },
   assert(cond, msg) { if (!truthy(cond)) throw new Error(msg === undefined ? rt("assert") : str(msg)); },
   Error: (msg, data) => { const e = new Error(str(msg)); if (data !== undefined) e.data = data; return e; },
@@ -152,6 +153,24 @@ export const b = {
   pi: Math.PI, inf: Infinity, nan: NaN,
   get argv() { return R.argv; },
 };
+
+// a copy all the way down: lists, maps, sets and objects are new; enum values, functions and classes stay themselves
+function deepCopy(x, seen) {
+  if (x === null || typeof x !== "object") return x;
+  if (x.__enum || x.__veloEnum) return x;
+  if (seen.has(x)) return seen.get(x);
+  let out;
+  if (Array.isArray(x)) { out = []; seen.set(x, out); for (const y of x) out.push(deepCopy(y, seen)); return keepPairs(x, out); }
+  if (ArrayBuffer.isView(x)) { out = x.slice(); seen.set(x, out); return out; }
+  if (x instanceof Date) return new Date(x.getTime());
+  if (x instanceof Set) { out = new Set(); seen.set(x, out); for (const y of x) out.add(deepCopy(y, seen)); return out; }
+  if (x instanceof Map) { out = new Map(); seen.set(x, out); for (const [k, y] of x) out.set(deepCopy(k, seen), deepCopy(y, seen)); return out; }
+  if (x instanceof Error || x instanceof Promise || x instanceof RegExp) return x;
+  out = isPlainObject(x) ? newMap() : Object.create(Object.getPrototypeOf(x));
+  seen.set(x, out);
+  for (const k of Object.keys(x)) out[k] = deepCopy(x[k], seen);
+  return out;
+}
 
 // ---------- friendly methods (non-enumerable, never overwrite existing ones) ----------
 function addMethods(proto, methods) {
