@@ -1,5 +1,5 @@
 // Built-in functions available everywhere, plus friendly methods on lists and strings.
-import { R, rt, str, repr, typeOf, isType, toList, iter, entries, eq, Range, popNamed, isPlainObject, fmt, add, newMap, mapFrom, mapMerge, veloMaps, parseJson, pairs } from "./core.js";
+import { R, rt, str, repr, typeOf, isType, toList, iter, entries, eq, Range, popNamed, isPlainObject, fmt, add, newMap, mapFrom, mapMerge, veloMaps, parseJson, pairs, keepPairs } from "./core.js";
 
 function truthy(x) {
   if (x === null || x === undefined || x === false || x === 0 || x === "") return false;
@@ -68,7 +68,7 @@ export const b = {
     return parseInt(s, base);
   },
   // exact whole numbers of any size: bigint(2) ** 100
-  bigint(x) { if (typeof x === "bigint") return x; if (typeof x === "number" && !Number.isSafeInteger(x)) throw new RangeError(rt("intTooBig", "bigint", String(x))); return BigInt(typeof x === "string" ? x.trim() : x); },
+  bigint(x) { if (typeof x === "bigint") return x; if (typeof x === "number" && !Number.isInteger(x)) throw new TypeError(rt("bigintWhole", repr(x))); if (typeof x === "number" && !Number.isSafeInteger(x)) throw new RangeError(rt("intTooBig", "bigint", String(x))); return BigInt(typeof x === "string" ? x.trim() : x); },
   float(x) {
     const n = Number(typeof x === "string" ? x.trim().replace(/_/g, "") : x);
     if (Number.isNaN(n) && !(typeof x === "string" && /nan/i.test(x))) throw new TypeError(`float(${repr(x)}): not a number`);
@@ -81,7 +81,7 @@ export const b = {
     if (b2 === undefined) return new Range(0, a);
     return new Range(a, b2, false, step);
   },
-  list: (x) => (x === undefined ? [] : Array.from(iter(x))),
+  list: (x) => (x === undefined ? [] : keepPairs(x, Array.from(iter(x)))),
   tuple: (...xs) => Object.freeze(xs.length === 1 && Array.isArray(xs[0]) ? xs[0].slice() : xs),
   dict(x) {
     if (x === undefined) return newMap();
@@ -110,8 +110,8 @@ export const b = {
   sign: Math.sign,
   clamp: (x, lo, hi) => Math.min(hi, Math.max(lo, x)),
   lerp: (a, c, t) => a + (c - a) * t,
-  sorted(xs, ...rest) { const o = popNamed(rest); if (typeof rest[0] === "function") o.key = rest[0]; return sortedImpl(xs, o); },
-  reversed: (xs) => (typeof xs === "string" ? [...xs].reverse().join("") : toList(xs).slice().reverse()),
+  sorted(xs, ...rest) { const o = popNamed(rest); if (typeof rest[0] === "function") o.key = rest[0]; return keepPairs(xs, sortedImpl(xs, o)); },
+  reversed: (xs) => (typeof xs === "string" ? [...xs].reverse().join("") : keepPairs(xs, toList(xs).slice().reverse())),
   enumerate: (xs, start = 0) => pairs(Array.from(iter(xs), (v, i) => [i + start, v])),
   zip(...ls) { const arrs = ls.map(toList); const n = Math.min(...arrs.map((a) => a.length)); return pairs(Array.from({ length: n }, (_, i) => arrs.map((a) => a[i]))); },
   keys: (m) => (m instanceof Map ? [...m.keys()] : Object.keys(m)),
@@ -119,13 +119,13 @@ export const b = {
   items: (m) => pairs(m instanceof Map ? [...m.entries()] : Object.entries(m)),
   all: (xs, f) => toList(xs).every((x) => truthy(f ? f(x) : x)),
   any: (xs, f) => toList(xs).some((x) => truthy(f ? f(x) : x)),
-  filter: (xs, f) => toList(xs).filter((x) => truthy(f(x))),
+  filter: (xs, f) => keepPairs(xs, toList(xs).filter((x) => truthy(f(x)))),
   reduce: (xs, f, init) => (init === undefined ? toList(xs).reduce((a, c) => f(a, c)) : toList(xs).reduce((a, c) => f(a, c), init)),
   each(xs, f) { for (const x of iter(xs)) f(x); },
   join: (xs, sep = "") => toList(xs).map((x) => str(x)).join(sep),
   split: (s, sep) => (sep === undefined ? s.trim().split(/\s+/).filter(Boolean) : s.split(sep)),
   char_list: (s) => [...s],
-  copy: (x) => (Array.isArray(x) ? x.slice() : x instanceof Set ? new Set(x) : x instanceof Map ? new Map(x) : isPlainObject(x) ? mapMerge(x) : x),
+  copy: (x) => (Array.isArray(x) ? keepPairs(x, x.slice()) : x instanceof Set ? new Set(x) : x instanceof Map ? new Map(x) : isPlainObject(x) ? mapMerge(x) : x),
   deepcopy(x) { try { return veloMaps(structuredClone(x)); } catch { return parseJson(JSON.stringify(x)); } },
   hash(x) { const s = typeof x === "string" ? x : repr(x); let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; },
   assert(cond, msg) { if (!truthy(cond)) throw new Error(msg === undefined ? rt("assert") : str(msg)); },

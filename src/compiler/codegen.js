@@ -150,7 +150,9 @@ export class CodeGen {
   err(msg, node) { throw new VeloError(msg, node?.line ?? 0, node?.col ?? 0, this.opts.file); }
   emit(s) { this.lines.push("  ".repeat(this.ind) + s); this.map.push(this.curLine); }
   // names the generated code uses itself (__v, __C_Point, temporaries) or that JavaScript reserves get a $ in front
-  id(name) { return JS_RESERVED.has(name) || name.startsWith("__") ? "$" + name : name; }
+  // (only the names the generated code really uses: __v, __C_Point, __r, __e, __s, __a and temporaries like __i3),
+  // so other names with __, like `pub let __x`, keep their name across files and in map patterns
+  id(name) { return JS_RESERVED.has(name) || /^__(v|velo|r|e|s|a|C_\w*|[a-z]+\d+)$/.test(name) ? "$" + name : name; }
   fresh(p = "t") {
     const name = `__${p}${this.tmp++}`;
     // temporaries used inside expressions are declared at the top of their function
@@ -544,7 +546,8 @@ export class CodeGen {
         }
       }
       let v = s.value ? this.expr(s.value) : (s.kind === "let" ? "null" : "null");
-      if (s.ann && this.opts.checks && s.value && !literalType(s.value)) v = this.checkWrap(v, s.ann, s.target.name);
+      // no check when the type is already known (let xt: float = x * x - y * y), except an int, which can pass 2^53
+      if (s.ann && this.opts.checks && s.value && !literalType(s.value) && !(this.knownType(s.value, s.ann) && !(s.ann.kind === "name" && s.ann.name === "int"))) v = this.checkWrap(v, s.ann, s.target.name);
       this.emit(`${exp}${kw} ${this.id(s.target.name)} = ${v};`);
     } else if (s.target.type === "ListPattern") {
       const pat = (xs) => `[${xs.map((n) => (typeof n === "string" ? this.id(n) : pat(n.list))).join(", ")}]`;
@@ -587,6 +590,9 @@ export class CodeGen {
   checkWrap(code, ann, name) {
     const spec = this.typeSpec(ann);
     if (!spec) return code;
+    // the common types are tested right here; only a wrong value calls the full check (with its message)
+    const test = { '"int"': (t) => `Number.isSafeInteger(${t})`, '"float"': (t) => `typeof ${t} === "number"`, '"num"': (t) => `typeof ${t} === "number"`, '"str"': (t) => `typeof ${t} === "string"`, '"bool"': (t) => `typeof ${t} === "boolean"` }[spec];
+    if (test) { const t = this.fresh("i"); return `(${test(`(${t} = ${code})`)} ? ${t} : __v.check(${t}, ${spec}, ${JSON.stringify(name)}))`; }
     return `__v.check(${code}, ${spec}, ${JSON.stringify(name)})`;
   }
   typeSpec(ann) {
@@ -845,12 +851,14 @@ export class CodeGen {
     if (tg.type === "Name") {
       const v = this.resolve(tg.name, tg);
       if (v && (v.kind === "let" || v.kind === "fn" || v.kind === "class" || v.kind === "enum")) this.err(t("assignToLet", tg.name), tg);
-      if (v && v.ann && this.infer(s.value) !== v.t) {
+      const intAnn = v && v.ann && v.ann.kind === "name" && v.ann.name === "int" && !v.ann.optional;
+      if (v && v.ann && (this.infer(s.value) !== v.t || (intAnn && this.opts.checks))) {
         // typed `var` that receives a value of unknown type: check it (or trust it with --release)
         const value = this.expr(s.value);
         const binop = s.op === "=" ? null : s.op.slice(0, -1);
         const lv = this.lvalue(tg);
-        const rhs = binop ? this.binop(binop, lv, value) : value;
+        // s *= 3 on an `int`: plain math, then a quick check that the result is still exact
+        const rhs = binop ? (["+", "-", "*", "/", "//", "%", "**"].includes(binop) ? this.binary({ type: "Binary", op: binop, left: tg, right: s.value, line: s.line, col: s.col }) : this.binop(binop, lv, value)) : value;
         this.emit(`${lv} = ${this.opts.checks ? this.checkWrap(rhs, v.ann, tg.name) : rhs};`);
         return;
       }
@@ -889,7 +897,8 @@ export class CodeGen {
           this.emit(`{ const ${it} = ${i}; if ((${it} >>> 0) === ${it} && ${it} < ${o}.length) ${o}[${it}] ${binop}= ${value}; else __v.setIdx(${o}, ${it}, ${this.binop(binop, `__v.idx(${o}, ${it})`, value)}); }`);
           return;
         }
-        this.emit(`{ const ${it} = ${i}, ${yt} = ${value}; if ((${it} >>> 0) === ${it} && (Array.isArray(${o}) || ArrayBuffer.isView(${o})) && ${it} < ${o}.length) { const ${xt} = ${o}[${it}]; ${o}[${it}] = ${quick}; } else __v.setIdx(${o}, ${it}, ${this.binop(binop, `__v.idx(${o}, ${it})`, yt)}); }`);
+        // the item is read before the value is worked out, as in xs[i] = xs[i] + f()
+        this.emit(`{ const ${it} = ${i}; if ((${it} >>> 0) === ${it} && (Array.isArray(${o}) || ArrayBuffer.isView(${o})) && ${it} < ${o}.length) { const ${xt} = ${o}[${it}], ${yt} = ${value}; ${o}[${it}] = ${quick}; } else { const ${xt} = __v.idx(${o}, ${it}), ${yt} = ${value}; __v.setIdx(${o}, ${it}, ${this.binop(binop, xt, yt)}); } }`);
         return;
       }
       if (binop && !(plain(tg.obj) && plain(tg.index))) {
@@ -942,7 +951,10 @@ export class CodeGen {
       const y = this.fresh("y");
       const helper = binop === "+" ? "add" : binop === "-" ? "sub" : "mul";
       const tests = [tt === "num" ? null : `typeof ${lv} === "number"`, vt === "num" ? null : `typeof ${y} === "number"`].filter(Boolean).join(" && ");
-      this.emit(`{ const ${y} = ${value}; ${lv} = ${tests} ? ${lv} ${binop} ${y} : __v.${helper}(${lv}, ${y}); }`);
+      // read the variable before working out the value (t += f() where f changes t)
+      const xv = this.fresh("x");
+      const tests2 = [tt === "num" ? null : `typeof ${xv} === "number"`, vt === "num" ? null : `typeof ${y} === "number"`].filter(Boolean).join(" && ");
+      this.emit(`{ const ${xv} = ${lv}, ${y} = ${value}; ${lv} = ${tests2} ? ${xv} ${binop} ${y} : __v.${helper}(${xv}, ${y}); }`);
       return;
     }
     if (binop === "+") { this.emit(`${lv} = __v.add(${lv}, ${value});`); return; }
@@ -1138,9 +1150,9 @@ export class CodeGen {
     if (e.lang === "js") {
       const code = e.code.trim();
       const selfFix = this.ctx.inMethod && /\bself\b/.test(code);
-      // plain JavaScript objects that come back become Velo maps (no Object.prototype, no __proto__ tricks)
-      if (!/[;\n]/.test(code) && !/^return\b/.test(code)) return selfFix ? `__v.veloMaps(((self) => (${code}))(this))` : `__v.veloMaps(${code})`;
-      return `__v.veloMaps((() => { ${selfFix ? "const self = this; " : ""}${code} })())`;
+      // the JavaScript value comes back as it is (the same object, getters and frozen lists included)
+      if (!/[;\n]/.test(code) && !/^return\b/.test(code)) return selfFix ? `((self) => (${code}))(this)` : `(${code})`;
+      return `(() => { ${selfFix ? "const self = this; " : ""}${code} })()`;
     }
     const fn = e.lang === "py" ? "py" : "cpp";
     return `(await __v.${fn}(${JSON.stringify(e.code)}, ${this.externArgs(e)}, false))`;
@@ -1399,7 +1411,10 @@ export class CodeGen {
       // types not known: plain math when both values are numbers at run time, the general helper otherwise
       const simple = (x, code) => x.type === "Num" || (x.type === "Name" && /^[A-Za-z_$][\w$]*$/.test(code));
       const pre = [];
-      const use = (x, code) => { if (simple(x, code)) return code; const t = this.fresh("i"); pre.push(`${t} = ${code}`); return t; };
+      // keep the order of evaluation: when one side needs a temporary (it may call a function that changes
+      // the other side), the left side is read into a temporary first, like JavaScript and Python do
+      const both = !simple(L, a) || !simple(R, b);
+      const use = (x, code) => { if (x.type === "Num" || (!both && simple(x, code))) return code; const t = this.fresh("i"); pre.push(`${t} = ${code}`); return t; };
       const x = use(L, a), y = use(R, b);
       const tests = [ta === "num" ? null : `typeof ${x} === "number"`, tb === "num" ? null : `typeof ${y} === "number"`].filter(Boolean).join(" && ");
       const helper = op === "+" ? "add" : op === "-" ? "sub" : "mul";

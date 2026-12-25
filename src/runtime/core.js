@@ -16,6 +16,7 @@ export const R = {
 const RT = {
   index: ["Index {0} is out of range (size {1})", "Índice {0} fora do intervalo (tamanho {1})", "Índice {0} fuera de rango (tamaño {1})"],
   parallelFn: ["parallel needs a Velo function (fn) that uses only its parameters and standard modules", "parallel precisa de uma função Velo (fn) que use só os seus parâmetros e módulos padrão", "parallel necesita una función Velo (fn) que use solo sus parámetros y módulos estándar"],
+  bigintWhole: ["bigint() needs a whole number, and {0} is not one. Use round() or floor() first", "bigint() precisa de um número inteiro, e {0} não é. Use round() ou floor() antes", "bigint() necesita un número entero, y {0} no lo es. Usa round() o floor() antes"],
   intTooBig: ["'{0}' should be an exact int, but {1} is past 9007199254740991, where numbers lose digits. Use bigint() for exact big numbers, or float if an approximate value is fine", "'{0}' deveria ser um int exato, mas {1} passou de 9007199254740991, onde os números perdem dígitos. Use bigint() para números grandes exatos, ou float se um valor aproximado servir", "'{0}' debería ser un int exacto, pero {1} pasó de 9007199254740991, donde los números pierden dígitos. Usa bigint() para números grandes exactos, o float si un valor aproximado sirve"],
   parallelOutside: ["'{0}' is not known inside the worker: a function sent to parallel can use only its parameters and standard modules, so pass '{0}' as an argument", "'{0}' não existe dentro do worker: uma função enviada ao parallel só pode usar os seus parâmetros e módulos padrão, então passe '{0}' como argumento", "'{0}' no existe dentro del worker: una función enviada a parallel solo puede usar sus parámetros y módulos estándar, así que pasa '{0}' como argumento"],
   parallelWorkerExit: ["A parallel worker stopped unexpectedly (exit code {0}); the pool was closed", "Um worker do parallel parou de repente (código {0}); o pool foi fechado", "Un worker de parallel se detuvo de repente (código {0}); el pool se cerró"],
@@ -179,7 +180,7 @@ export function isType(v, spec) {
 }
 export function check(v, spec, name) {
   // an int past 2^53 has already lost digits: say so instead of going on with a wrong number
-  if ((spec === "int" || (Array.isArray(spec) && spec.includes("int"))) && typeof v === "number" && Number.isInteger(v) && !Number.isSafeInteger(v)) throw new RangeError(rt("intTooBig", name, String(v)));
+  if ((spec === "int" || (Array.isArray(spec) && spec.includes("int"))) && typeof v === "number" && Number.isInteger(v) && !Number.isSafeInteger(v)) { const e = new RangeError(rt("intTooBig", name, String(v))); e.name = "OverflowError"; throw e; }
   if (isType(v, spec)) return v;
   const want = Array.isArray(spec) ? spec.map((s) => (typeof s === "function" ? s.__veloName || s.name : s)).join(" | ") : typeof spec === "function" ? spec.__veloName || spec.name : spec;
   const e = new TypeError(rt("type", name, want, `${typeOf(v)} ${repr(v)}`.slice(0, 80)));
@@ -309,6 +310,8 @@ export function mod(a, b) {
 export function eq(a, b, seen) {
   if (a === b) return true;
   if (a == null || b == null) return a == null && b == null;
+  // bigint(3) == 3: the same whole number
+  if ((typeof a === "bigint" && typeof b === "number") || (typeof a === "number" && typeof b === "bigint")) return a == b;
   // operator overloading works with any right side, numbers too: V(42) == 42
   if (typeof a === "object" && typeof a.op_eq === "function") return !!a.op_eq(b);
   if (typeof b === "object" && typeof b.op_eq === "function" && typeof a !== "object") return !!b.op_eq(a);
@@ -401,7 +404,7 @@ export function slice(o, s, e, step) {
   let out;
   if (step > 0) {
     const a = norm(s, 0), b = norm(e, n);
-    if (step === 1) return o.slice(a, b);
+    if (step === 1) return keepPairs(o, o.slice(a, b));
     out = [];
     for (let i = a; i < b; i += step) out.push(o[i]);
   } else {
@@ -410,7 +413,7 @@ export function slice(o, s, e, step) {
     out = [];
     for (let i = a; i > b; i += step) out.push(o[i]);
   }
-  return typeof o === "string" ? out.join("") : out;
+  return typeof o === "string" ? out.join("") : keepPairs(o, out);
 }
 
 // ---------- iteration ----------
@@ -429,6 +432,8 @@ export function iter(x) {
 // even when the list was kept in a variable first (let z = zip(xs, ys))
 export const PAIRS = Symbol("velo.pairs");
 export function pairs(list) { Object.defineProperty(list, PAIRS, { value: true }); return list; }
+// a list made from a list of pairs (sorted, filter, reversed, a slice...) is a list of pairs too
+export function keepPairs(from, list) { return from && from[PAIRS] && Array.isArray(list) && !list[PAIRS] ? pairs(list) : list; }
 export function* entries(x) {
   if (x === null || x === undefined) throw new TypeError(rt("notIter", "nil"));
   if (Array.isArray(x) && x[PAIRS]) { for (const v of x) yield Array.isArray(v) ? v : [v]; return; }

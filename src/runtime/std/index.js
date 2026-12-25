@@ -538,7 +538,7 @@ const queue = { new: (xs) => new Queue(xs), Queue: (xs) => new Queue(xs) };
 const stack = { new: (xs) => new Stack(xs), Stack: (xs) => new Stack(xs) };
 const heap = { new: (key, xs) => new Heap(key, xs), min: (xs = []) => new Heap((x) => x, xs), max: (xs = []) => new Heap((x) => -x, xs), Heap: (key, xs) => new Heap(key, xs) };
 const graph = { new: (directed = false) => new Graph(directed), Graph: (directed = false) => new Graph(directed) };
-class Counter { constructor(xs = []) { this.m = new Map(); for (const x of iter(xs)) this.add(x); } add(x, n = 1) { this.m.set(x, (this.m.get(x) || 0) + n); return this; } get(x) { return this.m.get(x) || 0; } most_common(n = Infinity) { return [...this.m].sort((a, c) => c[1] - a[1]).slice(0, n); } to_map() { return mapFrom(this.m); } to_str() { return `Counter(${str(this.to_map())})`; } }
+class Counter { constructor(xs = []) { this.m = new Map(); for (const x of iter(xs)) this.add(x); } add(x, n = 1) { this.m.set(x, (this.m.get(x) || 0) + n); return this; } get(x) { return this.m.get(x) || 0; } most_common(n = Infinity) { return pairs([...this.m].sort((a, c) => c[1] - a[1]).slice(0, n)); } to_map() { return mapFrom(this.m); } to_str() { return `Counter(${str(this.to_map())})`; } }
 const collections = { ...queue, ...stack, Queue: queue.new, Stack: stack.new, Heap: heap.new, Graph: graph.new, Counter: (xs) => new Counter(xs), queue: queue.new, stack: stack.new, heap: heap.new, counter: (xs) => new Counter(xs) };
 
 // ---------------- iter / async / events ----------------

@@ -129,8 +129,10 @@ if (typeof process.getuid === "function" && process.getuid() === 0) {
 }
 {
   const r = run(`print("ok")\n`);
-  const dirs = fs.readdirSync(os.tmpdir()).filter((d) => /^velo-(cache|parallel|libs|cpp)-\d+$/.test(d));
-  const bad = dirs.filter((d) => { const st = fs.statSync(path.join(os.tmpdir(), d)); return (st.mode & 0o077) !== 0 || (typeof process.getuid === "function" && st.uid !== process.getuid()); });
+  // only this user's folders (velo-<name>-<uid>): on a shared computer other users have their own
+  const me = typeof process.getuid === "function" ? String(process.getuid()) : null;
+  const dirs = fs.readdirSync(os.tmpdir()).filter((d) => { const m = /^velo-(cache|parallel|libs|cpp|compile-cache)-(\d+)$/.exec(d); return m && (me === null || m[2] === me); });
+  const bad = dirs.filter((d) => { const st = fs.statSync(path.join(os.tmpdir(), d)); return (st.mode & 0o077) !== 0 || (me !== null && String(st.uid) !== me); });
   check("temporary folders are private to this user", r.stdout === "ok\n" && bad.length === 0, bad.join(", "));
   const kids = Array.from({ length: 12 }, () => new Promise((res) => { const c = spawn(process.execPath, [cli, "run", path.join(root, "examples/01_hello.velo")], { env }); let o = ""; c.stdout.on("data", (d) => (o += d)); c.on("close", (code) => res(code === 0 && o.startsWith("Hello"))); }));
   const all = await Promise.all(kids);

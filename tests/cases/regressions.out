@@ -53,3 +53,14 @@ int too big
 42
 5 0.1273
 [[1, 2], [13, 8]] 2 [1, 1] abab
+2
+2
+6 3
+[1, 2]
+9 5
+5
+int stops at true
+true
+bigint needs a whole number
+a 1
+b 2

@@ -219,3 +219,37 @@ var ut = 0
 ut += untyped[0][0]
 ut += "x" in {"x": 1} ? 1 : 0
 print(untyped, ut, [1] * 2, "ab" * 2)
+
+# 1.4.11: order of evaluation, extern js keeps the object, __ names, int checks on changes, pairs after sorted
+var ox = 1
+fn of() {
+  ox = 10
+  return 1
+}
+print(ox + of())
+ox = 1
+ox += of()
+print(ox)
+var ot = 0
+fn orec(n) {
+  if n == 0 { return 0 }
+  ot += 1
+  return n + orec(n - 1)
+}
+ot = 0
+print(ot + orec(3), ot)
+let otup = tuple(1, 2)
+print(extern js { otup })
+let ojs = extern js { ({ n: 1, get g() { return 5 } }) }
+extern js { ojs.n = 9 }
+print(ojs["n"], ojs["g"])
+let {__ok} = {"__ok": 5}
+print(__ok)
+var oi: int = 1
+try {
+  for i in 0..60 { oi *= 3 }
+} catch e { print("int stops at", oi > 1000) }
+print(bigint(3) == 3)
+try { bigint(1.5) } catch e { print("bigint needs a whole number") }
+let om = {"b": 2, "a": 1}
+for k, v in sorted(items(om)) { print(k, v) }
