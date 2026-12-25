@@ -8,7 +8,7 @@ It comes with the VelloScript compiler inside, so you can write and run VelloScr
 
 **[Open VelloScript Studio on the web](https://iagolirapasssos.github.io/velo-lang/studio/)**: the same editor, with nothing to install. It runs VelloScript programs inside the browser (`input()` reads the Output panel, and programs with a window open in a preview window), runs tests, builds web pages and runs extensions.
 
-- Your projects are kept in the browser, under **VelloScript Projects**. In Chrome, Edge and Opera, **File > Open Folder** can also open a folder on your computer and save there directly.
+- Your projects are kept in the browser, under **Velo Projects**. In Chrome, Edge and Opera, **File > Open Folder** can also open a folder on your computer and save there directly.
 - **File > Download File** and **Download Folder as .zip** take your work out of the browser; **Upload Files** brings files in (you can also drop files on the window).
 - In a browser tab, `Ctrl+N`, `Ctrl+W` and `Ctrl+Shift+T` belong to the browser, so use `Alt+N` (new file), `Alt+W` (close the file) and `Alt+Shift+T` (reopen it).
 - The desktop app is needed for shell commands (Run a Command, build systems with commands), native executables (`--exe`), `velo bench`, and Python, C++ and the terminal modules (`fs`, `os`, `http` server).

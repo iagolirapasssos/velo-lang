@@ -54,7 +54,7 @@ const output = () => evalIn(() => document.querySelector(".panel-page.active .ou
 const activeText = () => evalIn(() => { const d = window.__veloStudio.editors.activeDoc(); return d && d.model ? d.model.getValue() : null; });
 const write = (p, text) => evalIn(([p, text]) => window.studio.call("fs:write-file", p, text), [p, text]);
 const open = (p) => evalIn((p) => window.__veloStudio.openPath(p), p);
-const P = "/VelloScript Projects/Hello VelloScript";
+const P = "/Velo Projects/Hello VelloScript";
 
 let passed = 0;
 async function test(name, fn) {
