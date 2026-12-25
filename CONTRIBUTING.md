@@ -52,4 +52,4 @@ Before a pull request:
 
 ## License
 
-By sending a contribution you agree that it is shared under the project's license, the [Velo License 1.0](LICENSE).
+By sending a contribution you agree that it is shared under the project's license, the [Apache License 2.0](LICENSE).

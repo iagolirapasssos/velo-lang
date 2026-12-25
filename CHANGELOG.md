@@ -1,5 +1,9 @@
 # Changes
 
+## 1.5.3
+
+- Velo is now under the Apache License 2.0 (LICENSE and NOTICE), in place of the Velo License 1.0. Versions up to 1.5.2 keep the Velo License 1.0. Programs you write in Velo are still yours, with no conditions.
+
 ## 1.5.2
 
 - `xs[i] = v` past the end of a list is an `IndexError` (it used to leave holes in the list); `xs[len(xs)] = v` still adds an item.

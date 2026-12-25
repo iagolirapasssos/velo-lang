@@ -69,4 +69,4 @@ The code is original, made for [Cordel Studio](https://github.com/iagolirapassso
 
 These libraries are not made or endorsed by the authors above. No code of theirs was copied.
 
-License: [Velo License](../../LICENSE).
+License: [Apache License 2.0](../../LICENSE).

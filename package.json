@@ -1,6 +1,6 @@
 {
   "name": "velo-lang",
-  "version": "1.5.2",
+  "version": "1.5.3",
   "description": "Velo: a modern, beginner-friendly compiled programming language that works with JavaScript, Python and C++.",
   "main": "src/compiler/index.js",
   "directories": {
@@ -21,7 +21,7 @@
     "velo",
     "education"
   ],
-  "license": "SEE LICENSE IN LICENSE",
+  "license": "Apache-2.0",
   "devDependencies": {
     "@napi-rs/canvas": "^1.2.1",
     "esbuild": "^0.28.2",
@@ -47,7 +47,8 @@
     "src",
     "scripts",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "NOTICE"
   ],
   "dependencies": {
     "@noble/ciphers": "2.5.0",

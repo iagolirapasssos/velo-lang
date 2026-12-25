@@ -111,4 +111,4 @@ Releases: change the version with `npm version patch` (or minor/major) and push 
 
 ## License
 
-Velo has its own license, the [Velo License 1.0](LICENSE). You may use, change and share Velo, also in commercial work, as long as you keep the copyright notice and the license, and say what you changed when you share a changed version. Programs you write in Velo are yours, with no conditions.
+Velo is under the [Apache License 2.0](LICENSE) since version 1.5.3. You may use, change and share Velo, also in commercial work, as long as you keep the copyright notice, the license and the [NOTICE](NOTICE) file, and say what you changed when you share a changed version. Programs you write in Velo are yours, with no conditions. Versions up to 1.5.2 keep the Velo License 1.0 they were released with.

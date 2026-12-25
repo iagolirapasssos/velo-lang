@@ -10,7 +10,7 @@
     "url": "https://github.com/iagolirapasssos"
   },
   "homepage": "https://iagolirapasssos.github.io/velo-lang/studio.html",
-  "license": "SEE LICENSE IN LICENSE",
+  "license": "Apache-2.0",
   "repository": {
     "type": "git",
     "url": "https://github.com/iagolirapasssos/velo-lang.git",
@@ -56,7 +56,8 @@
       "app/renderer/preview.html",
       "app/renderer/dist/**",
       "package.json",
-      "LICENSE"
+      "LICENSE",
+      "NOTICE"
     ],
     "extraResources": [
       {
