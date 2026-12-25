@@ -1,0 +1,325 @@
+# hearing.velo - listens: loudness, notes, claps and words that you teach. Pure Velo, no internet.
+#
+# Sound is a list of samples from -1 to 1 (a Float32Array), with a rate (samples in a second).
+#
+#   use hearing
+#   hearing.note(samples, 44100)                  # {hz: 440, name: "A4", midi: 69, sure: 0.98}
+#   let ear = hearing.ear(16000, sound => print(words.guess(sound)))
+#   ear.hear(samples)                             # as they come from the microphone
+#   let words = hearing.words(16000).learn("jump", samples)
+
+let zeros = n => new globalThis.Float32Array(n)
+
+# ---------- basics ----------
+pub fn loudness(x) -> float {
+  var s: float = 0.0
+  let n: int = x.length
+  for i in 0..n {
+    let v: float = x[i]
+    s += v * v
+  }
+  return Math.sqrt(s / Math.max(1, n))
+}
+# Fewer samples in a second. It averages, so high sounds do not become noise.
+pub fn slower(x, from, to) {
+  if from <= to { return x is globalThis.Float32Array ? x : globalThis.Float32Array.from(x) }
+  let k = from / to
+  let n = Math.floor(x.length / k)
+  let out = zeros(n)
+  for i in 0..n {
+    let a: int = Math.floor(i * k)
+    let b: int = Math.min(x.length, Math.max(a + 1, Math.floor((i + 1) * k)))
+    var s: float = 0.0
+    for j in a..b {
+      let v: float = x[j]
+      s += v
+    }
+    out[i] = s / (b - a)
+  }
+  return out
+}
+# The strength of each frequency (fast Fourier transform). The size of x is a power of 2. Gives size / 2 numbers.
+pub fn spectrum(x) {
+  let n: int = x.length
+  let re = globalThis.Float32Array.from(x)
+  let im = zeros(n)
+  # the order in which the parts are joined
+  var j: int = 0
+  for i in 0..n - 1 {
+    if i < j {
+      let t = re[i]
+      re[i] = re[j]
+      re[j] = t
+    }
+    var m: int = n / 2
+    while m >= 1 and j >= m {
+      j -= m
+      m = Math.floor(m / 2)
+    }
+    j += m
+  }
+  var size: int = 2
+  while size <= n {
+    let half: int = size / 2
+    let turn: float = -2 * Math.PI / size
+    let sr: float = Math.cos(turn)
+    let si: float = Math.sin(turn)
+    for at in range(0, n, size) {
+      var wr: float = 1.0
+      var wi: float = 0.0
+      let base: int = at
+      for k in 0..half {
+        let p: int = base + k
+        let q: int = p + half
+        let br: float = re[q]
+        let bi: float = im[q]
+        let ar: float = re[p]
+        let ai_: float = im[p]
+        let tr: float = br * wr - bi * wi
+        let ti: float = br * wi + bi * wr
+        re[p] = ar + tr
+        im[p] = ai_ + ti
+        re[q] = ar - tr
+        im[q] = ai_ - ti
+        let next: float = wr * sr - wi * si
+        wi = wr * si + wi * sr
+        wr = next
+      }
+    }
+    size *= 2
+  }
+  let out = zeros(n / 2)
+  for i in 0..n / 2 {
+    let a: float = re[i]
+    let b: float = im[i]
+    out[i] = Math.sqrt(a * a + b * b)
+  }
+  return out
+}
+
+# ---------- notes ----------
+let NOTES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+# The note of a voice, a whistle or an instrument. sure: from 0 to 1 (below 0.8 it is probably noise)
+pub fn note(x, rate) {
+  let n: int = Math.min(2048, x.length)
+  if n < 256 or loudness(x.slice(0, n)) < 0.005 { return {hz: 0, name: "", midi: 0, sure: 0} }
+  let top: int = Math.floor(Math.min(n / 2, rate / 60))
+  let low: int = Math.max(2, Math.floor(rate / 1600))
+  # how much the sound looks like itself a moment later
+  let like = zeros(top + 1)
+  for lag in low..top + 1 {
+    var same: float = 0.0
+    var all: float = 0.0
+    for i in 0..n - top {
+      let a: float = x[i]
+      let b: float = x[i + lag]
+      same += a * b
+      all += a * a + b * b
+    }
+    like[lag] = all > 0.0 ? 2 * same / all : 0
+  }
+  let best = Math.max(...like.slice(low))
+  if best < 0.3 { return {hz: 0, name: "", midi: 0, sure: Math.max(0, best)} }
+  # the first strong peak: the others are the same note, some octaves below
+  var at = low
+  while at < top and not (like[at] > best * 0.9 and like[at] >= like[at + 1] and like[at] >= like[at - 1]) { at += 1 }
+  let [a, b, c] = [like[at - 1], like[at], like.at(at + 1) ?? 0]
+  let bend = a - 2 * b + c
+  let lag = at + (Math.abs(bend) < 1e-9 ? 0 : (a - c) / (2 * bend))
+  let hz = rate / lag
+  let midi = Math.round(69 + 12 * Math.log2(hz / 440))
+  return {hz: hz, name: NOTES[(midi % 12 + 12) % 12] + str(Math.floor(midi / 12) - 1), midi: midi, sure: clamp(best, 0, 1)}
+}
+
+# ---------- a picture of a sound ----------
+let banks = {}
+let mel = hz => 2595 * Math.log10(1 + hz / 700)
+let bank_of = (size, rate, bands) => {
+  let key = "{size}/{rate}/{bands}"
+  if banks[key] != nil { return banks[key] }
+  let top = mel(Math.min(rate / 2, 7000))
+  let from = mel(80)
+  let edge = Array.from({length: bands + 2}, (z, i) => (700 * (10 ** ((from + (top - from) * i / (bands + 1)) / 2595) - 1)) * size / rate)
+  banks[key] = Array.from({length: bands}, (z, b) => {
+    let out = []
+    for k in Math.max(0, Math.floor(edge[b]))..Math.min(size / 2, Math.ceil(edge[b + 2]) + 1) {
+      let w = k < edge[b + 1] ? (k - edge[b]) / (edge[b + 1] - edge[b]) : (edge[b + 2] - k) / (edge[b + 2] - edge[b + 1])
+      if w > 0 { out.push([k, w]) }
+    }
+    return out.length == 0 ? [[Math.min(size / 2 - 1, Math.round(edge[b + 1])), 1]] : out
+  })
+  return banks[key]
+}
+# Time from left to right, low and high sounds: a list of frames x bands numbers, for a neural network or to compare.
+# frames: nil gives one line for each 16 ms
+pub fn picture(x, rate, bands = 20, frames = nil) {
+  let size = rate <= 12000 ? 256 : (rate <= 24000 ? 512 : 1024)
+  let hop = frames == nil ? Math.round(rate * 0.016) : Math.max(1, (x.length - size) / Math.max(1, frames - 1))
+  let count = frames ?? Math.max(1, Math.floor((x.length - size) / hop) + 1)
+  let bank = bank_of(size, rate, bands)
+  let out = zeros(count * bands)
+  let part = zeros(size)
+  for f in 0..count {
+    let at: int = Math.max(0, Math.floor(f * hop))
+    var last: float = 0.0
+    for i in 0..size {
+      let v: float = x.at(at + i) ?? 0
+      # high sounds are weaker in a voice: this helps them
+      part[i] = (v - last * 0.95) * (0.54 - 0.46 * Math.cos(2 * Math.PI * i / (size - 1)))
+      last = v
+    }
+    let s = spectrum(part)
+    for b in 0..bands {
+      var e: float = 0.0
+      for p in bank[b] { e += s[p[0]] * p[1] }
+      out[f * bands + b] = Math.log(e + 1e-3)
+    }
+  }
+  return {frames: count, bands: bands, data: out}
+}
+# The picture with the same volume and the same voice color, line by line.
+let lines_of = p => {
+  let mid = Array.from({length: p.bands}, (z, b) => {
+    var s = 0
+    for f in 0..p.frames { s += p.data[f * p.bands + b] }
+    return s / p.frames
+  })
+  var all = 0
+  for i in 0..p.data.length { all += (p.data[i] - mid[i % p.bands]) ** 2 }
+  let wide = Math.max(0.3, Math.sqrt(all / p.data.length))
+  return Array.from({length: p.frames}, (z, f) => mid.map((m, b) => (p.data[f * p.bands + b] - m) / wide))
+}
+
+# ---------- words and noises that you teach ----------
+# The silence before and after is cut.
+pub fn trim(x, rate) {
+  let step = Math.round(rate * 0.01)
+  let e = Array.from({length: Math.floor(x.length / step)}, (z, i) => loudness(x.slice(i * step, (i + 1) * step)))
+  if e.length == 0 { return x }
+  let least = Math.max(Math.max(...e) * 0.12, 0.002)
+  let a = e.findIndex(v => v > least)
+  let b = e.findLastIndex(v => v > least)
+  return x.slice(Math.max(0, (a - 3) * step), Math.min(x.length, (b + 5) * step))
+}
+# Two sounds can have different speeds: finds the best way of putting one over the other.
+pub fn match_(a, b) -> float {
+  let n = a.length
+  let m = b.length
+  let space = Math.max(Math.ceil(Math.max(n, m) * 0.25), Math.abs(n - m) + 2)
+  var last = zeros(m + 1).fill(1e9)
+  last[0] = 0
+  for i in 1..n + 1 {
+    let line = zeros(m + 1).fill(1e9)
+    let mid = Math.round(i * m / n)
+    for j in Math.max(1, mid - space)..Math.min(m, mid + space) + 1 {
+      let p = a[i - 1]
+      let q = b[j - 1]
+      var d: float = 0.0
+      for k in 0..p.length {
+        let u: float = p[k]
+        let v: float = q[k]
+        d += (u - v) * (u - v)
+      }
+      line[j] = Math.sqrt(d / p.length) + Math.min(last[j], last[j - 1], line[j - 1])
+    }
+    last = line
+  }
+  return last[m] / (n + m)
+}
+pub class Words {
+  fn init(rate, data = nil) {
+    self.rate = rate
+    self.known = (data?.known ?? []).map(k => ({name: k.name, lines: k.lines}))
+  }
+  fn prepare(x) {
+    let s = trim(slower(x, self.rate, Math.min(self.rate, 16000)), Math.min(self.rate, 16000))
+    return lines_of(picture(s, Math.min(self.rate, 16000), 18)).filter((l, i, all) => all.length < 90 or i % 2 == 0)
+  }
+  fn learn(name, x) {
+    self.known.push({name: str(name), lines: self.prepare(x).map(l => l.map(v => round(v, 2)))})
+    return self
+  }
+  fn forget(name = nil) { self.known = name == nil ? [] : self.known.filter(k => k.name != name) }
+  # {name, sure: from 0 to 1}. A sound that is not like any example has a low sure.
+  fn guess(x) {
+    if self.known.length == 0 { return {name: "", sure: 0} }
+    let l = self.prepare(x)
+    let best = {}
+    for k in self.known {
+      let d = match_(l, k.lines)
+      if best[k.name] == nil or d < best[k.name] { best[k.name] = d }
+    }
+    let order = keys(best).map(k => [k, best[k]]).sort((a, b) => a[1] - b[1])
+    let close = clamp((0.62 - order[0][1]) / 0.35, 0, 1)
+    let lead = order.length == 1 ? 1 : clamp((order[1][1] - order[0][1]) / order[1][1] * 5, 0, 1)
+    return {name: order[0][0], sure: Math.sqrt(close * (0.4 + 0.6 * lead)), all: best}
+  }
+  fn to_data() = {known: self.known}
+}
+pub fn words(rate, data = nil) = Words(rate, data)
+
+# ---------- when does a sound begin and end? ----------
+# Receives the microphone piece by piece. on_sound(samples) comes after each sound, when it gets quiet.
+pub class Ear {
+  fn init(rate, on_sound = nil, opts = {}) {
+    self.rate = rate
+    self.on_sound = on_sound
+    self.quiet = 0.004                         # the noise of the place. It follows the place
+    self.wait = opts.wait ?? 0.28              # silence that ends a sound, in seconds
+    self.most = opts.most ?? 2.5
+    self.now = nil
+    self.before = []
+    self.still = 0
+    self.loud = 0
+    self.claps = 0
+  }
+  fn hear(x) {
+    let size = Math.max(64, Math.round(self.rate * 0.01))
+    for at in range(0, x.length - size + 1, size) { self.piece(globalThis.Float32Array.from(x.slice(at, at + size))) }
+  }
+  fn piece(p) {
+    let e = loudness(p)
+    self.loud = Math.max(e, self.loud * 0.85)
+    let on = e > Math.max(0.012, self.quiet * 3.2)
+    if self.now == nil {
+      if not on {
+        self.quiet = self.quiet * 0.97 + Math.min(e, 0.05) * 0.03
+        self.before.push(p)
+        if self.before.length > 8 { self.before.shift() }
+        return nil
+      }
+      # the beginning is softer than the rest: it starts a little before
+      self.now = [...self.before, p]
+      self.before = []
+      self.still = 0
+      return nil
+    }
+    self.now.push(p)
+    self.still = on ? 0 : self.still + p.length / self.rate
+    if self.still >= self.wait or self.now.length * p.length / self.rate >= self.most {
+      let all = self.now
+      self.now = nil
+      if all.length > 10 { self.on_sound?.(join_(all)) }
+    }
+  }
+}
+let join_ = parts => {
+  let out = zeros(parts.reduce((s, p) => s + p.length, 0))
+  var at = 0
+  for p in parts {
+    out.set(p, at)
+    at += p.length
+  }
+  return out
+}
+pub fn ear(rate, on_sound = nil, opts = {}) = Ear(rate, on_sound, opts)
+# A clap is short, starts at once and has every frequency.
+pub fn is_clap(x, rate) {
+  let s = trim(x, rate)
+  if s.length / rate > 0.22 { return false }
+  let top = s.reduce((a, v) => Math.max(a, Math.abs(v)), 0)
+  let first = s.findIndex(v => Math.abs(v) > top * 0.6)
+  var turns = 0
+  for i in 1..s.length { if (s[i] >= 0) != (s[i - 1] >= 0) { turns += 1 } }
+  return top > 0.08 and first / rate < 0.06 and turns / s.length * rate > 1200
+}

@@ -1,0 +1,382 @@
+# vision.velo - looks at pictures: sizes, colors, movement, shapes and gestures. Pure Velo, no internet.
+#
+# A picture is {w, h, data}: data has 4 numbers for each point (red, green, blue, alpha), from 0 to 255,
+# like the ImageData of a canvas. A gray picture is {w, h, gray}, from 0 (black) to 1 (white).
+#
+#   use vision
+#   let g = vision.gray(picture)
+#   vision.movement(before, now)            # {much: 0.12, x: 0.3, y: 0.8}
+#   vision.find_color(picture, "#ff0000")   # {much, x, y, box}
+#   let hand = vision.gestures().learn("circle", points)
+#   hand.guess(other_points)                # {name: "circle", sure: 0.93}
+
+let zeros = n => new globalThis.Float32Array(n)
+
+# ---------- pictures ----------
+pub fn gray(pic) {
+  let n: int = pic.w * pic.h
+  let out = zeros(n)
+  let d = pic.data
+  for i in 0..n {
+    let k: int = i * 4
+    let r: float = d[k]
+    let g: float = d[k + 1]
+    let b: float = d[k + 2]
+    let a: float = d[k + 3]
+    # empty points are white paper
+    let v: float = (r * 0.299 + g * 0.587 + b * 0.114) / 255.0
+    let q: float = a / 255.0
+    out[i] = v * q + 1.0 - q
+  }
+  return {w: pic.w, h: pic.h, gray: out}
+}
+# Another size: each new point is the average of the points that it covers.
+pub fn resize(g, w: int, h: int) {
+  let out = zeros(w * h)
+  let from = g.gray
+  let gw: int = g.w
+  let gh: int = g.h
+  for y in 0..h {
+    let y0: int = Math.floor(y * gh / h)
+    let y1: int = Math.max(y0 + 1, Math.floor((y + 1) * gh / h))
+    for x in 0..w {
+      let x0: int = Math.floor(x * gw / w)
+      let x1: int = Math.max(x0 + 1, Math.floor((x + 1) * gw / w))
+      var s: float = 0.0
+      for i in y0..y1 { for j in x0..x1 {
+        let v: float = from[i * gw + j]
+        s += v
+      } }
+      out[y * w + x] = s / ((y1 - y0) * (x1 - x0))
+    }
+  }
+  return {w: w, h: h, gray: out}
+}
+# The square in the middle of a gray picture.
+pub fn middle(g) {
+  let s: int = Math.min(g.w, g.h)
+  let x0: int = Math.floor((g.w - s) / 2)
+  let y0: int = Math.floor((g.h - s) / 2)
+  let out = zeros(s * s)
+  for y in 0..s { for x in 0..s { out[y * s + x] = g.gray[(y + y0) * g.w + x + x0] } }
+  return {w: s, h: s, gray: out}
+}
+# Dark and light pictures become alike: the average is 0 and the contrast is always the same.
+pub fn even(list) {
+  let n = list.length
+  var s: float = 0.0
+  for v in list { s += v }
+  let mid: float = s / n
+  var q: float = 0.0
+  for i in 0..n {
+    let v: float = list[i]
+    q += (v - mid) * (v - mid)
+  }
+  let wide: float = Math.max(0.02, Math.sqrt(q / n))
+  let out = zeros(n)
+  for i in 0..n {
+    let v: float = list[i]
+    out[i] = (v - mid) / wide
+  }
+  return out
+}
+# What a neural network receives from a picture: size x size points, even light.
+pub fn look(pic, size = 24) = even(resize(middle(pic.gray == nil ? gray(pic) : pic), size, size).gray)
+# The same, in color: size x size x 3
+pub fn look_color(pic, size = 24) {
+  let one = k => {
+    let g = zeros(pic.w * pic.h)
+    for i in 0..g.length { g[i] = pic.data[i * 4 + k] / 255 }
+    return resize(middle({w: pic.w, h: pic.h, gray: g}), size, size).gray
+  }
+  let [r, g, b] = [one(0), one(1), one(2)]
+  let out = zeros(size * size * 3)
+  for i in 0..size * size {
+    out[i * 3] = r[i]
+    out[i * 3 + 1] = g[i]
+    out[i * 3 + 2] = b[i]
+  }
+  return even(out)
+}
+# A little different each time: moved, lighter, mirrored. With these, few examples teach more.
+# roll: () -> number from 0 to 1. mirror: false for letters and gestures
+pub fn vary(x, size: int, roll, channels: int = 1, mirror = true) {
+  let dx: int = Math.round((roll() - 0.5) * size * 0.2)
+  let dy: int = Math.round((roll() - 0.5) * size * 0.2)
+  let flip = mirror and roll() < 0.5
+  let light: float = 0.8 + roll() * 0.4
+  let more: float = (roll() - 0.5) * 0.3
+  let out = zeros(x.length)
+  for i in 0..size {
+    let fi: int = Math.min(size - 1, Math.max(0, i + dy))
+    for j in 0..size {
+      let q: int = flip ? size - 1 - j : j
+      let fj: int = Math.min(size - 1, Math.max(0, q + dx))
+      for c in 0..channels {
+        let v: float = x[(fi * size + fj) * channels + c]
+        out[(i * size + j) * channels + c] = v * light + more
+      }
+    }
+  }
+  return out
+}
+# Where lines are, and in which direction they go: 9 directions for each cell. Small, and good for comparing shapes.
+pub fn lines(g, cells = 4) {
+  let out = zeros(cells * cells * 9)
+  let w: int = g.w
+  let h: int = g.h
+  let p = g.gray
+  for y in 1..h - 1 {
+    for x in 1..w - 1 {
+      let a: float = p[y * w + x + 1]
+      let b: float = p[y * w + x - 1]
+      let c: float = p[(y + 1) * w + x]
+      let d: float = p[(y - 1) * w + x]
+      let dx: float = a - b
+      let dy: float = c - d
+      let size: float = Math.sqrt(dx * dx + dy * dy)
+      if size < 0.02 { continue }
+      let way: float = (Math.atan2(dy, dx) / Math.PI + 1) * 9
+      let k: int = Math.floor(way) % 9
+      let to: int = (Math.floor(y * cells / h) * cells + Math.floor(x * cells / w)) * 9 + k
+      let old: float = out[to]
+      out[to] = old + size
+    }
+  }
+  let top = Math.max(1e-6, Math.sqrt(out.reduce((s, v) => s + v * v, 0)))
+  return [...out].map(v => v / top)
+}
+
+# ---------- movement ----------
+# Between two pictures of the same size. much: from 0 to 1. x and y: where, from 0 to 1 (0, 0 is the top left corner)
+pub fn movement(before, now, least: float = 0.09) {
+  let a = before.gray
+  let b = now.gray
+  let w: int = now.w
+  let n: int = Math.min(a.length, b.length)
+  var count: int = 0
+  var sx: float = 0.0
+  var sy: float = 0.0
+  for i in 0..n {
+    let p: float = a[i]
+    let q: float = b[i]
+    let d: float = p > q ? p - q : q - p
+    if d > least {
+      count += 1
+      sx += i % w
+      sy += Math.floor(i / w)
+    }
+  }
+  if count < 3 { return {much: 0, x: 0.5, y: 0.5} }
+  return {much: count / n, x: sx / count / w, y: sy / count / now.h}
+}
+
+# ---------- colors ----------
+pub fn hex_color(text) {
+  let t = str(text).replace("#", "")
+  let full = t.length == 3 ? t.split("").map(c => c + c).join("") : t
+  return [0, 2, 4].map(i => Number.parseInt(full.slice(i, i + 2), 16))
+}
+# Hue from 0 to 360, saturation and value from 0 to 1.
+pub fn hsv(r, g, b) {
+  let top = Math.max(r, g, b)
+  let low = Math.min(r, g, b)
+  let d = top - low
+  var h = 0
+  if d > 0 { h = top == r ? (g - b) / d % 6 : (top == g ? (b - r) / d + 2 : (r - g) / d + 4) }
+  return [(h * 60 + 360) % 360, top == 0 ? 0 : d / top, top / 255]
+}
+# The part of the picture with this color, in any light. {much, x, y, box: [left, top, right, bottom]}, all from 0 to 1
+pub fn find_color(pic, color, loose = 1) {
+  let [r, g, b] = is_list(color) ? color : hex_color(color)
+  let [h, s, v] = hsv(r, g, b)
+  let dull = s < 0.2
+  let d = pic.data
+  let w = pic.w
+  var count = 0
+  var sx = 0
+  var sy = 0
+  let box = [1, 1, 0, 0]
+  for y in 0..pic.h {
+    for x in 0..w {
+      let k = (y * w + x) * 4
+      let c = hsv(d[k], d[k + 1], d[k + 2])
+      let far = Math.abs(c[0] - h)
+      let near = dull ? c[1] < 0.25 and Math.abs(c[2] - v) < 0.2 * loose : Math.min(far, 360 - far) < 18 * loose and c[1] > Math.max(0.3, s * 0.45) and c[2] > 0.2
+      if near {
+        count += 1
+        sx += x
+        sy += y
+        box[0] = Math.min(box[0], x / w)
+        box[1] = Math.min(box[1], y / pic.h)
+        box[2] = Math.max(box[2], (x + 1) / w)
+        box[3] = Math.max(box[3], (y + 1) / pic.h)
+      }
+    }
+  }
+  if count < 3 { return {much: 0, x: 0.5, y: 0.5, box: [0, 0, 0, 0]} }
+  return {much: count / (w * pic.h), x: sx / count / w, y: sy / count / pic.h, box: box}
+}
+# The colors that fill most of the picture: [{color: "#rrggbb", much}]
+pub fn palette(pic, n = 5) {
+  let bins = {}
+  for i in range(0, pic.data.length, 16) {
+    if pic.data[i + 3] < 128 { continue }
+    let k = [0, 1, 2].map(c => Math.floor(pic.data[i + c] / 32)).join()
+    let b = bins[k] ?? [0, 0, 0, 0]
+    b[0] += 1
+    for c in 0..3 { b[c + 1] += pic.data[i + c] }
+    bins[k] = b
+  }
+  let all = values(bins).sort((a, b) => b[0] - a[0])
+  let total = all.reduce((s, b) => s + b[0], 0)
+  let two = v => Math.round(v).toString(16).padStart(2, "0")
+  let out = []
+  for b in all {
+    let c = [b[1] / b[0], b[2] / b[0], b[3] / b[0]]
+    if out.some(o => Math.hypot(...o.c.map((v, i) => v - c[i])) < 48) { continue }
+    out.push({c: c, color: "#" + c.map(two).join(""), much: b[0] / total})
+    if out.length == n { break }
+  }
+  return out.map(o => ({color: o.color, much: o.much}))
+}
+
+# ---------- gestures and drawings ----------
+# Points of a stroke: [[x, y], ...]. A drawing with many strokes is a list of strokes.
+let length_of = pts => pts.slice(1).reduce((s, p, i) => s + Math.hypot(p[0] - pts[i][0], p[1] - pts[i][1]), 0)
+# n points with the same distance between them
+pub fn even_points(pts, n = 48) {
+  if pts.length == 0 { return [] }
+  let step = length_of(pts) / (n - 1)
+  let out = [pts[0].slice()]
+  if step == 0 {
+    while out.length < n { out.push(pts[0].slice()) }
+    return out
+  }
+  var walked = 0
+  var last = pts[0]
+  for p in pts.slice(1) {
+    var d = Math.hypot(p[0] - last[0], p[1] - last[1])
+    while walked + d >= step - 1e-9 and out.length < n {
+      let k = (step - walked) / d
+      last = [last[0] + k * (p[0] - last[0]), last[1] + k * (p[1] - last[1])]
+      out.push(last)
+      d = Math.hypot(p[0] - last[0], p[1] - last[1])
+      walked = 0
+      if d < 1e-9 { break }
+    }
+    walked += d
+    last = p
+  }
+  while out.length < n { out.push(pts.at(-1).slice()) }
+  return out
+}
+# In the middle, and always the same size.
+let tidy = pts => {
+  let xs = pts.map(p => p[0])
+  let ys = pts.map(p => p[1])
+  let [l, r, t, b] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]
+  let k = Math.max(r - l, b - t, 1e-6)
+  return pts.map(p => [(p[0] - (l + r) / 2) / k, (p[1] - (t + b) / 2) / k])
+}
+let strokes_of = d => d.length > 0 and is_list(d[0][0]) ? d : [d]
+let gap = (a, b) => a.reduce((s, p, i) => s + Math.hypot(p[0] - b[i][0], p[1] - b[i][1]), 0) / a.length
+# Two clouds of points: each point of one with the closest of the other. The order of the strokes does not matter.
+let clouds = (a, b) => {
+  let one = (p, q) => p.reduce((s, x) => s + Math.min(...q.map(y => Math.hypot(x[0] - y[0], x[1] - y[1]))), 0) / p.length
+  return (one(a, b) + one(b, a)) / 2
+}
+# Learns gestures and drawings with one or a few examples of each.
+pub class Gestures {
+  fn init(data = nil) { self.known = data?.known ?? [] }
+  fn prepare(drawing) {
+    let strokes = strokes_of(drawing).filter(s => s.length > 0)
+    let total = Math.max(1e-6, strokes.reduce((s, x) => s + length_of(x), 0))
+    let pts = strokes.length == 1 ? even_points(strokes[0]) : strokes.flatMap(s => even_points(s, Math.max(2, Math.round(48 * length_of(s) / total))))
+    return {n: strokes.length, pts: tidy(pts).map(p => [round(p[0], 3), round(p[1], 3)])}
+  }
+  fn learn(name, drawing) {
+    self.known.push({name: str(name), ...self.prepare(drawing)})
+    return self
+  }
+  fn forget(name = nil) { self.known = name == nil ? [] : self.known.filter(k => k.name != name) }
+  # {name, sure: from 0 to 1}
+  fn guess(drawing) {
+    if self.known.length == 0 or strokes_of(drawing).flat().length < 2 { return {name: "", sure: 0} }
+    let d = self.prepare(drawing)
+    let score = k => {
+      if d.n == 1 and k.n == 1 {
+        # one stroke: also counts the way it was drawn. A closed shape can start anywhere.
+        let n = d.pts.length
+        let closed = Math.hypot(d.pts[0][0] - d.pts[n - 1][0], d.pts[0][1] - d.pts[n - 1][1]) < 0.3
+        let turns = closed ? [0, 6, 12, 18, 24, 30, 36, 42] : [0]
+        let ways = turns.flatMap(t => [[...d.pts.slice(t), ...d.pts.slice(0, t)], [...d.pts.slice(t), ...d.pts.slice(0, t)].reverse()])
+        return Math.min(...ways.map((p, i) => gap(p, k.pts) + (i % 2 == 1 and not closed ? 0.04 : 0))) * 0.6 + clouds(d.pts, k.pts) * 0.8
+      }
+      return clouds(d.pts, k.pts) * 1.7
+    }
+    let best = {}
+    for k in self.known {
+      let s = score(k)
+      if best[k.name] == nil or s < best[k.name] { best[k.name] = s }
+    }
+    let order = entries_of(best).sort((a, b) => a[1] - b[1])
+    let close = Math.max(0, 1 - order[0][1] / 0.45)
+    let lead = order.length == 1 ? 1 : clamp((order[1][1] - order[0][1]) / Math.max(order[1][1], 1e-6) * 2.5, 0, 1)
+    return {name: order[0][0], sure: Math.sqrt(close * (0.35 + 0.65 * lead)), all: best}
+  }
+  fn to_data() = {known: self.known}
+}
+let entries_of = m => keys(m).map(k => [k, m[k]])
+pub fn gestures(data = nil) = Gestures(data)
+# Knows these from the start: line, circle, square, triangle, star, heart, check, x, zigzag, spiral, arrow
+pub fn shapes() {
+  let g = Gestures()
+  let round_ = (f, n = 40) => [f(i / n) for i in 0..=n]
+  let path = list => list.map(p => p.slice())
+  let a = Math.PI * 2
+  g.learn("line", [[0, 0], [100, 0]]).learn("line", [[0, 100], [0, 0]]).learn("line", [[0, 0], [100, 100]]).learn("line", [[0, 100], [100, 0]])
+  g.learn("circle", round_(t => [Math.cos(t * a) * 50, Math.sin(t * a) * 50]))
+  g.learn("square", path([[0, 0], [100, 0], [100, 100], [0, 100], [0, 0]])).learn("square", path([[0, 0], [140, 0], [140, 90], [0, 90], [0, 0]]))
+  g.learn("triangle", path([[50, 0], [100, 90], [0, 90], [50, 0]])).learn("triangle", path([[0, 0], [100, 0], [50, 90], [0, 0]]))
+  g.learn("star", path([[50, 0], [79, 91], [2, 35], [98, 35], [21, 91], [50, 0]]))
+  g.learn("star", round_(t => {
+    let k = t * 10
+    let i = Math.floor(k)
+    let r = n => n % 2 == 0 ? 50 : 21
+    let p = n => [Math.sin(n * Math.PI / 5) * r(n), -Math.cos(n * Math.PI / 5) * r(n)]
+    let [u, v] = [p(i), p(i + 1)]
+    return [u[0] + (v[0] - u[0]) * (k - i), u[1] + (v[1] - u[1]) * (k - i)]
+  }, 100))
+  g.learn("heart", round_(t => [16 * Math.sin(t * a) ** 3, -(13 * Math.cos(t * a) - 5 * Math.cos(2 * t * a) - 2 * Math.cos(3 * t * a) - Math.cos(4 * t * a))], 60))
+  g.learn("check", path([[0, 50], [35, 90], [100, 0]]))
+  g.learn("x", [path([[0, 0], [100, 100]]), path([[100, 0], [0, 100]])])
+  g.learn("zigzag", path([[0, 0], [100, 0], [0, 100], [100, 100]])).learn("zigzag", path([[0, 60], [25, 0], [50, 60], [75, 0], [100, 60]]))
+  g.learn("spiral", round_(t => [Math.cos(t * a * 2.5) * t * 50, Math.sin(t * a * 2.5) * t * 50], 90))
+  g.learn("arrow", path([[0, 50], [100, 50], [70, 20], [100, 50], [70, 80]])).learn("arrow", [path([[0, 50], [100, 50]]), path([[70, 20], [100, 50], [70, 80]])])
+  return g
+}
+# A drawing as a small gray picture (size x size, ink is 1), for a neural network.
+pub fn ink(drawing, size = 28, thick = 1.3) {
+  let strokes = strokes_of(drawing).filter(s => s.length > 0)
+  let all = strokes.flat()
+  let out = zeros(size * size)
+  if all.length == 0 { return out }
+  let fit = tidy(all)
+  let k = size - 6
+  var at = 0
+  for s in strokes {
+    let pts = fit.slice(at, at + s.length).map(p => [p[0] * k + size / 2, p[1] * k + size / 2])
+    at += s.length
+    let dots = even_points(pts, Math.max(2, Math.ceil(length_of(pts) * 2)))
+    for p in dots {
+      for y in Math.max(0, Math.floor(p[1] - 2))..Math.min(size, Math.ceil(p[1] + 3)) {
+        for x in Math.max(0, Math.floor(p[0] - 2))..Math.min(size, Math.ceil(p[0] + 3)) {
+          let v = clamp(thick + 0.5 - Math.hypot(x + 0.5 - p[0], y + 0.5 - p[1]), 0, 1)
+          if v > out[y * size + x] { out[y * size + x] = v }
+        }
+      }
+    }
+  }
+  return out
+}

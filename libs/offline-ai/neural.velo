@@ -1,0 +1,475 @@
+# neural.velo - small neural networks for pictures, sounds and numbers, in pure Velo.
+# They train and run on the device. Saved networks are small: one byte for each weight.
+#
+#   use neural
+#   let net = neural.net([28, 28, 1], [neural.conv(8), neural.pool(), neural.dense(32)], ["circle", "square"])
+#   await net.fit(pictures, labels, {epochs: 20, on_step: s => print(s.right)})
+#   net.predict(picture)                 # "circle"
+#   let again = neural.open(net.to_data())
+#
+# Each example is a flat list of numbers (height x width x channels, or just the numbers).
+use "./learn" { dice, shuffled, soft }
+
+let zeros = n => new globalThis.Float32Array(n)
+
+# ---------- layers ----------
+# What goes in the list of neural.net:
+pub fn dense(n, act = "relu") = {kind: "dense", n: n, act: act}
+pub fn conv(n, size = 3, act = "relu") = {kind: "conv", n: n, size: size, act: act}
+pub fn pool(size = 2) = {kind: "pool", size: size}
+pub fn drop(share = 0.25) = {kind: "drop", share: share}
+
+class Param {
+  fn init(n) {
+    self.w = zeros(n)
+    self.g = zeros(n)
+    self.m = zeros(n)
+    self.v = zeros(n)
+  }
+}
+fn fill(p, roll, wide: float) {
+  # numbers around 0, more of them close to it
+  for i in 0..p.w.length { p.w[i] = (roll() + roll() + roll() - 1.5) * wide }
+}
+
+class Dense {
+  fn init(shape, spec, roll) {
+    self.nin = shape.reduce((a, b) => a * b, 1)
+    self.nout = spec.n
+    self.shape = [spec.n]
+    self.w = Param(self.nin * self.nout)
+    self.b = Param(self.nout)
+    self.params = [self.w, self.b]
+    fill(self.w, roll, Math.sqrt(8 / self.nin))
+    self.y = zeros(self.nout)
+    self.dx = zeros(self.nin)
+  }
+  fn ahead(x) {
+    self.x = x
+    times(self.w.w, self.b.w, x, self.y, self.nout, self.nin)
+    return self.y
+  }
+  fn back(dy) {
+    self.dx.fill(0)
+    times_back(self.w.w, self.w.g, self.b.g, self.x, dy, self.dx, self.nout, self.nin)
+    return self.dx
+  }
+}
+fn times(w, b, x, y, n: int, m: int) {
+  for i in 0..n {
+    var s: float = b[i]
+    let at: int = i * m
+    for j in 0..m {
+      let a: float = w[at + j]
+      let c: float = x[j]
+      s += a * c
+    }
+    y[i] = s
+  }
+}
+fn times_back(w, g, gb, x, dy, dx, n: int, m: int) {
+  for i in 0..n {
+    let d: float = dy[i]
+    if d == 0.0 { continue }
+    let at: int = i * m
+    let old: float = gb[i]
+    gb[i] = old + d
+    for j in 0..m {
+      let k: int = at + j
+      let a: float = g[k]
+      let c: float = x[j]
+      g[k] = a + c * d
+      let e: float = dx[j]
+      let f: float = w[k]
+      dx[j] = e + f * d
+    }
+  }
+}
+
+# Looks for small shapes in the picture. Borders count as empty, so the size stays the same.
+class Conv {
+  fn init(shape, spec, roll) {
+    self.h = shape[0]
+    self.wd = shape[1]
+    self.c = shape[2] ?? 1
+    self.n = spec.n
+    self.k = spec.size
+    self.shape = [self.h, self.wd, self.n]
+    self.w = Param(self.n * self.k * self.k * self.c)
+    self.b = Param(self.n)
+    self.params = [self.w, self.b]
+    fill(self.w, roll, Math.sqrt(8 / (self.k * self.k * self.c)))
+    self.y = zeros(self.h * self.wd * self.n)
+    self.dx = zeros(self.h * self.wd * self.c)
+  }
+  fn ahead(x) {
+    self.x = x
+    conv_ahead(self.w.w, self.b.w, x, self.y, self.h, self.wd, self.c, self.n, self.k)
+    return self.y
+  }
+  fn back(dy) {
+    self.dx.fill(0)
+    conv_back(self.w.w, self.w.g, self.b.g, self.x, dy, self.dx, self.h, self.wd, self.c, self.n, self.k)
+    return self.dx
+  }
+}
+fn conv_ahead(w, b, x, y, h: int, wd: int, c: int, n: int, k: int) {
+  let r: int = Math.floor(k / 2)
+  for i in 0..h {
+    for j in 0..wd {
+      let to: int = (i * wd + j) * n
+      for f in 0..n {
+        var s: float = b[f]
+        let base: int = f * k * k * c
+        for u in 0..k {
+          let ii: int = i + u - r
+          if ii < 0 or ii >= h { continue }
+          for v in 0..k {
+            let jj: int = j + v - r
+            if jj < 0 or jj >= wd { continue }
+            let from: int = (ii * wd + jj) * c
+            let at: int = base + (u * k + v) * c
+            for q in 0..c {
+              let a: float = w[at + q]
+              let e: float = x[from + q]
+              s += a * e
+            }
+          }
+        }
+        y[to + f] = s
+      }
+    }
+  }
+}
+fn conv_back(w, g, gb, x, dy, dx, h: int, wd: int, c: int, n: int, k: int) {
+  let r: int = Math.floor(k / 2)
+  for i in 0..h {
+    for j in 0..wd {
+      let to: int = (i * wd + j) * n
+      for f in 0..n {
+        let d: float = dy[to + f]
+        if d == 0.0 { continue }
+        let old: float = gb[f]
+        gb[f] = old + d
+        let base: int = f * k * k * c
+        for u in 0..k {
+          let ii: int = i + u - r
+          if ii < 0 or ii >= h { continue }
+          for v in 0..k {
+            let jj: int = j + v - r
+            if jj < 0 or jj >= wd { continue }
+            let from: int = (ii * wd + jj) * c
+            let at: int = base + (u * k + v) * c
+            for q in 0..c {
+              let a: float = g[at + q]
+              let e: float = x[from + q]
+              g[at + q] = a + e * d
+              let z: float = dx[from + q]
+              let o: float = w[at + q]
+              dx[from + q] = z + o * d
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+# Keeps the strongest value of each small square: the picture gets smaller.
+class Pool {
+  fn init(shape, spec, roll) {
+    self.h = shape[0]
+    self.wd = shape[1]
+    self.c = shape[2] ?? 1
+    self.s = spec.size
+    self.shape = [Math.floor(self.h / self.s), Math.floor(self.wd / self.s), self.c]
+    let n = self.shape[0] * self.shape[1] * self.c
+    self.y = zeros(n)
+    self.from = new globalThis.Int32Array(n)
+    self.dx = zeros(self.h * self.wd * self.c)
+    self.params = []
+  }
+  fn ahead(x) {
+    let s: int = self.s
+    let c: int = self.c
+    let wd: int = self.wd
+    let oh: int = self.shape[0]
+    let ow: int = self.shape[1]
+    let y = self.y
+    let from = self.from
+    for i in 0..oh {
+      for j in 0..ow {
+        for q in 0..c {
+          var best: float = -1e30
+          var at: int = 0
+          for u in 0..s {
+            for v in 0..s {
+              let k: int = ((i * s + u) * wd + j * s + v) * c + q
+              let a: float = x[k]
+              if a > best {
+                best = a
+                at = k
+              }
+            }
+          }
+          let to: int = (i * ow + j) * c + q
+          y[to] = best
+          from[to] = at
+        }
+      }
+    }
+    return y
+  }
+  fn back(dy) {
+    self.dx.fill(0)
+    for i in 0..dy.length { self.dx[self.from[i]] += dy[i] }
+    return self.dx
+  }
+}
+class Drop {
+  fn init(shape, spec, roll) {
+    self.shape = shape
+    self.share = spec.share
+    self.roll = roll
+    self.params = []
+    let n = shape.reduce((a, b) => a * b, 1)
+    self.on = zeros(n)
+    self.y = zeros(n)
+  }
+  fn ahead(x, training) {
+    if training != true {
+      self.live = false
+      return x
+    }
+    self.live = true
+    let keep: float = 1.0 / (1.0 - self.share)
+    for i in 0..x.length {
+      self.on[i] = self.roll() < self.share ? 0 : keep
+      self.y[i] = x[i] * self.on[i]
+    }
+    return self.y
+  }
+  fn back(dy) {
+    if self.live { for i in 0..dy.length { dy[i] = dy[i] * self.on[i] } }
+    return dy
+  }
+}
+class Act {
+  fn init(shape, kind) {
+    self.shape = shape
+    self.kind = kind
+    self.params = []
+    self.y = zeros(shape.reduce((a, b) => a * b, 1))
+  }
+  fn ahead(x) {
+    let y = self.y
+    let n: int = x.length
+    if self.kind == "tanh" {
+      for i in 0..n { y[i] = Math.tanh(x[i]) }
+    } else if self.kind == "sigmoid" {
+      for i in 0..n { y[i] = 1 / (1 + Math.exp(-x[i])) }
+    } else {
+      # relu, with a little slope so no part of the network dies
+      for i in 0..n {
+        let v: float = x[i]
+        y[i] = v > 0.0 ? v : v * 0.02
+      }
+    }
+    return y
+  }
+  fn back(dy) {
+    let y = self.y
+    let n: int = dy.length
+    for i in 0..n {
+      let v: float = y[i]
+      let d: float = dy[i]
+      dy[i] = self.kind == "tanh" ? d * (1.0 - v * v) : (self.kind == "sigmoid" ? d * v * (1.0 - v) : (v > 0.0 ? d : d * 0.02))
+    }
+    return dy
+  }
+}
+
+# ---------- the network ----------
+pub class Net {
+  # names: the labels. A number instead: how many numbers the network answers (for example, a price)
+  fn init(shape, layers, names, opts = {}) {
+    self.shape = is_list(shape) ? shape : [shape]
+    self.plan = layers
+    self.names = is_list(names) ? names.map(n => str(n)) : nil
+    self.answers = is_list(names) ? names.length : names
+    self.roll = dice(opts.seed ?? 7)
+    self.t = 0
+    self.layers = []
+    var at = self.shape
+    for l in [...layers, {kind: "dense", n: self.answers, act: "none"}] {
+      let one = match l.kind {
+        "dense" => Dense(at, l, self.roll)
+        "conv" => Conv(at, l, self.roll)
+        "pool" => Pool(at, l, self.roll)
+        "drop" => Drop(at, l, self.roll)
+        _ => throw_("neural: unknown layer " + str(l.kind))
+      }
+      self.layers.push(one)
+      at = one.shape
+      if l.act != nil and l.act != "none" { self.layers.push(Act(at, l.act)) }
+    }
+    self.params = self.layers.flatMap(l => l.params)
+    self.history = []
+  }
+  fn size() = self.params.reduce((s, p) => s + p.w.length, 0)
+  fn ahead(x, training = false) {
+    var y = x is globalThis.Float32Array ? x : globalThis.Float32Array.from(x)
+    for l in self.layers { y = l.ahead(y, training) }
+    return y
+  }
+  # The numbers that come out: chances for labels, or the values.
+  fn run(x) {
+    let y = [...self.ahead(x)]
+    return self.names == nil ? y : soft(y)
+  }
+  fn chances(x) {
+    let out = {}
+    self.run(x).forEach((p, i) => { out[self.names[i]] = p })
+    return out
+  }
+  fn predict(x) {
+    let y = self.run(x)
+    if self.names == nil { return y.length == 1 ? y[0] : y }
+    return self.names[y.indexOf(Math.max(...y))]
+  }
+  # What the network sees just before the answer: good for comparing things it was not trained for.
+  fn features(x) {
+    var y = globalThis.Float32Array.from(x)
+    for l in self.layers.slice(0, -1) { y = l.ahead(y, false) }
+    return [...y]
+  }
+  # One example: adds to the gradients and gives {loss, right}
+  fn lesson(x, want) {
+    let y = self.ahead(x, true)
+    let d = zeros(y.length)
+    var loss = 0
+    var right = false
+    if self.names != nil {
+      let p = soft([...y])
+      let k = self.names.indexOf(str(want))
+      loss = -Math.log(Math.max(1e-9, p[k]))
+      right = p.indexOf(Math.max(...p)) == k
+      for i in 0..d.length { d[i] = p[i] - (i == k ? 1 : 0) }
+    } else {
+      let w = is_list(want) ? want : [want]
+      for i in 0..d.length {
+        d[i] = y[i] - w[i]
+        loss += d[i] * d[i] / d.length
+      }
+    }
+    var back = d
+    for i in 0..self.layers.length { back = self.layers[self.layers.length - 1 - i].back(back) }
+    return {loss: loss, right: right}
+  }
+  # Changes the weights with what the last examples taught (Adam).
+  fn step(rate, n) {
+    self.t += 1
+    let a: float = 1 - Math.pow(0.9, self.t)
+    let b: float = 1 - Math.pow(0.999, self.t)
+    for p in self.params { adam(p.w, p.g, p.m, p.v, p.w.length, 1.0 / n, rate, a, b) }
+  }
+  # opts: {epochs, batch, rate, hold: share of the examples only used to test, change: x -> x (a slightly
+  #        different picture each time), on_step: s -> nil, until: share of right answers to stop, stop: () -> bool}
+  # It rests between batches, so a page or a game goes on while it learns.
+  async fn fit(xs, labels, opts = {}) {
+    let epochs = opts.epochs ?? 30
+    let batch = opts.batch ?? 16
+    let rate = opts.rate ?? 0.003
+    let order = shuffled(xs.map((x, i) => i), self.roll)
+    let held = order.slice(0, Math.floor(xs.length * (opts.hold ?? 0)))
+    var rest = order.slice(held.length)
+    let data = xs.map(x => x is globalThis.Float32Array ? x : globalThis.Float32Array.from(x))
+    var awake = performance.now()
+    self.history = []
+    for e in 0..epochs {
+      rest = shuffled(rest, self.roll)
+      var loss = 0
+      var right = 0
+      # smaller steps at the end
+      let slow = rate * (1 - 0.8 * e / epochs)
+      for at in range(0, rest.length, batch) {
+        let part = rest.slice(at, at + batch)
+        for i in part {
+          let r = self.lesson(opts.change == nil ? data[i] : opts.change(data[i]), labels[i])
+          loss += r.loss
+          if r.right { right += 1 }
+        }
+        self.step(slow, part.length)
+        if performance.now() - awake > (opts.work ?? 14) {
+          await new Promise(ok => setTimeout(ok, 0))
+          awake = performance.now()
+          if opts.stop?.() == true { return self }
+        }
+      }
+      let s = {epoch: e + 1, epochs: epochs, loss: loss / rest.length, right: right / rest.length, test: held.length == 0 ? nil : held.filter(i => self.predict(data[i]) == str(labels[i])).length / held.length}
+      self.history.push(s)
+      opts.on_step?.(s)
+      if opts.until != nil and (s.test ?? s.right) >= opts.until and s.right >= opts.until { break }
+    }
+    return self
+  }
+  fn to_data() = {kind: "net", shape: self.shape, layers: self.plan, names: self.names, answers: self.answers, weights: self.params.map(p => pack(p.w))}
+}
+fn throw_(text) { throw Error(text) }
+fn adam(w, g, m, v, n: int, share: float, rate: float, a: float, b: float) {
+  for i in 0..n {
+    let q: float = g[i]
+    let d: float = q * share
+    let m0: float = m[i]
+    let v0: float = v[i]
+    let m1: float = m0 * 0.9 + d * 0.1
+    let v1: float = v0 * 0.999 + d * d * 0.001
+    m[i] = m1
+    v[i] = v1
+    let old: float = w[i]
+    w[i] = old - rate * (m1 / a) / (Math.sqrt(v1 / b) + 1e-7)
+    g[i] = 0.0
+  }
+}
+pub fn net(shape, layers, names, opts = {}) = Net(shape, layers, names, opts)
+# A network that is ready for a kind of thing. size: [height, width, channels] or a number of columns.
+pub fn ready_for(size, names, opts = {}) {
+  if not is_list(size) or size.length < 2 { return Net(size, [dense(24), dense(16)], names, opts) }
+  return Net(size, [conv(8), pool(), conv(12), pool(), dense(32), drop(0.2)], names, opts)
+}
+
+# ---------- saving ----------
+# One byte for each weight: {k: the biggest weight, b: text}
+let ABC = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+pub fn pack(w) {
+  var top: float = 1e-9
+  for v in w { top = Math.max(top, Math.abs(v)) }
+  let bytes = [...w].map(v => (Math.round(v / top * 127) + 256) % 256)
+  let out = []
+  for i in range(0, bytes.length, 3) {
+    let n = bytes[i] * 65536 + (bytes.at(i + 1) ?? 0) * 256 + (bytes.at(i + 2) ?? 0)
+    out.push(ABC[Math.floor(n / 262144) % 64], ABC[Math.floor(n / 4096) % 64], ABC[Math.floor(n / 64) % 64], ABC[n % 64])
+  }
+  return {n: bytes.length, k: Number(top.toPrecision(6)), b: out.join("")}
+}
+pub fn unpack(p) {
+  let out = zeros(p.n)
+  let at = {}
+  for i, c in ABC.split("") { at[c] = i }
+  for i in 0..p.n {
+    let q = Math.floor(i / 3) * 4
+    let n = at[p.b[q]] * 262144 + at[p.b[q + 1]] * 4096 + at[p.b[q + 2]] * 64 + at[p.b[q + 3]]
+    let v = Math.floor(n / [65536, 256, 1][i % 3]) % 256
+    out[i] = (v > 127 ? v - 256 : v) / 127 * p.k
+  }
+  return out
+}
+pub fn open(d) {
+  let n = Net(d.shape, d.layers, d.names ?? d.answers)
+  if n.params.length != d.weights.length { throw Error("neural.open: this network is not complete") }
+  n.params.forEach((p, i) => {
+    if d.weights[i].n != p.w.length { throw Error("neural.open: this network is not complete") }
+    p.w.set(unpack(d.weights[i]))
+  })
+  return n
+}

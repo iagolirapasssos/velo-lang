@@ -1,0 +1,196 @@
+# language.velo - understands short texts in English, Portuguese and Spanish. Pure Velo, no internet.
+#
+#   use language
+#   language.which("bom dia, tudo bem?")            # "pt"
+#   language.feeling("I really love this game")     # {score: 0.9, name: "happy", words: ["love"]}
+#   let bot = language.chat().learn("hello", "Hi! How are you?").learn("what is your name", "I am Bit.")
+#   bot.answer("whats ur name?")                    # {text: "I am Bit.", sure: 0.8}
+#   language.alike("dragon", "dragoon")             # 0.86
+
+pub fn plain(text) = str(text ?? "").toLowerCase().normalize("NFD").replace(RegExp("[\\u0300-\\u036f]", "g"), "")
+pub fn words(text) = plain(text).match(RegExp("[a-z0-9]+", "g")) ?? []
+let split = t => t.split(" ")
+
+# ---------- which language ----------
+let COMMON = {
+  en: split("the is are you i my me it to of and what how do does not this that with for have was on in your can will where who hello please thank yes no game he she we they am at be good"),
+  pt: split("o a os as um uma de do da que e nao sim eu voce meu minha com para por em no na como qual quem onde esta estou sou muito bom boa oi ola obrigado obrigada isso ele ela nos tudo bem dia jogo mas foi tem ser quero gosto"),
+  es: split("el la los las un una de del que y no si yo tu mi con para por en como cual quien donde esta estoy soy muy bueno buena hola gracias eso ella nosotros todo bien dia juego pero fue tiene ser quiero gusta es usted"),
+}
+# "en", "pt" or "es"
+pub fn which(text, other = "en") {
+  let low = str(text).toLowerCase()
+  let score = {en: 0, pt: 0, es: 0}
+  for w in words(text) { for k, list in COMMON { if list.includes(w) { score[k] += 1 } } }
+  score.pt += (low.match(RegExp("[ãõç]|lh|nh|ção|ções", "g")) ?? []).length * 2
+  score.es += (low.match(RegExp("[ñ¿¡]|ción|ll", "g")) ?? []).length * 2
+  score.en += (low.match(RegExp("th|wh|ck|sh|'s|ing\\b", "g")) ?? []).length
+  let best = keys(score).sort((a, b) => score[b] - score[a])
+  return score[best[0]] == 0 or score[best[0]] == score[best[1]] and score[other] == score[best[0]] ? other : best[0]
+}
+
+# The part of a word that does not change much: "jogando", "jogou" and "jogar" -> "jog"
+let ENDS = split("amentos imentos amento imento aciones aciones acoes adores adoras idades mente aveis iveis ancia encia acion acao ador adora ando endo indo ados adas idos idas aram eram iram aban abas ingly edly ness ment able ible avel ivel oso osa ado ada ido ida ava iam ara era ira ing ies ied ar er ir ou ei eu iu am em es ed ly os as is al s a o e")
+pub fn root(word) {
+  # "oiii" is "oi"
+  let w = plain(word).replace(RegExp("(.)\\1+", "g"), "$1")
+  for e in ENDS { if w.length - e.length >= 3 and w.endsWith(e) { return w.slice(0, w.length - e.length) } }
+  return w
+}
+
+# ---------- feelings ----------
+let GLAD = set(split("love loved lovely like good great awesome amazing happy joy fun funny nice best beautiful wonderful excellent cool perfect win won thank thanks glad enjoy sweet brilliant fantastic super friend smile laugh hope proud amo amei amar adoro adorei adorar gosto gostei bom boa otimo otima legal feliz alegre alegria lindo linda maravilhoso maravilhosa incrivel divertido divertida melhor perfeito perfeita ganhei venci obrigado obrigada excelente bonito bonita amigo amiga sorriso bacana massa show parabens genial encanta encanto quiero gusta gusto bueno buena feliz contento contenta hermoso hermosa increible mejor perfecto perfecta gane gracias divertida lindo amigo sonrisa estupendo maravilloso").map(root))
+let SAD = set(split("hate hated bad terrible awful sad angry boring horrible worst ugly stupid annoying cry lost lose fail failed broken scared fear afraid pain hurt tired sick wrong problem difficult disgusting lonely odeio odiei odiar detesto ruim pessimo pessima triste tristeza raiva bravo brava chato chata feio feia horrivel pior perdi perder medo dor doi cansado cansada doente errado errada problema dificil nojento chorar choro sozinho sozinha quebrado quebrada odio malo mala peor enojado enojada aburrido aburrida feo fea miedo dolor cansado enfermo llorar solo roto rota horrible fatal").map(root))
+let NOT = set(split("not no never dont doesnt didnt isnt wasnt cant wont nao nunca nem jamais tampoco sin sem without"))
+let MORE = set(split("very really so too extremely super muito demais bastante tao muy tan demasiado mucho"))
+# {score: from -1 to 1, name: "happy" | "sad" | "neutral", words}
+pub fn feeling(text) {
+  let list = plain(text).replaceAll("'", "").match(RegExp("[a-z]+|[!?]", "g")) ?? []
+  var sum = 0
+  let found = []
+  list.forEach((w, i) => {
+    let r = root(w)
+    let v = GLAD.has(r) ? 1 : (SAD.has(r) ? -1 : 0)
+    if v == 0 { return nil }
+    let near = list.slice(Math.max(0, i - 3), i)
+    let after = list.at(i + 1)
+    var k = near.some(x => NOT.has(x)) ? -0.8 : 1
+    if near.some(x => MORE.has(x)) or MORE.has(after ?? "") { k *= 1.5 }
+    sum += v * k
+    found.push(w)
+  })
+  if found.length > 0 and list.includes("!") { sum *= 1.2 }
+  let score = Math.tanh(sum * 0.9)
+  return {score: score, name: score > 0.25 ? "happy" : (score < -0.25 ? "sad" : "neutral"), words: found}
+}
+
+# ---------- texts that are alike ----------
+let threes = w => {
+  let t = " " + w + " "
+  return [t.slice(i, i + 3) for i in 0..Math.max(1, t.length - 2)]
+}
+# From 0 to 1. Forgives small typing mistakes.
+pub fn alike(a, b) -> float {
+  let [x, y] = [words(a).join(" "), words(b).join(" ")]
+  if x == y { return 1.0 }
+  if x == "" or y == "" { return 0.0 }
+  let p = threes(x)
+  let left = threes(y)
+  let total = p.length + left.length
+  var same = 0
+  for t in p {
+    let i = left.indexOf(t)
+    if i >= 0 {
+      left.splice(i, 1)
+      same += 1
+    }
+  }
+  return 2 * same / total
+}
+# The closest option, or nil when none is close: closest("dragn", ["knight", "dragon"]) -> "dragon"
+pub fn closest(text, options, least = 0.4) {
+  let best = options.map(o => [alike(text, o), o]).sort((a, b) => b[0] - a[0]).at(0)
+  return best == nil or best[0] < least ? nil : best[1]
+}
+
+# ---------- learning from examples ----------
+let STOP = set(split("the a an o os as um uma el la los las un una de do da del of to e y and is are"))
+# Words, their roots and pieces of them: small mistakes still find the example.
+let pieces = text => {
+  let out = {}
+  let list = words(text)
+  let give = (k, v) => { out[k] = (out[k] ?? 0) + v }
+  list.forEach((w, i) => {
+    let soft = STOP.has(w) and list.length > 2 ? 0.25 : 1
+    give("w:" + root(w), 1.4 * soft)
+    for t in threes(w) { give("t:" + t, 0.55 * soft / Math.sqrt(w.length)) }
+    if i > 0 { give("p:" + root(list[i - 1]) + " " + root(w), 0.6) }
+  })
+  return out
+}
+pub class Topics {
+  fn init(data = nil) {
+    self.examples = (data?.examples ?? []).map(e => ({name: e.name, text: e.text, has: pieces(e.text)}))
+    self.rare = nil
+  }
+  fn learn(text, name) {
+    self.examples.push({name: str(name), text: str(text), has: pieces(text)})
+    self.rare = nil
+    return self
+  }
+  fn forget(name = nil) {
+    self.examples = name == nil ? [] : self.examples.filter(e => e.name != name)
+    self.rare = nil
+  }
+  fn weigh(has) {
+    let out = {}
+    var size = 0
+    for k, v in has {
+      let w = v * (self.rare[k] ?? Math.log(1 + self.examples.length))
+      out[k] = w
+      size += w * w
+    }
+    size = Math.max(1e-9, Math.sqrt(size))
+    for k, v in out { out[k] = v / size }
+    return out
+  }
+  # {name, sure: from 0 to 1, text: the example that is most alike}
+  fn guess(text) {
+    if self.examples.length == 0 or words(text).length == 0 { return {name: "", sure: 0, text: ""} }
+    if self.rare == nil {
+      let in_ = {}
+      for e in self.examples { for k, v in e.has { in_[k] = (in_[k] ?? 0) + 1 } }
+      for k, v in in_ { in_[k] = Math.log(1 + self.examples.length / v) }
+      self.rare = in_
+      for e in self.examples { e.w = self.weigh(e.has) }
+    }
+    let x = self.weigh(pieces(text))
+    var best = nil
+    for e in self.examples {
+      var s = 0
+      for k, v in x { s += v * (e.w[k] ?? 0) }
+      if best == nil or s > best.s { best = {s: s, e: e} }
+    }
+    return {name: best.e.name, sure: clamp(best.s * 1.15, 0, 1), text: best.e.text}
+  }
+  fn to_data() = {examples: self.examples.map(e => ({name: e.name, text: e.text}))}
+}
+pub fn topics(data = nil) = Topics(data)
+
+# A bot that answers what you taught. The same question can have many answers.
+pub class Chat {
+  fn init(data = nil) {
+    self.topics = Topics(data)
+    self.last = ""
+  }
+  fn learn(question, answer) {
+    self.topics.learn(question, answer)
+    return self
+  }
+  # {text, sure}. When nothing is close: the text of other
+  fn answer(text, other = "", least = 0.3) {
+    let g = self.topics.guess(text)
+    if g.sure < least { return {text: other, sure: g.sure} }
+    # other answers for the same question
+    let same = self.topics.examples.filter(e => e.text == g.text).map(e => e.name)
+    let fresh = same.filter(a => a != self.last)
+    let pick = fresh.length == 0 ? same[0] : fresh[Math.floor(Math.random() * fresh.length)]
+    self.last = pick
+    return {text: pick, sure: g.sure}
+  }
+  fn to_data() = self.topics.to_data()
+}
+pub fn chat(data = nil) = Chat(data)
+
+# ---------- a long text in a few sentences ----------
+pub fn shorten(text, n = 2) {
+  let all = str(text).match(RegExp("[^.!?\\n]+[.!?]*", "g"))?.map(s => s.trim()).filter(s => words(s).length > 2) ?? []
+  if all.length <= n { return all.join(" ") }
+  let count = {}
+  for w in words(text) { if w.length > 3 and not STOP.has(w) { count[root(w)] = (count[root(w)] ?? 0) + 1 } }
+  let value = all.map((s, i) => {
+    let w = words(s)
+    return {i: i, v: w.reduce((t, x) => t + (count[root(x)] ?? 0), 0) / Math.sqrt(w.length) * (i == 0 ? 1.25 : 1)}
+  })
+  return value.sort((a, b) => b.v - a.v).slice(0, n).sort((a, b) => a.i - b.i).map(x => all[x.i]).join(" ")
+}

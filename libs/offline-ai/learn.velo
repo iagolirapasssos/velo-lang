@@ -1,0 +1,458 @@
+# learn.velo - classic machine learning in pure Velo. Everything runs on the device, without internet.
+# Rows are lists of numbers. Labels are texts (or numbers, for predict_number).
+#
+#   use learn
+#   let model = learn.forest().fit(rows, labels)
+#   model.predict([5.1, 3.5])        # "setosa"
+#   model.chances([5.1, 3.5])        # {setosa: 0.98, ...}
+#
+# Every model has fit, predict, chances and to_data. learn.open(data) opens a saved one.
+
+# ---------- chance ----------
+# Random numbers that can be repeated: the same seed gives the same model.
+pub fn dice(seed = 1) {
+  var s: int = seed % 2147483647
+  if s <= 0 { s += 2147483646 }
+  return () => {
+    s = s * 48271 % 2147483647
+    return (s - 1) / 2147483646
+  }
+}
+pub fn shuffled(list, roll) {
+  let out = list.slice()
+  for i in 1..out.length {
+    let k = Math.floor(roll() * (i + 1))
+    let x = out[i]
+    out[i] = out[k]
+    out[k] = x
+  }
+  return out
+}
+let num = v => Number.isFinite(Number(v)) ? Number(v) : 0
+let names_of = labels => [...new Set(labels.map(l => str(l)))]
+let best_of = chances => {
+  var best = nil
+  for k, v in chances { if best == nil or v > chances[best] { best = k } }
+  return best
+}
+
+# ---------- the same size for every column ----------
+# Columns with big numbers would count more than the others: this makes them all alike.
+pub class Scaler {
+  fn init(data = nil) {
+    self.mid = data?.mid ?? []
+    self.wide = data?.wide ?? []
+  }
+  fn fit(rows) {
+    let m = rows[0]?.length ?? 0
+    self.mid = Array.from({length: m}, (z, j) => rows.reduce((s, r) => s + num(r[j]), 0) / rows.length)
+    self.wide = self.mid.map((c, j) => {
+      let v = Math.sqrt(rows.reduce((s, r) => s + (num(r[j]) - c) ** 2, 0) / rows.length)
+      return v < 1e-9 ? 1 : v
+    })
+    return self
+  }
+  fn one(row) = self.mid.map((c, j) => (num(row[j]) - c) / self.wide[j])
+  fn all(rows) = rows.map(r => self.one(r))
+  fn to_data() = {mid: self.mid, wide: self.wide}
+}
+pub fn scaler() = Scaler()
+
+# ---------- the most similar examples ----------
+pub class Nearest {
+  fn init(k = 5, data = nil) {
+    self.kind = "nearest"
+    self.k = data?.k ?? k
+    self.rows = data?.rows ?? []
+    self.labels = data?.labels ?? []
+    self.scale = Scaler(data?.scale)
+    self.ready = data?.ready
+  }
+  fn fit(rows, labels) {
+    self.rows = rows.map(r => r.slice())
+    self.labels = labels.map(l => str(l))
+    self.ready = nil
+    return self
+  }
+  # One more example, without starting over.
+  fn add(row, label) {
+    self.rows.push(row.slice())
+    self.labels.push(str(label))
+    self.ready = nil
+    return self
+  }
+  fn chances(row) {
+    if self.rows.length == 0 { return {} }
+    if self.ready == nil {
+      self.scale.fit(self.rows)
+      self.ready = self.scale.all(self.rows)
+    }
+    let x = self.scale.one(row)
+    let near = self.ready.map((r, i) => [apart(r, x), self.labels[i]]).sort((a, b) => a[0] - b[0]).slice(0, self.k)
+    let votes = {}
+    var total = 0
+    for n in near {
+      let v = 1 / (n[0] + 1e-6)
+      votes[n[1]] = (votes[n[1]] ?? 0) + v
+      total += v
+    }
+    for k, v in votes { votes[k] = v / total }
+    return votes
+  }
+  fn predict(row) = best_of(self.chances(row))
+  fn to_data() = {kind: self.kind, k: self.k, rows: self.rows, labels: self.labels}
+}
+# Distance between two rows.
+pub fn apart(a, b) -> float {
+  var s: float = 0.0
+  let n: int = Math.min(a.length, b.length)
+  for i in 0..n {
+    let x: float = a[i]
+    let y: float = b[i]
+    s += (x - y) * (x - y)
+  }
+  return Math.sqrt(s)
+}
+pub fn nearest(k = 5) = Nearest(k)
+
+# ---------- decision tree ----------
+# Asks one question at a time: "is column 2 smaller than 4.5?". The rules can be read: tree.rules(names).
+pub class Tree {
+  fn init(opts = {}, data = nil) {
+    self.kind = "tree"
+    self.deep = opts.deep ?? 8
+    self.least = opts.least ?? 2
+    self.some = opts.some        # how many columns each question may look at (used by the forest)
+    self.roll = opts.roll ?? dice(opts.seed ?? 1)
+    self.root = data?.root
+  }
+  fn fit(rows, labels) {
+    let tags = labels.map(l => str(l))
+    self.root = self.grow(rows, tags, rows.map((r, i) => i), 0)
+    return self
+  }
+  fn grow(rows, tags, at, level) {
+    let count = {}
+    for i in at { count[tags[i]] = (count[tags[i]] ?? 0) + 1 }
+    let leaf = {n: at.length, of: count}
+    if level >= self.deep or at.length <= self.least or keys(count).length < 2 { return leaf }
+    let cut = self.best_cut(rows, tags, at, count)
+    if cut == nil { return leaf }
+    return {...leaf, col: cut.col, than: cut.than, low: self.grow(rows, tags, at.filter(i => num(rows[i][cut.col]) < cut.than), level + 1), high: self.grow(rows, tags, at.filter(i => not (num(rows[i][cut.col]) < cut.than)), level + 1)}
+  }
+  # The question that separates the labels best (Gini).
+  fn best_cut(rows, tags, at, count) {
+    let m = rows[0].length
+    var cols = Array.from({length: m}, (z, j) => j)
+    if self.some != nil and self.some < m { cols = shuffled(cols, self.roll).slice(0, Math.max(1, self.some)) }
+    let kinds = keys(count)
+    let ids = {}
+    kinds.forEach((k, i) => { ids[k] = i })
+    let all = kinds.map(k => count[k])
+    var best = nil
+    var best_mess: float = 1e9
+    for j in cols {
+      let line = at.map(i => [num(rows[i][j]), ids[tags[i]]]).sort((a, b) => a[0] - b[0])
+      let low = all.map(n => 0)
+      let total: float = line.length
+      for i in 1..line.length {
+        low[line[i - 1][1]] += 1
+        if line[i][0] == line[i - 1][0] { continue }
+        var a: float = 0.0
+        var b: float = 0.0
+        let na: float = i
+        let nb: float = total - na
+        for k in 0..low.length {
+          let x: float = low[k] / na
+          let y: float = (all[k] - low[k]) / nb
+          a += x * x
+          b += y * y
+        }
+        let mess: float = (na * (1.0 - a) + nb * (1.0 - b)) / total
+        if mess < best_mess - 1e-12 {
+          best_mess = mess
+          best = {col: j, than: (line[i][0] + line[i - 1][0]) / 2}
+        }
+      }
+    }
+    return best
+  }
+  fn chances(row) {
+    var n = self.root
+    if n == nil { return {} }
+    while n.low != nil { n = num(row[n.col]) < n.than ? n.low : n.high }
+    let out = {}
+    for k, v in n.of { out[k] = v / n.n }
+    return out
+  }
+  fn predict(row) = best_of(self.chances(row))
+  # The questions as text, to show how the tree thinks.
+  fn rules(names = []) {
+    let out = []
+    let walk = (n, pad) => {
+      if n.low == nil {
+        out.push("{pad}{best_of(n.of)}")
+        return nil
+      }
+      let name = names.at(n.col) ?? "x{n.col}"
+      out.push("{pad}{name} < {round(n.than, 3)}")
+      walk(n.low, pad + "  ")
+      out.push("{pad}{name} >= {round(n.than, 3)}")
+      walk(n.high, pad + "  ")
+    }
+    if self.root != nil { walk(self.root, "") }
+    return out.join("\n")
+  }
+  fn to_data() = {kind: self.kind, root: self.root}
+}
+pub fn tree(deep = 8, seed = 1) = Tree({deep: deep, seed: seed})
+
+# ---------- forest ----------
+# Many trees, each one with part of the examples and of the columns. They vote.
+pub class Forest {
+  fn init(n = 30, deep = 10, seed = 1, data = nil) {
+    self.kind = "forest"
+    self.n = n
+    self.deep = deep
+    self.roll = dice(seed)
+    self.trees = (data?.trees ?? []).map(r => Tree({}, {root: r}))
+  }
+  fn fit(rows, labels) {
+    let m = rows[0].length
+    self.trees = []
+    for _ in 0..self.n {
+      let at = rows.map(r => Math.floor(self.roll() * rows.length))
+      self.trees.push(Tree({deep: self.deep, some: Math.ceil(Math.sqrt(m)), roll: self.roll}).fit(at.map(i => rows[i]), at.map(i => labels[i])))
+    }
+    return self
+  }
+  fn chances(row) {
+    let out = {}
+    for t in self.trees { for k, v in t.chances(row) { out[k] = (out[k] ?? 0) + v / self.trees.length } }
+    return out
+  }
+  fn predict(row) = best_of(self.chances(row))
+  # How much each column helps, from 0 to 1: shuffles one column at a time and sees how many answers change.
+  fn matters(rows, labels) {
+    let right = rs => rs.filter((r, i) => self.predict(r) == str(labels[i])).length
+    let full = right(rows)
+    let lost = rows[0].map((z, j) => {
+      let col = shuffled(rows.map(r => r[j]), self.roll)
+      return Math.max(0, full - right(rows.map((r, i) => r.map((v, k) => k == j ? col[i] : v))))
+    })
+    let top = Math.max(1, ...lost)
+    return lost.map(v => v / top)
+  }
+  fn to_data() = {kind: self.kind, trees: self.trees.map(t => t.root)}
+}
+pub fn forest(n = 30, deep = 10, seed = 1) = Forest(n, deep, seed)
+
+# ---------- logistic regression ----------
+# One weight for each column and label. Small, fast, and good with many columns (texts, pictures).
+pub class Weights {
+  fn init(opts = {}, data = nil) {
+    self.kind = "weights"
+    self.rounds = opts.rounds ?? 200
+    self.rate = opts.rate ?? 0.5
+    self.calm = opts.calm ?? 0.0005     # keeps the weights small
+    self.scale = Scaler(data?.scale)
+    self.names = data?.names ?? []
+    self.w = data?.w == nil ? [] : data.w.map(r => globalThis.Float32Array.from(r))
+  }
+  fn fit(rows, labels) {
+    let x = self.scale.fit(rows).all(rows).map(r => globalThis.Float32Array.from([...r, 1]))
+    self.names = names_of(labels)
+    let y = labels.map(l => self.names.indexOf(str(l)))
+    let m: int = x[0].length
+    self.w = self.names.map(n => new globalThis.Float32Array(m))
+    let push = self.names.map(n => new globalThis.Float32Array(m))
+    for round_ in 0..self.rounds {
+      let step: float = self.rate / (1 + round_ * 0.01)
+      let g = self.names.map(n => new globalThis.Float32Array(m))
+      x.forEach((row, i) => {
+        let p = soft(self.w.map(w => dot(w, row, m)))
+        for c in 0..g.length { add(g[c], row, m, p[c] - (y[i] == c ? 1 : 0)) }
+      })
+      for c in 0..g.length { slide(self.w[c], g[c], push[c], m, step / x.length, self.calm) }
+    }
+    return self
+  }
+  fn chances(row) {
+    if self.w.length == 0 { return {} }
+    let r = globalThis.Float32Array.from([...self.scale.one(row), 1])
+    let p = soft(self.w.map(w => dot(w, r, r.length)))
+    let out = {}
+    self.names.forEach((n, i) => { out[n] = p[i] })
+    return out
+  }
+  fn predict(row) = best_of(self.chances(row))
+  fn to_data() = {kind: self.kind, names: self.names, scale: self.scale.to_data(), w: self.w.map(w => [...w].map(v => round(v, 5)))}
+}
+pub fn weights(rounds = 200, rate = 0.5) = Weights({rounds: rounds, rate: rate})
+fn dot(a, b, n: int) -> float {
+  var s: float = 0.0
+  for i in 0..n {
+    let x: float = a[i]
+    let y: float = b[i]
+    s += x * y
+  }
+  return s
+}
+fn add(to, x, n: int, k: float) {
+  for i in 0..n {
+    let a: float = to[i]
+    let b: float = x[i]
+    to[i] = a + b * k
+  }
+}
+fn slide(w, g, push, n: int, step: float, calm: float) {
+  for i in 0..n {
+    let a: float = w[i]
+    let b: float = g[i]
+    let c: float = push[i]
+    let v: float = c * 0.9 - step * b - calm * step * a
+    push[i] = v
+    w[i] = a + v
+  }
+}
+# Scores into chances that add up to 1.
+pub fn soft(scores) {
+  let top = Math.max(...scores)
+  let e = scores.map(s => Math.exp(s - top))
+  let sum = e.reduce((a, b) => a + b, 0)
+  return e.map(v => v / sum)
+}
+
+# ---------- numbers instead of labels ----------
+# Predicts a number with the examples around it.
+pub fn predict_number(rows, numbers, row, k = 5) {
+  let s = Scaler().fit(rows)
+  let x = s.one(row)
+  let near = rows.map((r, i) => [apart(s.one(r), x), num(numbers[i])]).sort((a, b) => a[0] - b[0]).slice(0, k)
+  let w = near.map(n => 1 / (n[0] + 1e-6))
+  return near.reduce((t, n, i) => t + n[1] * w[i], 0) / w.reduce((a, b) => a + b, 0)
+}
+
+# ---------- groups, without labels ----------
+# {centers, groups: group of each row, of(row) -> group}
+pub fn groups(rows, k, seed = 1) {
+  let s = Scaler().fit(rows)
+  let x = s.all(rows)
+  let roll = dice(seed)
+  let far = (r, list) => Math.min(...list.map(c => apart(r, c)))
+  # the first centers are far from each other
+  var mid = [x[Math.floor(roll() * x.length)]]
+  while mid.length < Math.min(k, x.length) {
+    let d = x.map(r => far(r, mid) ** 2)
+    var pick = roll() * d.reduce((a, b) => a + b, 0)
+    var i = 0
+    while i < d.length - 1 and pick > d[i] {
+      pick -= d[i]
+      i += 1
+    }
+    mid.push(x[i])
+  }
+  let near = r => mid.reduce((b, c, i) => apart(r, c) < apart(r, mid[b]) ? i : b, 0)
+  var of = x.map(near)
+  for _ in 0..60 {
+    mid = mid.map((c, g) => {
+      let own = x.filter((r, i) => of[i] == g)
+      return own.length == 0 ? c : c.map((z, j) => own.reduce((t, r) => t + r[j], 0) / own.length)
+    })
+    let next = x.map(near)
+    if next.every((g, i) => g == of[i]) { break }
+    of = next
+  }
+  return {centers: mid.map(c => c.map((v, j) => v * s.wide[j] + s.mid[j])), groups: of, of: row => near(s.one(row))}
+}
+
+# ---------- many columns into a few ----------
+# The directions in which the rows change most (principal components). {to(row) -> n numbers, keeps: share of the information}
+pub fn squeeze(rows, n = 2) {
+  let m = rows[0].length
+  let mid = Array.from({length: m}, (z, j) => rows.reduce((s, r) => s + r[j], 0) / rows.length)
+  var x = rows.map(r => r.map((v, j) => v - mid[j]))
+  let total = x.reduce((s, r) => s + r.reduce((a, v) => a + v * v, 0), 0)
+  let ways = []
+  let kept = []
+  for c in 0..Math.min(n, m) {
+    let roll = dice(c + 3)
+    var v = Array.from({length: m}, () => roll() - 0.5)
+    var size = 0
+    for _ in 0..80 {
+      let next = Array.from({length: m}, () => 0)
+      for r in x {
+        let k = dot(r, v, m)
+        for j in 0..m { next[j] += r[j] * k }
+      }
+      size = Math.sqrt(next.reduce((a, b) => a + b * b, 0))
+      if size < 1e-12 { break }
+      v = next.map(q => q / size)
+    }
+    ways.push(v)
+    kept.push(total < 1e-12 ? 0 : size / total)
+    x = x.map(r => {
+      let k = dot(r, v, m)
+      return r.map((q, j) => q - k * v[j])
+    })
+  }
+  return {to: row => ways.map(w => dot(row.map((v, j) => v - mid[j]), w, m)), keeps: kept, ways: ways, mid: mid}
+}
+
+# ---------- what is not like the others ----------
+# strange(rows)(row) -> about 1 when it is like the examples, bigger when it is not.
+pub fn strange(rows, k = 4) {
+  let s = Scaler().fit(rows)
+  let x = s.all(rows)
+  let far = (r, skip) => {
+    let d = x.map((q, i) => i == skip ? 1e9 : apart(q, r)).sort((a, b) => a - b).slice(0, k)
+    return d.reduce((a, b) => a + b, 0) / d.length
+  }
+  let usual = x.reduce((t, r, i) => t + far(r, i), 0) / x.length
+  return row => far(s.one(row), -1) / Math.max(usual, 1e-9)
+}
+
+# ---------- how good is it? ----------
+# {right: share of right answers, table: {real: {answer: count}}, each: {label: {found, exact}}}
+pub fn report(real, answers) {
+  let r = real.map(x => str(x))
+  let a = answers.map(x => str(x))
+  let names = names_of([...r, ...a])
+  let table = {}
+  for n in names {
+    table[n] = {}
+    for q in names { table[n][q] = 0 }
+  }
+  r.forEach((x, i) => { table[x][a[i]] += 1 })
+  let each = {}
+  for n in names {
+    let was = r.filter(x => x == n).length
+    let said = a.filter(x => x == n).length
+    each[n] = {found: was == 0 ? 0 : table[n][n] / was, exact: said == 0 ? 0 : table[n][n] / said}
+  }
+  return {right: r.filter((x, i) => x == a[i]).length / Math.max(1, r.length), table: table, each: each}
+}
+# Trains and tests several times, always testing with examples that the model did not see.
+# make: a function that gives a new model. Gives the average share of right answers.
+pub fn trial(make, rows, labels, parts = 5, seed = 1) {
+  let order = shuffled(rows.map((r, i) => i), dice(seed))
+  var right = 0
+  for p in 0..parts {
+    let test = order.filter((i, n) => n % parts == p)
+    let rest = order.filter((i, n) => n % parts != p)
+    let m = make().fit(rest.map(i => rows[i]), rest.map(i => labels[i]))
+    right += test.filter(i => m.predict(rows[i]) == str(labels[i])).length
+  }
+  return right / rows.length
+}
+
+# ---------- saving ----------
+pub fn open(data) {
+  match data.kind {
+    "nearest" => { return Nearest(5, data) }
+    "tree" => { return Tree({}, data) }
+    "forest" => { return Forest(0, 0, 1, data) }
+    "weights" => { return Weights({}, data) }
+    _ => { throw Error("learn.open: unknown model " + str(data.kind)) }
+  }
+}

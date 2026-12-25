@@ -7,6 +7,12 @@ Besides the standard modules, Velo comes with libraries written in Velo itself. 
 | `qiskit` | quantum circuits, statevector simulation, Grover, QFT, teleportation | [Qiskit](https://github.com/Qiskit/qiskit) by IBM and the Qiskit community |
 | `pygame` | 2D games: surfaces, drawing, sprites, collisions, keyboard and mouse, game loop | [pygame](https://www.pygame.org) by Pete Shinners and the pygame community |
 | `capacitor` | mobile apps: native bridge, plugins and the `cap` command line | [Capacitor](https://github.com/ionic-team/capacitor) by the Ionic team (Drifty Co.) |
+| `learn` | trees, forests, most similar examples, logistic regression, groups, reports | |
+| `neural` | small neural networks for pictures, sounds and numbers | |
+| `vision` | movement, colors, gestures and drawings | |
+| `hearing` | notes, claps, words and noises that you teach | |
+| `language` | feelings, language, chat bot, summaries (en, pt, es) | |
+| `agents` | characters that learn by playing: rewards, evolution, thinking ahead | |
 | `validate` | e-mail, URL, CPF, CNPJ, CEP, phone numbers, schemas | |
 | `fraction` | exact fractions | |
 | `complex` | complex numbers | |
@@ -17,6 +23,26 @@ Besides the standard modules, Velo comes with libraries written in Velo itself. 
 | `trie` | prefix tree, autocomplete, fuzzy search | |
 
 `qiskit`, `pygame` and `capacitor` follow the design and the API of the projects in the last column, and credit their authors in their folders. They are new implementations in Velo, and they are not made or endorsed by those authors.
+
+## AI without internet: `learn`, `neural`, `vision`, `hearing`, `language`, `agents`
+
+These six run on the computer, on the phone or in the browser, and never send anything. They complete the standard module [`ai`](ai.html).
+
+```velo
+use learn
+use language
+use agents
+
+let model = learn.forest().fit([[1, 1], [1, 2], [8, 8], [9, 8]], ["low", "low", "high", "high"])
+print(model.predict([8, 9]))
+
+let bot = language.chat().learn("what is your name", "I am Bit.")
+print(bot.answer("whats ur name?").text)
+
+print(agents.tic_tac_toe(["X", "X", "", "O", "O", "", "", "", ""], "X"))
+```
+
+All functions, examples, tests and credits: [libs/offline-ai](https://github.com/iagolirapasssos/velo-lang/tree/main/libs/offline-ai).
 
 ## Quantum circuits: `qiskit`
 

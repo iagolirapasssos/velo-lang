@@ -1,0 +1,189 @@
+# agents.velo - characters that learn by playing. Pure Velo, no internet.
+#
+# Three ways:
+#   learner()    tries things and gets rewards (Q-learning): mazes, games with few situations
+#   evolution()  many small brains; the best ones have children: jumping, flying, driving
+#   best_move()  thinks some moves ahead: tic-tac-toe, checkers, connect four
+use "./learn" { dice }
+
+# ---------- rewards ----------
+#   let bot = agents.learner(["left", "right"])
+#   let a = bot.choose("position 3")     # what to do here
+#   bot.reward(1, "position 4")          # it was good, and now I am here
+#   bot.finish(10)                       # the round ended with this reward
+pub class Learner {
+  fn init(actions, opts = {}, data = nil) {
+    self.actions = actions.map(a => str(a))
+    self.rate = opts.rate ?? 0.3
+    self.future = opts.future ?? 0.92        # how much tomorrow matters
+    self.curious = opts.curious ?? 0.25      # how often it tries something new. It falls with time
+    self.calm = opts.calm ?? 0.995
+    self.roll = dice(opts.seed ?? 11)
+    self.table = data?.table ?? {}
+    self.rounds = data?.rounds ?? 0
+    self.last = nil
+    self.trail = []
+    self.total = 0
+  }
+  fn row(state) {
+    let k = str(state)
+    if self.table[k] == nil { self.table[k] = self.actions.map(a => 0) }
+    let r = self.table[k]
+    while r.length < self.actions.length { r.push(0) }
+    return r
+  }
+  # learning: false only uses what it knows
+  fn choose(state, learning = true) {
+    let r = self.row(state)
+    var i = 0
+    if learning and self.roll() < self.curious { i = Math.floor(self.roll() * r.length) } else {
+      let top = Math.max(...r)
+      let best = r.map((v, k) => k).filter(k => r[k] >= top - 1e-9)
+      i = best[Math.floor(self.roll() * best.length)]
+    }
+    self.last = {state: str(state), i: i}
+    return self.actions[i]
+  }
+  fn reward(n, next = nil) {
+    self.total += n
+    if self.last == nil { return nil }
+    let ahead = next == nil ? 0 : self.future * Math.max(...self.row(next))
+    let r = self.row(self.last.state)
+    let miss = n + ahead - r[self.last.i]
+    r[self.last.i] += self.rate * miss
+    # the steps before also helped
+    var k = 0.6
+    for t in self.trail {
+      self.table[t.state][t.i] += self.rate * miss * k
+      k *= 0.6
+    }
+    self.trail = [self.last, ...self.trail].slice(0, 6)
+    self.last = nil
+  }
+  fn finish(n = 0) {
+    if self.last != nil or n == 0 { self.reward(n) } else if self.trail.length > 0 {
+      self.last = self.trail[0]
+      self.trail = self.trail.slice(1)
+      self.reward(n)
+    }
+    self.trail = []
+    self.last = nil
+    self.rounds += 1
+    self.curious = Math.max(0.01, self.curious * self.calm)
+    let t = self.total
+    self.total = 0
+    return t
+  }
+  fn knows() = keys(self.table).length
+  fn to_data() = {actions: self.actions, table: self.table, rounds: self.rounds, curious: self.curious}
+}
+pub fn learner(actions, opts = {}) = Learner(actions, opts)
+pub fn open_learner(d) = Learner(d.actions, {curious: d.curious}, d)
+
+# ---------- evolution ----------
+# A brain: numbers go in, numbers from -1 to 1 come out.
+pub fn think(genes, inputs, sizes) {
+  var x = inputs
+  var at: int = 0
+  for l in 1..sizes.length {
+    let n: int = x.length
+    let out = []
+    for i in 0..sizes[l] {
+      var s: float = genes[at + n]
+      for j in 0..n {
+        let a: float = x[j]
+        let b: float = genes[at + j]
+        s += a * b
+      }
+      out.push(Math.tanh(s))
+      at += n + 1
+    }
+    x = out
+  }
+  return x
+}
+#   let life = agents.evolution([3, 6, 1], 40)
+#   life.think(i, [distance, height, speed])     # brain number i decides
+#   life.score(i, points)                        # how well it did
+#   life.next()                                  # the best ones have children
+pub class Evolution {
+  fn init(sizes, count = 30, opts = {}, data = nil) {
+    self.sizes = data?.sizes ?? sizes
+    self.count = count
+    self.change = opts.change ?? 0.4
+    self.roll = dice(opts.seed ?? 5)
+    self.length = 0
+    for l in 1..self.sizes.length { self.length += (self.sizes[l - 1] + 1) * self.sizes[l] }
+    self.age = data?.age ?? 1
+    self.best = data?.best
+    self.record = data?.record ?? -1e30
+    self.all = Array.from({length: count}, (z, i) => self.best != nil ? (i == 0 ? self.best.slice() : self.child(self.best, self.best)) : Array.from({length: self.length}, () => self.bell() * 2))
+    self.scores = Array.from({length: count}, () => 0)
+  }
+  fn bell() = self.roll() + self.roll() + self.roll() + self.roll() - 2
+  fn think(i, inputs) = think(self.all[i % self.count], inputs, self.sizes)
+  fn champion(inputs) = think(self.best ?? self.all[0], inputs, self.sizes)
+  fn score(i, points) { self.scores[i % self.count] = points }
+  fn child(a, b) {
+    let bold = self.roll()
+    let much = bold < 0.2 ? self.change * 4 : (bold < 0.6 ? self.change : self.change * 0.3)
+    let mix = self.roll() < 0.4
+    return a.map((v, k) => {
+      let g = mix and self.roll() < 0.5 ? b[k] : v
+      return self.roll() < 0.4 ? g + self.bell() * much : g
+    })
+  }
+  fn next() {
+    let order = self.scores.map((s, i) => i).sort((a, b) => self.scores[b] - self.scores[a])
+    if self.scores[order[0]] >= self.record {
+      self.record = self.scores[order[0]]
+      self.best = self.all[order[0]].slice()
+    }
+    let good = order.slice(0, Math.max(2, Math.ceil(self.count * 0.2))).map(i => self.all[i])
+    let any = () => good[Math.floor(self.roll() ** 1.6 * good.length)]
+    # the champion and the best of now go on as they are, and some new ones always arrive
+    let fresh = Math.max(1, Math.round(self.count * 0.1))
+    self.all = [self.best.slice(), good[0].slice(), ...Array.from({length: Math.max(0, self.count - 2 - fresh)}, () => self.child(any(), any())), ...Array.from({length: fresh}, () => Array.from({length: self.length}, () => self.bell() * 2))].slice(0, self.count)
+    self.scores = self.scores.map(() => 0)
+    self.age += 1
+    return self.record
+  }
+  fn to_data() = {sizes: self.sizes, best: self.best?.map(v => round(v, 4)), record: self.record, age: self.age}
+}
+pub fn evolution(sizes, count = 30, opts = {}) = Evolution(sizes, count, opts)
+pub fn open_evolution(d, count = 30) = Evolution(d.sizes, count, {}, d)
+
+# ---------- thinking ahead ----------
+# rules: {moves(state) -> list, play(state, move) -> state, score(state) -> how good for who plays first in the
+# search, or nil while nobody won}. The two players take turns. Gives {move, score}.
+#   agents.best_move(board, rules, 6)
+pub fn best_move(state, rules, deep = 4) {
+  let look = (s, d, mine, low, high) => {
+    let end = rules.over?.(s) == true
+    let list = end ? [] : rules.moves(s, mine)
+    if end or d == 0 or list.length == 0 { return {move: nil, score: rules.score(s, mine) * (1 + d * 0.01)} }
+    var best = nil
+    var a = low
+    var b = high
+    for m in list {
+      let r = look(rules.play(s, m, mine), d - 1, not mine, a, b).score
+      if best == nil or (mine ? r > best.score : r < best.score) { best = {move: m, score: r} }
+      if mine { a = Math.max(a, r) } else { b = Math.min(b, r) }
+      if a >= b { break }
+    }
+    return best
+  }
+  return look(state, deep, true, -1e30, 1e30)
+}
+# Tic-tac-toe, ready: board is a list of 9 ("X", "O" or "").
+pub fn tic_tac_toe(board, me = "X", deep = 9) {
+  let other = me == "X" ? "O" : "X"
+  let rows = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]]
+  let won = (b, p) => rows.some(r => r.every(i => b[i] == p))
+  return best_move(board, {
+    moves: b => b.map((v, i) => i).filter(i => b[i] != "X" and b[i] != "O"),
+    play: (b, i, mine) => b.map((v, k) => k == i ? (mine ? me : other) : v),
+    over: b => won(b, me) or won(b, other),
+    score: b => won(b, me) ? 10 : (won(b, other) ? -10 : 0),
+  }, deep).move
+}

@@ -1,0 +1,183 @@
+# Tests of the offline AI libraries: velo run offline_ai_test.velo
+use test
+use "./learn" as learn
+use "./neural" as neural
+use "./vision" as vision
+use "./hearing" as hearing
+use "./language" as language
+use "./agents" as agents
+
+let roll = learn.dice(5)
+let rows = []
+let tags = []
+for i in 0..90 {
+  let k = i % 3
+  rows.push([k * 2 + roll() * 1.6, (k == 1 ? 5 : 1) + roll() * 2, roll() * 100])
+  tags.push(["a", "b", "c"][k])
+}
+
+test.run("every classic model learns, and is the same after saving", fn() {
+  for make in [() => learn.nearest(), () => learn.tree(), () => learn.forest(15), () => learn.weights()] {
+    test.ok(learn.trial(make, rows, tags) > 0.95)
+    let m = make().fit(rows, tags)
+    let again = learn.open(JSON.parse(JSON.stringify(m.to_data())))
+    test.ok(rows.every(r => again.predict(r) == m.predict(r)))
+    test.close(values(m.chances(rows[0])).reduce((a, b) => a + b, 0), 1, 1e-6)
+  }
+})
+test.run("a tree explains itself, and a forest knows which columns matter", fn() {
+  test.ok(learn.tree(3).fit(rows, tags).rules(["size", "height", "luck"]).includes("size <"))
+  test.ok(learn.forest(20).fit(rows, tags).matters(rows, tags)[2] < 0.2)
+})
+test.run("groups, few columns, strange rows, reports and numbers", fn() {
+  let g = learn.groups(rows.map(r => r.slice(0, 2)), 3)
+  test.equal(set(g.groups.map((x, i) => str(x) + tags[i])).size, 3)
+  test.ok(learn.squeeze(rows, 1).keeps[0] > 0.9)
+  let s = learn.strange(rows)
+  test.ok(s([2, 1, 50]) < 5 and s([40, 1, 50]) > 10)
+  let r = learn.report(["x", "x", "y"], ["x", "y", "y"])
+  test.close(r.right, 2 / 3, 1e-9)
+  test.equal([r.each.x.found, r.each.x.exact], [0.5, 1])
+  test.close(learn.predict_number([[1], [2], [3], [4], [5], [6]], [10, 20, 30, 40, 50, 60], [3], 1), 30, 0.01)
+})
+
+# pictures of circles, squares and crosses
+let make = kind => {
+  let x = new globalThis.Float32Array(16 * 16)
+  let [cx, cy, r] = [6 + roll() * 4, 6 + roll() * 4, 3.5 + roll() * 2]
+  for i in 0..16 {
+    for j in 0..16 {
+      let [dx, dy] = [j - cx, i - cy]
+      let d = kind == "circle" ? abs(Math.hypot(dx, dy) - r) : (kind == "square" ? abs(Math.max(abs(dx), abs(dy)) - r) : Math.min(abs(dx - dy), abs(dx + dy)) + (Math.hypot(dx, dy) > r ? 9 : 0))
+      x[i * 16 + j] = (d < 1 ? 1 : 0) + roll() * 0.3
+    }
+  }
+  return x
+}
+test.run("the gradients of a network are right", fn() {
+  let n = neural.net([6, 6, 2], [neural.conv(3, 3, "tanh"), neural.pool(), neural.dense(5, "sigmoid")], ["a", "b", "c"])
+  let x = globalThis.Float32Array.from([roll() - 0.5 for _ in 0..72])
+  n.lesson(x, "b")
+  for p in n.params {
+    for i in [0, Math.floor(p.w.length / 2), p.w.length - 1] {
+      let g = p.g[i]
+      let w = p.w[i]
+      p.w[i] = w + 0.01
+      let up = -Math.log(n.chances(x).b)
+      p.w[i] = w - 0.01
+      let down = -Math.log(n.chances(x).b)
+      p.w[i] = w
+      test.close(g, (up - down) / 0.02, 0.002)
+    }
+  }
+})
+let kinds = ["circle", "square", "cross"]
+let labels = [kinds[i % 3] for i in 0..150]
+let net = neural.ready_for([16, 16, 1], kinds)
+await net.fit(labels.map(make), labels, {epochs: 8, rate: 0.004})
+test.run("a network learns pictures that it did not see, and is small when saved", fn() {
+  let again = neural.open(JSON.parse(JSON.stringify(net.to_data())))
+  let right = [kinds[i % 3] for i in 0..60].filter(k => again.predict(make(k)) == k).length
+  test.ok(right >= 54, "right: {right} of 60")
+  test.ok(JSON.stringify(net.to_data()).length < 20000)
+  test.throws(() => neural.open({...net.to_data(), weights: []}))
+})
+let line = neural.net(1, [neural.dense(12, "tanh")], 1)
+await line.fit([[i / 10] for i in 0..30], [i / 10 * 2 + 1 for i in 0..30], {epochs: 300, rate: 0.02})
+test.run("a network can answer with a number", fn() { test.close(line.predict([1.5]), 4, 0.3) })
+
+test.run("gray, sizes, movement and colors", fn() {
+  let pic = {w: 40, h: 30, data: new globalThis.Uint8ClampedArray(40 * 30 * 4).fill(255)}
+  let paint = (p, x0, y0, c) => { for y in y0..y0 + 6 { for x in x0..x0 + 8 { c.forEach((v, i) => { p.data[(y * 40 + x) * 4 + i] = v }) } } }
+  let before = vision.gray(pic)
+  paint(pic, 28, 20, [220, 30, 30])
+  let m = vision.movement(before, vision.gray(pic))
+  test.close(m.much, 48 / 1200, 0.001)
+  test.close(m.x, 0.79, 0.03)
+  let red = vision.find_color(pic, "#ff2020")
+  test.close(red.y, 0.75, 0.05)
+  test.equal(red.box.map(v => round(v, 2)), [0.7, 0.67, 0.9, 0.87])
+  test.equal(vision.find_color(pic, "#2020ff").much, 0)
+  test.equal(vision.palette(pic, 2).map(c => c.color), ["#ffffff", "#dc1e1e"])
+  test.equal(vision.look(pic, 8).length, 64)
+  test.equal(vision.look_color(pic, 8).length, 192)
+})
+test.run("shapes drawn by hand, and gestures that people teach", fn() {
+  let shapes = vision.shapes()
+  let hand = (pts, n) => pts.map(p => [p[0] + (roll() - 0.5) * n, p[1] + (roll() - 0.5) * n])
+  test.equal(shapes.guess(hand([[80 * Math.cos(i / 29 * 6.2 + 1), 70 * Math.sin(i / 29 * 6.2 + 1)] for i in 0..30], 6)).name, "circle")
+  test.equal(shapes.guess(hand([[0, 0], [50, 3], [100, 0], [102, 50], [100, 98], [50, 100], [2, 97], [0, 50], [3, 2]], 5)).name, "square")
+  test.equal(shapes.guess(hand([[40, 0], [70, 45], [100, 90], [50, 92], [0, 88], [20, 45], [42, 2]], 5)).name, "triangle")
+  test.equal(shapes.guess([[[0, 0], [90, 95]], [[95, 3], [2, 90]]]).name, "x")
+  let mine = vision.gestures().learn("up", [[0, 100], [0, 0]]).learn("down", [[0, 0], [0, 100]]).learn("corner", [[0, 0], [100, 0], [100, 100]])
+  let saved = vision.gestures(JSON.parse(JSON.stringify(mine.to_data())))
+  test.equal([saved.guess([[5, 90], [2, 40], [4, 3]]).name, saved.guess([[5, 3], [2, 40], [4, 90]]).name, saved.guess([[0, 4], [80, 0], [84, 70]]).name], ["up", "down", "corner"])
+  test.equal(vision.ink([[0, 0], [10, 10]], 20).length, 400)
+})
+
+let rate = 16000
+let tone = (f, secs) => [0.4 * Math.sin(2 * Math.PI * f * i / rate) + 0.15 * Math.sin(4 * Math.PI * f * i / rate) + (roll() - 0.5) * 0.02 for i in 0..floor(secs * rate)]
+let sweep = (a, b, secs) => [Math.sin(2 * Math.PI * (a * i / rate + (b - a) * (i / rate) ** 2 / 2 / secs)) * 0.5 * Math.sin(Math.PI * i / (secs * rate)) + (roll() - 0.5) * 0.02 for i in 0..floor(secs * rate)]
+test.run("notes", fn() {
+  test.equal([110, 220, 440, 523.25, 880].map(f => hearing.note(tone(f, 0.2), rate).name), ["A2", "A3", "A4", "C5", "A5"])
+  test.ok(hearing.note([roll() - 0.5 for _ in 0..2048], rate).sure < 0.5)
+})
+test.run("sounds that people teach, faster or slower than the example", fn() {
+  let w = hearing.words(rate).learn("up", sweep(200, 1500, 0.5)).learn("down", sweep(1500, 200, 0.5)).learn("flat", sweep(600, 620, 0.4))
+  let again = hearing.words(rate, JSON.parse(JSON.stringify(w.to_data())))
+  test.equal([again.guess(sweep(230, 1650, 0.65)).name, again.guess(sweep(1400, 220, 0.4)).name, again.guess(sweep(560, 600, 0.5)).name], ["up", "down", "flat"])
+  test.ok(again.guess([roll() - 0.5 for _ in 0..6000]).sure < 0.5)
+})
+test.run("an ear finds where each sound begins and ends, and knows a clap", fn() {
+  let got = []
+  let quiet = secs => [(roll() - 0.5) * 0.006 for _ in 0..floor(secs * rate)]
+  hearing.ear(rate, x => got.push(x.length / rate)).hear([...quiet(0.5), ...tone(300, 0.4), ...quiet(0.6), ...tone(500, 0.3), ...quiet(0.5)])
+  test.equal(got.length, 2)
+  test.ok(got[0] > 0.4 and got[0] < 0.9)
+  let clap = [(roll() - 0.5) * 1.6 * Math.exp(-i / 200) for i in 0..1200]
+  test.equal([hearing.is_clap(clap, rate), hearing.is_clap(tone(300, 0.4), rate)], [true, false])
+})
+
+test.run("languages and feelings", fn() {
+  test.equal(["bom dia, tudo bem?", "where is the dragon", "¿dónde está el gato?"].map(t => language.which(t)), ["pt", "en", "es"])
+  test.equal(["I really love this game", "não gostei disso", "que jogo horrível!", "me encanta mucho", "the table is brown", "I don't like it"].map(t => language.feeling(t).name), ["happy", "sad", "sad", "happy", "neutral", "sad"])
+})
+test.run("a bot answers questions with small mistakes, and says when it does not know", fn() {
+  let bot = language.chat().learn("oi", "Olá!").learn("qual é o seu nome", "Sou o Tito.").learn("quantos anos você tem", "Tenho 3 anos.")
+  let again = language.chat(JSON.parse(JSON.stringify(bot.to_data())))
+  test.equal(["qual seu nome?", "quntos anos vc tem", "oiii", "comprar pão na padaria"].map(t => again.answer(t, "?").text), ["Sou o Tito.", "Tenho 3 anos.", "Olá!", "?"])
+  test.equal(language.closest("cavalero", ["dragão", "cavaleiro", "castelo"]), "cavaleiro")
+  test.equal(language.closest("zzz", ["dragon"]), nil)
+  test.equal(language.shorten("The dragon lived in a volcano. It was hot. The knight wanted to meet the dragon in the volcano. He had a horse.", 2), "The dragon lived in a volcano. The knight wanted to meet the dragon in the volcano.")
+})
+
+test.run("rewards teach the way", fn() {
+  let bot = agents.learner(["left", "right"])
+  for _ in 0..80 {
+    var p = 3
+    for _ in 0..40 {
+      p = clamp(p + (bot.choose(p) == "right" ? 1 : -1), 0, 6)
+      if p == 6 or p == 0 {
+        bot.finish(p == 6 ? 10 : -10)
+        break
+      }
+      bot.reward(-0.1, p)
+    }
+  }
+  let again = agents.open_learner(JSON.parse(JSON.stringify(bot.to_data())))
+  test.equal([again.choose(p, false) for p in 1..6], ["right" for _ in 1..6])
+})
+test.run("evolution finds a brain for XOR", fn() {
+  let life = agents.evolution([2, 4, 1], 40, {seed: 14})
+  let cases = [[0, 0, -1], [0, 1, 1], [1, 0, 1], [1, 1, -1]]
+  for _ in 0..200 {
+    for i in 0..40 { life.score(i, -cases.reduce((s, c) => s + abs(life.think(i, [c[0], c[1]])[0] - c[2]), 0)) }
+    if life.next() > -0.8 { break }
+  }
+  test.ok(life.record > -0.8)
+  let again = agents.open_evolution(JSON.parse(JSON.stringify(life.to_data())))
+  test.ok(cases.every(c => (again.champion([c[0], c[1]])[0] > 0) == (c[2] > 0)))
+})
+test.run("thinking ahead wins and does not lose at tic-tac-toe", fn() {
+  test.equal([agents.tic_tac_toe(["X", "X", "", "O", "O", "", "", "", ""], "X"), agents.tic_tac_toe(["O", "O", "", "X", "", "", "", "", ""], "X")], [2, 2])
+})

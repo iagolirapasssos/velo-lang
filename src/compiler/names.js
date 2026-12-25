@@ -24,6 +24,8 @@ export const VELO_LIBS = {
   capacitor: "capacitor/capacitor.velo", pygame: "pygame/pygame.velo", qiskit: "qiskit/qiskit.velo",
   validate: "extra/validate.velo", fraction: "extra/fraction.velo", complex: "extra/complex.velo", cache: "extra/cache.velo",
   markdown: "extra/markdown.velo", cli: "extra/cli.velo", physics: "extra/physics.velo", trie: "extra/trie.velo",
+  learn: "offline-ai/learn.velo", neural: "offline-ai/neural.velo", vision: "offline-ai/vision.velo", hearing: "offline-ai/hearing.velo",
+  language: "offline-ai/language.velo", agents: "offline-ai/agents.velo",
 };
 
 // JavaScript globals that Velo code may use directly (JS compatibility).
