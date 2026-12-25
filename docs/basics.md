@@ -90,6 +90,10 @@ Strings can be indexed and sliced: `s[0]`, `s[-1]`, `s[1:4]`, `s[::-1]`.
 
 `+` joins strings and lists, `*` repeats them: `"ab" * 3`, `[0] * 5`.
 
+### Order of evaluation
+
+Velo works an expression out from left to right, like JavaScript and Python: in `x + f()`, `x` is read before `f()` runs. In an assignment, the place on the left comes first: in `f()[1] = g()`, `f()` runs before `g()`, as in JavaScript (Python runs `g()` first).
+
 ### Very big whole numbers
 
 Ordinary numbers are exact up to 9007199254740991 (2^53 - 1). Past that they lose digits. A value that a function or a variable declares as `int` is checked: when it passes the limit, the program stops with a clear message instead of going on with a wrong number. For exact numbers of any size, use `bigint`:

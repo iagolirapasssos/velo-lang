@@ -253,3 +253,17 @@ print(bigint(3) == 3)
 try { bigint(1.5) } catch e { print("bigint needs a whole number") }
 let om = {"b": 2, "a": 1}
 for k, v in sorted(items(om)) { print(k, v) }
+
+# 1.4.12: a class field that makes another object of its class while it is worked out
+var qd = 0
+fn qa() {
+  qd += 1
+  return qd
+}
+fn qb() {
+  if qd < 3 { return QQ().v }
+  return 0
+}
+class QQ { v = qa() + qb() }
+print(QQ().v)
+for k, v in items({"a": 1}) + items({"b": 2}) { print(k, v) }

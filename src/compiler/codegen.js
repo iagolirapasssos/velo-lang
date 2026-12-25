@@ -712,7 +712,16 @@ export class CodeGen {
     this.withScope("class", () => {
       for (const f of s.fields) {
         this.curLine = f.line;
-        const v = f.value ? this.withMethodCtx(() => this.expr(f.value)) : "null";
+        // a field's value gets its own temporaries: making an object can make another one of the same class
+        // while the first is still being worked out (class Q { v = a() + b2() } where b2() makes a Q)
+        const v = f.value ? this.withMethodCtx(() => {
+          const outer = this.ctx.temps;
+          this.ctx.temps = [];
+          try {
+            const code = this.expr(f.value);
+            return this.ctx.temps.length ? `(() => { let ${this.ctx.temps.join(", ")}; return ${code}; })()` : code;
+          } finally { this.ctx.temps = outer; }
+        }) : "null";
         this.emit(`${f.isStatic ? "static " : ""}${f.name} = ${v};`);
       }
       for (const m of s.methods) {

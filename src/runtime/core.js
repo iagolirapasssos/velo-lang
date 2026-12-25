@@ -276,7 +276,7 @@ export function add(a, b) {
   const ta = typeof a, tb = typeof b;
   if (ta === "number" && tb === "number") return a + b;
   if (ta === "string" || tb === "string") return str(a) + str(b);
-  if (Array.isArray(a) && Array.isArray(b)) return a.concat(b);
+  if (Array.isArray(a) && Array.isArray(b)) return a[PAIRS] && b[PAIRS] ? pairs(a.concat(b)) : a.concat(b);
   if (a && typeof a.op_add === "function") return a.op_add(b);
   if (a instanceof Set && b instanceof Set) return new Set([...a, ...b]);
   if (isPlainObject(a) && isPlainObject(b)) return mapMerge(a, b);

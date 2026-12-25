@@ -181,6 +181,8 @@ class Parser {
     if (this.is(":")) { this.next(); ann = this.typeAnn(); }
     let value = null;
     if (this.is("=")) { this.next(); this.skipNl(); value = this.expression(); }
+    // `var {a, b}` or `let [x, y]` takes its names from a value, so the value is needed
+    if (!value && target.type !== "Name") this.error(t("patternNeedsValue", kind), tk);
     return this.node("VarDecl", tk, { kind, target, ann, value, isPub });
   }
 
