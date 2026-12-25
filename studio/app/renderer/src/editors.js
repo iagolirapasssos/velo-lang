@@ -35,7 +35,7 @@ export const getLayout = () => layout;
 export const isDirty = (d) => d.kind === "text" && !d.readOnly && (d.untitled ? d.model.getValueLength() > 0 || d.restoredDirty : d.model.getAlternativeVersionId() !== d.savedAlt);
 
 // ---------- languages by file ----------
-const LANG_BY_EXT = { ".velo": LANG, ".js": "javascript", ".mjs": "javascript", ".cjs": "javascript", ".ts": "typescript", ".py": "python", ".cpp": "cpp", ".cc": "cpp", ".cxx": "cpp", ".c": "cpp", ".h": "cpp", ".hpp": "cpp", ".md": "markdown", ".json": "json", ".jsonc": "json", ".html": "html", ".htm": "html", ".css": "css", ".sh": "shell", ".bash": "shell", ".yml": "yaml", ".yaml": "yaml", ".xml": "xml", ".svg": "xml", ".ini": "ini", ".toml": "ini", ".txt": "plaintext" };
+const LANG_BY_EXT = { ".velo": LANG, ".vello": LANG, ".js": "javascript", ".mjs": "javascript", ".cjs": "javascript", ".ts": "typescript", ".py": "python", ".cpp": "cpp", ".cc": "cpp", ".cxx": "cpp", ".c": "cpp", ".h": "cpp", ".hpp": "cpp", ".md": "markdown", ".json": "json", ".jsonc": "json", ".html": "html", ".htm": "html", ".css": "css", ".sh": "shell", ".bash": "shell", ".yml": "yaml", ".yaml": "yaml", ".xml": "xml", ".svg": "xml", ".ini": "ini", ".toml": "ini", ".txt": "plaintext" };
 const extraLangs = new Map(); // ".ext" -> languageId (from extensions)
 export function registerLanguageExtension(ext, id) { extraLangs.set(ext.toLowerCase(), id); }
 export function languageFor(path) {
@@ -45,7 +45,7 @@ export function languageFor(path) {
 export function fileIcon(path, isDir, open) {
   if (isDir) return { name: open ? "folder_open" : "folder", cls: "ext-folder" };
   const e = extname(path);
-  if (e === ".velo") return { name: "bolt", cls: "ext-velo" };
+  if (e === ".velo" || e === ".vello") return { name: "bolt", cls: "ext-velo" };
   return { name: { ".js": "javascript", ".mjs": "javascript", ".ts": "javascript", ".py": "code", ".cpp": "code", ".c": "code", ".h": "code", ".md": "article", ".json": "data_object", ".html": "html", ".css": "css", ".png": "image", ".jpg": "image", ".svg": "image", ".zip": "folder_zip", ".txt": "description" }[e] || "draft", cls: "" };
 }
 

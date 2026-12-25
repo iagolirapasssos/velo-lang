@@ -1,6 +1,6 @@
-// Velo Studio: Electron main process.
+// VelloScript Studio: Electron main process.
 // Creates windows, serves the app from the app:// scheme and answers the renderer's requests
-// (files, search, running Velo programs, extensions, settings). The renderer never gets Node.
+// (files, search, running VelloScript programs, extensions, settings). The renderer never gets Node.
 "use strict";
 const { app, BrowserWindow, protocol, net, ipcMain, dialog, shell, Menu, nativeTheme, screen } = require("electron");
 const path = require("node:path");
@@ -19,6 +19,8 @@ const BUILTIN_EXT = path.join(RES, "extensions");
 
 // Tests start the app with their own data folder so they never touch the user's.
 if (process.env.VELO_STUDIO_USER_DATA) app.setPath("userData", process.env.VELO_STUDIO_USER_DATA);
+// settings and extensions stay in the folder they had before the editor was renamed from Velo Studio
+else app.setPath("userData", path.join(app.getPath("appData"), "Velo Studio"));
 const USER_EXT = process.env.VELO_STUDIO_EXTENSIONS || path.join(app.getPath("home"), ".velo-studio", "extensions");
 
 protocol.registerSchemesAsPrivileged([
@@ -71,7 +73,7 @@ function createWindow(opts = {}) {
     minWidth: 640,
     minHeight: 420,
     show: false,
-    title: "Velo Studio",
+    title: "VelloScript Studio",
     backgroundColor: nativeTheme.shouldUseDarkColors ? "#14161c" : "#f6f7fb",
     icon: path.join(__dirname, "renderer", "dist", "icon.png"),
     autoHideMenuBar: true,
@@ -130,7 +132,7 @@ function setMenu() {
   const send = (cmd) => () => { const w = BrowserWindow.getFocusedWindow(); if (w) w.webContents.send("app:command", cmd); };
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     { label: app.name, submenu: [
-      { label: "About Velo Studio", click: send("help.about") },
+      { label: "About VelloScript Studio", click: send("help.about") },
       { type: "separator" },
       { label: "Settings…", click: send("preferences.settings") },
       { type: "separator" },
@@ -184,7 +186,7 @@ handle("app:open-external", (e, u) => {
 });
 handle("app:show-in-folder", (e, p) => shell.showItemInFolder(path.resolve(String(p))));
 handle("app:check-update", async () => {
-  // Releases of the editor are tagged studio-vX.Y.Z in the Velo repository.
+  // Releases of the editor are tagged studio-vX.Y.Z in the VelloScript repository.
   const r = await net.fetch("https://api.github.com/repos/iagolirapasssos/velo-lang/releases?per_page=30", { headers: { accept: "application/vnd.github+json", "user-agent": "velo-studio" } });
   if (!r.ok) throw new Error("GitHub answered " + r.status);
   const list = await r.json();
@@ -206,18 +208,18 @@ handle("dialog:open-folder", async (e) => {
 handle("dialog:open-files", async (e, opts = {}) => {
   const r = await dialog.showOpenDialog(fromEvent(e), {
     properties: ["openFile", "multiSelections"],
-    filters: opts.filters || [{ name: "Velo", extensions: ["velo"] }, { name: "All files", extensions: ["*"] }],
+    filters: opts.filters || [{ name: "VelloScript", extensions: ["velo", "vello"] }, { name: "All files", extensions: ["*"] }],
   });
   return r.canceled ? [] : r.filePaths;
 });
 handle("dialog:save-as", async (e, opts = {}) => {
-  const r = await dialog.showSaveDialog(fromEvent(e), { defaultPath: opts.defaultPath, filters: [{ name: "Velo", extensions: ["velo"] }, { name: "All files", extensions: ["*"] }] });
+  const r = await dialog.showSaveDialog(fromEvent(e), { defaultPath: opts.defaultPath, filters: [{ name: "VelloScript", extensions: ["velo", "vello"] }, { name: "All files", extensions: ["*"] }] });
   return r.canceled ? null : r.filePath;
 });
 handle("dialog:message", async (e, opts) => {
   const r = await dialog.showMessageBox(fromEvent(e), {
     type: opts.type || "question",
-    title: opts.title || "Velo Studio",
+    title: opts.title || "VelloScript Studio",
     message: String(opts.message || ""),
     detail: opts.detail ? String(opts.detail) : undefined,
     buttons: opts.buttons || ["OK"],
@@ -233,7 +235,7 @@ runner.register(handle, { veloDir: VELO_DIR, send: (wc, ch, data) => { if (!wc.i
 extensions.register(handle, { builtinDir: BUILTIN_EXT, userDir: USER_EXT, version: () => app.getVersion() });
 store.register(handle);
 
-// Preview windows run Velo programs that draw (use ui, g3d or dom) with the web runtime.
+// Preview windows run VelloScript programs that draw (use ui, g3d or dom) with the web runtime.
 const previews = new Map();
 handle("preview:open", (e, { code, title, lang, key }) => {
   let pw = previews.get(key);

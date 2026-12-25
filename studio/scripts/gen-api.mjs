@@ -1,4 +1,4 @@
-// Writes app/renderer/src/velo-api.gen.json: the Velo keywords, built-in functions and standard modules,
+// Writes app/renderer/src/velo-api.gen.json: the VelloScript keywords, built-in functions and standard modules,
 // with parameter lists read from the runtime itself, so completion always matches the compiler next to it.
 import fs from "node:fs";
 import path from "node:path";
@@ -66,4 +66,4 @@ const methods = {
 const out = { version: VERSION, keywords: [...KEYWORDS].sort(), types: TYPE_NAMES, builtins, modules, methods };
 const file = path.join(here, "../app/renderer/src/velo-api.gen.json");
 fs.writeFileSync(file, JSON.stringify(out, null, 1) + "\n");
-console.log(`velo-api.gen.json: Velo ${VERSION}, ${builtins.length} built-ins, ${Object.keys(modules).length} modules, ${methods.list.length} list and ${methods.str.length} string methods`);
+console.log(`velo-api.gen.json: VelloScript ${VERSION}, ${builtins.length} built-ins, ${Object.keys(modules).length} modules, ${methods.list.length} list and ${methods.str.length} string methods`);

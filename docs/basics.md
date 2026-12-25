@@ -90,7 +90,7 @@ Strings can be indexed and sliced: `s[0]`, `s[-1]`, `s[1:4]`, `s[::-1]`.
 
 `+` joins strings and lists, `*` repeats them: `"ab" * 3`, `[0] * 5`.
 
-Math needs numbers. Text and `nil` are not numbers, so `"5" - 2` and `nil + 1` stop the program with a clear message instead of guessing an answer. Turn text into a number with `int("5")` or `float("2.5")`, and give a missing value a default with `x ?? 0`. (Before Velo 1.5, `"5" - 2` gave 3 and `nil + 1` gave 1.)
+Math needs numbers. Text and `nil` are not numbers, so `"5" - 2` and `nil + 1` stop the program with a clear message instead of guessing an answer. Turn text into a number with `int("5")` or `float("2.5")`, and give a missing value a default with `x ?? 0`. (Before VelloScript 1.5, `"5" - 2` gave 3 and `nil + 1` gave 1.)
 
 The same holds for comparisons: numbers compare with numbers and text with text, so `nil < 1`, `"5" < 6` and `sorted([3, "10", 2])` are errors too. `/` always gives the exact quotient, also for bigints (`bigint(7) / 2` is `3.5`); `//` gives the whole part.
 
@@ -98,7 +98,7 @@ Numbers have a few methods: `5.abs()`, `3.7.round()`, `4.is_even()`, `3.times(f)
 
 ### Order of evaluation
 
-Velo works an expression out from left to right, like JavaScript and Python: in `x + f()`, `x` is read before `f()` runs. In an assignment, the place on the left comes first: in `f()[1] = g()`, `f()` runs before `g()`, as in JavaScript (Python runs `g()` first).
+VelloScript works an expression out from left to right, like JavaScript and Python: in `x + f()`, `x` is read before `f()` runs. In an assignment, the place on the left comes first: in `f()[1] = g()`, `f()` runs before `g()`, as in JavaScript (Python runs `g()` first).
 
 ### Very big whole numbers
 

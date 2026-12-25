@@ -1,4 +1,4 @@
-// Builds Velo Studio's window code and copies the Velo compiler next to it.
+// Builds VelloScript Studio's window code and copies the VelloScript compiler next to it.
 //   node scripts/build.mjs          production build (minified)
 //   node scripts/build.mjs --dev    readable build with source maps
 import { build } from "esbuild";
@@ -13,30 +13,30 @@ const velo = path.resolve(studio, "..");
 const dev = process.argv.includes("--dev");
 const out = path.join(studio, "app/renderer/dist");
 
-// 1. the Velo runtime bundle that `velo build` needs (made by the Velo repository's own script)
+// 1. the VelloScript runtime bundle that `velo build` needs (made by the VelloScript repository's own script)
 if (!fs.existsSync(path.join(velo, "src/cli/runtime-source.gen.js"))) {
   const r = spawnSync(process.execPath, [path.join(velo, "scripts/bundle.mjs")], { cwd: velo, stdio: "inherit" });
-  if (r.status !== 0) { console.error("Run `npm install` in the Velo repository first (it needs esbuild)."); process.exit(1); }
+  if (r.status !== 0) { console.error("Run `npm install` in the VelloScript repository first (it needs esbuild)."); process.exit(1); }
 }
 
-// 2. the list of Velo names for completion
+// 2. the list of VelloScript names for completion
 spawnSync(process.execPath, [path.join(here, "gen-api.mjs")], { stdio: "inherit" });
 
-// 3. a copy of the Velo compiler and command line, run by Velo Studio's own Node.js
+// 3. a copy of the VelloScript compiler and command line, run by VelloScript Studio's own Node.js
 const vendor = path.join(studio, "vendor/velo");
 fs.rmSync(vendor, { recursive: true, force: true });
 fs.mkdirSync(vendor, { recursive: true });
 fs.cpSync(path.join(velo, "src"), path.join(vendor, "src"), { recursive: true });
 fs.writeFileSync(path.join(vendor, "package.json"), JSON.stringify({ name: "velo-lang-bundled", type: "module", private: true, version: JSON.parse(fs.readFileSync(path.join(velo, "package.json"), "utf8")).version }, null, 2));
 for (const f of ["LICENSE"]) if (fs.existsSync(path.join(velo, f))) fs.copyFileSync(path.join(velo, f), path.join(vendor, f));
-// the packages the Velo runtime imports (like @noble/post-quantum for crypto.pq), with what they need in turn
+// the packages the VelloScript runtime imports (like @noble/post-quantum for crypto.pq), with what they need in turn
 const veloDeps = JSON.parse(fs.readFileSync(path.join(velo, "package.json"), "utf8")).dependencies || {};
 const copied = new Set();
 const copyDep = (name) => {
   if (copied.has(name)) return;
   copied.add(name);
   const from = path.join(velo, "node_modules", name);
-  if (!fs.existsSync(from)) { console.error(`The Velo package ${name} is missing: run \`npm ci\` in the Velo repository first.`); process.exit(1); }
+  if (!fs.existsSync(from)) { console.error(`The VelloScript package ${name} is missing: run \`npm ci\` in the VelloScript repository first.`); process.exit(1); }
   fs.cpSync(from, path.join(vendor, "node_modules", name), { recursive: true, filter: (p) => !/[\\/](test|tests|\.github)([\\/]|$)/.test(p.slice(from.length)) });
   for (const d of Object.keys(JSON.parse(fs.readFileSync(path.join(from, "package.json"), "utf8")).dependencies || {})) copyDep(d);
 };
@@ -78,4 +78,4 @@ fs.copyFileSync(path.join(velo, "web/assets/logo.svg"), path.join(out, "logo.svg
 if (fs.existsSync(path.join(studio, "build/icon.png"))) fs.copyFileSync(path.join(studio, "build/icon.png"), path.join(out, "icon.png"));
 
 const size = (dir) => fs.readdirSync(dir, { withFileTypes: true }).reduce((n, e) => n + (e.isDirectory() ? size(path.join(dir, e.name)) : fs.statSync(path.join(dir, e.name)).size), 0);
-console.log(`Velo Studio built (${dev ? "dev" : "production"}): ${(size(out) / 1048576).toFixed(1)} MB in app/renderer/dist, Velo compiler in vendor/velo`);
+console.log(`VelloScript Studio built (${dev ? "dev" : "production"}): ${(size(out) / 1048576).toFixed(1)} MB in app/renderer/dist, VelloScript compiler in vendor/velo`);

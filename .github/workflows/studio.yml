@@ -1,7 +1,7 @@
-name: Velo Studio
-# Tests Velo Studio on every change to studio/ or to Velo itself. It builds the installers for Windows, Linux and macOS
-# and publishes the release studio-vX.Y.Z when studio/package.json has a new version, and also when Velo has a new
-# version (Velo Studio carries its own copy of the Velo compiler, so it always ships the newest Velo).
+name: VelloScript Studio
+# Tests VelloScript Studio on every change to studio/ or to VelloScript itself. It builds the installers for Windows, Linux and macOS
+# and publishes the release studio-vX.Y.Z when studio/package.json has a new version, and also when VelloScript has a new
+# version (VelloScript Studio carries its own copy of the VelloScript compiler, so it always ships the newest VelloScript).
 # The release studio-latest always holds the newest installers, for fixed download links.
 on:
   push:
@@ -99,10 +99,10 @@ jobs:
               const w = await app.firstWindow();
               await w.waitForFunction(() => window.__veloStudioReady === true, null, { timeout: 45000 });
               const out = await w.evaluate(() => window.studio.call("app:info"));
-              console.log("Velo Studio", out.version, "with Velo", out.veloVersion);
+              console.log("VelloScript Studio", out.version, "with VelloScript", out.veloVersion);
               await app.close();
             })().catch((e) => { console.error(e); process.exit(1); });'
-          # the Velo inside the package runs a program that needs Velo's own packages (crypto.pq)
+          # the VelloScript inside the package runs a program that needs VelloScript's own packages (crypto.pq)
           cd ..
           OUT=$(ELECTRON_RUN_AS_NODE=1 studio/release/linux-unpacked/velo-studio studio/release/linux-unpacked/resources/velo/src/cli/velo.js run examples/24_post_quantum.velo)
           echo "$OUT"
@@ -135,9 +135,9 @@ jobs:
           V="${{ needs.test.outputs.version }}"
           ls -la dist
           cat > notes.md <<EOF
-          Velo Studio $V, the code editor for the Velo language.
+          VelloScript Studio $V, the code editor for the VelloScript language.
 
-          Bundled Velo: ${{ needs.test.outputs.velo }}
+          Bundled VelloScript: ${{ needs.test.outputs.velo }}
 
           | System | File |
           |---|---|
@@ -147,20 +147,20 @@ jobs:
           | Linux (any) | Velo-Studio-linux-x86_64.AppImage |
           | Debian, Ubuntu, Mint | Velo-Studio-linux-amd64.deb |
 
-          The installers are not signed yet. Windows: SmartScreen > More info > Run anyway. macOS: right-click the app > Open (or run xattr -cr "/Applications/Velo Studio.app").
+          The installers are not signed yet. Windows: SmartScreen > More info > Run anyway. macOS: right-click the app > Open (or run xattr -cr "/Applications/VelloScript Studio.app").
           See https://github.com/iagolirapasssos/velo-lang/tree/main/studio
           EOF
           sed -i 's/^          //' notes.md
           if gh release view "studio-v$V" >/dev/null 2>&1; then
             gh release upload "studio-v$V" dist/* --clobber
           else
-            gh release create "studio-v$V" dist/* --title "Velo Studio $V" --notes-file notes.md --target "$GITHUB_SHA" --latest=false
+            gh release create "studio-v$V" dist/* --title "VelloScript Studio $V" --notes-file notes.md --target "$GITHUB_SHA" --latest=false
           fi
           # studio-latest: the same files under a tag that never changes name. The files are replaced in place,
           # so the download links keep working while a new version is published.
           if gh release view studio-latest >/dev/null 2>&1; then
             gh release upload studio-latest dist/* --clobber
-            gh release edit studio-latest --title "Velo Studio (latest: $V)" --notes-file notes.md
+            gh release edit studio-latest --title "VelloScript Studio (latest: $V)" --notes-file notes.md
           else
-            gh release create studio-latest dist/* --title "Velo Studio (latest: $V)" --notes-file notes.md --target "$GITHUB_SHA" --latest=false --prerelease
+            gh release create studio-latest dist/* --title "VelloScript Studio (latest: $V)" --notes-file notes.md --target "$GITHUB_SHA" --latest=false --prerelease
           fi

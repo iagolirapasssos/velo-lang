@@ -18,7 +18,7 @@ export const STD_MODULES = [
   "money", "storage", "process", "string", "collections", "mem", "memory", "parallel",
 ];
 
-// Libraries written in Velo itself (folder libs/ of the repository): `use qiskit` loads libs/qiskit/qiskit.velo.
+// Libraries written in VelloScript itself (folder libs/ of the repository): `use qiskit` loads libs/qiskit/qiskit.velo.
 // They come with the velo command, executables and the web playground.
 export const VELO_LIBS = {
   capacitor: "capacitor/capacitor.velo", pygame: "pygame/pygame.velo", qiskit: "qiskit/qiskit.velo",
@@ -28,7 +28,7 @@ export const VELO_LIBS = {
   language: "offline-ai/language.velo", agents: "offline-ai/agents.velo",
 };
 
-// JavaScript globals that Velo code may use directly (JS compatibility).
+// JavaScript globals that VelloScript code may use directly (JS compatibility).
 export const JS_GLOBALS = [
   "console", "JSON", "Math", "Date", "Promise", "Object", "Array", "Number", "String", "Boolean", "Symbol",
   "Map", "Set", "WeakMap", "WeakSet", "RegExp", "BigInt", "Infinity", "NaN", "globalThis", "setTimeout",

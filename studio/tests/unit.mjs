@@ -1,4 +1,4 @@
-// Unit tests that run in plain Node.js (no window): the Velo language support,
+// Unit tests that run in plain Node.js (no window): the VelloScript language support,
 // the formatter, the translations, the extension manager and the file search helpers.
 import fs from "node:fs";
 import os from "node:os";
@@ -64,7 +64,7 @@ await test("symbols: unfinished code still gives an outline", () => {
   assert.ok(flattenSymbols(syms).some((s) => s.name === "m" && s.parent === "K"));
 });
 
-await test("symbols: every Velo example gives an outline without errors", () => {
+await test("symbols: every VelloScript example gives an outline without errors", () => {
   for (const f of veloFiles) scanSymbols(fs.readFileSync(f, "utf8"));
 });
 

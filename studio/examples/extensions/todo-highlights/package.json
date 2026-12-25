@@ -3,7 +3,7 @@
   "displayName": "TODO Highlights",
   "publisher": "velo-examples",
   "version": "1.0.0",
-  "description": "Marks TODO and FIXME comments in Velo files, lists them and removes them with a quick fix.",
+  "description": "Marks TODO and FIXME comments in VelloScript files, lists them and removes them with a quick fix.",
   "icon": "checklist",
   "engines": { "velo-studio": "^1.0.0" },
   "main": "extension.js",

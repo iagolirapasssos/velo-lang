@@ -6,7 +6,7 @@ export const pqReady = () => impl !== null;
 export const pqWait = () => Promise.resolve();
 export function installPq(createPq) { if (!impl) impl = createPq({ Named, str }); }
 const need = () => {
-  if (!impl) throw new Error("crypto.pq is not loaded in this page: put velo-pq.mjs next to the Velo runtime (velo build --web adds it)");
+  if (!impl) throw new Error("crypto.pq is not loaded in this page: put velo-pq.mjs next to the VelloScript runtime (velo build --web adds it)");
   return impl;
 };
 export const pq = new Proxy({}, {

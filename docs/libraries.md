@@ -1,6 +1,6 @@
 # Using libraries from other languages
 
-Velo has more than 40 libraries of its own (see the [standard library](stdlib.html)). When you need something else, use a library written for JavaScript, Python or C++. This page shows how to install and use them, step by step. [Interoperability](interop.html) explains how the languages work together.
+VelloScript has more than 40 libraries of its own (see the [standard library](stdlib.html)). When you need something else, use a library written for JavaScript, Python or C++. This page shows how to install and use them, step by step. [Interoperability](interop.html) explains how the languages work together.
 
 ## JavaScript (npm packages)
 
@@ -26,7 +26,7 @@ Notes:
 - Node.js modules need no install: `use js "node:crypto" as crypto`.
 - In the browser (the playground and web pages), packages load from esm.sh, so there is nothing to install.
 - `velo build --exe` puts the packages inside the executable.
-- Classes from JavaScript work like Velo classes. Velo adds `new` for you: `let d = Date()`.
+- Classes from JavaScript work like VelloScript classes. VelloScript adds `new` for you: `let d = Date()`.
 - Functions that return a promise need `await`: `let data = await api.load()`.
 
 ## Python (pip packages)
@@ -54,7 +54,7 @@ Notes:
 
 Notes:
 
-- Values cross between Velo and Python as JSON: numbers, text, true/false, lists and maps. To use a Python object that is not one of these (a DataFrame, an image), do the work inside one `extern py` block and return a plain value in `result`.
+- Values cross between VelloScript and Python as JSON: numbers, text, true/false, lists and maps. To use a Python object that is not one of these (a DataFrame, an image), do the work inside one `extern py` block and return a plain value in `result`.
 - To use a virtual environment or a specific Python, set `VELO_PYTHON`:
 
   ```sh
@@ -69,9 +69,9 @@ Notes:
 ## C++
 
 1. Install a compiler: `g++` (Linux: `sudo apt install g++`; Windows: MSYS2 or MinGW) or `clang++` (macOS: `xcode-select --install`).
-2. Write C++ inside Velo, or keep it in a `.cpp` file.
+2. Write C++ inside VelloScript, or keep it in a `.cpp` file.
 
-Inside Velo:
+Inside VelloScript:
 
 ```velo
 let values = [5, 3, 8, 1]
@@ -117,7 +117,7 @@ Header-only libraries such as [nlohmann/json](https://github.com/nlohmann/json) 
 
 | You need | Best choice |
 |---|---|
-| Web, files, dates, network, user interface | Velo's own libraries, then npm |
-| Data science, machine learning, spreadsheets | Velo's `ai` and `data`, then Python (numpy, pandas, scikit-learn) |
+| Web, files, dates, network, user interface | VelloScript's own libraries, then npm |
+| Data science, machine learning, spreadsheets | VelloScript's `ai` and `data`, then Python (numpy, pandas, scikit-learn) |
 | Heavy math, games, hardware, the fastest speed | C++ |
-| A program that runs anywhere from one file | Velo and npm (both go inside the executable) |
+| A program that runs anywhere from one file | VelloScript and npm (both go inside the executable) |

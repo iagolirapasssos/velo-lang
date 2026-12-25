@@ -1,10 +1,10 @@
-// Velo runtime entry point. Installs `globalThis.__velo`, used by compiled programs.
+// VelloScript runtime entry point. Installs `globalThis.__velo`, used by compiled programs.
 import * as core from "./core.js";
 import { b, installMethods, truthy, cmp } from "./builtins.js";
 import * as interop from "./interop.js";
 import { STD } from "./std/index.js";
 
-export const VERSION = "1.6.0";
+export const VERSION = "1.6.1";
 const { R } = core;
 
 export function std(name) {

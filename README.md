@@ -1,20 +1,22 @@
-<p align="center"><img src="web/assets/logo.svg" width="96" alt="Velo logo"></p>
-<h1 align="center">Velo</h1>
+<p align="center"><img src="web/assets/logo.svg" width="96" alt="VelloScript logo"></p>
+<h1 align="center">VelloScript</h1>
 <p align="center"><b>A modern, compiled programming language that is easy to learn, fast to run, and works with JavaScript, Python and C++.</b></p>
 <p align="center">
   <a href="https://iagolirapasssos.github.io/velo-lang/playground.html">Playground</a> ·
   <a href="https://iagolirapasssos.github.io/velo-lang/docs/index.html">Documentation</a> ·
   <a href="https://github.com/iagolirapasssos/velo-lang/releases/latest">Download</a> ·
-  <a href="studio/README.md">Velo Studio (editor)</a>
+  <a href="studio/README.md">VelloScript Studio (editor)</a>
 </p>
 
-<p align="center"><img src="web/assets/readme-demo.gif" width="720" alt="A Velo program subtracts a number from a text, Velo stops with a clear message, the code is fixed with int(), and the program prints 8"></p>
+<p align="center"><img src="web/assets/readme-demo.gif" width="720" alt="A VelloScript program subtracts a number from a text, VelloScript stops with a clear message, the code is fixed with int(), and the program prints 8"></p>
 
-## Why Velo
+VelloScript was called Velo up to version 1.6.0. Nothing else changed: programs end in `.velo` (or the new `.vello`), the command is `velo`, and the npm package is `velo-lang`.
+
+## Why VelloScript
 
 - **Easy to read and write.** No semicolons, no boilerplate: `for n in 1..10`, `if x is str`, `"Total {total:.2f}"`.
 - **Clear errors.** Mistakes are caught before or while the program runs, with the line, the reason and what to do, in English, Portuguese or Spanish (`--lang pt`).
-- **Works without installing.** Write and run Velo in the browser in the [playground](https://iagolirapasssos.github.io/velo-lang/playground.html) or in [Velo Studio](https://iagolirapasssos.github.io/velo-lang/studio/). When you want it on your computer, it is one command, and `velo build --exe` makes a program for Windows, Linux or macOS.
+- **Works without installing.** Write and run VelloScript in the browser in the [playground](https://iagolirapasssos.github.io/velo-lang/playground.html) or in [VelloScript Studio](https://iagolirapasssos.github.io/velo-lang/studio/). When you want it on your computer, it is one command, and `velo build --exe` makes a program for Windows, Linux or macOS.
 
 ```velo
 class Item {
@@ -30,7 +32,7 @@ for i in cart.sorted(key: fn(i) => i.price) {
 print(total > 100 ? "free shipping" : "shipping: 9.90")
 ```
 
-Velo also talks to JavaScript, Python and C++, runs on every CPU core, has its own AI, UI and 3D libraries, and has post-quantum cryptography. The whole list is in [What Velo has](docs/features.md).
+VelloScript also talks to JavaScript, Python and C++, runs on every CPU core, has its own AI, UI and 3D libraries, and has post-quantum cryptography. The whole list is in [What VelloScript has](docs/features.md).
 
 ## Install
 
@@ -54,20 +56,20 @@ Other ways (by hand, a specific version): [Getting started](docs/getting-started
 
 ### From npm (Node.js 20+)
 
-Velo is on npm as [velo-lang](https://www.npmjs.com/package/velo-lang):
+VelloScript is on npm as [velo-lang](https://www.npmjs.com/package/velo-lang):
 
 ```sh
 npm install -g velo-lang
 velo version
 ```
 
-To use Velo inside one project only: `npm install velo-lang`, then `npx velo run main.velo`. To get a new version: `npm update -g velo-lang`. The latest code from GitHub, before it reaches npm: `npm install -g github:iagolirapasssos/velo-lang`.
+To use VelloScript inside one project only: `npm install velo-lang`, then `npx velo run main.velo`. To get a new version: `npm update -g velo-lang`. The latest code from GitHub, before it reaches npm: `npm install -g github:iagolirapasssos/velo-lang`.
 
-## Velo Studio, the editor
+## VelloScript Studio, the editor
 
-[Velo Studio](studio/README.md) is a code editor made only for Velo, like Sublime Text, with an extension API like VS Code: colors, completion, live errors from the compiler, Go to Anything, many cursors, split layouts and Run with `Ctrl+B`. The Velo compiler comes inside, and every new Velo version gets new installers.
+[VelloScript Studio](studio/README.md) is a code editor made only for VelloScript, like Sublime Text, with an extension API like VS Code: colors, completion, live errors from the compiler, Go to Anything, many cursors, split layouts and Run with `Ctrl+B`. The VelloScript compiler comes inside, and every new VelloScript version gets new installers.
 
-**[Open Velo Studio in your browser](https://iagolirapasssos.github.io/velo-lang/studio/)**, nothing to install, or download it:
+**[Open VelloScript Studio in your browser](https://iagolirapasssos.github.io/velo-lang/studio/)**, nothing to install, or download it:
 
 | Windows | macOS | Linux |
 |---|---|---|
@@ -85,7 +87,7 @@ velo check main.velo  # errors only
 velo emit main.velo   # see the generated JavaScript
 velo repl             # interactive mode
 velo test             # run *_test.velo files
-velo bench --example # write one program in Velo, JavaScript, Python and C++ and compare their speed
+velo bench --example # write one program in VelloScript, JavaScript, Python and C++ and compare their speed
 velo bench app.velo app.js app.py app.cpp   # compare your own files
 ```
 
@@ -111,4 +113,4 @@ Releases: change the version with `npm version patch` (or minor/major) and push 
 
 ## License
 
-Velo is under the [Apache License 2.0](LICENSE) since version 1.5.3. You may use, change and share Velo, also in commercial work, as long as you keep the copyright notice, the license and the [NOTICE](NOTICE) file, and say what you changed when you share a changed version. Programs you write in Velo are yours, with no conditions. Versions up to 1.5.2 keep the Velo License 1.0 they were released with.
+VelloScript is under the [Apache License 2.0](LICENSE) since version 1.5.3. You may use, change and share VelloScript, also in commercial work, as long as you keep the copyright notice, the license and the [NOTICE](NOTICE) file, and say what you changed when you share a changed version. Programs you write in VelloScript are yours, with no conditions. Versions up to 1.5.2 keep the Velo License 1.0 they were released with.

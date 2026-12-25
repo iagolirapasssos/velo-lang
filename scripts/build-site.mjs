@@ -80,7 +80,7 @@ ORDER.forEach((d, i) => {
   const side = ORDER.map((x) => `<a href="${x}.html" class="${x === d ? "active" : ""}">${titles[x]}</a>`).join("\n");
   const prev = i > 0 ? `<a class="btn" href="${ORDER[i - 1]}.html"><span class="material-symbols-rounded">arrow_back</span>${titles[ORDER[i - 1]]}</a>` : "<span></span>";
   const next = i < ORDER.length - 1 ? `<a class="btn" href="${ORDER[i + 1]}.html">${titles[ORDER[i + 1]]}<span class="material-symbols-rounded">arrow_forward</span></a>` : "<span></span>";
-  const doc = `<!doctype html><html lang="en"><head>${fill(head, { root: "../" })}<title>${titles[d]} - Velo docs</title></head><body>
+  const doc = `<!doctype html><html lang="en"><head>${fill(head, { root: "../" })}<title>${titles[d]} - VelloScript docs</title></head><body>
 ${fill(header, { root: "../", a_docs: "active" })}
 <div class="docs"><nav class="side">${side}</nav><article>${html}<div class="pager">${prev}${next}</div></article></div>
 <footer><span data-i18n="footer"></span></footer>

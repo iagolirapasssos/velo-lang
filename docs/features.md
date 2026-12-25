@@ -1,6 +1,6 @@
-# What Velo has
+# What VelloScript has
 
-A longer list of what comes with Velo. For a first look, see the [README](https://github.com/iagolirapasssos/velo-lang#readme) and [Getting started](getting-started.md).
+A longer list of what comes with VelloScript. For a first look, see the [README](https://github.com/iagolirapasssos/velo-lang#readme) and [Getting started](getting-started.md).
 
 - **Designed from scratch** for readability: no semicolons, no `new`, string interpolation with formats, ranges, `and`/`or`/`not`.
 - **Compiled and checked** before it runs: undefined names (with "did you mean"), changes to constants, misplaced `break`/`return`/`await`, literal type mismatches and unknown modules are compile errors with a code frame.
@@ -11,11 +11,11 @@ A longer list of what comes with Velo. For a first look, see the [README](https:
   - Python: `extern py(vars) { ... }` runs real Python and returns `result`; `use py "numpy" as np`; `velo run script.py`.
   - C++: `extern cpp(vars) { ... }` compiles real C++17 (cached); `use cpp "./fast.cpp"`; `velo run main.cpp`.
 - **Its own AI library** (`use ai`): tensors, neural networks with backpropagation and Adam, dropout, saving models, linear regression, KNN, k-means, naive Bayes, TF-IDF, Markov text generation, and clients for OpenAI, Anthropic, Gemini, Groq, DeepSeek, OpenRouter and Ollama.
-- **Apps, 3D and the web, all in Velo**: `ui` (windows and apps with state, inputs, lists, tables, charts; `velo run` opens a window), `g3d` (3D engine written from scratch: WebGL with a software fallback, meshes, lights, orbit camera, .obj models) and `velo.js` (run `<script type="text/velo">` in web pages in place of JavaScript; ready example in the docs).
-- **Libraries written in Velo**: `use qiskit` (quantum circuits, based on Qiskit by IBM), `use pygame` (2D games, based on pygame by Pete Shinners and community), `use capacitor` (mobile apps, based on Capacitor by the Ionic team), and validate, fraction, complex, cache, markdown, cli, physics, trie. See [libs/](https://github.com/iagolirapasssos/velo-lang/tree/main/libs) and [THIRD-PARTY-NOTICES.md](https://github.com/iagolirapasssos/velo-lang/blob/main/THIRD-PARTY-NOTICES.md).
-- **Parallel programs**: `parallel` runs Velo functions on every CPU core with shared memory, and on many computers with `velo worker` (see the Ising model examples 20 and 21).
+- **Apps, 3D and the web, all in VelloScript**: `ui` (windows and apps with state, inputs, lists, tables, charts; `velo run` opens a window), `g3d` (3D engine written from scratch: WebGL with a software fallback, meshes, lights, orbit camera, .obj models) and `velo.js` (run `<script type="text/velo">` in web pages in place of JavaScript; ready example in the docs).
+- **Libraries written in VelloScript**: `use qiskit` (quantum circuits, based on Qiskit by IBM), `use pygame` (2D games, based on pygame by Pete Shinners and community), `use capacitor` (mobile apps, based on Capacitor by the Ionic team), and validate, fraction, complex, cache, markdown, cli, physics, trie. See [libs/](https://github.com/iagolirapasssos/velo-lang/tree/main/libs) and [THIRD-PARTY-NOTICES.md](https://github.com/iagolirapasssos/velo-lang/blob/main/THIRD-PARTY-NOTICES.md).
+- **Parallel programs**: `parallel` runs VelloScript functions on every CPU core with shared memory, and on many computers with `velo worker` (see the Ising model examples 20 and 21).
 - **Post-quantum cryptography**: `crypto.pq` has ML-KEM (Kyber), ML-DSA (Dilithium), SLH-DSA (SPHINCS+) and X-Wing, the NIST standards, in the terminal, executables and web pages (see example 24 and [post-quantum](post-quantum.md)).
 - **52 standard modules**: ai, ui, g3d, dom, parallel, mem, math, text, lists, maps, sets, json, csv, time, date, random, regex, fs, path, os, env, process, http (client and server), url, crypto, base64, uuid, color, vector, matrix, stats, test, log, term, queue, stack, heap, graph, collections, bits, iter, async, events, format, sort, geometry, units, money, storage.
 - **Everywhere**: executables for Windows, Linux (x64, ARM64) and macOS (Apple Silicon, Intel), plus a browser playground.
 - **Multilingual**: compiler, runtime and CLI messages in English, Portuguese and Spanish (`--lang pt`, or `VELO_LANG`). The website is in all three.
-- **Offline AI libraries written in Velo**: `learn` (trees, forests, nearest neighbours, regression), `neural`, `vision`, `hearing`, `language` and `agents`, with no internet (see [Velo libraries](velo-libs.md)).
+- **Offline AI libraries written in VelloScript**: `learn` (trees, forests, nearest neighbours, regression), `neural`, `vision`, `hearing`, `language` and `agents`, with no internet (see [VelloScript libraries](velo-libs.md)).

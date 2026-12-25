@@ -9,7 +9,7 @@ velo build <file> [options] Compile to JavaScript files in dist/
     --release               Remove runtime type checks for maximum speed
 velo check <file>           Find errors and type problems without running (exit code 1 if any)
     --strict                With run or build: stop on type problems instead of warning
-velo emit <file>            Print the JavaScript that Velo generates
+velo emit <file>            Print the JavaScript that VelloScript generates
 velo repl                   Interactive mode
 velo new <name>             Create a project folder
 velo test [dir]             Run every *_test.velo file
@@ -20,7 +20,7 @@ velo version                Show the version
 --lang en|pt|es             Message language (also VELO_LANG)
 ```
 
-`velo program.velo` is a short form of `velo run program.velo`. Options for Velo go before the file, either before or after the command (`velo --time run app.velo` and `velo run --time app.velo` are the same). Everything after the file goes to the program and is available as `argv` (or `os.args()`).
+`velo program.velo` is a short form of `velo run program.velo`. Options for VelloScript go before the file, either before or after the command (`velo --time run app.velo` and `velo run --time app.velo` are the same). Everything after the file goes to the program and is available as `argv` (or `os.args()`).
 
 ## Measuring speed
 
@@ -41,7 +41,7 @@ velo build examples/19_benchmark.velo --time
 # Compiled in 12.5 ms
 ```
 
-**Compare with other languages**: `velo bench` takes Velo, JavaScript, Python and C++ files that do the same work, compiles and runs each one several times, and prints the median times.
+**Compare with other languages**: `velo bench` takes VelloScript, JavaScript, Python and C++ files that do the same work, compiles and runs each one several times, and prints the median times.
 
 To try it at once, `velo bench --example` writes a sample program in all four languages to a `bench-example` folder and compares them:
 
@@ -58,21 +58,21 @@ velo bench examples/19_benchmark.velo examples/benchmark/primes.js examples/benc
 ```
 Language     File                 Compile        Run   vs fastest
 ----------   -----------------   --------   --------   ----------
-Velo         19_benchmark.velo    68.8 ms   101.8 ms        8.92x
+VelloScript         19_benchmark.velo    68.8 ms   101.8 ms        8.92x
 JavaScript   primes.js            28.7 ms    76.2 ms        6.67x
 Python       primes.py            26.6 ms   262.8 ms       23.03x
 C++          primes.cpp          226.4 ms    11.4 ms        1.00x
 
 Median of 7 runs. Compile and run times are whole processes, start-up included.
-The Velo compiler itself took 1.2 ms; the rest of its compile time is start-up.
+The VelloScript compiler itself took 1.2 ms; the rest of its compile time is start-up.
 JavaScript has no separate compile step: its column is a syntax check, and the engine compiles while it runs.
 ```
 
 How to read it (Linux, Node.js 22):
 
-- **Compile** is the whole command, start-up included: `velo build --release`, `python -m py_compile`, `g++ -O2`, and `node --check` for JavaScript. The Velo compiler itself needs about 1 ms for this program.
-- **Run** is the whole process. Inside the program, Velo took 45 ms and JavaScript 41 ms (the examples print this line too); the rest is start-up of the runtime.
-- C++ compiles slowest and runs fastest. Python starts fast and runs slowest. Velo sits next to JavaScript.
+- **Compile** is the whole command, start-up included: `velo build --release`, `python -m py_compile`, `g++ -O2`, and `node --check` for JavaScript. The VelloScript compiler itself needs about 1 ms for this program.
+- **Run** is the whole process. Inside the program, VelloScript took 45 ms and JavaScript 41 ms (the examples print this line too); the rest is start-up of the runtime.
+- C++ compiles slowest and runs fastest. Python starts fast and runs slowest. VelloScript sits next to JavaScript.
 - Each command needs its tool installed: `node`, `python3` (or `VELO_PYTHON`), `g++` or `clang++` (or `CXX`). A file whose tool is missing is skipped.
 - Use files that do the same work and print the same first line; `velo bench` warns when the first lines differ.
 - Numbers change from machine to machine. Compare on the same computer.
@@ -103,7 +103,7 @@ velo build game.velo --exe                         # for this computer
 velo build game.velo --exe --target bun-windows-x64   # for Windows, from any system
 ```
 
-The executable contains your program and the Velo runtime, and runs without installing anything.
+The executable contains your program and the VelloScript runtime, and runs without installing anything.
 
 ## Web pages
 
@@ -112,7 +112,7 @@ The executable contains your program and the Velo runtime, and runs without inst
 | `velo build app.velo --web` | `index.html` with your code and `velo.js` (compiles in the browser) |
 | `velo build app.velo --web --precompile` | `index.html`, `app.js`, the program as JavaScript and a runtime without the compiler, for a strict Content-Security-Policy |
 
-See [Web pages in Velo](web.html).
+See [Web pages in VelloScript](web.html).
 
 ## Lending CPU cores: `velo worker`
 

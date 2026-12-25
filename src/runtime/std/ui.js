@@ -1,4 +1,4 @@
-// Velo's own graphical interface library. Programs describe the screen with widgets
+// VelloScript's own graphical interface library. Programs describe the screen with widgets
 // (columns, rows, buttons, inputs...) and state; the library draws it and keeps it up to date.
 // It runs in the browser, in the playground, and from the terminal (velo run opens a window).
 import { R, str, toList, Named, isPlainObject } from "../core.js";

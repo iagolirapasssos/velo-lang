@@ -1,6 +1,6 @@
-# Libraries written in Velo
+# Libraries written in VelloScript
 
-Besides the standard modules, Velo comes with libraries written in Velo itself. They live in the [libs/](https://github.com/iagolirapasssos/velo-lang/tree/main/libs) folder of the repository, and you load them by name, like a standard module. They work with `velo run`, in programs made with `velo build` and `velo build --exe`, and in the playground.
+Besides the standard modules, VelloScript comes with libraries written in VelloScript itself. They live in the [libs/](https://github.com/iagolirapasssos/velo-lang/tree/main/libs) folder of the repository, and you load them by name, like a standard module. They work with `velo run`, in programs made with `velo build` and `velo build --exe`, and in the playground.
 
 | Library | What it does | Based on |
 |---|---|---|
@@ -22,7 +22,7 @@ Besides the standard modules, Velo comes with libraries written in Velo itself. 
 | `physics` | SI constants and physics formulas | |
 | `trie` | prefix tree, autocomplete, fuzzy search | |
 
-`qiskit`, `pygame` and `capacitor` follow the design and the API of the projects in the last column, and credit their authors in their folders. They are new implementations in Velo, and they are not made or endorsed by those authors.
+`qiskit`, `pygame` and `capacitor` follow the design and the API of the projects in the last column, and credit their authors in their folders. They are new implementations in VelloScript, and they are not made or endorsed by those authors.
 
 ## AI without internet: `learn`, `neural`, `vision`, `hearing`, `language`, `agents`
 
@@ -117,4 +117,4 @@ With [velo.js](web.html), the libraries are read from `velo-libs.json`, which mu
 
 ## Writing your own
 
-A library is a `.velo` file with `pub` functions, classes and values; any program can load it with `use "./my_lib"` (see [Modules](modules.html)). To add one to Velo itself, put it in `libs/`, add its name to `VELO_LIBS` in `src/compiler/names.js`, and add a `*_test.velo` file next to it: `npm test` runs it.
+A library is a `.velo` file with `pub` functions, classes and values; any program can load it with `use "./my_lib"` (see [Modules](modules.html)). To add one to VelloScript itself, put it in `libs/`, add its name to `VELO_LIBS` in `src/compiler/names.js`, and add a `*_test.velo` file next to it: `npm test` runs it.

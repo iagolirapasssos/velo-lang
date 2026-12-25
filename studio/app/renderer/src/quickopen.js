@@ -107,7 +107,7 @@ function fileItems(q, all, root, suffix) {
     const m = fuzzy(q, rel);
     if (!m) continue;
     const bonus = recent.indexOf(p) >= 0 ? 12 - Math.min(recent.indexOf(p), 10) : 0;
-    scored.push({ p, rel, m, score: m.score + bonus + (/\.velo$/.test(p) ? 2 : 0) });
+    scored.push({ p, rel, m, score: m.score + bonus + (/\.vell?o$/.test(p) ? 2 : 0) });
   }
   scored.sort((a, b) => b.score - a.score);
   for (const s of scored.slice(0, 80)) items.push(fileItem(s.p, root, s.m.positions, suffix, s.rel));

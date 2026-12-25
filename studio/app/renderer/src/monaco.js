@@ -1,4 +1,4 @@
-// Monaco, the code editor component (MIT, by Microsoft), with the features Velo Studio uses.
+// Monaco, the code editor component (MIT, by Microsoft), with the features VelloScript Studio uses.
 // Everything the full Monaco build adds to the editor (find, folding, go to definition, rename, ...)
 import "monaco-editor/editor/contrib/anchorSelect/browser/anchorSelect.js";
 import "monaco-editor/editor/contrib/bracketMatching/browser/bracketMatching.js";

@@ -1,6 +1,6 @@
 # How the compiler works
 
-The Velo compiler is written from scratch. It has four stages:
+The VelloScript compiler is written from scratch. It has four stages:
 
 1. **Lexer** (`src/compiler/lexer.js`) reads characters and produces tokens: names, numbers, strings with `{}` parts, operators and line ends. Newlines end statements, except inside brackets, after an operator, or before a line that starts with `.` or `|>`.
 2. **Parser** (`src/compiler/parser.js`) is a hand-written recursive descent parser with operator precedence. It builds a syntax tree.
@@ -13,7 +13,7 @@ The compiler works out the types of values when it can: numbers and text written
 
 Measured with `node bench/run.mjs` (median of 5 runs, Node.js 22, milliseconds):
 
-| Program | Velo 1.0 first build | Velo now | Hand-written JavaScript |
+| Program | VelloScript 1.0 first build | VelloScript now | Hand-written JavaScript |
 |---|---|---|---|
 | loops (20 million steps) | 129 | 49 | 48 |
 | nbody physics (typed fields) | 240 | 21 | 19 |
@@ -22,7 +22,7 @@ Measured with `node bench/run.mjs` (median of 5 runs, Node.js 22, milliseconds):
 | fib(30) | 14 | 14 | 10 |
 | neural network training (`bench/ai.velo`) | - | 594 | - |
 
-To compare Velo with JavaScript, Python and C++ on your own computer, use [`velo bench`](cli.html#measuring-speed).
+To compare VelloScript with JavaScript, Python and C++ on your own computer, use [`velo bench`](cli.html#measuring-speed).
 
 Tips for the fastest code:
 
@@ -37,7 +37,7 @@ Other details:
 - Comparisons with literals become strict comparisons; other comparisons use structural equality.
 - Generated code is run by a just-in-time compiler (V8 in Node.js and Chrome, JavaScriptCore in Bun and Safari) that compiles hot code to machine code.
 - `--release` removes the run-time type checks.
-- Source maps link the generated code back to Velo lines, so errors point at your code.
+- Source maps link the generated code back to VelloScript lines, so errors point at your code.
 
 See the generated code at any time with `velo emit file.velo`, or with the "JS" button in the playground.
 
@@ -50,6 +50,6 @@ See the generated code at any time with `velo emit file.velo`, or with the "JS" 
 | Native executable | `velo build --exe` bundles everything with Bun into one file |
 | Browser | the playground compiles and runs code on the page |
 
-## The Velo executable
+## The VelloScript executable
 
 The `velo` executables for Windows, Linux and macOS are built by GitHub Actions on every release (`.github/workflows/release.yml`). The web playground is built and published to GitHub Pages by `.github/workflows/pages.yml`.

@@ -1,7 +1,7 @@
-# A to-do app with Velo's own ui library (opens a window)
+# A to-do app with VelloScript's own ui library (opens a window)
 use ui
 
-var tasks = ui.state([{text: "Learn Velo", done: true}, {text: "Build an app", done: false}])
+var tasks = ui.state([{text: "Learn VelloScript", done: true}, {text: "Build an app", done: false}])
 var draft = ui.state("")
 var filter = ui.state(0)
 
@@ -20,7 +20,7 @@ fn visible() {
   }
 }
 
-ui.app("Velo To-do", fn() {
+ui.app("VelloScript To-do", fn() {
   let left = len([t for t in tasks.value if not t.done])
   return ui.column([
     ui.row([ui.icon("task_alt", size: 32), ui.title("My tasks")]),

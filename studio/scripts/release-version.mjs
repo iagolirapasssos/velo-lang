@@ -1,7 +1,7 @@
-// Decides whether the Velo Studio workflow publishes new installers, and with which version.
-// Velo Studio carries its own copy of the Velo compiler, so a new Velo means new installers too:
+// Decides whether the VelloScript Studio workflow publishes new installers, and with which version.
+// VelloScript Studio carries its own copy of the VelloScript compiler, so a new VelloScript means new installers too:
 //   - studio/package.json has a version that was never released  -> release that version
-//   - the newest release carries an older Velo than this commit     -> release the next patch version
+//   - the newest release carries an older VelloScript than this commit     -> release the next patch version
 // Prints version=..., velo=... and release=true|false (for $GITHUB_OUTPUT). Reads releases with the gh CLI.
 import fs from "node:fs";
 import path from "node:path";
@@ -18,7 +18,7 @@ try {
   const repo = process.env.GITHUB_REPOSITORY || "iagolirapasssos/velo-lang";
   releases = JSON.parse(execFileSync("gh", ["api", `repos/${repo}/releases?per_page=100`], { encoding: "utf8" }))
     .filter((r) => /^studio-v\d+\.\d+\.\d+$/.test(r.tag_name) && !r.draft)
-    .map((r) => ({ version: r.tag_name.slice(8), velo: (/Bundled Velo: (\d+\.\d+\.\d+)/.exec(r.body || "") || [])[1] || null }))
+    .map((r) => ({ version: r.tag_name.slice(8), velo: (/Bundled VelloScript: (\d+\.\d+\.\d+)/.exec(r.body || "") || [])[1] || null }))
     .sort((a, b) => cmp(b.version, a.version));
 } catch (e) { console.error("Could not read the releases: " + e.message); }
 

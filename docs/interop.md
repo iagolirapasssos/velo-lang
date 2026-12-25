@@ -1,6 +1,6 @@
 # Interoperability: JavaScript, Python and C++
 
-Velo is its own language with its own syntax, compiler and standard library. It is also designed to work together with the three most used languages, so you can use what already exists.
+VelloScript is its own language with its own syntax, compiler and standard library. It is also designed to work together with the three most used languages, so you can use what already exists.
 
 | | JavaScript | Python | C++ |
 |---|---|---|---|
@@ -11,9 +11,9 @@ Velo is its own language with its own syntax, compiler and standard library. It 
 
 ## JavaScript
 
-Velo compiles to JavaScript, so JavaScript is native:
+VelloScript compiles to JavaScript, so JavaScript is native:
 
-- Every JavaScript global works: `Math`, `JSON`, `Date`, `Promise`, `fetch`, `document` (in the browser) and more. Velo adds `new` for you when calling JavaScript classes like `Date()` and `Map()`; you can also write `new Thing()`.
+- Every JavaScript global works: `Math`, `JSON`, `Date`, `Promise`, `fetch`, `document` (in the browser) and more. VelloScript adds `new` for you when calling JavaScript classes like `Date()` and `Map()`; you can also write `new Thing()`.
 - `use js "name" as x` imports any npm package (installed with `npm install` in your project folder) or Node.js module such as `"node:fs"`. In the browser, packages come from esm.sh.
 - `extern js { ... }` inserts JavaScript code as is.
 - `velo run file.js` runs a JavaScript program directly in the same engine.
@@ -25,7 +25,7 @@ print(nodecrypto.randomUUID())
 let shuffled = extern js { [1, 2, 3, 4].sort(() => Math.random() - 0.5) }
 ```
 
-The value that `extern js` gives is the JavaScript value itself, not a copy: changing a field of a returned object changes it in JavaScript too, and getters keep working. Values that come from JSON, Python and `parallel` become Velo maps instead.
+The value that `extern js` gives is the JavaScript value itself, not a copy: changing a field of a returned object changes it in JavaScript too, and getters keep working. Values that come from JSON, Python and `parallel` become VelloScript maps instead.
 
 ## Python
 
@@ -39,7 +39,7 @@ let lengths = extern py(words) {
 print(lengths)   # {velo: 4, python: 6, cpp: 3}
 ```
 
-`use py "module" as m` lets you call Python functions like Velo functions:
+`use py "module" as m` lets you call Python functions like VelloScript functions:
 
 ```velo
 use py "math" as pymath
@@ -52,7 +52,7 @@ In the terminal, values cross between the two languages as JSON (numbers, string
 
 ## C++
 
-`extern cpp(a, b) { ... }` compiles and runs C++17 code with `g++` or `clang++`. Common headers are included and `using namespace std` is set. Velo values become C++ constants (`long long`, `double`, `std::string`, `bool`, `std::vector`). Compiled code is cached, so the second run is instant.
+`extern cpp(a, b) { ... }` compiles and runs C++17 code with `g++` or `clang++`. Common headers are included and `using namespace std` is set. VelloScript values become C++ constants (`long long`, `double`, `std::string`, `bool`, `std::vector`). Compiled code is cached, so the second run is instant.
 
 ```velo
 let n = 40
@@ -74,4 +74,4 @@ When the block is used as a value, its printed output is the value (a string). I
 
 ## What "compatible" means
 
-Velo does not reinterpret JavaScript, Python or C++ syntax as Velo. Each language keeps its own syntax and runs with its own engine (the JavaScript engine inside Velo, your Python, your C++ compiler), and Velo connects them: same command to run them, values passed between them, and libraries usable from Velo code. This keeps every language's programs working exactly as their authors expect.
+VelloScript does not reinterpret JavaScript, Python or C++ syntax as VelloScript. Each language keeps its own syntax and runs with its own engine (the JavaScript engine inside VelloScript, your Python, your C++ compiler), and VelloScript connects them: same command to run them, values passed between them, and libraries usable from VelloScript code. This keeps every language's programs working exactly as their authors expect.

@@ -1,8 +1,8 @@
 {
   "name": "velo-studio",
-  "productName": "Velo Studio",
+  "productName": "VelloScript Studio",
   "version": "1.0.12",
-  "description": "Velo Studio: a fast, modern code editor made only for the Velo programming language, with an extension API.",
+  "description": "VelloScript Studio: a fast, modern code editor made only for the VelloScript programming language, with an extension API.",
   "main": "app/main.js",
   "author": {
     "name": "Francisco Iago Lira Passos",
@@ -41,7 +41,7 @@
   },
   "build": {
     "appId": "io.github.iagolirapasssos.velostudio",
-    "productName": "Velo Studio",
+    "productName": "VelloScript Studio",
     "artifactName": "Velo-Studio-${os}-${arch}.${ext}",
     "copyright": "Copyright (c) 2026 Francisco Iago Lira Passos",
     "directories": {
@@ -77,8 +77,14 @@
     "fileAssociations": [
       {
         "ext": "velo",
-        "name": "Velo source file",
-        "description": "Velo source file",
+        "name": "VelloScript source file",
+        "description": "VelloScript source file",
+        "role": "Editor"
+      },
+      {
+        "ext": "vello",
+        "name": "VelloScript source file",
+        "description": "VelloScript source file",
         "role": "Editor"
       }
     ],
@@ -98,7 +104,7 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "Velo Studio"
+      "shortcutName": "VelloScript Studio"
     },
     "linux": {
       "target": [
@@ -118,7 +124,7 @@
       "category": "Development",
       "icon": "build/icons",
       "executableName": "velo-studio",
-      "synopsis": "Code editor for the Velo programming language",
+      "synopsis": "Code editor for the VelloScript programming language",
       "maintainer": "Francisco Iago Lira Passos",
       "mimeTypes": [
         "text/x-velo"
@@ -138,7 +144,7 @@
       "hardenedRuntime": false
     },
     "dmg": {
-      "title": "Velo Studio ${version}"
+      "title": "VelloScript Studio ${version}"
     }
   },
   "desktopName": "velo-studio.desktop"

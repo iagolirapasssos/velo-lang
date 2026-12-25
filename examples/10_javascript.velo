@@ -1,4 +1,4 @@
-# Velo compiles to JavaScript, so every JS library and global works. (web: no)
+# VelloScript compiles to JavaScript, so every JS library and global works. (web: no)
 let today = Date()   # JavaScript classes work without "new"
 print("JavaScript Date works:", today.getFullYear() > 2000)
 print("JSON:", JSON.stringify({velo: true, version: 1}))

@@ -1,5 +1,12 @@
 # Changes
 
+## 1.6.1
+
+- Velo is now called VelloScript, and Velo Studio is VelloScript Studio. Programs, the `velo` command, the npm package `velo-lang` and the address of the website stay the same. VelloScript Studio keeps its settings and extensions.
+- Program files can also end in `.vello` (`.velo` keeps working): `velo run app.vello`, `use "./tools.vello"`, `*_test.vello`.
+- `date.year`, `date.format`, `date.add_days` and the other date functions also take a text date like `"2026-03-05"` (what `date.today()` gives), and say clearly when they get something that is not a date.
+- A `{` in a text that never closes now says so at the right line (`"{bad"` used to point at line 1 with "Unterminated string"). For the character itself, write `\{`.
+
 ## 1.6.0
 
 - New: a type checker. Before a program runs, Velo finds values that can never fit a written type (also item types of lists), calls with a wrong argument, too many arguments or a missing one, results that do not fit the return type, math and comparisons that cannot work, calls to things that are not functions, and methods a class does not have. It only reports what is sure to fail. See [Errors](docs/errors.md#type-problems).

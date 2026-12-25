@@ -1,4 +1,4 @@
-// parallel: run Velo functions on every CPU core (worker threads) and on other computers (velo worker).
+// parallel: run VelloScript functions on every CPU core (worker threads) and on other computers (velo worker).
 //
 //   use parallel
 //   let squares = await parallel.map(fn(x) => x * x, [1, 2, 3, 4])

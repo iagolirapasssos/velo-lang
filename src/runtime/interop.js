@@ -38,7 +38,7 @@ export async function importJs(spec) {
 export async function importVelo(rel, base) {
   if (R.modules[rel]) return R.modules[rel];
   if (rel.startsWith("velo-lib:")) {
-    // a library that comes with Velo: compiled next to the program (velo-libs/), or compiled now in the browser
+    // a library that comes with VelloScript: compiled next to the program (velo-libs/), or compiled now in the browser
     const p = rel.slice(9);
     const load = R.loadLib ? R.loadLib(p) : R.libBase ? importOut(new URL("velo-libs/" + p + ".mjs", R.libBase).href) : Promise.reject(new Error(`use: the library ${p} is not available here`));
     R.modules[rel] = load;

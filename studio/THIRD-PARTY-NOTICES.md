@@ -1,6 +1,6 @@
-# Third-party software in Velo Studio
+# Third-party software in VelloScript Studio
 
-Velo Studio is under the Velo license (see `LICENSE`). It includes these works by others, under their own licenses:
+VelloScript Studio is under the VelloScript license (see `LICENSE`). It includes these works by others, under their own licenses:
 
 | Software | Use | License |
 |---|---|---|
@@ -10,4 +10,4 @@ Velo Studio is under the Velo license (see `LICENSE`). It includes these works b
 | [JetBrains Mono](https://www.jetbrains.com/lp/mono/) | Code font | SIL Open Font License 1.1 |
 | [fflate](https://github.com/101arrowz/fflate) | Reading extension .zip files | MIT |
 
-The Velo compiler and runtime inside Velo Studio come from this same repository.
+The VelloScript compiler and runtime inside VelloScript Studio come from this same repository.

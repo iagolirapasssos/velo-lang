@@ -1,5 +1,5 @@
-// The Velo language in the editor: colors, brackets, completion, hover, signatures,
-// outline, go to definition, formatting and live errors from the real Velo compiler.
+// The VelloScript language in the editor: colors, brackets, completion, hover, signatures,
+// outline, go to definition, formatting and live errors from the real VelloScript compiler.
 import { compile, tokenize, VeloError, setLang } from "../../../../../src/compiler/index.js";
 import API from "../velo-api.gen.json";
 import { BUILTIN_DOCS, KEYWORD_DOCS } from "./docs.js";
@@ -205,7 +205,7 @@ export const SNIPPETS = [
 
 // ---------- registration ----------
 export function registerVelo(monaco, host) {
-  monaco.languages.register({ id: LANG, extensions: [".velo"], aliases: ["Velo", "velo"], mimetypes: ["text/x-velo"] });
+  monaco.languages.register({ id: LANG, extensions: [".velo", ".vello"], aliases: ["VelloScript", "velo"], mimetypes: ["text/x-velo"] });
   monaco.languages.setMonarchTokensProvider(LANG, monarch);
   monaco.languages.setLanguageConfiguration(LANG, {
     ...configuration,
@@ -370,7 +370,7 @@ export function registerVelo(monaco, host) {
 
   // outline, breadcrumbs and Go to Symbol (Ctrl+R / Ctrl+Shift+O)
   monaco.languages.registerDocumentSymbolProvider(LANG, {
-    displayName: "Velo",
+    displayName: "VelloScript",
     provideDocumentSymbols(model) {
       const SK = monaco.languages.SymbolKind;
       const conv = (s) => ({
@@ -423,7 +423,7 @@ export function registerVelo(monaco, host) {
     provideRenameEdits(model, position, newName) {
       const w = model.getWordAtPosition(position);
       if (!w) return null;
-      if (!/^[A-Za-z_\u00C0-\uFFFF][\w\u00C0-\uFFFF]*$/.test(newName) || API.keywords.includes(newName)) return { edits: [], rejectReason: "Not a valid Velo name." };
+      if (!/^[A-Za-z_\u00C0-\uFFFF][\w\u00C0-\uFFFF]*$/.test(newName) || API.keywords.includes(newName)) return { edits: [], rejectReason: "Not a valid VelloScript name." };
       const edits = [];
       for (const m of model.findMatches(`\\b${w.word}\\b`, false, true, true, null, false, 10000)) {
         const tok = monaco.editor.tokenize(model.getLineContent(m.range.startLineNumber), LANG)[0] || [];
@@ -472,7 +472,7 @@ export function registerVelo(monaco, host) {
 }
 
 // ---------- live errors ----------
-/** Compile the text with the real Velo compiler and return problems as editor markers. */
+/** Compile the text with the real VelloScript compiler and return problems as editor markers. */
 export function veloDiagnostics(text, file, lang) {
   setLang(lang || "en");
   try {

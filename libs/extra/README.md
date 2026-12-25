@@ -1,6 +1,6 @@
 # Extra libraries
 
-Eight small libraries written in Velo. Each one is a module: `use validate`, `use fraction`, and so on.
+Eight small libraries written in VelloScript. Each one is a module: `use validate`, `use fraction`, and so on.
 
 | Module | What it does |
 |---|---|
@@ -27,4 +27,4 @@ print(physics.projectile(20.0, 45.0))
 
 Tests: `velo run libs/extra/extra_test.velo`
 
-The Velo version is part of Velo and uses the Apache License 2.0: see [LICENSE](../../LICENSE).
+The VelloScript version is part of VelloScript and uses the Apache License 2.0: see [LICENSE](../../LICENSE).

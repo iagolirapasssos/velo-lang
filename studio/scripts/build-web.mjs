@@ -1,4 +1,4 @@
-// Builds the web version of Velo Studio (it runs in a browser, published on GitHub Pages next to the Velo website).
+// Builds the web version of VelloScript Studio (it runs in a browser, published on GitHub Pages next to the VelloScript website).
 //   node scripts/build-web.mjs [out-folder]    default: web-dist
 import { build } from "esbuild";
 import fs from "node:fs";
@@ -52,9 +52,9 @@ fs.copyFileSync(path.join(studio, "build/icon.png"), path.join(out, "icon.png"))
 const csp = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob: https:; worker-src 'self' blob:; connect-src 'self' https:; frame-src 'self' blob: data:; child-src 'self' blob:";
 let index = fs.readFileSync(path.join(studio, "app/renderer/index.html"), "utf8")
   .replace(/<meta http-equiv="Content-Security-Policy" content="[^"]*">/, `<meta http-equiv="Content-Security-Policy" content="${csp}">`)
-  .replace("<title>Velo Studio</title>", `<title>Velo Studio</title>
+  .replace("<title>VelloScript Studio</title>", `<title>VelloScript Studio</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="Velo Studio in your browser: the code editor made for the Velo programming language.">
+<meta name="description" content="VelloScript Studio in your browser: the code editor made for the VelloScript programming language.">
 <meta name="theme-color" content="#0f1218">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.png">`)
@@ -63,12 +63,12 @@ let index = fs.readFileSync(path.join(studio, "app/renderer/index.html"), "utf8"
 fs.writeFileSync(path.join(out, "index.html"), index);
 fs.copyFileSync(path.join(studio, "app/renderer/preview.html"), path.join(out, "preview.html"));
 fs.writeFileSync(path.join(out, "manifest.webmanifest"), JSON.stringify({
-  name: "Velo Studio", short_name: "Velo Studio", description: "The code editor made for the Velo programming language.",
+  name: "VelloScript Studio", short_name: "VelloScript Studio", description: "The code editor made for the VelloScript programming language.",
   start_url: "./", scope: "./", display: "standalone", background_color: "#0f1218", theme_color: "#0f1218",
   icons: [{ src: "icon.png", sizes: "1024x1024", type: "image/png", purpose: "any" }],
 }, null, 2));
 
-// built-in extensions, the template of a new extension and the Velo examples for the first visit
+// built-in extensions, the template of a new extension and the VelloScript examples for the first visit
 const ext = require(path.join(studio, "app/main/extensions.js"));
 const be = path.join(out, "builtin-ext");
 fs.mkdirSync(be, { recursive: true });
@@ -92,4 +92,4 @@ const examples = fs.readdirSync(path.join(velo, "examples")).filter((f) => f.end
 fs.writeFileSync(path.join(out, "examples.json"), JSON.stringify(examples));
 
 const size = (d) => fs.readdirSync(d, { withFileTypes: true }).reduce((n, e) => n + (e.isDirectory() ? size(path.join(d, e.name)) : fs.statSync(path.join(d, e.name)).size), 0);
-console.log(`Velo Studio for the web built: ${(size(out) / 1048576).toFixed(1)} MB in ${path.relative(process.cwd(), out) || out}`);
+console.log(`VelloScript Studio for the web built: ${(size(out) / 1048576).toFixed(1)} MB in ${path.relative(process.cwd(), out) || out}`);

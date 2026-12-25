@@ -1,10 +1,10 @@
-// Velo code generator: checks the AST and compiles it to fast, modern JavaScript.
+// VelloScript code generator: checks the AST and compiles it to fast, modern JavaScript.
 import { VeloError } from "./lexer.js";
 import { t } from "./i18n.js";
 import { BUILTINS, STD_MODULES, JS_GLOBALS, TYPE_NAMES, JS_RESERVED, VELO_LIBS } from "./names.js";
 
 const GLOBAL_SET = new Set([...BUILTINS, ...JS_GLOBALS]);
-// JavaScript classes that must be created with `new`; Velo adds it for you.
+// JavaScript classes that must be created with `new`; VelloScript adds it for you.
 const JS_CTORS = new Set(["Date", "Map", "Set", "WeakMap", "WeakSet", "URL", "URLSearchParams", "Promise", "Uint8Array", "Int32Array", "Float64Array", "Float32Array", "ArrayBuffer", "DataView", "TextEncoder", "TextDecoder", "Worker", "WebSocket", "Blob", "File", "FileReader", "Image", "Audio", "AbortController", "Response", "Request", "Headers", "RegExp", "Proxy", "Intl"]);
 
 class Scope {
@@ -397,7 +397,7 @@ export class CodeGen {
     }
   }
 
-  // conditions follow Velo truthiness: empty lists, maps, sets and text are false
+  // conditions follow VelloScript truthiness: empty lists, maps, sets and text are false
   cond(e) {
     if (e.type === "Binary" && (e.op === "and" || e.op === "&&")) return `(${this.cond(e.left)} && ${this.cond(e.right)})`;
     if (e.type === "Binary" && (e.op === "or" || e.op === "||")) return `(${this.cond(e.left)} || ${this.cond(e.right)})`;
@@ -778,7 +778,7 @@ export class CodeGen {
       } else this.emit(`${exp}const ${this.id(defName)} = ${src};`);
     };
     if (s.lang === "std" && !STD_MODULES.includes(s.source.split(".")[0]) && Object.hasOwn(VELO_LIBS, s.source)) {
-      // a library written in Velo that comes with Velo (libs/)
+      // a library written in VelloScript that comes with VelloScript (libs/)
       const dep = "velo-lib:" + VELO_LIBS[s.source];
       this.deps.push(dep);
       bind(`await __v.importVelo(${JSON.stringify(dep)}, null)`);
@@ -801,7 +801,7 @@ export class CodeGen {
     } else {
       // local .velo file
       let src = s.source;
-      if (!/\.velo$/.test(src)) src += ".velo";
+      if (!/\.vell?o$/.test(src)) src += ".velo";
       if (this.opts.libPath) {
         // inside a bundled library: the path is relative to the library file
         const parts = this.opts.libPath.split("/").slice(0, -1);
@@ -1246,7 +1246,7 @@ export class CodeGen {
         const iter = this.expr(e.iter);
         const src = e.names.length === 1 ? `__v.iter(${iter})` : `__v.entries(${iter})`;
         const body = this.expr(e.expr);
-        const cond = e.cond ? this.cond(e.cond) : null; // Velo truthiness: an empty list or text counts as false
+        const cond = e.cond ? this.cond(e.cond) : null; // VelloScript truthiness: an empty list or text counts as false
         this.ctx.scope = saved;
         // await inside: build the list in an async loop, one item after the other
         if (this.containsAwait(e)) return `(await (async () => { const __r = []; for (const ${params} of ${src}) ${cond ? `if (${cond}) ` : ""}__r.push(${body}); return __r; })())`;
@@ -1311,7 +1311,7 @@ export class CodeGen {
           return `Math.${e.callee.name}(${this.expr(e.args[0])})`;
         }
         if (e.callee.type === "Name" && e.callee.name === "str" && (!info || info.kind === "global") && e.args.length === 1 && e.args[0].type !== "NamedArg" && e.args[0].type !== "Spread" && this.infer(e.args[0]) === "num") {
-          // str(i) of a whole number is plain JavaScript; other numbers keep Velo's formatting (inf, nan, 0.1 + 0.2)
+          // str(i) of a whole number is plain JavaScript; other numbers keep VelloScript's formatting (inf, nan, 0.1 + 0.2)
           const t = this.fresh("i");
           return `(Number.isInteger(${t} = ${this.expr(e.args[0])}) ? "" + ${t} : ${callee}(${t}))`;
         }
@@ -1483,7 +1483,7 @@ export class CodeGen {
         if ((this.isLit(L) && prim(tb)) || (this.isLit(R) && prim(ta)) || (this.isLit(L) && this.isLit(R))) return `(${a} ${neg ? "!==" : "==="} ${b})`;
         return `${neg ? "!" : ""}__v.eq(${a}, ${b})`;
       }
-      // and/or give one of their values, chosen by Velo truthiness (empty lists and maps are false)
+      // and/or give one of their values, chosen by VelloScript truthiness (empty lists and maps are false)
       case "and": case "&&": case "or": case "||": {
         const js = op === "and" || op === "&&" ? "&&" : "||", fn = js === "&&" ? "and" : "or";
         if (ta === "bool" || ta === "num") return `(${a} ${js} ${b})`;

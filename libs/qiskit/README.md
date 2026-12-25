@@ -1,12 +1,12 @@
-# qiskit — quantum computing in Velo
+# qiskit — quantum computing in VelloScript
 
-`use qiskit` gives Velo the core of [Qiskit](https://www.ibm.com/quantum/qiskit) — `QuantumCircuit`, `Statevector`, `AerSimulator`, `Result` and a library of quantum algorithms — rewritten in Velo, with only the standard modules `math`, `random` and `text`.
+`use qiskit` gives VelloScript the core of [Qiskit](https://www.ibm.com/quantum/qiskit) — `QuantumCircuit`, `Statevector`, `AerSimulator`, `Result` and a library of quantum algorithms — rewritten in VelloScript, with only the standard modules `math`, `random` and `text`.
 
 ## Credits
 
 This library follows the design and the API of **Qiskit**, created by **IBM** and the Qiskit community: https://github.com/Qiskit/qiskit (Qiskit is released under the Apache License 2.0).
 
-The code here is a new implementation written in Velo; it contains no code from Qiskit. "Qiskit" is a trademark of IBM. This Velo library is independent and is not made or endorsed by IBM or the Qiskit project.
+The code here is a new implementation written in VelloScript; it contains no code from Qiskit. "Qiskit" is a trademark of IBM. This VelloScript library is independent and is not made or endorsed by IBM or the Qiskit project.
 
 ## What is included
 
@@ -29,4 +29,4 @@ print(qiskit.simulator().run(qc, 1024, 42).get_counts())
 
 Tests and a tour: `velo run libs/qiskit/qiskit_test.velo` and `velo run libs/qiskit/qiskit_demo.velo`
 
-The Velo version is part of Velo and uses the Apache License 2.0: see [LICENSE](../../LICENSE).
+The VelloScript version is part of VelloScript and uses the Apache License 2.0: see [LICENSE](../../LICENSE).

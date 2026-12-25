@@ -59,7 +59,7 @@ next()   # 2
 
 ```velo
 use text
-" Velo " |> text.strip |> text.upper |> print
+" VelloScript " |> text.strip |> text.upper |> print
 ```
 
 ## Generators
@@ -92,7 +92,7 @@ fn add(a, b) = a + b
 
 ## Type checks
 
-When a parameter has a type, Velo checks it when the function is called and shows a clear error:
+When a parameter has a type, VelloScript checks it when the function is called and shows a clear error:
 
 ```
 Runtime error: TypeError: 'x' should be int but got str "a"

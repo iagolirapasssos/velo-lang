@@ -23,7 +23,7 @@ const mix = (a, b, t) => {
 };
 
 export function apply(name) {
-  const th = themes.get(name) || themes.get("Velo Dark");
+  const th = themes.get(name) || themes.get("VelloScript Dark");
   current = th;
   const c = th.colors;
   const root = document.documentElement.style;

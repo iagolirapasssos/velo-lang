@@ -1,5 +1,5 @@
-name: Programs written in Velo
-# Runs the tests of real projects written in Velo (Cordel, VeloGPT) with the compiler of this commit,
+name: Programs written in VelloScript
+# Runs the tests of real projects written in VelloScript (Cordel, VeloGPT) with the compiler of this commit,
 # so a change that would stop programs people already wrote shows up before a release.
 on:
   push:
@@ -21,13 +21,13 @@ jobs:
           printf '#!/bin/sh\nexec node "%s/src/cli/velo.js" "$@"\n' "$GITHUB_WORKSPACE" > "$HOME/bin/velo"
           chmod +x "$HOME/bin/velo"
           echo "$HOME/bin" >> "$GITHUB_PATH"
-      - name: Cordel (block editor written in Velo)
+      - name: Cordel (block editor written in VelloScript)
         run: |
           git clone --depth 1 https://github.com/iagolirapasssos/cordel.git "$RUNNER_TEMP/cordel"
           cd "$RUNNER_TEMP/cordel"
           velo run tests/all.velo
           velo run build.velo
-      - name: VeloGPT (text generation written in Velo)
+      - name: VeloGPT (text generation written in VelloScript)
         run: |
           git clone --depth 1 https://github.com/iagolirapasssos/velo-gpt.git "$RUNNER_TEMP/velo-gpt"
           cd "$RUNNER_TEMP/velo-gpt"

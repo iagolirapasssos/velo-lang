@@ -1,4 +1,4 @@
-// Service worker of the web version of Velo Studio:
+// Service worker of the web version of VelloScript Studio:
 // 1. lines typed for input(): a running program asks /__input/<run>/<n> and waits for the answer
 // 2. files of installed extensions: /ext/<publisher.name>/<path>, read from the browser's storage
 // 3. the editor keeps working offline (network first, then the saved copy)

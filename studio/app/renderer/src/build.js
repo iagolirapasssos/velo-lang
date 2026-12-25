@@ -50,16 +50,16 @@ export function init(workbenchHost) {
 }
 
 export const BUILTIN = [
-  { id: "run", name: "Velo: Run", icon: "play_arrow", args: (f) => ["run", f, ...(settings.get("velo.runArgs") || [])], input: true },
-  { id: "check", name: "Velo: Check for Errors", icon: "fact_check", args: (f) => ["check", f] },
-  { id: "emit", name: "Velo: Show JavaScript", icon: "javascript", special: "emit" },
-  { id: "time", name: "Velo: Run and Time the Compiler", icon: "timer", args: (f) => ["run", "--time", f], input: true },
-  { id: "exe", name: "Velo: Build Executable", icon: "deployed_code", args: (f) => ["build", f, "--exe", "-o", "dist"] },
-  { id: "web", name: "Velo: Build Web Page", icon: "language", args: (f) => ["build", f, "--web", "-o", "dist"] },
-  { id: "build", name: "Velo: Build JavaScript", icon: "build", args: (f) => ["build", f, "-o", "dist"] },
-  { id: "test", name: "Velo: Run Tests", icon: "science", args: (f, folder) => ["test", folder || dirname(f)], noFile: true },
-  { id: "bench", name: "Velo: Benchmark", icon: "speed", args: (f) => ["bench", f] },
-  { id: "preview", name: "Velo: Open in Preview Window", icon: "preview", special: "preview" },
+  { id: "run", name: "VelloScript: Run", icon: "play_arrow", args: (f) => ["run", f, ...(settings.get("velo.runArgs") || [])], input: true },
+  { id: "check", name: "VelloScript: Check for Errors", icon: "fact_check", args: (f) => ["check", f] },
+  { id: "emit", name: "VelloScript: Show JavaScript", icon: "javascript", special: "emit" },
+  { id: "time", name: "VelloScript: Run and Time the Compiler", icon: "timer", args: (f) => ["run", "--time", f], input: true },
+  { id: "exe", name: "VelloScript: Build Executable", icon: "deployed_code", args: (f) => ["build", f, "--exe", "-o", "dist"] },
+  { id: "web", name: "VelloScript: Build Web Page", icon: "language", args: (f) => ["build", f, "--web", "-o", "dist"] },
+  { id: "build", name: "VelloScript: Build JavaScript", icon: "build", args: (f) => ["build", f, "-o", "dist"] },
+  { id: "test", name: "VelloScript: Run Tests", icon: "science", args: (f, folder) => ["test", folder || dirname(f)], noFile: true },
+  { id: "bench", name: "VelloScript: Benchmark", icon: "speed", args: (f) => ["bench", f] },
+  { id: "preview", name: "VelloScript: Open in Preview Window", icon: "preview", special: "preview" },
 ];
 
 export function systems() {
@@ -71,7 +71,7 @@ export function systems() {
 /** Save if needed and give back the file to run (untitled files go to a scratch file). */
 async function fileToRun() {
   const d = editors.activeDoc();
-  if (!d || d.kind !== "text") { notify(t("Open a Velo file to run it."), { kind: "info" }); return null; }
+  if (!d || d.kind !== "text") { notify(t("Open a VelloScript file to run it."), { kind: "info" }); return null; }
   if (d.untitled || !d.path) {
     const dir = join(host.info.userData, "scratch");
     const p = join(dir, (d.title || "untitled.velo").replace(/[^\w.-]/g, "_"));
@@ -102,7 +102,7 @@ export async function runSystem(sys, explicitFile) {
     return call("preview:open", { code: src, title: basename(file), lang: veloLang(), key: file });
   }
   if (sys.external) return runExternal(sys.external, f);
-  if (f && f.doc && f.doc.languageId !== LANG && sys.id !== "run" && sys.id !== "test") { notify(t("This command is for Velo files."), { kind: "info" }); return; }
+  if (f && f.doc && f.doc.languageId !== LANG && sys.id !== "run" && sys.id !== "test") { notify(t("This command is for VelloScript files."), { kind: "info" }); return; }
   const cwd = f ? f.cwd : host.root();
   const args = sys.args(file, host.root());
   if (sys.id === "exe") notify(t("Building an executable needs Bun installed (bun.sh). The file goes to the dist folder."), { kind: "info" });
@@ -190,7 +190,7 @@ export async function stop() {
 export async function newProject() {
   const parent = await call("dialog:open-folder");
   if (!parent) return;
-  const name = await inputBox({ title: t("New Velo Project"), prompt: t("Name of the project folder in {0}", basename(parent)), value: "my-app", validate: (v) => (/^[\w.-]+$/.test(v) ? null : t("Use letters, digits, dots, dashes and _.")) });
+  const name = await inputBox({ title: t("New VelloScript Project"), prompt: t("Name of the project folder in {0}", basename(parent)), value: "my-app", validate: (v) => (/^[\w.-]+$/.test(v) ? null : t("Use letters, digits, dots, dashes and _.")) });
   if (!name) return;
   await start(t("New project"), { args: ["new", name], cwd: parent, after: async (code) => { if (code === 0) host.openFolder(join(parent, name), { openMain: true }); } });
 }

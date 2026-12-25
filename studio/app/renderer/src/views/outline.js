@@ -1,4 +1,4 @@
-// The Outline: functions, classes and variables of the open Velo file.
+// The Outline: functions, classes and variables of the open VelloScript file.
 import { h, icon, debounce, fuzzy, highlight } from "../util.js";
 import { t } from "../i18n.js";
 import * as editors from "../editors.js";
@@ -26,7 +26,7 @@ export function render() {
   if (!list) return;
   list.textContent = "";
   const d = editors.activeDoc();
-  if (!d || d.kind !== "text") { list.append(h("div.empty", t("Open a Velo file to see its outline."))); return; }
+  if (!d || d.kind !== "text") { list.append(h("div.empty", t("Open a VelloScript file to see its outline."))); return; }
   const syms = host.symbolsOf(d.model) || [];
   if (!syms.length) { list.append(h("div.empty", t("No functions or classes in this file."))); return; }
   const q = filter.value.trim();

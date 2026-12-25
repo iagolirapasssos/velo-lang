@@ -1,6 +1,6 @@
 # Graphical interfaces (ui)
 
-`ui` is Velo's own library for windows and apps. You describe the screen with widgets in Velo, and the library draws it and keeps it up to date when your data changes. No HTML, CSS or JavaScript is needed.
+`ui` is VelloScript's own library for windows and apps. You describe the screen with widgets in VelloScript, and the library draws it and keeps it up to date when your data changes. No HTML, CSS or JavaScript is needed.
 
 ```velo
 use ui

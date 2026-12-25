@@ -1,6 +1,6 @@
 # Artificial intelligence (ai)
 
-Velo has its own AI library, written from scratch with no dependencies. It works in the terminal, in executables and in the browser.
+VelloScript has its own AI library, written from scratch with no dependencies. It works in the terminal, in executables and in the browser.
 
 ```velo
 use ai
@@ -127,7 +127,7 @@ print(answer)
 
 let tutor = ai.conversation(provider: "anthropic", system: "You are a patient programming tutor.")
 print(await tutor.ask("What is a variable?"))
-print(await tutor.ask("Give me an example in Velo."))
+print(await tutor.ask("Give me an example in VelloScript."))
 
 let vector = await ai.embed("hello world")
 ```

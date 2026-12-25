@@ -43,8 +43,8 @@ function inside(extDir, rel) {
   return p;
 }
 
-const TEMPLATE_JS = `// {{displayName}}: a Velo Studio extension.
-// The API reference is in the editor: Help > Extension API, or docs/EXTENSIONS.md in the Velo repository.
+const TEMPLATE_JS = `// {{displayName}}: a VelloScript Studio extension.
+// The API reference is in the editor: Help > Extension API, or docs/EXTENSIONS.md in the VelloScript repository.
 
 /** Called once, when the extension starts. */
 export function activate(context) {
@@ -68,7 +68,7 @@ export function activate(context) {
   item.show();
   context.subscriptions.push(item);
 
-  // Completion for Velo files.
+  // Completion for VelloScript files.
   context.subscriptions.push(
     velo.languages.registerCompletionItemProvider("velo", {
       provideCompletionItems(document, position) {
@@ -88,7 +88,7 @@ function scaffold(userDir, name, displayName) {
   if (fs.existsSync(dir)) throw new Error("An extension with that name already exists.");
   fs.mkdirSync(dir, { recursive: true });
   const manifest = {
-    name, displayName, version: "0.1.0", publisher: "local", description: "A new Velo Studio extension.",
+    name, displayName, version: "0.1.0", publisher: "local", description: "A new VelloScript Studio extension.",
     engines: { "velo-studio": "^1.0.0" },
     main: "extension.js",
     activationEvents: ["onStartup"],
@@ -101,7 +101,7 @@ function scaffold(userDir, name, displayName) {
   fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify(manifest, null, 2) + "\n");
   fs.writeFileSync(path.join(dir, "extension.js"), TEMPLATE_JS.replaceAll("{{name}}", name).replaceAll("{{displayName}}", displayName));
   fs.writeFileSync(path.join(dir, "snippets.json"), JSON.stringify({ "Print a box": { prefix: "box", body: ['print("+" + "-" * ${1:10} + "+")'], description: "A line of dashes" } }, null, 2) + "\n");
-  fs.writeFileSync(path.join(dir, "README.md"), `# ${displayName}\n\nA Velo Studio extension. Edit \`extension.js\`, then run **Developer: Reload Extensions** (Ctrl+Shift+P).\n`);
+  fs.writeFileSync(path.join(dir, "README.md"), `# ${displayName}\n\nA VelloScript Studio extension. Edit \`extension.js\`, then run **Developer: Reload Extensions** (Ctrl+Shift+P).\n`);
   return dir;
 }
 

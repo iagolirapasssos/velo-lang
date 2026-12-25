@@ -1,4 +1,4 @@
-// The web version of Velo Studio: this file plays the part of Electron's main process.
+// The web version of VelloScript Studio: this file plays the part of Electron's main process.
 // It sets window.studio (the same calls the desktop app has) before the workbench starts.
 import * as vfs from "./vfs.js";
 import { unzipSync, zipSync } from "fflate";
@@ -31,7 +31,7 @@ const ready = (async () => {
   if (vfs.isEmpty()) await seed();
 })();
 
-const HELLO = `# Hello, Velo! Press Ctrl+B (or F5) to run this program.
+const HELLO = `# Hello, VelloScript! Press Ctrl+B (or F5) to run this program.
 use math
 
 fn greet(who: str) -> str {
@@ -49,7 +49,7 @@ print("Even squares: {[n * n for n in numbers if n % 2 == 0]}")
 let firstVisit = false;
 async function seed() {
   firstVisit = true;
-  const dir = vfs.join(vfs.PROJECTS, "Hello Velo");
+  const dir = vfs.join(vfs.PROJECTS, "Hello VelloScript");
   await vfs.write(dir + "/main.velo", HELLO);
   await vfs.write(dir + "/main_test.velo", "use test\n\nfn double(x) = x * 2\n\ntest.run(\"double works\", fn() {\n  test.equal(double(4), 8)\n})\ntest.summary()\n");
   try {
@@ -100,7 +100,7 @@ async function runStart(opts) {
   const data = (stream, text) => setTimeout(() => emit("run:data", { id, stream, text }), 0);
   runs.set(id, { done });
   if (opts.raw) {
-    data("err", `Running commands ("${[opts.raw.cmd, ...(opts.raw.args || [])].join(" ")}") needs the desktop app of Velo Studio. Download it from the Velo website.\n`);
+    data("err", `Running commands ("${[opts.raw.cmd, ...(opts.raw.args || [])].join(" ")}") needs the desktop app of VelloScript Studio. Download it from the VelloScript website.\n`);
     done(127);
     return id;
   }
@@ -109,7 +109,7 @@ async function runStart(opts) {
   const entry = args.find((a, i) => i > 0 && a.startsWith("/"));
   const files = await snapshot(opts.cwd, args[0] === "test" ? null : entry);
   const controller = await swReady;
-  const worker = new Worker("dist/run-worker.js", { type: "module", name: "Velo program" });
+  const worker = new Worker("dist/run-worker.js", { type: "module", name: "VelloScript program" });
   runs.get(id).worker = worker;
   worker.onmessage = async (e) => {
     const m = e.data;
@@ -127,7 +127,7 @@ async function runStart(opts) {
 }
 async function newProject(parent, name) {
   const dir = vfs.join(parent, name);
-  await vfs.write(dir + "/main.velo", `# ${name} - your first Velo program\nuse math\n\nfn greet(who: str) -> str {\n  return "Hello, {who}!"\n}\n\nprint(greet("world"))\nprint("The square root of 2 is {math.sqrt(2):.4f}")\n\nlet numbers = [3, 1, 4, 1, 5, 9, 2, 6]\nprint("Sorted: {numbers.sorted()}")\nprint("Even squares: {[n * n for n in numbers if n % 2 == 0]}")\n`);
+  await vfs.write(dir + "/main.velo", `# ${name} - your first VelloScript program\nuse math\n\nfn greet(who: str) -> str {\n  return "Hello, {who}!"\n}\n\nprint(greet("world"))\nprint("The square root of 2 is {math.sqrt(2):.4f}")\n\nlet numbers = [3, 1, 4, 1, 5, 9, 2, 6]\nprint("Sorted: {numbers.sorted()}")\nprint("Even squares: {[n * n for n in numbers if n % 2 == 0]}")\n`);
   await vfs.write(dir + "/main_test.velo", "use test\n\nfn double(x) = x * 2\n\ntest.run(\"double works\", fn() {\n  test.equal(double(4), 8)\n})\ntest.summary()\n");
   await vfs.write(dir + "/velo.json", JSON.stringify({ name, version: "0.1.0", entry: "main.velo" }, null, 2) + "\n");
   changed(dir);
@@ -243,7 +243,7 @@ const H = {
   "app:take-open-files": () => {
     const q = new URLSearchParams(location.search);
     const fresh = q.has("fresh");
-    if (firstVisit) { firstVisit = false; return { files: [vfs.join(vfs.PROJECTS, "Hello Velo"), vfs.join(vfs.PROJECTS, "Hello Velo", "main.velo")], fresh: true }; }
+    if (firstVisit) { firstVisit = false; return { files: [vfs.join(vfs.PROJECTS, "Hello VelloScript"), vfs.join(vfs.PROJECTS, "Hello VelloScript", "main.velo")], fresh: true }; }
     return { files: [], fresh };
   },
   "app:close-window": () => { window.close(); },

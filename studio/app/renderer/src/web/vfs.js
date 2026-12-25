@@ -132,7 +132,7 @@ class MemDriver {
 async function permit(handle, mode) {
   if (!handle.queryPermission) return;
   if ((await handle.queryPermission({ mode })) === "granted") return;
-  if (navigator.userActivation && !navigator.userActivation.isActive) throw err("Velo Studio needs your permission again for this folder: open it from File > Open Folder.", "EPERM");
+  if (navigator.userActivation && !navigator.userActivation.isActive) throw err("VelloScript Studio needs your permission again for this folder: open it from File > Open Folder.", "EPERM");
   if ((await handle.requestPermission({ mode })) !== "granted") throw err("The browser did not allow access to this folder.", "EPERM");
 }
 

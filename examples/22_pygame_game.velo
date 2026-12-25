@@ -1,4 +1,4 @@
-# A small game with the pygame library written in Velo: move the paddle, catch the stars.
+# A small game with the pygame library written in VelloScript: move the paddle, catch the stars.
 # Run: velo run examples/22_pygame_game.velo   (opens a window; arrow keys move, it also runs in the playground)
 use pygame
 use random

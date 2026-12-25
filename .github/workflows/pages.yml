@@ -20,8 +20,8 @@ jobs:
           node-version: 22
       - run: npm ci
       - run: npm run site
-      # Velo Studio for the web, at /studio/, built from the same commit (so it always has the newest Velo)
-      - name: Velo Studio for the web
+      # VelloScript Studio for the web, at /studio/, built from the same commit (so it always has the newest VelloScript)
+      - name: VelloScript Studio for the web
         env:
           GH_TOKEN: ${{ github.token }}
           ELECTRON_SKIP_BINARY_DOWNLOAD: "1"

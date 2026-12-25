@@ -1,4 +1,4 @@
-// The Velo standard library. Each entry is a module: `use math`, `use text`, ...
+// The VelloScript standard library. Each entry is a module: `use math`, `use text`, ...
 import { R, rt, str, repr, typeOf, toList, iter, eq, isPlainObject, fmt, named, Named, newMap, mapFrom, mapMerge, veloMaps, parseJson, pairs } from "../core.js";
 import { b, cmp, truthy } from "../builtins.js";
 import { ai } from "./ai.js";
@@ -146,19 +146,29 @@ const time = {
   after: (seconds, f) => { const h = setTimeout(f, seconds * 1000); return { cancel: () => clearTimeout(h) }; },
 };
 const pad2 = (n) => String(n).padStart(2, "0");
+// a date: a Date, a text like "2026-03-05" (or any text date.parse reads) or milliseconds since 1970
+const parseDay = (s) => { const m = typeof s === "string" && /^(\d{4})-(\d{2})-(\d{2})$/.exec(s.trim()); return m ? new Date(+m[1], +m[2] - 1, +m[3]) : new Date(s); };
+function asDate(d, fn) {
+  if (d instanceof Date) return d;
+  if (typeof d === "string" || (typeof d === "number" && isFinite(d))) { const r = typeof d === "string" ? parseDay(d) : new Date(d); if (!isNaN(r.getTime())) return r; }
+  throw new TypeError(rt("dateArg", fn, d === null || d === undefined ? "nil" : typeof d === "string" ? `text ${repr(d).slice(0, 40)}` : typeOf(d)));
+}
 const date = {
   // dates without a time ("2026-03-05") are days on the local calendar, not midnight in London (UTC):
   // in Brazil, new Date("2026-03-05") would be the evening of March 4
   now: () => new Date(),
   today: () => { const d = new Date(); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`; },
-  parse: (s) => { const m = typeof s === "string" && /^(\d{4})-(\d{2})-(\d{2})$/.exec(s.trim()); return m ? new Date(+m[1], +m[2] - 1, +m[3]) : new Date(s); },
+  parse: (s) => parseDay(s),
   of: (y, m, d = 1, h = 0, mi = 0, s = 0) => new Date(y, m - 1, d, h, mi, s),
-  year: (d) => d.getFullYear(), month: (d) => d.getMonth() + 1, day: (d) => d.getDate(), weekday: (d) => d.getDay(), hour: (d) => d.getHours(), minute: (d) => d.getMinutes(),
-  add_days: (d, n) => { const r = new Date(d.getTime()); r.setDate(r.getDate() + n); return r; }, diff_days: (a, c) => Math.round((c - a) / 864e5),
+  year: (d) => asDate(d, "year").getFullYear(), month: (d) => asDate(d, "month").getMonth() + 1, day: (d) => asDate(d, "day").getDate(),
+  weekday: (d) => asDate(d, "weekday").getDay(), hour: (d) => asDate(d, "hour").getHours(), minute: (d) => asDate(d, "minute").getMinutes(),
+  add_days: (d, n) => { const r = new Date(asDate(d, "add_days").getTime()); r.setDate(r.getDate() + n); return r; },
+  diff_days: (a, c) => Math.round((asDate(c, "diff_days") - asDate(a, "diff_days")) / 864e5),
   format(d, pattern = "YYYY-MM-DD") {
+    d = asDate(d, "format");
     return pattern.replace(/YYYY|MM|DD|HH|mm|ss/g, (t) => ({ YYYY: d.getFullYear(), MM: pad2(d.getMonth() + 1), DD: pad2(d.getDate()), HH: pad2(d.getHours()), mm: pad2(d.getMinutes()), ss: pad2(d.getSeconds()) })[t]);
   },
-  iso: (d) => d.toISOString(), timestamp: (d) => d.getTime(), is_leap: (y) => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0,
+  iso: (d) => asDate(d, "iso").toISOString(), timestamp: (d) => asDate(d, "timestamp").getTime(), is_leap: (y) => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0,
   days_in_month: (y, m) => new Date(y, m, 0).getDate(),
 };
 
@@ -347,7 +357,7 @@ const cryptoMod = {
     if (p[0] === "s1" && p.length === 5) {
       if (typeof key !== "string") throw new Error("crypto.decrypt: this box was made with a password: pass the same password");
       k = passKey(key, b64d(p[1])); p = p.slice(2);
-    } else if (typeof key === "string") k = sha256n(new TextEncoder().encode(key)); // boxes made by Velo 1.4.2 and older
+    } else if (typeof key === "string") k = sha256n(new TextEncoder().encode(key)); // boxes made by VelloScript 1.4.2 and older
     else k = rawKey(key);
     if (p.length !== 3) throw new Error("crypto.decrypt: this is not a box made by crypto.encrypt");
     const [iv, tag, data] = p.map(b64d);

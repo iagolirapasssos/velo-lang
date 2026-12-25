@@ -1,4 +1,4 @@
-# Install Velo on Windows (PowerShell):
+# Install VelloScript on Windows (PowerShell):
 #   irm https://iagolirapasssos.github.io/velo-lang/install.ps1 | iex
 # Choose a version first:  $env:VELO_VERSION = "v1.3.3"
 $ErrorActionPreference = "Stop"

@@ -1,12 +1,12 @@
 # Language specification
 
-This page says what a Velo program means. When the compiler does something else, the compiler has a bug. When this page says nothing about a case, the behavior is not promised and may change in a minor version.
+This page says what a VelloScript program means. When the compiler does something else, the compiler has a bug. When this page says nothing about a case, the behavior is not promised and may change in a minor version.
 
-It describes Velo 1.5. The rules for versions are at the end.
+It describes VelloScript 1.5. The rules for versions are at the end.
 
 ## 1. Source text
 
-A program is UTF-8 text in files that end in `.velo`.
+A program is UTF-8 text in files that end in `.velo` or `.vello`.
 
 **Lines.** A statement ends at the end of a line. A line continues when it ends inside `(`, `[` or `{`, after an operator, or with `\` as its last character.
 
@@ -142,11 +142,11 @@ class Point {
 
 ## 8. Modules
 
-`use name` loads a standard module or a Velo library (`use math`, `use learn`). `use "./file.velo" as f` loads one of your files; only its names marked `pub` can be used from outside. `use js "pkg"`, `use py "module"` and `use cpp "./file.cpp"` load code from other languages (see [interop](interop.md)).
+`use name` loads a standard module or a VelloScript library (`use math`, `use learn`). `use "./file.velo" as f` loads one of your files; only its names marked `pub` can be used from outside. `use js "pkg"`, `use py "module"` and `use cpp "./file.cpp"` load code from other languages (see [interop](interop.md)).
 
 ## 9. Errors
 
-Compile errors stop the program before it starts and show the file, the line and the reason. Runtime errors stop it where they happen, unless a `try` catches them, and show the Velo line. Messages are in English, Portuguese or Spanish (`--lang`).
+Compile errors stop the program before it starts and show the file, the line and the reason. Runtime errors stop it where they happen, unless a `try` catches them, and show the VelloScript line. Messages are in English, Portuguese or Spanish (`--lang`).
 
 ## 10. `--release`
 
@@ -160,10 +160,10 @@ A name whose type the compiler cannot know has the type `any`, which never cause
 
 ## 12. Versions and stability
 
-Velo uses three numbers, `major.minor.patch`:
+VelloScript uses three numbers, `major.minor.patch`:
 
 - **patch** (1.5.0 to 1.5.1): fixes. A program that follows this page keeps giving the same results. The only programs that may change are ones that depend on a bug.
 - **minor** (1.4 to 1.5): new features, and changes to cases that this page did not promise or that we decided to turn into errors (like `"5" - 2` in 1.5.0). Each one is listed at the top of the [changelog](https://github.com/iagolirapasssos/velo-lang/blob/main/CHANGELOG.md) under "A change that can stop old programs".
 - **major** (1.x to 2.0): a change to a rule on this page.
 
-Before a release, all the tests of the project run, including a comparison of thousands of random expressions with JavaScript, and the test suites of programs written in Velo (Cordel and VeloGPT) must pass with the new compiler. To stay on one version, install it by number: `npm install -g velo-lang@1.5.1`, or `VELO_VERSION=v1.5.1` with the install script.
+Before a release, all the tests of the project run, including a comparison of thousands of random expressions with JavaScript, and the test suites of programs written in VelloScript (Cordel and VeloGPT) must pass with the new compiler. To stay on one version, install it by number: `npm install -g velo-lang@1.5.1`, or `VELO_VERSION=v1.5.1` with the install script.

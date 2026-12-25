@@ -1,4 +1,4 @@
-# Use Python inside Velo. Values go in, `result` comes back.
+# Use Python inside VelloScript. Values go in, `result` comes back.
 let data = [3, 1, 4, 1, 5, 9, 2, 6]
 
 let stats = extern py(data) {

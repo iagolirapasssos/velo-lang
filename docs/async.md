@@ -1,6 +1,6 @@
 # Async programming
 
-Programs often wait: for the network, for files, for a timer. Velo uses `async fn` and `await`, like modern languages.
+Programs often wait: for the network, for files, for a timer. VelloScript uses `async fn` and `await`, like modern languages.
 
 ```velo
 use http

@@ -1,4 +1,4 @@
-// Velo lexer: turns source text into tokens.
+// VelloScript lexer: turns source text into tokens.
 import { t } from "./i18n.js";
 
 export class VeloError extends Error {
@@ -33,6 +33,14 @@ const CONTINUE_AFTER = new Set([
   "<<", ">>", "&&", "||", "..", "..=", "in", "is",
 ]);
 
+// a piece of a line tokenized on its own (the code inside "{...}" in a text): an error in it points at the real line and column
+function tokenizeAt(piece, file, line, col) {
+  try { return tokenize(piece, file); }
+  catch (e) {
+    if (e instanceof VeloError) { if (e.line === 1) e.col += col; e.line += line - 1; }
+    throw e;
+  }
+}
 export function tokenize(src, file = "<input>") {
   const toks = [];
   let i = 0, line = 1, col = 1;
@@ -159,7 +167,7 @@ export function tokenize(src, file = "<input>") {
         // tokenize the part between lang and '{' (the args)
         const argSrc = src.slice(i, k);
         if (argSrc.trim()) {
-          const sub = tokenize(argSrc, file).filter((x) => x.type !== "eof" && x.type !== "newline");
+          const sub = tokenizeAt(argSrc, file, line, 0).filter((x) => x.type !== "eof" && x.type !== "newline");
           for (const x of sub) { x.line += line - 1; toks.push(x); }
         }
         while (i < k) adv();
@@ -249,6 +257,7 @@ export function tokenize(src, file = "<input>") {
             }
             expr += src[i]; adv();
           }
+          if (i >= src.length) err(t("openBrace"), il, ic);
           adv();
           if (cur) parts.push(cur);
           cur = "";
@@ -259,7 +268,7 @@ export function tokenize(src, file = "<input>") {
           const ternaries = m ? (m[1].replace(/\?\?|\?\.|\?\[/g, "").match(/\?/g) || []).length : 0;
           const colons = m ? (m[1].match(/:/g) || []).length : 0;
           if (m && m[2] && !/["'(\[]/.test(m[2]) && ternaries <= colons) { expr = m[1]; spec = m[2]; }
-          const sub = tokenize(expr, file).filter((x) => x.type !== "newline");
+          const sub = tokenizeAt(expr, file, il, ic).filter((x) => x.type !== "newline");
           for (const x of sub) { x.line += il - 1; if (x.line === il) x.col += ic; }
           parts.push({ tokens: sub, spec });
           continue;

@@ -61,7 +61,7 @@ export const b = {
     if (typeof x === "boolean") return x ? 1 : 0;
     if (typeof x === "bigint") return Number(x);
     let s = String(x).trim().replace(/_/g, "");
-    // 0x, 0b and 0o prefixes, as in Velo number literals
+    // 0x, 0b and 0o prefixes, as in VelloScript number literals
     const pre = /^([-+]?)0([xbo])(.+)$/i.exec(s);
     if (pre) { const b2 = { x: 16, b: 2, o: 8 }[pre[2].toLowerCase()]; if (base === 10 || base === b2) { base = b2; s = pre[1] + pre[3]; } }
     if (base === 10 && /^[-+]?\d+(\.\d+)?(e[-+]?\d+)?$/i.test(s)) return Math.trunc(Number(s));

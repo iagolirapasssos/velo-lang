@@ -1,6 +1,6 @@
-# Velo Documentation
+# VelloScript Documentation
 
-Velo is a modern, compiled, high-level programming language designed from scratch to be **easy for beginners** and **powerful for professionals**.
+VelloScript is a modern, compiled, high-level programming language designed from scratch to be **easy for beginners** and **powerful for professionals**.
 
 ```velo
 fn greet(name: str) -> str {
@@ -9,14 +9,14 @@ fn greet(name: str) -> str {
 print(greet("world"))
 ```
 
-## Why Velo?
+## Why VelloScript?
 
 - **Readable syntax.** No semicolons, no `new`, no boilerplate. Code reads like plain English: `for n in 1..10`, `if x is str`, `not done`.
-- **Compiled.** The Velo compiler checks your whole program before it runs. Typos, undefined names and changes to constants are caught with a clear message, the line, and a suggestion.
-- **Fast.** Velo compiles to optimized JavaScript, which runs on a JIT engine (V8 or JavaScriptCore). `velo build --exe` produces a single native executable.
+- **Compiled.** The VelloScript compiler checks your whole program before it runs. Typos, undefined names and changes to constants are caught with a clear message, the line, and a suggestion.
+- **Fast.** VelloScript compiles to optimized JavaScript, which runs on a JIT engine (V8 or JavaScriptCore). `velo build --exe` produces a single native executable.
 - **Works with the languages you know.** Use any JavaScript or npm library directly, run Python code and modules, and embed C++ for heavy work (see [Interoperability](interop.html) and [Using libraries](libraries.html)).
 - **Its own AI library.** Neural networks with training, machine learning, text tools and language model clients in `use ai`. See [Artificial intelligence](ai.html).
-- **Apps, 3D and web pages in Velo.** `ui` for windows and apps, `g3d` for 3D written from scratch, and `velo.js` to use Velo in web pages in place of JavaScript.
+- **Apps, 3D and web pages in VelloScript.** `ui` for windows and apps, `g3d` for 3D written from scratch, and `velo.js` to use VelloScript in web pages in place of JavaScript.
 - **Batteries included.** 49 standard modules: ai, ui, g3d, dom, math, text, json, csv, http, fs, regex, dates, stats, matrices, graphs, testing and more.
 - **Runs everywhere.** Terminal on Windows, Linux and macOS, plus the browser playground.
 - **Speaks your language.** Compiler and CLI messages in English, Portuguese and Spanish.
@@ -40,10 +40,10 @@ print(greet("world"))
 15. [Artificial intelligence (ai)](ai.html)
 16. [Graphical interfaces (ui)](ui.html)
 17. [3D graphics (g3d)](3d.html)
-18. [Web pages in Velo (velo.js)](web.html)
+18. [Web pages in VelloScript (velo.js)](web.html)
 19. [Standard library reference](stdlib.html)
 20. [Post-quantum cryptography: ML-KEM, ML-DSA, SLH-DSA](post-quantum.html)
-21. [Libraries written in Velo: qiskit, pygame, capacitor and more](velo-libs.html)
+21. [Libraries written in VelloScript: qiskit, pygame, capacitor and more](velo-libs.html)
 22. [Making executables](executables.html)
 23. [Making programs faster](optimizing.html)
 24. [Command line (CLI)](cli.html)

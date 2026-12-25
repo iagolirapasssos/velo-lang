@@ -1,4 +1,4 @@
-// Velo's own AI library: tensors, neural networks with training, classic machine learning,
+// VelloScript's own AI library: tensors, neural networks with training, classic machine learning,
 // text tools and clients for large language models. Written from scratch, no dependencies.
 import { R, str, toList, Named, isPlainObject } from "../core.js";
 

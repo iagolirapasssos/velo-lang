@@ -91,6 +91,8 @@ neutral neutral happy
 Não sei
 error: RangeError: Index 5 is out of range 
 [1, 2]
+05/03/2026 2026 4
+TypeError: date.year() needs a date
 [stderr]
 warning: '-' does not work with str and int
   --> tests/cases/regressions.velo:277:20

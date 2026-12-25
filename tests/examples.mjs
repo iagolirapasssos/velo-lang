@@ -25,7 +25,7 @@ for (const f of fs.readdirSync(path.join(root, "examples")).filter((f) => f.ends
     await new Promise((r) => setTimeout(r, 1500));
     try {
       const body = await get("http://127.0.0.1:8080/todos");
-      if (!body.includes("Learn Velo")) throw new Error("bad body " + body);
+      if (!body.includes("Learn VelloScript")) throw new Error("bad body " + body);
       console.log("ok  ", f);
     } catch (e) { bad++; console.log("FAIL", f, e.message, out); }
     p.kill();
@@ -50,7 +50,7 @@ for (const f of fs.readdirSync(path.join(root, "examples")).filter((f) => f.ends
 {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "velo-bench-ex-"));
   const r = spawnSync(process.execPath, [cli, "bench", "--example", "--runs", "1"], { cwd: tmp, encoding: "utf8", timeout: 120000 });
-  if (r.status !== 0 || !fs.existsSync(path.join(tmp, "bench-example", "primes.velo")) || !/Velo\s+primes\.velo/.test(r.stdout)) { bad++; console.log("FAIL velo bench --example\n" + r.stdout + r.stderr); }
+  if (r.status !== 0 || !fs.existsSync(path.join(tmp, "bench-example", "primes.velo")) || !/VelloScript\s+primes\.velo/.test(r.stdout)) { bad++; console.log("FAIL velo bench --example\n" + r.stdout + r.stderr); }
   else console.log("ok   velo bench --example");
   fs.rmSync(tmp, { recursive: true, force: true });
 }

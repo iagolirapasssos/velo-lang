@@ -1,5 +1,5 @@
 #!/bin/sh
-# Install Velo on Linux or macOS:
+# Install VelloScript on Linux or macOS:
 #   curl -fsSL https://iagolirapasssos.github.io/velo-lang/install.sh | sh
 # Choose a version:    curl -fsSL .../install.sh | VELO_VERSION=v1.3.3 sh
 # Choose a folder:     curl -fsSL .../install.sh | VELO_INSTALL=/usr/local/bin sh
@@ -13,12 +13,12 @@ arch="$(uname -m)"
 case "$os" in
   Linux) os="linux" ;;
   Darwin) os="macos" ;;
-  *) echo "Velo: this script is for Linux and macOS. On Windows, use install.ps1." >&2; exit 1 ;;
+  *) echo "VelloScript: this script is for Linux and macOS. On Windows, use install.ps1." >&2; exit 1 ;;
 esac
 case "$arch" in
   x86_64 | amd64) arch="x64" ;;
   arm64 | aarch64) arch="arm64" ;;
-  *) echo "Velo: no executable for the $arch processor yet." >&2; exit 1 ;;
+  *) echo "VelloScript: no executable for the $arch processor yet." >&2; exit 1 ;;
 esac
 if [ "$os" = "macos" ] && [ "$arch" = "x64" ] && [ "$(sysctl -n sysctl.proc_translated 2>/dev/null || echo 0)" = "1" ]; then
   arch="arm64" # Terminal running under Rosetta on an Apple Silicon Mac
@@ -40,7 +40,7 @@ if command -v curl >/dev/null 2>&1; then
 elif command -v wget >/dev/null 2>&1; then
   wget -q --show-progress -O "$tmp" "$url"
 else
-  echo "Velo: install curl or wget first." >&2; exit 1
+  echo "VelloScript: install curl or wget first." >&2; exit 1
 fi
 chmod +x "$tmp"
 if [ -w "$dir" ]; then mv "$tmp" "$dir/velo"; else sudo mv "$tmp" "$dir/velo"; fi

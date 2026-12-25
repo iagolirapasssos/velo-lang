@@ -1,11 +1,11 @@
 name: Bug
-description: Something in Velo does not work as it should
+description: Something in VelloScript does not work as it should
 labels: [bug]
 body:
   - type: input
     id: version
     attributes:
-      label: Velo version
+      label: VelloScript version
       description: The result of `velo version`
       placeholder: "1.5.1"
     validations:

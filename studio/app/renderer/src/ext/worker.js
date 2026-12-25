@@ -149,7 +149,7 @@ const velo = {
       return item;
     },
     getActiveEditor: async () => makeEditor(await callHost("window.activeEditor")),
-    get activeTextEditor() { throw new Error("Use await velo.window.getActiveEditor() in Velo Studio."); },
+    get activeTextEditor() { throw new Error("Use await velo.window.getActiveEditor() in VelloScript Studio."); },
     onDidChangeActiveEditor: (fn) => on("activeEditor", (s) => fn(makeEditor(s))),
     showTextDocument: (path, opts = {}) => callHost("window.open", path, opts),
     createWebviewPanel(viewType, title, opts = {}) {
@@ -218,7 +218,7 @@ const velo = {
     setLanguageConfiguration: (id, config) => callHost("languages.configuration", id, config),
     getLanguages: () => callHost("languages.list"),
   },
-  /** The Velo compiler itself, the same one the editor uses. */
+  /** The VelloScript compiler itself, the same one the editor uses. */
   compiler: {
     version: VELO_VERSION,
     compile(src, opts = {}) {
@@ -254,7 +254,7 @@ self.onmessage = async (ev) => {
   if (m.t === "init") {
     env = m.env;
     velo.version = m.env.version;
-    velo.env = Object.freeze({ appName: "Velo Studio", platform: m.env.platform, language: m.env.lang, openExternal: (url) => callHost("env.openExternal", url), clipboard: { writeText: (s) => callHost("env.clipboardWrite", s), readText: () => callHost("env.clipboardRead") } });
+    velo.env = Object.freeze({ appName: "VelloScript Studio", platform: m.env.platform, language: m.env.lang, openExternal: (url) => callHost("env.openExternal", url), clipboard: { writeText: (s) => callHost("env.clipboardWrite", s), readText: () => callHost("env.clipboardRead") } });
     self.velo = velo;
     return;
   }

@@ -23,7 +23,7 @@ export const DEFAULTS = {
   "editor.indentGuides": [true, "Show indentation guides."],
   "editor.stickyScroll": [true, "Keep the current function or class line at the top while scrolling."],
   "editor.scrollBeyondLastLine": [true, "Allow scrolling past the last line."],
-  "editor.formatOnSave": [false, "Format Velo files when saving."],
+  "editor.formatOnSave": [false, "Format VelloScript files when saving."],
   "editor.trimTrailingWhitespaceOnSave": [true, "Remove spaces at the end of lines when saving."],
   "editor.insertFinalNewline": [true, "End files with a new line when saving."],
   "editor.autoSave": ["off", "\"off\", \"afterDelay\" or \"onFocusChange\"."],
@@ -36,7 +36,7 @@ export const DEFAULTS = {
   "editor.mouseWheelZoom": [true, "Change the font size with Ctrl + mouse wheel."],
   "editor.multiCursorModifier": ["alt", "Key to add cursors with the mouse: \"alt\" or \"ctrlCmd\"."],
   "editor.columnSelection": [false, "Mouse drag selects columns (also: Shift+Alt+drag)."],
-  "workbench.colorTheme": ["Velo Dark", "Color theme for the editor and the window."],
+  "workbench.colorTheme": ["VelloScript Dark", "Color theme for the editor and the window."],
   "workbench.language": ["en", "Interface language: \"en\" (English, the default), \"pt\", \"es\" or \"auto\" (the language of the system)."],
   "workbench.sideBar.visible": [true, "Show the side bar."],
   "workbench.sideBar.width": [260, "Width of the side bar in pixels."],
@@ -47,25 +47,25 @@ export const DEFAULTS = {
   "workbench.tabs.preview": [true, "A file opened with one click from the side bar replaces the previous one until you edit it."],
   "workbench.restoreSession": [true, "Reopen the folder and files from the last time."],
   "workbench.hotExit": [true, "Keep unsaved changes when closing and bring them back on the next start."],
-  "workbench.checkForUpdates": [true, "Look for a newer Velo Studio once a day."],
+  "workbench.checkForUpdates": [true, "Look for a newer VelloScript Studio once a day."],
   "workbench.welcome": [true, "Show the welcome page when no file is open."],
   "files.exclude": [[".git", "node_modules", "dist", ".DS_Store", "**/*.velo.mjs"], "Names or patterns to hide in the side bar, Go to Anything and Find in Files."],
   "files.autoReveal": [true, "Select the open file in the side bar."],
   "files.encoding": ["utf8", "Files are read and written as UTF-8."],
   "files.eol": ["auto", "Line endings for new files: \"auto\", \"LF\" or \"CRLF\"."],
-  "velo.executable": ["", "Path to a velo program to use instead of the one inside Velo Studio."],
-  "velo.liveErrors": [true, "Check Velo code while typing and underline errors."],
+  "velo.executable": ["", "Path to a velo program to use instead of the one inside VelloScript Studio."],
+  "velo.liveErrors": [true, "Check VelloScript code while typing and underline errors."],
   "velo.liveErrorsDelay": [350, "Milliseconds to wait after typing before checking."],
-  "velo.messagesLanguage": ["auto", "Language of Velo compiler messages: \"auto\" (the interface language), \"en\", \"pt\" or \"es\"."],
+  "velo.messagesLanguage": ["auto", "Language of VelloScript compiler messages: \"auto\" (the interface language), \"en\", \"pt\" or \"es\"."],
   "velo.runArgs": [[], "Arguments given to programs run with Ctrl+B."],
   "velo.saveBeforeRun": [true, "Save the file before running it."],
   "velo.clearOutputOnRun": [true, "Clear the output panel before each run."],
-  "velo.previewForWindows": [true, "Programs that use ui, g3d or dom open in a Velo Studio preview window."],
+  "velo.previewForWindows": [true, "Programs that use ui, g3d or dom open in a VelloScript Studio preview window."],
   "search.maxResults": [5000, "Most matches shown by Find in Files."],
   "extensions.disabled": [[], "Ids of extensions that are turned off."],
   "extensions.allowProcess": [[], "Ids of extensions you allowed to run programs on this computer."],
   "terminal.shell": ["", "Shell for Tools > Run Command. Empty: the system default."],
-  "[velo]": [{ "editor.tabSize": 2 }, "Settings only for Velo files."],
+  "[velo]": [{ "editor.tabSize": 2 }, "Settings only for VelloScript files."],
 };
 
 const values = {};
@@ -118,10 +118,10 @@ export async function update(key, value) {
 }
 
 export function userTemplate() {
-  return `// Your Velo Studio settings. They replace the defaults on the left.
+  return `// Your VelloScript Studio settings. They replace the defaults on the left.
 // Save this file (Ctrl+S) and the changes apply at once.
 {
-  "workbench.colorTheme": "Velo Dark",
+  "workbench.colorTheme": "VelloScript Dark",
   "editor.fontSize": 14
 }
 `;
@@ -129,7 +129,7 @@ export function userTemplate() {
 
 /** The read-only "Default Settings" document, with each setting described. */
 export function defaultsDocument(extra = {}) {
-  const lines = ["// Default settings of Velo Studio. This file cannot be changed:", "// copy a setting to your settings.json (on the right) to change it.", "{"];
+  const lines = ["// Default settings of VelloScript Studio. This file cannot be changed:", "// copy a setting to your settings.json (on the right) to change it.", "{"];
   const entries = [...Object.entries(DEFAULTS), ...Object.entries(extra)];
   entries.forEach(([k, [v, d]], i) => {
     lines.push(`  // ${d}`);

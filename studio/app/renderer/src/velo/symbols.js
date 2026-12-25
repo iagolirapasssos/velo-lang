@@ -1,5 +1,5 @@
-// Finds the functions, classes, enums and variables of a Velo file, for the outline,
-// Go to Symbol, completion, hover and Go to Definition. Uses the real Velo lexer,
+// Finds the functions, classes, enums and variables of a VelloScript file, for the outline,
+// Go to Symbol, completion, hover and Go to Definition. Uses the real VelloScript lexer,
 // with a simpler line scan when the file does not tokenize (while typing).
 import { tokenize } from "../../../../../src/compiler/lexer.js";
 

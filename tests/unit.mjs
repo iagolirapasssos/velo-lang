@@ -122,5 +122,10 @@ ok("type checker: velo check reports, velo run warns", () => {
   assert.equal(w.line, 2);
   assert.deepEqual(compile('let s = "a"\nprint(s - 1)', { typecheck: false }).warnings, []);
 });
+ok("an open brace in a text points at its own line", () => {
+  const e = err('print(1)\nlet x = "{bad"');
+  assert.equal(e.line, 2);
+  assert.match(e.message, /needs its '}'/);
+});
 ok("there are dozens of standard modules", () => assert.ok(STD_MODULES.length >= 40));
 console.log(`\n${n} unit tests passed`);

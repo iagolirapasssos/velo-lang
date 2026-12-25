@@ -1,4 +1,4 @@
-# The 2D Ising model on every CPU core, with Velo's own parallel library
+# The 2D Ising model on every CPU core, with VelloScript's own parallel library
 #
 # A square grid of magnets (spins, +1 or -1) at temperature T. Each step, a spin flips if that
 # lowers the energy, or with probability exp(-dE/T) if it raises it (Metropolis algorithm).

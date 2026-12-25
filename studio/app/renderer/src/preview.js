@@ -1,4 +1,4 @@
-// Preview window: runs a Velo program that uses ui, g3d or dom with the Velo web runtime.
+// Preview window: runs a VelloScript program that uses ui, g3d or dom with the VelloScript web runtime.
 import { run } from "../../../../web/src/velo-web.js";
 
 const out = document.getElementById("velo-output");

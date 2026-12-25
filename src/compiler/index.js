@@ -7,11 +7,11 @@ export { setLang, getLang, detectLang, t, LANGS } from "./i18n.js";
 export { BUILTINS, STD_MODULES, VELO_LIBS } from "./names.js";
 export { VeloError, tokenize, parse, typecheck };
 
-export const VERSION = "1.6.0";
+export const VERSION = "1.6.1";
 
 /**
- * Compile Velo source to JavaScript.
- * @param {string} src Velo source code
+ * Compile VelloScript source to JavaScript.
+ * @param {string} src VelloScript source code
  * @param {{file?: string, target?: "node"|"web", checks?: boolean}} opts
  * opts.typecheck: false skips the type checker; its findings are in `warnings` (VeloError objects)
  * @returns {{code: string, map: number[], deps: string[], warnings: VeloError[]}}
@@ -52,7 +52,7 @@ function vlq(n) {
   do { let d = v & 31; v >>>= 5; if (v) d |= 32; out += B64[d]; } while (v);
   return out;
 }
-/** Build a source map (line to line) so stack traces point at Velo lines. */
+/** Build a source map (line to line) so stack traces point at VelloScript lines. */
 export function sourceMap(map, sourceFile, sourceText) {
   let prev = 0;
   const mappings = map.map((line) => { const l = Math.max(0, (line || 1) - 1); const seg = "A" + "A" + vlq(l - prev) + "A"; prev = l; return seg; }).join(";");

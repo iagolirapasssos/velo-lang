@@ -316,3 +316,7 @@ var pend = [1]
 pend[1] = 2
 try { pend[5] = 9 } catch e { print("error:", str(e).split("(")[0]) }
 print(pend)
+
+# 1.6.1: date functions take a text date
+print(date.format("2026-03-05", "DD/MM/YYYY"), date.year("2026-03-05"), date.diff_days("2026-03-01", "2026-03-05"))
+try { date.year(nil) } catch e { print(str(e).split(" (")[0]) }

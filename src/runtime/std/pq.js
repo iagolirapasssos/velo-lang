@@ -43,7 +43,7 @@ const pick = (table, name, what) => {
 // "ml-kem-768:public:BASE64" -> [algorithm name, kind, bytes]
 function readKey(text, kind, table) {
   const m = /^([a-z0-9-]+):(public|secret):([A-Za-z0-9+/=]+)$/.exec(str(text).trim());
-  if (!m) throw new Error(`crypto.pq: this is not a Velo post-quantum ${kind} key`);
+  if (!m) throw new Error(`crypto.pq: this is not a VelloScript post-quantum ${kind} key`);
   if (m[2] !== kind) throw new Error(`crypto.pq: a ${m[2]} key was given where the ${kind} key is needed`);
   if (!table[m[1]]) throw new Error(`crypto.pq: a "${m[1]}" key cannot be used here`);
   return [m[1], table[m[1]], unb64(m[3])];

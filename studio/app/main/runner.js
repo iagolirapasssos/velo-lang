@@ -1,5 +1,5 @@
-// Runs Velo commands (run, check, emit, build, test, ...) and streams their output to the window.
-// By default it uses the Velo compiler bundled with the editor, run by Electron's own Node.js,
+// Runs VelloScript commands (run, check, emit, build, test, ...) and streams their output to the window.
+// By default it uses the VelloScript compiler bundled with the editor, run by Electron's own Node.js,
 // so nothing else has to be installed. The setting "velo.executable" can point to another velo.
 "use strict";
 const { spawn } = require("node:child_process");

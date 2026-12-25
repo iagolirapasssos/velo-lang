@@ -1,4 +1,4 @@
-// Runs Velo programs for the web version of Velo Studio, away from the window (so a long loop never freezes the editor).
+// Runs VelloScript programs for the web version of VelloScript Studio, away from the window (so a long loop never freezes the editor).
 // The page sends the program's files; output comes back as messages. input() waits for a line typed in the Output
 // panel: the worker asks the service worker with a synchronous request, and the service worker answers when the line arrives.
 import { compile, formatError, VeloError, setLang, t, VERSION } from "../../../../../src/compiler/index.js";
@@ -34,7 +34,7 @@ function rel(p) { return job.cwd && p.startsWith(job.cwd + "/") ? p.slice(job.cw
 
 function readLine() {
   flush();
-  if (!job.inputUrl) { err("\n(input() needs the service worker of Velo Studio: reload the page once, then run again.)\n"); return ""; }
+  if (!job.inputUrl) { err("\n(input() needs the service worker of VelloScript Studio: reload the page once, then run again.)\n"); return ""; }
   try {
     const x = new XMLHttpRequest();
     x.open("GET", job.inputUrl + "/" + Date.now() + Math.random().toString(36).slice(2), false);
@@ -136,7 +136,7 @@ async function main(m) {
   switch (cmd) {
     case "run": {
       if (!m.files[file]) { err(t("noFile", rel(file)) + "\n"); return 1; }
-      if (!file.endsWith(".velo")) { err("Only Velo files run in the browser. JavaScript, Python and C++ files need the desktop app.\n"); return 1; }
+      if (!file.endsWith(".velo")) { err("Only VelloScript files run in the browser. JavaScript, Python and C++ files need the desktop app.\n"); return 1; }
       job.entry = file; job.argv = pos.slice(1);
       return runProgram(file, { checks: !flags.release, time: flags.time });
     }
@@ -165,7 +165,7 @@ async function main(m) {
     case "build": {
       const src = m.files[file];
       if (src == null) { err(t("noFile", rel(file)) + "\n"); return 1; }
-      if (flags.exe) { err("Building an executable needs the desktop app of Velo Studio (and Bun). Download it from the Velo website.\n"); return 1; }
+      if (flags.exe) { err("Building an executable needs the desktop app of VelloScript Studio (and Bun). Download it from the VelloScript website.\n"); return 1; }
       try { compile(src, { file: rel(file), target: "web" }); } catch (e) { return reportCompile(e); }
       const outDir = norm((m.cwd || dirname(file)) + "/" + (flags.o || "dist"));
       const veloJs = await (await fetch(m.veloJsUrl)).text();
@@ -176,7 +176,7 @@ async function main(m) {
     }
     case "version": out(`velo ${VERSION}\n`); return 0;
     default:
-      err(`"velo ${cmd}" needs the desktop app of Velo Studio. Download it from the Velo website.\n`);
+      err(`"velo ${cmd}" needs the desktop app of VelloScript Studio. Download it from the VelloScript website.\n`);
       return 1;
   }
 }

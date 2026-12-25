@@ -75,7 +75,7 @@ export async function reload(first = false) {
 }
 
 function startWorker() {
-  worker = new Worker("dist/ext-worker.js", { type: "module", name: "Velo Studio extension host" });
+  worker = new Worker("dist/ext-worker.js", { type: "module", name: "VelloScript Studio extension host" });
   worker.onmessage = (e) => onMessage(e.data);
   worker.onerror = (e) => wb.log("extensions", t("The extension host stopped: {0}", e.message), "error");
   worker.postMessage({ t: "init", env: { version: wb.info.version, platform: window.studio.platform, lang: getLang(), root: wb.root(), settings: settings.all() } });

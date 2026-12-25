@@ -1,4 +1,4 @@
-// End-to-end tests: start the real Velo Studio app and use it like a person would.
+// End-to-end tests: start the real VelloScript Studio app and use it like a person would.
 // Needs a display (on Linux CI: xvfb-run). Screenshots go to test-results/.
 import { _electron as electron } from "playwright-core";
 import fs from "node:fs";
@@ -76,7 +76,7 @@ try {
     await until(async () => (await activeText() || "").includes("class Point"), "main.velo");
   });
 
-  await test("Velo code gets colors from the Velo grammar", async () => {
+  await test("VelloScript code gets colors from the VelloScript grammar", async () => {
     const types = await evalIn(() => {
       const { monaco } = window.__veloStudio;
       return monaco.editor.tokenize('fn add(a) = a + 1 # hi\nprint("x {a:.2f}")', "velo").flat().map((t) => t.type);
@@ -95,7 +95,7 @@ try {
     await until(async () => (await activeText()).includes("math.sqrt("), "inserted sqrt");
   });
 
-  await test("live errors come from the Velo compiler", async () => {
+  await test("live errors come from the VelloScript compiler", async () => {
     await win.keyboard.press("Escape");
     await win.keyboard.press("End");
     await win.keyboard.type("2, ))");
@@ -187,10 +187,10 @@ try {
   });
 
   await test("themes switch the whole window", async () => {
-    await evalIn(() => window.__veloStudio.settings.update("workbench.colorTheme", "Velo Light"));
+    await evalIn(() => window.__veloStudio.settings.update("workbench.colorTheme", "VelloScript Light"));
     await until(() => evalIn(() => document.documentElement.dataset.theme === "light"), "light theme");
     await shot("09-light-theme");
-    await evalIn(() => window.__veloStudio.settings.update("workbench.colorTheme", "Velo Dark"));
+    await evalIn(() => window.__veloStudio.settings.update("workbench.colorTheme", "VelloScript Dark"));
     await until(() => evalIn(() => document.documentElement.dataset.theme === "dark"), "dark theme");
   });
 

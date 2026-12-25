@@ -1,6 +1,6 @@
 # Offline AI libraries
 
-Six libraries of machine learning and artificial intelligence, written from scratch in pure Velo. Nothing is sent anywhere: they train and run on the computer, on the phone and in the browser, without internet and without keys.
+Six libraries of machine learning and artificial intelligence, written from scratch in pure VelloScript. Nothing is sent anywhere: they train and run on the computer, on the phone and in the browser, without internet and without keys.
 
 | Library | What it does |
 |---|---|
@@ -58,7 +58,7 @@ velo run offline_ai_test.velo
 
 ## Credits
 
-The code is original, made for [Cordel Studio](https://github.com/iagolirapasssos/cordel) and for Velo. The ideas come from public research and from projects that are good references to learn more:
+The code is original, made for [Cordel Studio](https://github.com/iagolirapasssos/cordel) and for VelloScript. The ideas come from public research and from projects that are good references to learn more:
 
 - Trees, forests and reports: L. Breiman's *Classification and Regression Trees* and *Random Forests*; the vocabulary of [scikit-learn](https://scikit-learn.org).
 - Training: *Adam*, by D. Kingma and J. Ba; [TensorFlow.js](https://www.tensorflow.org/js) and [ConvNetJS](https://github.com/karpathy/convnetjs) as references of networks in the browser.

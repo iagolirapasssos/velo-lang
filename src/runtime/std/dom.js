@@ -1,4 +1,4 @@
-// dom: use the web page from Velo, so pages can be written in Velo instead of JavaScript.
+// dom: use the web page from VelloScript, so pages can be written in VelloScript instead of JavaScript.
 import { R, str, toList, Named, isPlainObject } from "../core.js";
 import { cleanupLater } from "./ui.js";
 // Links and sources with javascript: or vbscript: would run code when clicked or loaded: refuse them

@@ -1,5 +1,5 @@
-// Draws build/icon.png (1024 px) from the Velo logo. electron-builder makes the
-// Windows .ico and macOS .icns from it. Linux menus need the usual sizes, so build/icons/<n>x<n>.png too. Needs @napi-rs/canvas (a dev dependency of the Velo repository).
+// Draws build/icon.png (1024 px) from the VelloScript logo. electron-builder makes the
+// Windows .ico and macOS .icns from it. Linux menus need the usual sizes, so build/icons/<n>x<n>.png too. Needs @napi-rs/canvas (a dev dependency of the VelloScript repository).
 import fs from "node:fs";
 import path from "node:path";
 import url from "node:url";

@@ -1,4 +1,4 @@
-// Velo parser: turns tokens into an abstract syntax tree (AST).
+// VelloScript parser: turns tokens into an abstract syntax tree (AST).
 import { tokenize, VeloError } from "./lexer.js";
 import { t } from "./i18n.js";
 

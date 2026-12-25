@@ -1,4 +1,4 @@
-// g3d: Velo's own 3D library, written from scratch (no three.js).
+// g3d: VelloScript's own 3D library, written from scratch (no three.js).
 // Scenes, cameras, meshes, materials, lights, orbit controls and an animation loop.
 // Draws with WebGL; when WebGL is missing it falls back to a software renderer on a 2D canvas.
 import { R, str, toList, Named } from "../core.js";

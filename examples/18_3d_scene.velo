@@ -1,4 +1,4 @@
-# 3D with Velo's own g3d library: drag to orbit, scroll to zoom (opens a window)
+# 3D with VelloScript's own g3d library: drag to orbit, scroll to zoom (opens a window)
 use g3d
 use math
 

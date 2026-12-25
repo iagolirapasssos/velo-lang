@@ -1,4 +1,4 @@
-# Artificial intelligence with Velo's own ai library
+# Artificial intelligence with VelloScript's own ai library
 use ai
 
 ai.seed(7)

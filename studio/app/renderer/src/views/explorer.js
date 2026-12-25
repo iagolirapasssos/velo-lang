@@ -245,7 +245,7 @@ export async function remove(p) {
 
 function itemMenu(ent, e) {
   const dir = ent.dir ? ent.path : dirname(ent.path);
-  const isVelo = !ent.dir && /\.velo$/i.test(ent.path);
+  const isVelo = !ent.dir && /\.vell?o$/i.test(ent.path);
   showMenu([
     { label: t("New File"), icon: "note_add", run: () => newFile(dir) },
     { label: t("New Folder"), icon: "create_new_folder", run: () => newFolder(dir) },

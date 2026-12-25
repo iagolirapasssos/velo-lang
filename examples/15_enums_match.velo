@@ -24,6 +24,6 @@ fn describe(value) = match value {
   {name: n} => "something called {n}"
   _ => "something else"
 }
-for v in [-3, 7, 2.5, "hi", [], [1], [1, 2, 3], {name: "Velo"}, true] {
+for v in [-3, 7, 2.5, "hi", [], [1], [1, 2, 3], {name: "VelloScript"}, true] {
   print(describe(v))
 }

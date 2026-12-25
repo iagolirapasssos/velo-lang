@@ -1,9 +1,9 @@
 {
   "name": "velo-themes",
-  "displayName": "Velo Themes",
+  "displayName": "VelloScript Themes",
   "publisher": "velo",
   "version": "1.0.0",
-  "description": "The color themes of Velo Studio: Velo Dark, Velo Light, Velo Midnight, Velo Ember and Velo High Contrast.",
+  "description": "The color themes of VelloScript Studio: VelloScript Dark, VelloScript Light, VelloScript Midnight, VelloScript Ember and VelloScript High Contrast.",
   "engines": {
     "velo-studio": "^1.0.0"
   },
@@ -11,27 +11,27 @@
   "contributes": {
     "themes": [
       {
-        "label": "Velo Dark",
+        "label": "VelloScript Dark",
         "uiTheme": "dark",
         "path": "themes/velo-dark.json"
       },
       {
-        "label": "Velo Light",
+        "label": "VelloScript Light",
         "uiTheme": "light",
         "path": "themes/velo-light.json"
       },
       {
-        "label": "Velo Midnight",
+        "label": "VelloScript Midnight",
         "uiTheme": "dark",
         "path": "themes/velo-midnight.json"
       },
       {
-        "label": "Velo Ember",
+        "label": "VelloScript Ember",
         "uiTheme": "dark",
         "path": "themes/velo-ember.json"
       },
       {
-        "label": "Velo High Contrast",
+        "label": "VelloScript High Contrast",
         "uiTheme": "dark",
         "path": "themes/velo-contrast.json"
       }

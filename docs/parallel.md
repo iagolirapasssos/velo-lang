@@ -1,6 +1,6 @@
 # Parallel programs
 
-This page shows how to run one Velo program on every core of your CPU, and on many computers at once, with the `parallel` module. The examples build up to the Ising model, a classic physics simulation.
+This page shows how to run one VelloScript program on every core of your CPU, and on many computers at once, with the `parallel` module. The examples build up to the Ising model, a classic physics simulation.
 
 ## The short answer
 
@@ -14,7 +14,7 @@ let squares = await parallel.map(fn(x) => x * x, [1, 2, 3, 4, 5, 6, 7, 8])
 print(squares)
 ```
 
-`parallel.map` splits the list among *workers*. A worker is a separate copy of the Velo runtime that runs on its own CPU core, so four workers can do four things at the same moment.
+`parallel.map` splits the list among *workers*. A worker is a separate copy of the VelloScript runtime that runs on its own CPU core, so four workers can do four things at the same moment.
 
 The calls return promises, so you write `await` in front of them (see [Async programming](async.html)).
 
@@ -241,7 +241,7 @@ T = 2.5   m = 0.105  ####
 
 ### Security
 
-A worker server runs any Velo function that it receives with the right token, with the same rights as the user who started it. So:
+A worker server runs any VelloScript function that it receives with the right token, with the same rights as the user who started it. So:
 
 - A worker listens only on its own computer unless you add `--host`.
 - Use a long, secret token. If you give none, `velo worker` makes a random one. The token is compared in constant time, and an address that sends 10 wrong tokens in a minute is refused for a minute.

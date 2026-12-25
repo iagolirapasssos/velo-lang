@@ -1,4 +1,4 @@
-// Velo runtime core. Works in Node.js, Bun and browsers.
+// VelloScript runtime core. Works in Node.js, Bun and browsers.
 // The compiler emits calls to these helpers as `__v.<name>`.
 
 export const R = {
@@ -15,11 +15,12 @@ export const R = {
 // ---------- messages ----------
 const RT = {
   index: ["Index {0} is out of range (size {1})", "Índice {0} fora do intervalo (tamanho {1})", "Índice {0} fuera de rango (tamaño {1})"],
-  parallelFn: ["parallel needs a Velo function (fn) that uses only its parameters and standard modules", "parallel precisa de uma função Velo (fn) que use só os seus parâmetros e módulos padrão", "parallel necesita una función Velo (fn) que use solo sus parámetros y módulos estándar"],
+  parallelFn: ["parallel needs a VelloScript function (fn) that uses only its parameters and standard modules", "parallel precisa de uma função VelloScript (fn) que use só os seus parâmetros e módulos padrão", "parallel necesita una función VelloScript (fn) que use solo sus parámetros y módulos estándar"],
   mathType: ["Cannot do {1} {0} {2}.", "Não dá para fazer {1} {0} {2}.", "No se puede hacer {1} {0} {2}."],
   orderType: ["Cannot compare {1} {0} {2}.", "Não dá para comparar {1} {0} {2}.", "No se puede comparar {1} {0} {2}."],
   orderTextHint: ["Text is compared only with text: turn it into a number first with int(x) or float(x), or the number into text with str(x).", "Texto só se compara com texto: transforme antes com int(x) ou float(x), ou o número em texto com str(x).", "Un texto solo se compara con texto: conviértelo antes con int(x) o float(x), o el número en texto con str(x)."],
   argNilHint: ["The value is nil (no value): check where it should get its value, or use x ?? 0.", "O valor é nil (sem valor): veja onde ele deveria receber o valor, ou use x ?? 0.", "El valor es nil (sin valor): revisa dónde debería recibir su valor, o usa x ?? 0."],
+  dateArg: ["date.{0}() needs a date (from date.now, date.parse or a text like \"2026-03-05\"), not {1}.", "date.{0}() precisa de uma data (de date.now, date.parse ou um texto como \"2026-03-05\"), não de {1}.", "date.{0}() necesita una fecha (de date.now, date.parse o un texto como \"2026-03-05\"), no {1}."],
   numArg: ["{0}() needs a number, not {1}.", "{0}() precisa de um número, não de {1}.", "{0}() necesita un número, no {1}."],
   mathNeg: ["Cannot do -{0}.", "Não dá para fazer -{0}.", "No se puede hacer -{0}."],
   mathNot: ["Cannot do ~{0}.", "Não dá para fazer ~{0}.", "No se puede hacer ~{0}."],
@@ -31,7 +32,7 @@ const RT = {
   parallelWorkerExit: ["A parallel worker stopped unexpectedly (exit code {0}); the pool was closed", "Um worker do parallel parou de repente (código {0}); o pool foi fechado", "Un worker de parallel se detuvo de repente (código {0}); el pool se cerró"],
   sumText: ["sum() adds numbers. To join texts use join(list, \"\") or list.join(\"\")", "sum() soma números. Para juntar textos use join(lista, \"\") ou lista.join(\"\")", "sum() suma números. Para unir textos use join(lista, \"\") o lista.join(\"\")"],
   parallelClosed: ["The pool was closed before this task finished", "O pool foi fechado antes desta tarefa terminar", "El pool se cerró antes de que terminara esta tarea"],
-  parallelNoRuntime: ["parallel could not find the Velo runtime for its workers; run the program with velo run", "parallel não encontrou o runtime da Velo para os workers; rode o programa com velo run", "parallel no encontró el runtime de Velo para sus workers; ejecuta el programa con velo run"],
+  parallelNoRuntime: ["parallel could not find the VelloScript runtime for its workers; run the program with velo run", "parallel não encontrou o runtime da VelloScript para os workers; rode o programa com velo run", "parallel no encontró el runtime de VelloScript para sus workers; ejecuta el programa con velo run"],
   clusterNoHosts: ["parallel.cluster needs at least one address, like \"192.168.0.10:7070\"", "parallel.cluster precisa de pelo menos um endereço, como \"192.168.0.10:7070\"", "parallel.cluster necesita al menos una dirección, como \"192.168.0.10:7070\""],
   stepZero: ["The step cannot be 0", "O passo não pode ser 0", "El paso no puede ser 0"],
   chunkSize: ["chunk() needs a size of 1 or more, got {0}", "chunk() precisa de um tamanho 1 ou maior, recebeu {0}", "chunk() necesita un tamaño de 1 o más, recibió {0}"],
@@ -41,7 +42,7 @@ const RT = {
   assert: ["Assertion failed", "Verificação falhou", "Verificación fallida"],
   noTool: ["This needs '{0}' installed and on your PATH", "Isto precisa do '{0}' instalado e no PATH", "Esto necesita '{0}' instalado y en el PATH"],
   webOnlyNode: ["'{0}' is only available in the terminal (velo run), not in the browser", "'{0}' só funciona no terminal (velo run), não no navegador", "'{0}' solo funciona en la terminal (velo run), no en el navegador"],
-  cppWeb: ["C++ blocks need the Velo CLI and a C++ compiler (g++ or clang++)", "Blocos C++ precisam do Velo no terminal e de um compilador C++ (g++ ou clang++)", "Los bloques C++ necesitan Velo en la terminal y un compilador C++ (g++ o clang++)"],
+  cppWeb: ["C++ blocks need the VelloScript CLI and a C++ compiler (g++ or clang++)", "Blocos C++ precisam do VelloScript no terminal e de um compilador C++ (g++ ou clang++)", "Los bloques C++ necesitan VelloScript en la terminal y un compilador C++ (g++ o clang++)"],
   divZero: ["Division by zero", "Divisão por zero", "División por cero"],
 };
 export function rt(key, ...a) {
@@ -99,7 +100,7 @@ export class Range {
 }
 export function range(a, b, inclusive = false, step = 1) { return new Range(a, b, inclusive, step); }
 
-// The prototype of Velo maps: frozen, outside Object.prototype, with no text keys at all, so "constructor",
+// The prototype of VelloScript maps: frozen, outside Object.prototype, with no text keys at all, so "constructor",
 // "toString" or "__proto__" are ordinary keys and JSON cannot pollute other maps. Its only member, a symbol,
 // keeps comparisons like `m > 5` false (as before) instead of an error.
 export const MAP_PROTO = Object.freeze(Object.create(null, {
@@ -111,10 +112,10 @@ function isPlainObject(x) {
   return p === Object.prototype || p === MAP_PROTO || p === null;
 }
 export { isPlainObject };
-// Velo maps use MAP_PROTO (above): a key like "constructor" or "__proto__" is just a key,
+// VelloScript maps use MAP_PROTO (above): a key like "constructor" or "__proto__" is just a key,
 // and JSON from a visitor cannot change other maps (prototype pollution).
 export const newMap = () => Object.create(MAP_PROTO);
-// copy maps into a new Velo map, key by key (never Object.assign or {...}, which can carry a __proto__)
+// copy maps into a new VelloScript map, key by key (never Object.assign or {...}, which can carry a __proto__)
 export function mapMerge(...ms) {
   const o = Object.create(MAP_PROTO);
   for (const m of ms) {
@@ -125,7 +126,7 @@ export function mapMerge(...ms) {
   return o;
 }
 export function mapFrom(entries) { const o = Object.create(MAP_PROTO); for (const [k, v] of entries) o[k] = v; return o; }
-// turn every plain object inside x (from JSON, structuredClone, ...) into a Velo map
+// turn every plain object inside x (from JSON, structuredClone, ...) into a VelloScript map
 export function veloMaps(x, seen) {
   if (x === null || typeof x !== "object") return x;
   if (Array.isArray(x)) {
@@ -464,7 +465,7 @@ export function has(container, item) {
 // number blocks (mem.ints, parallel.floats, ...) are checked like lists
 const isBlock = (o) => ArrayBuffer.isView(o) && !(o instanceof DataView);
 export function idx(o, i) {
-  // Velo maps first: one check, and a key named op_index stays an ordinary key
+  // VelloScript maps first: one check, and a key named op_index stays an ordinary key
   if (typeof i === "string" && o !== null && typeof o === "object" && Object.getPrototypeOf(o) === MAP_PROTO) return o[i];
   if (typeof i === "number" && (Array.isArray(o) || typeof o === "string" || isBlock(o))) {
     const n = o.length;

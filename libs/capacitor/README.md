@@ -1,6 +1,6 @@
-# capacitor — build mobile apps from Velo
+# capacitor — build mobile apps from VelloScript
 
-`use capacitor` gives Velo the architecture of [Capacitor](https://capacitorjs.com): the native bridge (`@capacitor/core`), the official plugins and the `cap` command line (`@capacitor/cli`), rewritten in Velo.
+`use capacitor` gives VelloScript the architecture of [Capacitor](https://capacitorjs.com): the native bridge (`@capacitor/core`), the official plugins and the `cap` command line (`@capacitor/cli`), rewritten in VelloScript.
 
 ## Credits
 
@@ -30,7 +30,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-"Capacitor" and "Ionic" are trademarks of Drifty Co. This Velo library is an independent project and is not made or endorsed by the Ionic team.
+"Capacitor" and "Ionic" are trademarks of Drifty Co. This VelloScript library is an independent project and is not made or endorsed by the Ionic team.
 
 ## Files
 
@@ -67,4 +67,4 @@ velo run libs/capacitor/cap.velo doctor
 
 Tests: `velo run libs/capacitor/capacitor_test.velo`
 
-The Velo version is part of Velo and uses the Apache License 2.0: see [LICENSE](../../LICENSE).
+The VelloScript version is part of VelloScript and uses the Apache License 2.0: see [LICENSE](../../LICENSE).

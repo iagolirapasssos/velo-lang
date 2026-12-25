@@ -1,6 +1,6 @@
 # Making programs faster
 
-Most Velo programs are fast without any work. When one is slow, follow these steps in order.
+Most VelloScript programs are fast without any work. When one is slow, follow these steps in order.
 
 ## 1. Measure first
 
@@ -81,7 +81,7 @@ velo build app.velo --exe --release
 
 ## 5. Move the hot part to C++
 
-For heavy math on large data, write that one part in C++. C++ compiles to machine code and is the fastest of the languages Velo works with. Compiled C++ is kept in a cache, so it compiles only once:
+For heavy math on large data, write that one part in C++. C++ compiles to machine code and is the fastest of the languages VelloScript works with. Compiled C++ is kept in a cache, so it compiles only once:
 
 ```velo
 let n = 50000000
@@ -97,8 +97,8 @@ See [Using libraries from other languages](libraries.html#c) for C++ files and c
 
 ## 6. Look at the generated code
 
-`velo emit app.velo` prints the JavaScript that Velo writes. In the playground, the JS button shows it. Plain lines like `total += i % 7;` mean the compiler found the types. Lines with `__v.add(...)` or `__v.idx(...)` mean it did not: add a type there.
+`velo emit app.velo` prints the JavaScript that VelloScript writes. In the playground, the JS button shows it. Plain lines like `total += i % 7;` mean the compiler found the types. Lines with `__v.add(...)` or `__v.idx(...)` mean it did not: add a type there.
 
-## How fast is Velo?
+## How fast is VelloScript?
 
-Velo compiles to JavaScript that runs on the V8 engine, which turns hot code into machine code. With types, Velo runs as fast as hand-written JavaScript. See the table in [How the compiler works](compiler.html#speed).
+VelloScript compiles to JavaScript that runs on the V8 engine, which turns hot code into machine code. With types, VelloScript runs as fast as hand-written JavaScript. See the table in [How the compiler works](compiler.html#speed).

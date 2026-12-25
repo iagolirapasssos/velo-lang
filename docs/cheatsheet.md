@@ -56,14 +56,14 @@ async fn twice(n) {
 }
 print(await twice(21))
 
-# C++ inside Velo (in the terminal, needs g++ or clang++)
+# C++ inside VelloScript (in the terminal, needs g++ or clang++)
 # extern cpp { cout << 42; }
 ```
 
 Modules (each line needs what it names: a file next to yours, an npm package, Python):
 
 ```text
-use math                  # Velo's own modules
+use math                  # VelloScript's own modules
 use "./mine" as mine      # your file mine.velo
 use js "lodash" as _      # an npm package (npm install lodash)
 use py "math" as pm       # a Python module

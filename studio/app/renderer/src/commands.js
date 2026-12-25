@@ -1,4 +1,4 @@
-// Commands and keyboard shortcuts. Every action in Velo Studio is a command with an id,
+// Commands and keyboard shortcuts. Every action in VelloScript Studio is a command with an id,
 // so menus, the Command Palette, shortcuts and extensions all use the same list.
 import { isMac, parseJsonc, Emitter, call } from "./util.js";
 import { t } from "./i18n.js";
@@ -227,5 +227,5 @@ const USER_KEYS_TEMPLATE = `// Your shortcuts. They come before the defaults on 
 
 export function defaultKeysDocument() {
   const rows = bindings.filter((b) => b.source !== "user").map((b) => `  { "key": ${JSON.stringify(b.keys.join(" ").replace(/meta/g, "cmd"))}, "command": ${JSON.stringify(b.command)}${b.when ? `, "when": ${JSON.stringify(b.when)}` : ""} }`);
-  return `// Default shortcuts of Velo Studio (${PLATFORM}). Copy a line to keybindings.json on the right to change it.\n[\n${rows.join(",\n")}\n]\n`;
+  return `// Default shortcuts of VelloScript Studio (${PLATFORM}). Copy a line to keybindings.json on the right to change it.\n[\n${rows.join(",\n")}\n]\n`;
 }

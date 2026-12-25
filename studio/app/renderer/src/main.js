@@ -1,4 +1,4 @@
-// Velo Studio: the window. Puts the parts together and defines the commands.
+// VelloScript Studio: the window. Puts the parts together and defines the commands.
 import "../styles/app.css";
 import * as monaco from "./monaco.js";
 import { h, icon, $, basename, dirname, join, relative, samePath, resolveRelative, call, debounce, isMac, parseJsonc } from "./util.js";
@@ -85,7 +85,7 @@ async function boot() {
   const cached = themes.applyCached();
   await settings.load();
   applyLanguage();
-  themes.apply(settings.get("workbench.colorTheme") || cached || "Velo Dark");
+  themes.apply(settings.get("workbench.colorTheme") || cached || "VelloScript Dark");
   buildLayout();
   editors.init($("#editors"), wb);
   veloHost = {
@@ -124,7 +124,7 @@ async function boot() {
     },
   };
   registerVelo(monaco, veloHost);
-  // Go to Definition across files opens them in Velo Studio
+  // Go to Definition across files opens them in VelloScript Studio
   monaco.editor.registerEditorOpener({
     openCodeEditor(source, resource, selectionOrPosition) {
       if (resource.scheme !== "file") return false;
@@ -242,7 +242,7 @@ function applyWorkbenchSettings() {
   if (getLang() !== prevLang) {
     // the language picker reloads the window at once (unsaved text is kept); a hand edit of settings.json asks first
     if (langPicked) { langPicked = false; restart(); }
-    else notify(t("Restart Velo Studio to see every part in the new language."), { buttons: [t("Restart Now")] }).then((x) => { if (x) restart(); });
+    else notify(t("Restart VelloScript Studio to see every part in the new language."), { buttons: [t("Restart Now")] }).then((x) => { if (x) restart(); });
   }
   if (settings.loadError) notify(t("settings.json has an error: {0}", settings.loadError), { kind: "error" });
 }
@@ -256,7 +256,7 @@ async function openFolder(dir, opts = {}) {
   quickopen.invalidateFiles();
   ext.fireRootChanged(dir);
   rememberRecent("folders", dir);
-  call("app:set-title", basename(dir) + " - Velo Studio");
+  call("app:set-title", basename(dir) + " - VelloScript Studio");
   indexWorkspace();
   if (!opts.noSession) saveSession();
   if (opts.openMain) { const m = join(dir, "main.velo"); const st = await call("fs:stat", m); if (st.exists) await editors.openFile(m); }
@@ -267,7 +267,7 @@ async function closeFolder() {
   cmd.setContext("folderOpen", false);
   await explorer.setRoot(null);
   wsIndex.clear();
-  call("app:set-title", "Velo Studio");
+  call("app:set-title", "VelloScript Studio");
   saveSession();
 }
 async function openPath(p, opts = {}) {
@@ -314,7 +314,7 @@ async function openSpecial(key, group) {
   return null;
 }
 
-// ---------- live Velo errors ----------
+// ---------- live VelloScript errors ----------
 const diagTimers = new Map();
 function checkDoc(d) {
   if (d.kind !== "text" || d.languageId !== LANG || !settings.get("velo.liveErrors")) { if (d.model && !d.model.isDisposed()) monaco.editor.setModelMarkers(d.model, "velo", []); return; }
@@ -337,7 +337,7 @@ function wireEvents() {
   editors.onDidChangeActive.on((d) => {
     renderStatus();
     const title = d ? (d.path ? basename(d.path) : d.title) + (root ? " - " + basename(root) : "") : root ? basename(root) : "";
-    call("app:set-title", (title ? title + " - " : "") + "Velo Studio");
+    call("app:set-title", (title ? title + " - " : "") + "VelloScript Studio");
     cmd.setContext("activeLanguage", d && d.languageId);
     cmd.setContext("editorIsVelo", !!(d && d.languageId === LANG));
   });
@@ -423,7 +423,7 @@ function buildStatusbar() {
     item("lang", { click: () => languageModeMenu(), title: t("Language") }),
     h("span.ext-right"),
     item("uilang", { click: () => cmd.execute("preferences.language"), title: t("Display Language") }),
-    item("velo", { click: () => cmd.execute("help.about"), title: "Velo" }),
+    item("velo", { click: () => cmd.execute("help.about"), title: "VelloScript" }),
     ...(WEB ? [] : [item("bell", { click: () => cmd.execute("help.checkUpdates"), title: t("Check for Updates") })]));
 }
 function renderStatus() {
@@ -451,7 +451,7 @@ function renderStatus() {
     statusEls.lang.replaceChildren(d.languageId === LANG ? icon("bolt", "tiny") : "", (l && l.aliases && l.aliases[0]) || d.languageId);
   }
   statusEls.uilang.replaceChildren(icon("translate"), getLang().toUpperCase());
-  statusEls.velo.textContent = "Velo " + (info && info.veloVersion ? info.veloVersion : "");
+  statusEls.velo.textContent = "VelloScript " + (info && info.veloVersion ? info.veloVersion : "");
   if (statusEls.bell) statusEls.bell.replaceChildren(icon(updateAvailable ? "notifications_active" : "notifications", updateAvailable ? "fill" : ""));
   if (statusEls.bell) statusEls.bell.style.color = updateAvailable ? "var(--accent2)" : "";
   // extension items
@@ -504,7 +504,7 @@ const item = (id, label, extra = {}) => ({ label: t(label), keys: cmd.keyLabel(i
 function menus() {
   return [
     [t("File"), () => [
-      item("file.new", "New File"), item("window.new", "New Window"), item("build.newProject", "New Velo Project…"), "-",
+      item("file.new", "New File"), item("window.new", "New Window"), item("build.newProject", "New VelloScript Project…"), "-",
       item("file.open", "Open File…"), item("file.openFolder", "Open Folder…"), { label: t("Open Recent"), run: () => cmd.execute("file.openRecent"), keys: "" }, "-",
       item("file.save", "Save"), item("file.saveAs", "Save As…"), item("file.saveAll", "Save All"), "-",
       ...(WEB ? [item("file.download", "Download File"), item("file.downloadFolder", "Download Folder as .zip"), item("file.upload", "Upload Files…"), "-"] : []),
@@ -565,7 +565,7 @@ function menus() {
     [t("Run"), () => [
       item("build.run", "Run"), item("build.check", "Check for Errors"), item("build.choose", "Run With…"), item("build.stop", "Stop"), "-",
       item("build.emit", "Show JavaScript"), item("build.exe", "Build Executable"), item("build.web", "Build Web Page"), item("build.test", "Run Tests"), item("build.preview", "Open in Preview Window"), "-",
-      item("build.newProject", "New Velo Project…"), item("tools.runCommand", "Run a Command…"),
+      item("build.newProject", "New VelloScript Project…"), item("tools.runCommand", "Run a Command…"),
     ]],
     [t("Tools"), () => [
       item("extensions.create", "Create a New Extension…"), item("extensions.installFromFile", "Install Extension from File…"), item("extensions.installFromFolder", "Install Extension from Folder…"),
@@ -576,9 +576,9 @@ function menus() {
     ]],
     [t("Preferences"), preferencesMenu],
     [t("Help"), () => [
-      item("help.welcome", "Welcome"), item("help.docs", "Velo Documentation"), item("help.extensionApi", "Extension API"), item("help.shortcuts", "Keyboard Shortcuts"), "-",
-      item("help.playground", "Velo Playground"), item("help.repository", "Velo on GitHub"), item("help.reportIssue", "Report a Problem"), "-",
-      ...(WEB ? [item("help.desktopApp", "Get the Desktop App")] : [item("help.checkUpdates", "Check for Updates")]), item("help.about", "About Velo Studio"),
+      item("help.welcome", "Welcome"), item("help.docs", "VelloScript Documentation"), item("help.extensionApi", "Extension API"), item("help.shortcuts", "Keyboard Shortcuts"), "-",
+      item("help.playground", "VelloScript Playground"), item("help.repository", "VelloScript on GitHub"), item("help.reportIssue", "Report a Problem"), "-",
+      ...(WEB ? [item("help.desktopApp", "Get the Desktop App")] : [item("help.checkUpdates", "Check for Updates")]), item("help.about", "About VelloScript Studio"),
     ]],
   ];
 }
@@ -639,17 +639,17 @@ async function openWelcome(group) {
     doc.sessionKey = "welcome";
     const action = (ic, label, run, sub) => h("button", { on: { click: run } }, icon(ic), h("span", label), sub ? h("span.sub", sub) : null);
     el.append(h("div.page",
-      h("div.welcome-head", h("img", { src: "dist/logo.svg", alt: "" }), h("div", h("h1", "Velo Studio"), h("div.lead", t("The editor made for the Velo language. Version {0}, Velo {1}.", info.version, info.veloVersion || "?")))),
+      h("div.welcome-head", h("img", { src: "dist/logo.svg", alt: "" }), h("div", h("h1", "VelloScript Studio"), h("div.lead", t("The editor made for the VelloScript language. Version {0}, VelloScript {1}.", info.version, info.veloVersion || "?")))),
       h("div.welcome-grid",
         h("div", h("h2", t("Start")), h("div.link-list",
           action("note_add", t("New File"), () => cmd.execute("file.new"), cmd.keyLabel("file.new")),
-          action("create_new_folder", t("New Velo Project…"), () => cmd.execute("build.newProject")),
+          action("create_new_folder", t("New VelloScript Project…"), () => cmd.execute("build.newProject")),
           action("folder_open", t("Open Folder…"), () => cmd.execute("file.openFolder"), cmd.keyLabel("file.openFolder")),
           action("file_open", t("Open File…"), () => cmd.execute("file.open"), cmd.keyLabel("file.open")),
-          action("school", t("Open a Velo Example"), () => openExample())),
+          action("school", t("Open a VelloScript Example"), () => openExample())),
           h("h2", t("Recent")), h("div.link-list", ...((r.folders || []).slice(0, 6).map((p) => action("folder", basename(p), () => openFolder(p), dirname(p)))), ...((r.files || []).slice(0, 4).map((p) => action("bolt", basename(p), () => openPath(p), dirname(p)))), !(r.folders || []).length && !(r.files || []).length ? h("div.empty", t("Nothing yet.")) : null)),
         h("div", h("h2", t("Learn")), h("div.link-list",
-          action("menu_book", t("Velo Documentation"), () => cmd.execute("help.docs")),
+          action("menu_book", t("VelloScript Documentation"), () => cmd.execute("help.docs")),
           action("extension", t("Write an Extension"), () => cmd.execute("help.extensionApi")),
           action("palette", t("Pick a Color Theme"), () => cmd.execute("preferences.colorTheme")),
           action("translate", t("Display Language"), () => cmd.execute("preferences.language"), LANG_NAMES[getLang()])),
@@ -663,13 +663,13 @@ async function openWelcome(group) {
 
 async function openExample() {
   const examples = [
-    ["Hello", 'print("Hello, Velo!")\n\nlet name = input("Your name: ")\nprint("Nice to meet you, {name}!")\n'],
+    ["Hello", 'print("Hello, VelloScript!")\n\nlet name = input("Your name: ")\nprint("Nice to meet you, {name}!")\n'],
     ["Classes", "class Shape {\n  name = \"shape\"\n  fn area() = 0\n  fn describe() = \"{self.name} with area {self.area():.2f}\"\n}\n\nclass Circle extends Shape {\n  radius = 1.0\n  fn init(radius) {\n    self.name = \"circle\"\n    self.radius = radius\n  }\n  fn area() = pi * self.radius ** 2\n}\n\nprint(Circle(2).describe())\n"],
     ["Pattern matching", "enum Color { Red, Green, Blue }\n\nfn describe(v) = match v {\n  0 => \"zero\",\n  1..10 => \"small\",\n  str s => \"text: {s}\",\n  [a, b] => \"pair {a}, {b}\",\n  _ => \"something else\"\n}\n\nfor v in [0, 5, \"hi\", [1, 2], 99] {\n  print(describe(v))\n}\n"],
     ["Window with a button", "use ui\n\nvar count = 0\nui.app(\"Counter\", fn() {\n  ui.column(\n    ui.text(\"Clicked {count} times\"),\n    ui.button(\"Click me\", fn() { count += 1 })\n  )\n})\n"],
     ["Math and lists", "use math\n\nlet numbers = [3, 1, 4, 1, 5, 9, 2, 6]\nprint(\"Sorted: {numbers.sorted()}\")\nprint(\"Squares of even numbers: {[n * n for n in numbers if n % 2 == 0]}\")\nprint(\"Primes up to 50: {math.primes(50)}\")\nprint(\"sqrt(2) = {math.sqrt(2):.6f}\")\n"],
   ];
-  const r = await quickPick(examples.map(([label, code]) => ({ label: t(label), icon: "bolt", data: code })), { placeholder: t("Open a Velo example") });
+  const r = await quickPick(examples.map(([label, code]) => ({ label: t(label), icon: "bolt", data: code })), { placeholder: t("Open a VelloScript example") });
   if (r) editors.newUntitled({ text: r.data, title: r.label.toLowerCase().replace(/\s+/g, "-") + ".velo" });
 }
 
@@ -682,9 +682,9 @@ async function checkUpdates(manual) {
       updateAvailable = r;
       renderStatus();
       const dl = t("Download");
-      const b = await notify(t("Velo Studio {0} is available. You have {1}.", r.latest, r.current), { buttons: [dl, t("Later")], primary: dl });
+      const b = await notify(t("VelloScript Studio {0} is available. You have {1}.", r.latest, r.current), { buttons: [dl, t("Later")], primary: dl });
       if (b === dl) call("app:open-external", r.url);
-    } else if (manual) notify(t("You have the newest Velo Studio ({0}).", r.current), { kind: "success" });
+    } else if (manual) notify(t("You have the newest VelloScript Studio ({0}).", r.current), { kind: "success" });
   } catch (e) { if (manual) notify(t("Could not check for updates: {0}", e.message), { kind: "warning" }); }
 }
 
@@ -736,8 +736,8 @@ function registerCommands() {
   R("build.check", "Check for Errors", () => build.check(), { category: B, icon: "fact_check" });
   R("build.choose", "Run With…", () => build.choose(), { category: B, icon: "construction" });
   R("build.stop", "Stop", () => build.stop(), { category: B, icon: "stop" });
-  for (const s of build.BUILTIN) if (!["run", "check"].includes(s.id)) R("build." + s.id, s.name.replace(/^Velo: /, ""), () => build.runSystem(s), { category: B, icon: s.icon });
-  R("build.newProject", "New Velo Project…", () => build.newProject(), { category: B, icon: "create_new_folder" });
+  for (const s of build.BUILTIN) if (!["run", "check"].includes(s.id)) R("build." + s.id, s.name.replace(/^VelloScript: /, ""), () => build.runSystem(s), { category: B, icon: s.icon });
+  R("build.newProject", "New VelloScript Project…", () => build.newProject(), { category: B, icon: "create_new_folder" });
   R("tools.runCommand", "Run a Command…", async () => {
     const line = await inputBox({ title: t("Run a Command"), prompt: t("Runs in the open folder. The output goes to the Output panel."), placeholder: "velo version" });
     if (!line) return;
@@ -809,21 +809,21 @@ function registerCommands() {
     const ed = editors.activeEditor();
     if (!ed) return;
     const { SNIPPETS } = await import("./velo/language.js");
-    const r = await quickPick(SNIPPETS.map(([p, body, d]) => ({ label: p, description: t(d), icon: "code_blocks", data: body })), { placeholder: t("Insert a Velo snippet"), matchDescription: true, restoreFocusTo: () => ed.focus() });
+    const r = await quickPick(SNIPPETS.map(([p, body, d]) => ({ label: p, description: t(d), icon: "code_blocks", data: body })), { placeholder: t("Insert a VelloScript snippet"), matchDescription: true, restoreFocusTo: () => ed.focus() });
     if (r) { ed.focus(); ed.getContribution("snippetController2").insert(r.data); }
-  }, { category: "Velo", icon: "code_blocks" });
-  R("velo.format", "Format Velo File", () => cmd.execute("editor.action.formatDocument"), { category: "Velo" });
-  R("velo.reference", "Velo: Look Up a Module…", async () => {
+  }, { category: "VelloScript", icon: "code_blocks" });
+  R("velo.format", "Format VelloScript File", () => cmd.execute("editor.action.formatDocument"), { category: "VelloScript" });
+  R("velo.reference", "VelloScript: Look Up a Module…", async () => {
     const items = [];
     for (const [name, m] of Object.entries(API.modules)) items.push({ label: name, description: m.description, icon: "deployed_code", data: { name } });
-    const r = await quickPick(items, { placeholder: t("Velo standard modules"), matchDescription: true });
+    const r = await quickPick(items, { placeholder: t("VelloScript standard modules"), matchDescription: true });
     if (!r) return;
     const mod = API.modules[r.data.name];
     const r2 = await quickPick(mod.members.map((x) => ({ label: x.kind === "constant" ? x.name : `${x.name}(${(x.params || []).join(", ")})`, description: x.kind, data: x })), { placeholder: t("Insert from {0}", r.data.name) });
     if (!r2) return;
     const ed = editors.activeEditor();
     if (ed) { ed.focus(); ed.getContribution("snippetController2").insert(`${r.data.name}.${r2.data.name}${r2.data.kind === "constant" ? "" : "($0)"}`); }
-  }, { category: "Velo", icon: "deployed_code" });
+  }, { category: "VelloScript", icon: "deployed_code" });
   R("preferences.settings", "Open Settings", () => openSettings("settings"), { category: P, icon: "settings" });
   R("preferences.keybindings", "Open Keyboard Shortcuts", () => openSettings("keys"), { category: P, icon: "keyboard" });
   R("preferences.colorTheme", "Color Theme…", async () => {
@@ -865,14 +865,14 @@ function registerCommands() {
     } catch (e) { notify(e.message, { kind: "error" }); }
   }, { category: X, icon: "add_box" });
   R("help.welcome", "Welcome", () => openWelcome(), { category: H, icon: "waving_hand" });
-  R("help.docs", "Velo Documentation", () => call("app:open-external", "https://iagolirapasssos.github.io/velo-lang/docs/getting-started.html"), { category: H, icon: "menu_book" });
+  R("help.docs", "VelloScript Documentation", () => call("app:open-external", "https://iagolirapasssos.github.io/velo-lang/docs/getting-started.html"), { category: H, icon: "menu_book" });
   R("help.extensionApi", "Extension API", () => call("app:open-external", "https://github.com/iagolirapasssos/velo-lang/blob/main/studio/docs/EXTENSIONS.md"), { category: H, icon: "extension" });
-  R("help.playground", "Velo Playground", () => call("app:open-external", "https://iagolirapasssos.github.io/velo-lang/playground.html"), { category: H });
-  R("help.repository", "Velo on GitHub", () => call("app:open-external", "https://github.com/iagolirapasssos/velo-lang"), { category: H });
+  R("help.playground", "VelloScript Playground", () => call("app:open-external", "https://iagolirapasssos.github.io/velo-lang/playground.html"), { category: H });
+  R("help.repository", "VelloScript on GitHub", () => call("app:open-external", "https://github.com/iagolirapasssos/velo-lang"), { category: H });
   R("help.reportIssue", "Report a Problem", () => call("app:open-external", "https://github.com/iagolirapasssos/velo-lang/issues"), { category: H });
   R("help.shortcuts", "Keyboard Shortcuts Reference", () => openSettings("keys"), { category: H });
   R("help.checkUpdates", "Check for Updates", () => checkUpdates(true), { category: H });
-  R("help.about", "About Velo Studio", () => ask(`Velo Studio ${info.version}`, [t("OK")], { type: "info", detail: `Velo ${info.veloVersion || "?"}\n${info.web ? t("Web version, in your browser") : `Electron ${info.electron}\n${info.platform} ${info.arch}`}\n\n${t("Code editor component: Monaco Editor (MIT). Icons: Material Symbols (Apache 2.0).")}` }), { category: H, icon: "info" });
+  R("help.about", "About VelloScript Studio", () => ask(`VelloScript Studio ${info.version}`, [t("OK")], { type: "info", detail: `VelloScript ${info.veloVersion || "?"}\n${info.web ? t("Web version, in your browser") : `Electron ${info.electron}\n${info.platform} ${info.arch}`}\n\n${t("Code editor component: Monaco Editor (MIT). Icons: Material Symbols (Apache 2.0).")}` }), { category: H, icon: "info" });
   R("help.desktopApp", "Get the Desktop App", () => call("app:open-external", "https://iagolirapasssos.github.io/velo-lang/#studio"), { category: H, icon: "download" });
   if (WEB) {
     R("file.download", "Download File", async () => { const d = editors.activeDoc(); if (!d || !d.path) { notify(t("Save the file first, then download it."), { kind: "info" }); return; } if (editors.isDirty(d)) await editors.save(d); await window.studio.download(d.path); }, { category: F, icon: "download" });
@@ -897,7 +897,7 @@ document.addEventListener("contextmenu", (e) => { if (!e.target.closest(".monaco
 
 boot().catch((e) => {
   console.error(e);
-  document.body.append(h("pre", { style: { position: "fixed", inset: "40px", color: "var(--error)", whiteSpace: "pre-wrap", zIndex: 999 } }, "Velo Studio could not start:\n" + (e.stack || e)));
+  document.body.append(h("pre", { style: { position: "fixed", inset: "40px", color: "var(--error)", whiteSpace: "pre-wrap", zIndex: 999 } }, "VelloScript Studio could not start:\n" + (e.stack || e)));
 });
 
 export { parseJsonc, closeQuickPick };

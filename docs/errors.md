@@ -14,7 +14,7 @@ error: 'totl' is not defined (did you mean 'total'?)
 
 ## Type problems
 
-Before a program runs, Velo also looks for type problems: places where a value can never fit, whatever the program does. It only reports what is sure to go wrong when that line runs, so a working program gets no warnings. It finds:
+Before a program runs, VelloScript also looks for type problems: places where a value can never fit, whatever the program does. It only reports what is sure to go wrong when that line runs, so a working program gets no warnings. It finds:
 
 - a value that does not fit a written type: `var name: str = "Ana"` and later `name = 3`, or `let xs: [int] = ["a"]`
 - a function or class called with the wrong kind of argument, too many arguments, or without one it needs
@@ -31,7 +31,7 @@ warning: Argument 'w' of area should be int, but this is str
      |      ^
 ```
 
-Where Velo cannot know a type (an untyped parameter, a value from JavaScript or Python, a `pub` class that other files can extend), it says nothing. Types you write make the checker see more.
+Where VelloScript cannot know a type (an untyped parameter, a value from JavaScript or Python, a `pub` class that other files can extend), it says nothing. Types you write make the checker see more.
 
 - `velo check app.velo` lists every problem and exits with 1, so it fits in CI.
 - `velo run` and `velo build` show the problems as warnings and still run, so programs that worked keep working.
@@ -59,7 +59,7 @@ You can throw any value: `throw "simple message"` or `throw Error("message", {co
 
 ## Runtime errors
 
-Errors that happen while running show the Velo line:
+Errors that happen while running show the VelloScript line:
 
 ```
 Runtime error: IndexError: Index 5 is out of range (size 2)

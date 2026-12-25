@@ -9,7 +9,7 @@
   "contributes": {
     "buildSystems": [
       { "name": "Run Python File", "cmd": ["python3", "${file}"], "cwd": "${fileDirname}" },
-      { "name": "Velo: Run With Timing", "cmd": ["velo", "run", "--time", "${file}"] }
+      { "name": "VelloScript: Run With Timing", "cmd": ["velo", "run", "--time", "${file}"] }
     ],
     "snippets": [{ "language": "python", "path": "snippets.json" }]
   }

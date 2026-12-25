@@ -1,12 +1,12 @@
-# Contributing to Velo
+# Contributing to VelloScript
 
-Thank you for helping. Velo is small and young, so every bug report, test and idea counts.
+Thank you for helping. VelloScript is small and young, so every bug report, test and idea counts.
 
 ## Report a bug
 
 Open an [issue](https://github.com/iagolirapasssos/velo-lang/issues/new/choose) with:
 
-- the Velo version (`velo version`) and your system;
+- the VelloScript version (`velo version`) and your system;
 - the smallest program that shows the problem;
 - what you expected and what happened (copy the whole message).
 
@@ -14,7 +14,7 @@ A security problem (for example, a way to run code on someone else's computer) s
 
 ## Suggest a feature
 
-Open an issue with the "Idea" form. Say what you want to write in Velo and why the current way is hard. A short example of the code you wish you could write helps a lot.
+Open an issue with the "Idea" form. Say what you want to write in VelloScript and why the current way is hard. A short example of the code you wish you could write helps a lot.
 
 ## Change the code
 
@@ -33,7 +33,7 @@ Where things are:
 | `src/compiler/` | lexer, parser, checks and code generator |
 | `src/runtime/` | built-in functions, standard modules, bridges to Python and C++ |
 | `src/cli/` | the `velo` command |
-| `libs/` | libraries written in Velo (`use learn`, `use pygame`...) |
+| `libs/` | libraries written in VelloScript (`use learn`, `use pygame`...) |
 | `docs/` | the documentation, published on the website |
 | `tests/` | `run.mjs` (programs and their output), `unit.mjs`, `order.mjs` (order of evaluation), `docs.mjs`, `examples.mjs`, `libs.mjs`, `security.mjs`, `ui.mjs` |
 
@@ -41,7 +41,7 @@ Before a pull request:
 
 1. Add a test for what you changed. A bug fix usually goes in `tests/cases/regressions.velo` with its output in `regressions.out`.
 2. Run `npm test`. Everything must pass.
-3. Update the documentation in `docs/` when the change is visible to people who write Velo, and add a line to `CHANGELOG.md`.
+3. Update the documentation in `docs/` when the change is visible to people who write VelloScript, and add a line to `CHANGELOG.md`.
 4. Keep messages in the three languages (English, Portuguese, Spanish) when you add one: compiler messages are in `src/compiler/i18n.js`, runtime messages in `src/runtime/core.js`.
 
 ## Style

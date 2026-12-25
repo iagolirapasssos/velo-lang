@@ -21,7 +21,7 @@ sudo mv velo /usr/local/bin/
 
 On macOS the first run may be blocked. Allow it in System Settings > Privacy & Security, or run `xattr -d com.apple.quarantine velo`.
 
-**Option 2: from npm, with Node.js 20 or newer.** Velo is on npm as [velo-lang](https://www.npmjs.com/package/velo-lang).
+**Option 2: from npm, with Node.js 20 or newer.** VelloScript is on npm as [velo-lang](https://www.npmjs.com/package/velo-lang).
 
 ```sh
 npm install -g velo-lang
@@ -37,7 +37,7 @@ Create a file called `hello.velo`:
 
 ```velo
 let name = input("What is your name? ")
-print("Hello, {name}! Welcome to Velo.")
+print("Hello, {name}! Welcome to VelloScript.")
 ```
 
 Run it:

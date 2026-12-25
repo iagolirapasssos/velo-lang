@@ -2,7 +2,7 @@
 
 A large quantum computer could break RSA and elliptic curves (ECDH, ECDSA, X25519), the math behind most encryption today. Someone can record encrypted messages now and open them later ("harvest now, decrypt later"). Post-quantum algorithms are built on problems that quantum computers are not known to solve.
 
-Velo has them in `crypto.pq`, with the standards that NIST published in 2024:
+VelloScript has them in `crypto.pq`, with the standards that NIST published in 2024:
 
 | Algorithm | Standard | Use |
 | --- | --- | --- |

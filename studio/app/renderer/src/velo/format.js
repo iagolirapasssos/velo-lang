@@ -1,4 +1,4 @@
-// A careful formatter for Velo: fixes indentation from the brackets, removes spaces at line ends,
+// A careful formatter for VelloScript: fixes indentation from the brackets, removes spaces at line ends,
 // keeps at most two empty lines in a row and ends the file with one new line.
 // It never changes the inside of strings, block comments or extern blocks (Python there needs its own indentation).
 

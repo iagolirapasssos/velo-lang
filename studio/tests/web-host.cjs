@@ -1,4 +1,4 @@
-// A plain browser window for tests/web-e2e.mjs: Electron's Chromium with no Velo Studio code, opening a web address.
+// A plain browser window for tests/web-e2e.mjs: Electron's Chromium with no VelloScript Studio code, opening a web address.
 const { app, BrowserWindow } = require("electron");
 app.setPath("userData", process.env.VELO_WEB_PROFILE);
 app.whenReady().then(() => {

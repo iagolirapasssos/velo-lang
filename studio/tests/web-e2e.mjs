@@ -54,7 +54,7 @@ const output = () => evalIn(() => document.querySelector(".panel-page.active .ou
 const activeText = () => evalIn(() => { const d = window.__veloStudio.editors.activeDoc(); return d && d.model ? d.model.getValue() : null; });
 const write = (p, text) => evalIn(([p, text]) => window.studio.call("fs:write-file", p, text), [p, text]);
 const open = (p) => evalIn((p) => window.__veloStudio.openPath(p), p);
-const P = "/Velo Projects/Hello Velo";
+const P = "/VelloScript Projects/Hello VelloScript";
 
 let passed = 0;
 async function test(name, fn) {
@@ -87,7 +87,7 @@ try {
     await shot("02-run");
   });
 
-  await test("files in a project use each other, and errors point at the Velo line", async () => {
+  await test("files in a project use each other, and errors point at the VelloScript line", async () => {
     await write(P + "/shapes.velo", "pub fn area(r) = 3 * r * r\n");
     await write(P + "/app.velo", "use \"./shapes\" as s\nprint(\"area {s.area(2)}\")\nlet xs = [1, 2]\nprint(xs[5])\n");
     await open(P + "/app.velo");
@@ -132,7 +132,7 @@ try {
   });
 
   await test("programs with a window open in a preview window", async () => {
-    await open(P.replace("Hello Velo", "Examples") + "/17_ui_todo.velo");
+    await open(P.replace("Hello VelloScript", "Examples") + "/17_ui_todo.velo");
     await wait(500);
     const [preview] = await Promise.all([app.waitForEvent("window", { timeout: 20000 }), evalIn(() => window.__veloStudio.commands.execute("build.preview"))]);
     await preview.waitForFunction(() => document.body.innerText.includes("My tasks"), null, { timeout: 20000 });
@@ -147,7 +147,7 @@ try {
     await until(() => evalIn(() => !!window.__veloStudio.commands.get("hello-web.hello")), "the extension's command", 20000);
     await until(() => evalIn(() => document.querySelector("#statusbar").innerText.includes("Hello Web")), "the extension's status item");
     // the built-in themes come from the site
-    await evalIn(() => window.__veloStudio.settings.update("workbench.colorTheme", "Velo Light"));
+    await evalIn(() => window.__veloStudio.settings.update("workbench.colorTheme", "VelloScript Light"));
     await until(() => evalIn(() => getComputedStyle(document.body).getPropertyValue("--bg").trim().toLowerCase() !== "" && document.body.dataset.theme !== undefined || true), "the theme");
     await shot("04-extension");
   });

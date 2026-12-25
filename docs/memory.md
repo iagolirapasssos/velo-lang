@@ -1,10 +1,10 @@
 # Memory
 
-This page explains where a Velo program keeps its values, how memory is freed for you, and how to control memory yourself when a program needs it.
+This page explains where a VelloScript program keeps its values, how memory is freed for you, and how to control memory yourself when a program needs it.
 
 ## The short answer
 
-Velo frees memory automatically. You create values, use them, and when nothing in the program can reach a value any more, its memory is given back. You never write `free` or `delete`, and the mistakes that come with them (freeing twice, using freed memory, forgetting to free) cannot happen in Velo code.
+VelloScript frees memory automatically. You create values, use them, and when nothing in the program can reach a value any more, its memory is given back. You never write `free` or `delete`, and the mistakes that come with them (freeing twice, using freed memory, forgetting to free) cannot happen in VelloScript code.
 
 When you need more control, the `mem` module lets you see how much memory is in use, free it now, reuse objects and store numbers in compact blocks. For full manual control, write that part in C++.
 
@@ -30,7 +30,7 @@ let c = a.copy()   # a real copy, with its own memory
 
 ### Garbage collection
 
-Velo compiles to JavaScript, so memory is managed by the JavaScript engine that runs the program: V8 in Node.js and Chrome, JavaScriptCore in the Velo executable (Bun) and Safari. Both use a garbage collector:
+VelloScript compiles to JavaScript, so memory is managed by the JavaScript engine that runs the program: V8 in Node.js and Chrome, JavaScriptCore in the VelloScript executable (Bun) and Safari. Both use a garbage collector:
 
 1. From time to time, the collector starts from the values the program can reach directly: global variables, the variables of functions that are running, and the values they point to.
 2. It follows every reference and marks what it finds.
@@ -69,7 +69,7 @@ print("whole program: {m.rss:.1f} MB")
 | `rss` | megabytes the whole program takes from the computer |
 | `external` | megabytes outside the heap (files read into memory, number blocks) |
 
-`mem.used()` returns `heap_used` alone. Fields that the place where the program runs cannot measure are `nil` (in the browser, `rss` and `external` are always `nil`). The numbers differ between Node.js and the Velo executable, because each engine counts in its own way.
+`mem.used()` returns `heap_used` alone. Fields that the place where the program runs cannot measure are `nil` (in the browser, `rss` and `external` are always `nil`). The numbers differ between Node.js and the VelloScript executable, because each engine counts in its own way.
 
 ### Free memory now
 
@@ -84,7 +84,7 @@ mem.collect()          # free it now instead of later
 print("after: {mem.used():.1f} MB")
 ```
 
-`mem.collect()` returns `true` when it could run the collector (in the terminal and in the Velo executable) and `false` where it cannot (in the browser). The collector runs by itself anyway; call `collect` when you want memory back at a known moment, for example between two large steps of a data job or before measuring.
+`mem.collect()` returns `true` when it could run the collector (in the terminal and in the VelloScript executable) and `false` where it cannot (in the browser). The collector runs by itself anyway; call `collect` when you want memory back at a known moment, for example between two large steps of a data job or before measuring.
 
 ### Reuse objects with a pool
 
@@ -112,7 +112,7 @@ print(bullets.made, bullets.free)   # 1 1
 
 ### Compact blocks of numbers
 
-A Velo list can hold any value, so each item takes extra space. For large amounts of numbers, use a fixed-size block. Its items sit side by side in memory, like an array in C:
+A VelloScript list can hold any value, so each item takes extra space. For large amounts of numbers, use a fixed-size block. Its items sit side by side in memory, like an array in C:
 
 ```velo
 use mem
@@ -180,7 +180,7 @@ let total = extern cpp(n) {
 print(total)
 ```
 
-The C++ part runs as its own program, so its memory is separate from Velo's and is all given back when it ends. In C++ you can make every mistake that Velo protects you from; prefer `std::vector` and `std::unique_ptr`, which free memory for you. See [Using libraries from other languages](libraries.html#c).
+The C++ part runs as its own program, so its memory is separate from VelloScript's and is all given back when it ends. In C++ you can make every mistake that VelloScript protects you from; prefer `std::vector` and `std::unique_ptr`, which free memory for you. See [Using libraries from other languages](libraries.html#c).
 
 ## Tips
 

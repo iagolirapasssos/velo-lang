@@ -1,4 +1,4 @@
-// Velo type checker: finds type errors before the program runs.
+// VelloScript type checker: finds type errors before the program runs.
 //
 // It reports only what is sure to go wrong when that line runs: a value that can never fit a written type,
 // math that can never work on its operands, a call to a known function with a wrong argument or the wrong
@@ -849,5 +849,5 @@ class Checker {
   }
 }
 
-// methods every Velo object has
+// methods every VelloScript object has
 const BASE_METHODS = new Set(["to_str", "to_map", "copy", "equals", "hash", "op_cmp", "op_eq", "toString", "constructor"]);

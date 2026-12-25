@@ -1,4 +1,4 @@
-# Hello, Velo!
+# Hello, VelloScript!
 let name = "World"
 print("Hello, {name}!")
 

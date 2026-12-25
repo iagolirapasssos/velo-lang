@@ -1,4 +1,4 @@
-# Measure speed and compare Velo with other languages
+# Measure speed and compare VelloScript with other languages
 #
 # This program counts the prime numbers below 2,000,000 (sieve of Eratosthenes).
 # The folder examples/benchmark has the same program in JavaScript, Python and C++.
@@ -6,7 +6,7 @@
 # Compare compile time and run time of all four with one command:
 #   velo bench examples/19_benchmark.velo examples/benchmark/primes.js examples/benchmark/primes.py examples/benchmark/primes.cpp
 #
-# See only how long Velo takes to compile a program:
+# See only how long VelloScript takes to compile a program:
 #   velo build examples/19_benchmark.velo --time
 use time
 

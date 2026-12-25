@@ -1,6 +1,6 @@
-# Web pages in Velo (velo.js)
+# Web pages in VelloScript (velo.js)
 
-`velo.js` lets a web page run Velo in place of JavaScript. Add it to any page and write your code in `<script type="text/velo">` tags.
+`velo.js` lets a web page run VelloScript in place of JavaScript. Add it to any page and write your code in `<script type="text/velo">` tags.
 
 ```html
 <!doctype html>
@@ -12,7 +12,7 @@
   <h1 id="title">Hello</h1>
   <script type="text/velo">
     use dom
-    dom.text("#title", "Hello from Velo!")
+    dom.text("#title", "Hello from VelloScript!")
     dom.on("#title", "click", fn(e) { dom.css("#title", {color: "tomato"}) })
   </script>
 </body>
@@ -21,9 +21,9 @@
 
 ## Get it
 
-- **Ready example:** download [velo-web-example.zip](../downloads/velo-web-example.zip), unzip it and double-click `index.html`. It has a clock and a savings calculator written in Velo.
+- **Ready example:** download [velo-web-example.zip](../downloads/velo-web-example.zip), unzip it and double-click `index.html`. It has a clock and a savings calculator written in VelloScript.
 - **The file:** [velo.js](../velo.js) (also in every [release](https://github.com/iagolirapasssos/velo-lang/releases/latest)).
-- **From your Velo program:** `velo build app.velo --web` writes `index.html` and `velo.js`.
+- **From your VelloScript program:** `velo build app.velo --web` writes `index.html` and `velo.js`.
 - **Precompiled:** `velo build app.velo --web --precompile` writes a page whose program is already JavaScript (see below).
 
 ## How it works
@@ -38,7 +38,7 @@ Options on the script tag:
 | `data-target="#app"` | where `ui` apps and `g3d` views are placed (default: the end of the page) |
 | `data-release` | compile without the run-time type checks, like `velo build --release` (faster number crunching) |
 
-From JavaScript, `Velo.run(code)` and `Velo.compile(code)` are also available.
+From JavaScript, `VelloScript.run(code)` and `VelloScript.compile(code)` are also available.
 
 ## Precompiled pages and a strict Content-Security-Policy
 
@@ -48,9 +48,9 @@ velo.js carries the compiler and compiles your code in the browser, which needs 
 velo build app.velo --web --precompile
 ```
 
-The `dist` folder then holds `index.html`, `app.js`, your program as JavaScript, the runtime without the compiler (about 170 KB, against about 265 KB with the compiler) and the Velo libraries the program uses. The page sets `Content-Security-Policy: script-src 'self'` and has no inline script, so code injected into the page cannot run. Serve the folder with any web server (`npx serve dist`); browsers do not load modules from a page opened from disk.
+The `dist` folder then holds `index.html`, `app.js`, your program as JavaScript, the runtime without the compiler (about 170 KB, against about 265 KB with the compiler) and the VelloScript libraries the program uses. The page sets `Content-Security-Policy: script-src 'self'` and has no inline script, so code injected into the page cannot run. Serve the folder with any web server (`npx serve dist`); browsers do not load modules from a page opened from disk.
 
-Libraries written in Velo (`use qiskit`, `use pygame`, ...) work in both kinds of page. With velo.js they are read from `velo-libs.json`, next to `velo.js`.
+Libraries written in VelloScript (`use qiskit`, `use pygame`, ...) work in both kinds of page. With velo.js they are read from `velo-libs.json`, next to `velo.js`.
 
 ## Safety in pages
 

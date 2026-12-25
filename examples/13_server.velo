@@ -1,11 +1,11 @@
 # A tiny web server (run in the terminal: velo run 13_server.velo) (web: no)
 use http
 
-let todos = ["Learn Velo", "Build something fun"]
+let todos = ["Learn VelloScript", "Build something fun"]
 
 let server = http.serve(8080, fn(req) {
   return match req.path {
-    "/" => "<h1>Velo server</h1><p>Try <a href='/todos'>/todos</a></p>"
+    "/" => "<h1>VelloScript server</h1><p>Try <a href='/todos'>/todos</a></p>"
     "/todos" => {json: todos}
     _ => {status: 404, body: "Not found"}
   }

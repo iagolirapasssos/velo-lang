@@ -1,4 +1,4 @@
-# Use C++ inside Velo for heavy number crunching (needs g++ or clang++). (web: no)
+# Use C++ inside VelloScript for heavy number crunching (needs g++ or clang++). (web: no)
 let limit = 2000000
 
 extern cpp(limit) {
