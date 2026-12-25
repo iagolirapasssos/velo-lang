@@ -39,6 +39,7 @@ const M = {
   redeclared: ["'{0}' is already declared in this scope", "'{0}' já foi declarado neste escopo", "'{0}' ya está declarado en este ámbito"],
   invalidAssign: ["Invalid assignment target", "Alvo de atribuição inválido", "Destino de asignación inválido"],
   breakOutside: ["'{0}' can only be used inside a loop", "'{0}' só pode ser usado dentro de um laço", "'{0}' solo se puede usar dentro de un bucle"],
+  spreadPlace: ["'...' goes only inside a list, a map or a call: [...a, 1], {...m, x: 1}, f(...args)", "'...' só pode ser usado dentro de uma lista, um mapa ou uma chamada: [...a, 1], {...m, x: 1}, f(...args)", "'...' solo se usa dentro de una lista, un mapa o una llamada: [...a, 1], {...m, x: 1}, f(...args)"],
   returnInExpr: ["'return' cannot be used inside an if or match that gives a value; use an if statement instead", "'return' não pode ser usado dentro de um if ou match que produz um valor; use um if comum", "'return' no se puede usar dentro de un if o match que produce un valor; usa un if normal"],
   yieldOutside: ["'yield' can only be used inside a generator function (fn*)", "'yield' só pode ser usado dentro de uma função geradora (fn*)", "'yield' solo se puede usar dentro de una función generadora (fn*)"],
   superOutside: ["'super' can only be used inside a method of a class that extends another", "'super' só pode ser usado dentro de um método de uma classe que herda de outra", "'super' solo se puede usar dentro de un método de una clase que hereda de otra"],

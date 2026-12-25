@@ -1,5 +1,16 @@
 # Changes
 
+## 1.6.3
+
+- A class can be the type of its own field, and a field can use a class written further down: `class Node { next: Node? = nil }` (it was "Cannot access 'Node' before initialization").
+- Giving a value to a typed field is about 10 times faster than in 1.6.2 (more in some loops): as fast as in 1.6.1, now with the check.
+- Typed fields are now checked in every form of assignment: `p.n += 0.5`, `xs[0].s = v`, `f().s = v`, `p["s"] = v`, `[p.s] = [v]`, and on objects of classes from other files. `[a, b] = ...` also checks typed variables, and works with negative indexes (`[xs[0], xs[-1]] = [xs[-1], xs[0]]`).
+- `xs[i] = v` on a list made with `let xs = [...]` or received as `xs: [int]` is faster (a sieve of primes takes about a third less time).
+- An empty `return` in a `-> int` function is an error, like reaching its end.
+- `xs.sort(x => x.age)` sorts by a key; with two parameters the function compares, as before.
+- Impossible days with a time or with `/` (`"2026-02-30T10:00"`, `"2026/02/30"`) are errors too.
+- `...xs` outside a list, a map or a call is a clear error; `stats` accepts `bigint`; "got nil nil" is now "got nil".
+
 ## 1.6.2
 
 - The type checker no longer reports correct programs whose lists change their items (`memo = [nil] * 6` and then `memo[i] = ...`, `xs.append(...)`, lists changed by a function), or whose variables change through `[a, b] = ...` or an `extern` block.

@@ -1,1 +1,2 @@
 6 cm 4
+'Box.w' should be int but got str "a"

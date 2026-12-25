@@ -1,2 +1,5 @@
 use "./lib/geometry" as geo
 print(geo.area(2), geo.UNIT, geo.Box(4).w)
+# a typed field of a class from another file is checked here too
+let gbox = geo.Box(4)
+try { gbox.w = "a" } catch e { print(e.message) }

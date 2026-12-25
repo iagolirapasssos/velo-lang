@@ -338,3 +338,54 @@ print(rsort)
 try { [3, "10", 2].sort() } catch e { print("sort refuses mixed values") }
 try { stats.mean([1, "2"]) } catch e { print(e) }
 try { date.parse("2026-02-30") } catch e { print(e) }
+
+# 1.6.3: a class in the types of its own fields, or a class written further down
+class TNode {
+  v: int = 0
+  next: TNode? = nil
+  tag: TTag? = nil
+}
+var tn = TNode(1, TNode(2))
+tn.next.next = TNode(3)
+class TTag { name: str = "x" }
+tn.tag = TTag("first")
+print(tn.next.next.v, tn.tag.name)
+fn terr(f) { try { f() } catch e { print(e.message) } }
+terr(fn() { tn.next = 5 })
+terr(fn() { TNode(1, "a") })
+# every way to give a typed field a value checks it
+class TF {
+  n: int = 0
+  s: str = ""
+  fn add(v) { self.n += v }
+}
+class TF2 extends TF { }
+let tf = TF2()
+let tfs = [tf]
+fn tget() = tf
+terr(fn() { tf.n += 0.5 })
+terr(fn() { tf.add(0.5) })
+terr(fn() { tfs[0].s = 5 })
+terr(fn() { tget().s = 5 })
+terr(fn() { tf["s"] = 5 })
+terr(fn() { [tf.s] = [5] })
+tf.n += 2
+tget().s += "ok"
+tf.other = 1
+print(tf.n, tf.s, tf.other)
+var tyn: int = 1
+terr(fn() { [tyn] = ["a"] })
+var tl = [1, 2, 3]
+[tl[0], tl[-1]] = [tl[-1], tl[0]]
+print(tl)
+# an empty return gives nil
+fn tr(x) -> int {
+  if x { return }
+  return 1
+}
+terr(fn() { tr(true) })
+fn trn(x) -> int? { return }
+print(tr(false), trn(1))
+for d in ["2026-02-30T10:00", "2026/02/30"] { terr(fn() { date.parse(d) }) }
+print([{v: 2}, {v: 1}].sort(x => x.v), [1, 3, 2].sort((a, b) => b - a))
+print(stats.mean([bigint(4), 2]))

@@ -168,14 +168,9 @@ export class CodeGen {
   compile(program) {
     this.assigns = collectAssigns(program);
     this.fieldTypes = collectFieldTypes(program);
-    // names of fields that some class in this file gives a type: obj.name = v checks them
-    this.typedFields = new Set();
-    (function walk(x, out) {
-      if (!x || typeof x !== "object") return;
-      if (Array.isArray(x)) { for (const y of x) walk(y, out); return; }
-      if (x.type === "ClassDecl") for (const f of x.fields) if (f.ann && !f.isStatic) out.add(f.name);
-      for (const k in x) if (k !== "line" && k !== "col" && typeof x[k] === "object") walk(x[k], out);
-    })(program, this.typedFields);
+    // ...xs copies items into a list or a call; anywhere else it has no meaning
+    this.fieldSpecs = new Map();
+    this.preWalk(program);
     const top = new Scope(null, "top");
     this.ctx = { fn: null, loops: 0, scope: top, cls: null, isAsync: true, inMethod: false, temps: [] };
     const t0 = this.opts.target;
@@ -379,6 +374,7 @@ export class CodeGen {
             return;
           }
         }
+        if (!s.arg && !this.ctx.gen && this.ctx.fn.ret) this.checkNilResult(this.ctx.fn.ret);
         this.emit(s.arg ? `return ${this.expr(s.arg)};` : "return;");
         return;
       case "Break": case "Continue":
@@ -554,6 +550,8 @@ export class CodeGen {
           info.t = s.kind === "let" ? t0 : this.settle(s.target.name, t0);
         }
       }
+      // let s = [...] is a list for its whole life: s[i] = v needs no test of what s is
+      if (info && s.value && ["List", "Comprehension"].includes(s.value.type) && (s.kind === "let" || !(this.assigns.get(s.target.name) || []).length)) info.isList = true;
       let v = s.value ? this.expr(s.value) : (s.kind === "let" ? "null" : "null");
       // no check when the type is already known (let xt: float = x * x - y * y), except an int, which can pass 2^53
       if (s.ann && this.opts.checks && s.value && !literalType(s.value) && !(this.knownType(s.value, s.ann) && !(s.ann.kind === "name" && s.ann.name === "int"))) v = this.checkWrap(v, s.ann, s.target.name);
@@ -595,6 +593,13 @@ export class CodeGen {
     const full = `__v.check(${v}, ${spec}, ${JSON.stringify(name)});`;
     const ok = { '"int"': `Number.isSafeInteger(${v})`, '"float"': `typeof ${v} === "number"`, '"num"': `typeof ${v} === "number"`, '"str"': `typeof ${v} === "string"`, '"bool"': `typeof ${v} === "boolean"`, '"list"': `Array.isArray(${v})` }[spec];
     return ok ? `if (!(${ok})) ${full}` : full;
+  }
+  // a function with a result type that gives nothing back gives nil: check it like any other result
+  checkNilResult(ret) {
+    if (!this.opts.checks || ret.optional) return;
+    const nilOk = (a) => a.optional || (a.kind === "name" && ["void", "any", "nil"].includes(a.name)) || (a.kind === "union" && a.of.some(nilOk));
+    const spec = nilOk(ret) ? null : this.typeSpec(ret);
+    if (spec) this.emit(`__v.check(null, ${spec}, "return");`);
   }
   checkWrap(code, ann, name) {
     const spec = this.typeSpec(ann);
@@ -666,7 +671,13 @@ export class CodeGen {
       for (const p of f.params || []) sc.vars.set(p.name, { kind: "var", pann: p.ann && p.ann.kind === "name" && !p.ann.optional ? p.ann.name : null });
       for (const p of f.params || []) if (!p.rest) sc.vars.get(p.name).t = this.settle(p.name, annType(p.ann));
       // a parameter typed [int] or [float]: its items are numbers (checked when read, like typed fields)
-      for (const p of f.params || []) if (!p.rest && p.ann && p.ann.kind === "list" && annType(p.ann.of)) sc.vars.get(p.name).elem = annType(p.ann.of);
+      for (const p of f.params || []) {
+        if (p.rest || !p.ann || p.ann.kind !== "list") continue;
+        const v = sc.vars.get(p.name);
+        if (annType(p.ann.of)) v.elem = annType(p.ann.of);
+        // checked when the function is called (xs may also be a block of numbers, which works the same here)
+        if (!p.ann.optional && this.opts.checks && !(this.assigns.get(p.name) || []).length) v.isList = true;
+      }
       const parts = this.fnParts(f, isMethod);
       head = parts.head;
       for (const l of parts.prologue) this.emit(l);
@@ -674,10 +685,7 @@ export class CodeGen {
       this.stmts(f.body.body);
       // fn f() -> int that reaches its end without return gives nil: check it like any other result
       const ret = f.ret, last = f.body.body[f.body.body.length - 1];
-      if (this.opts.checks && ret && !gen && !(ret.kind === "name" && ["void", "any", "nil"].includes(ret.name)) && !ret.optional && !(last && ["Return", "Throw"].includes(last.type))) {
-        const spec = this.typeSpec(ret);
-        if (spec && !(ret.kind === "union" && ret.of.some((a) => a.optional || (a.kind === "name" && a.name === "nil")))) this.emit(`__v.check(null, ${spec}, "return");`);
-      }
+      if (ret && !gen && !(last && ["Return", "Throw"].includes(last.type))) this.checkNilResult(ret);
     });
     const body = this.lines, bmap = this.map;
     if (this.ctx.temps.length) { body.unshift(`  let ${this.ctx.temps.join(", ")};`); bmap.unshift(bmap[0] || this.curLine); }
@@ -715,6 +723,17 @@ export class CodeGen {
     }
     const pad = "  ".repeat(this.ind);
     return `(${asyncKw}${head} => {\n${body.map((l) => pad + l).join("\n")}\n${pad}})`;
+  }
+  // one walk before the code is written: misplaced ...xs, and the types of the fields of each class
+  preWalk(x, allowed = false) {
+    if (!x || typeof x !== "object") return;
+    if (Array.isArray(x)) { for (const y of x) this.preWalk(y, allowed); return; }
+    if (x.type === "Spread" && !allowed) this.err(t("spreadPlace"), x);
+    if (x.type === "ClassDecl") for (const f of x.fields) if (f.ann && !f.isStatic && f.ann.kind === "name" && !f.ann.optional) this.fieldSpecs.set(f.name, f.ann.name);
+    for (const k in x) {
+      if (k === "line" || k === "col" || typeof x[k] !== "object") continue;
+      this.preWalk(x[k], (x.type === "List" && k === "items") || k === "args");
+    }
   }
   classDecl(s) {
     const jsName = `__C_${s.name}`;
@@ -757,7 +776,10 @@ export class CodeGen {
     const fields = s.fields.filter((f) => !f.isStatic).map((f) => f.name);
     // field types, so the automatic constructor checks the values it receives
     const typed = this.opts.checks ? s.fields.filter((f) => !f.isStatic && f.ann).map((f) => [f.name, this.typeSpec(f.ann)]).filter(([, t]) => t) : [];
-    const types = typed.length ? `, { ${typed.map(([n, t]) => `${JSON.stringify(n)}: ${t}`).join(", ")} }` : "";
+    // a type that is a class is looked up when it is first needed: class Node { next: Node? } names itself,
+    // and a field can use a class written further down
+    const spec = (t) => (/^"|^\[("[^"]*"(, )?)*\]$/.test(t) ? t : `__v.late(() => ${t})`);
+    const types = typed.length ? `, { ${typed.map(([n, t]) => `${JSON.stringify(n)}: ${spec(t)}`).join(", ")} }` : "";
     this.emit(`${exp}const ${this.id(s.name)} = __v.makeClass(${jsName}, ${JSON.stringify(s.name)}, ${JSON.stringify(fields)}${types});`);
     if (s.decorators) for (const d of s.decorators) this.emit(`${this.expr(d)}(${this.id(s.name)});`);
   }
@@ -896,9 +918,18 @@ export class CodeGen {
         if (v && (v.kind === "let" || v.kind === "fn" || v.kind === "class" || v.kind === "enum")) this.err(t("assignToLet", x.name), x);
       };
       tg.items.forEach(check);
+      const typedName = (x) => { const v = x.type === "Name" && this.ctx.scope.lookup(x.name); return !!(v && v.ann); };
+      if (tg.items.some((x) => x.type !== "Name" || typedName(x))) {
+        // fields, indexes and typed variables take their value the same way as in p.s = v, xs[-1] = v, n = v
+        const list = this.fresh("i");
+        this.emit(`${list} = __v.toList(${this.expr(s.value)});`);
+        tg.items.forEach((x, i) => this.assign({ type: "Assign", op: "=", target: x, value: { type: "Raw", code: `${list}[${i}]` }, line: s.line, col: s.col }));
+        return;
+      }
       this.emit(`[${tg.items.map((x) => this.lvalue(x)).join(", ")}] = __v.toList(${this.expr(s.value)});`);
       return;
     }
+    if (tg.type === "Member" && !tg.optional && this.opts.checks && this.assignField(s, tg)) return;
     const value = this.expr(s.value);
     const binop = s.op === "=" ? null : s.op.slice(0, -1);
     if (tg.type === "Index" && !this.simpleIndex(tg.index)) {
@@ -907,7 +938,8 @@ export class CodeGen {
         // fast path for lists with a number index; maps and negative indexes use the full version
         const fast = binop ? this.binop(binop, `${o}[${i}]`, value) : value;
         const slow = binop ? this.binop(binop, `__v.idx(${o}, ${i})`, value) : value;
-        this.emit(`if ((${i} >>> 0) === ${i} && ${i} < ${o}.length && (Array.isArray(${o}) || ArrayBuffer.isView(${o}))) ${o}[${i}] = ${fast}; else __v.setIdx(${o}, ${i}, ${slow});`);
+        const lv = this.ctx.scope.lookup(tg.obj.name), isList = lv && lv.isList ? "" : ` && (Array.isArray(${o}) || ArrayBuffer.isView(${o}))`;
+        this.emit(`if ((${i} >>> 0) === ${i} && ${i} < ${o}.length${isList}) ${o}[${i}] = ${fast}; else __v.setIdx(${o}, ${i}, ${slow});`);
         return;
       }
       const plain = (x) => ["Name", "Num", "Str", "Self", "This"].includes(x.type);
@@ -922,7 +954,7 @@ export class CodeGen {
           return;
         }
         // the item is read before the value is worked out, as in xs[i] = xs[i] + f()
-        this.emit(`{ const ${it} = ${i}; if ((${it} >>> 0) === ${it} && (Array.isArray(${o}) || ArrayBuffer.isView(${o})) && ${it} < ${o}.length) { const ${xt} = ${o}[${it}], ${yt} = ${value}; ${o}[${it}] = ${quick}; } else { const ${xt} = __v.idx(${o}, ${it}), ${yt} = ${value}; __v.setIdx(${o}, ${it}, ${this.binop(binop, xt, yt)}); } }`);
+        this.emit(`{ const ${it} = ${i}; if ((${it} >>> 0) === ${it} && ${ov && ov.isList ? "" : `(Array.isArray(${o}) || ArrayBuffer.isView(${o})) && `}${it} < ${o}.length) { const ${xt} = ${o}[${it}], ${yt} = ${value}; ${o}[${it}] = ${quick}; } else { const ${xt} = __v.idx(${o}, ${it}), ${yt} = ${value}; __v.setIdx(${o}, ${it}, ${this.binop(binop, xt, yt)}); } }`);
         return;
       }
       if (binop && !(plain(tg.obj) && plain(tg.index))) {
@@ -946,22 +978,7 @@ export class CodeGen {
     // compound assignment to a typed field: reuse the guarded math of binary()
     if (binop && tg.type === "Member" && this.fieldTypes.has(tg.prop) && ["+", "-", "*", "/"].includes(binop)) {
       const rhs = this.binary({ type: "Binary", op: binop, left: tg, right: s.value, line: s.line, col: s.col });
-      const isSelf = tg.obj.type === "Self" || (tg.obj.type === "Name" && tg.obj.name === "self");
-      const ft = this.fieldTypes.get(tg.prop);
-      if (isSelf && this.opts.checks && this.infer(s.value) !== ft) this.emit(`${lv} = __v.check(${rhs}, ${JSON.stringify(ft)}, ${JSON.stringify(tg.prop)});`);
-      else this.emit(`${lv} = ${rhs};`);
-      return;
-    }
-    if (tg.type === "Member" && (tg.obj.type === "Self" || (tg.obj.type === "Name" && tg.obj.name === "self")) && this.fieldTypes.has(tg.prop) && this.opts.checks && this.infer(s.value) !== this.fieldTypes.get(tg.prop)) {
-      const ft = this.fieldTypes.get(tg.prop) === "num" ? "num" : this.fieldTypes.get(tg.prop);
-      const rhs = binop ? this.binop(binop, lv, value) : value;
-      this.emit(`${lv} = __v.check(${rhs}, ${JSON.stringify(ft)}, ${JSON.stringify(tg.prop)});`);
-      return;
-    }
-    // p.s = 1 on an object whose class gives s a type: checked like the constructor checks it
-    if (tg.type === "Member" && !tg.optional && this.opts.checks && this.typedFields && this.typedFields.has(tg.prop) && purePath(tg.obj)) {
-      const rhs = binop ? this.binop(binop, lv, value) : value;
-      this.emit(`${lv} = __v.checkField(${this.expr(tg.obj)}, ${JSON.stringify(tg.prop)}, ${rhs});`);
+      this.emit(`${lv} = ${rhs};`);
       return;
     }
     if (!binop) { this.emit(`${lv} = ${value};`); return; }
@@ -992,6 +1009,40 @@ export class CodeGen {
     // -=, *=, /=, //= and **= go through the helpers: text, lists and objects with op_sub/op_mul, and a clear error for nil
     if (["-", "*", "/", "//", "**"].includes(binop)) { this.emit(`${lv} = ${this.binop(binop, lv, value)};`); return; }
     this.emit(`${lv} ${binop}= ${value};`);
+  }
+  // p.s = v with checks: the value must fit the type that the class of p gives to the field s.
+  // Gives false when there is nothing to check, and the assignment is written the plain way.
+  assignField(s, tg) {
+    const isSelf = tg.obj.type === "Self" || (tg.obj.type === "Name" && tg.obj.name === "self");
+    const cls = isSelf ? this.ctx.cls : null;
+    const field = cls && cls.fields.find((f) => f.name === tg.prop && !f.isStatic);
+    if (cls && !cls.parent && !(field && field.ann && this.typeSpec(field.ann))) return false; // a field with no type
+    const pure = (x) => ["Name", "Self", "This"].includes(x.type) || (x.type === "Member" && !x.optional && pure(x.obj));
+    const binop = s.op === "=" ? null : s.op.slice(0, -1);
+    let target = tg;
+    if (!pure(tg.obj)) {
+      // g().n += 1: the object is worked out once, and before the value
+      const o = this.fresh("i");
+      this.emit(`${o} = ${this.expr(tg.obj)};`);
+      target = { ...tg, obj: { type: "Raw", code: o } };
+    }
+    const obj = this.expr(target.obj), lv = `${obj}${this.prop(tg.prop)}`;
+    const value = binop ? { type: "Binary", op: binop, left: target, right: s.value, line: s.line, col: s.col } : s.value;
+    const rhs = binop && !["+", "-", "*", "/", "//", "%", "**"].includes(binop) ? this.binop(binop, lv, this.expr(s.value)) : binop ? this.binary(value) : this.expr(value);
+    if (field && field.ann) {
+      // self.x = v in the class that declares x: the type is known here
+      const known = this.knownType(value, field.ann) && !(field.ann.kind === "name" && field.ann.name === "int");
+      this.emit(`${lv} = ${known ? rhs : this.checkWrap(rhs, field.ann, `${cls.name}.${tg.prop}`)};`);
+      return true;
+    }
+    // any other object: its class (from this file or another one) keeps the field types in __ft
+    const ft = this.fresh("i"), v = this.fresh("i");
+    // the type that classes in this file give to a field with this name is tested right here, without a call
+    const near = this.fieldSpecs.get(tg.prop);
+    const test = near && { int: `Number.isSafeInteger(${v})`, float: `typeof ${v} === "number"`, num: `typeof ${v} === "number"`, str: `typeof ${v} === "string"`, bool: `typeof ${v} === "boolean"` }[near];
+    const quick = test ? ` || (${ft}${this.prop(tg.prop)} === "${near}" && ${test})` : "";
+    this.emit(`${lv} = (${ft} = ${isSelf ? obj : `(${obj} ?? __v.nilSet(${JSON.stringify(tg.prop)}))`}.__ft, ${v} = ${rhs}, ${ft} === undefined${quick} ? ${v} : __v.checkField(${ft}${this.prop(tg.prop)}, ${v}, ${obj}, ${JSON.stringify(tg.prop)}));`);
+    return true;
   }
   binop(op, a, b) {
     if (op === "+") return `__v.add(${a}, ${b})`;
@@ -1256,6 +1307,7 @@ export class CodeGen {
         // maps have no prototype: "constructor" is an ordinary key and JSON cannot pollute other maps
         return `({ __proto__: __v.MAP_PROTO${parts.length ? ", " + parts.join(", ") : ""} })`;
       }
+      case "Raw": return e.code; // JavaScript that the compiler already wrote
       case "Spread": return `...${this.expr(e.arg)}`;
       case "Range": return `__v.range(${this.expr(e.start)}, ${this.expr(e.end)}, ${e.inclusive})`;
       case "Comprehension": {
@@ -1312,8 +1364,8 @@ export class CodeGen {
       case "Call": {
         let info = null;
         if (e.callee.type === "Name") info = this.ctx.scope.lookup(e.callee.name);
-        // xs.sort() orders a list like sorted(xs): numbers as numbers, and an error for mixed values
-        if (e.callee.type === "Member" && e.callee.prop === "sort" && !e.callee.optional && !e.optional && !e.args.length) return `__v.sortIn(${this.expr(e.callee.obj)})`;
+        // xs.sort() orders a list like sorted(xs), and xs.sort(x => x.v) by a key; xs.sort((a, b) => ...) compares
+        if (e.callee.type === "Member" && e.callee.prop === "sort" && !e.callee.optional && !e.optional && e.args.length < 2 && !e.args.some((a) => a.type === "NamedArg" || a.type === "Spread")) return `__v.sortIn(${[e.callee.obj, ...e.args].map((a) => this.expr(a)).join(", ")})`;
         const callee = this.expr(e.callee);
         if (e.callee.type === "Name" && info === null && ["sleep", "fetch_json", "fetch_text"].includes(e.callee.name) && (this.ctx.isAsync || !this.ctx.fn)) {
           return `(await ${callee}(${this.callArgs(e.args)}))`;

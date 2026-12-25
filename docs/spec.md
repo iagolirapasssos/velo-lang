@@ -122,7 +122,7 @@ So `"5" - 2`, `"5" / 2`, `nil + 1` and `-nil` are runtime errors with a hint.
 
 `fn name(a, b = 1, ...rest) { }` or `fn name(a) = expr`. A call may name its arguments: `f(b: 2, a: 1)`. A parameter twice, or two functions with one name in the same block, is a compile error. Lambdas: `fn(x) => x * 2` and `x => x * 2`. A function sees the names around it where it was written (closures).
 
-A typed parameter or result (`fn f(n: int) -> int`) is checked when the function is called or returns, unless `--release`. A function with a result type that reaches its end without `return` returns `nil`, which is checked too: `-> int` there is an error, `-> int?` is not.
+A typed parameter or result (`fn f(n: int) -> int`) is checked when the function is called or returns, unless `--release`. A function with a result type that reaches its end without `return`, or has an empty `return`, returns `nil`, which is checked too: `-> int` there is an error, `-> int?` is not.
 
 `fn*` and `yield` make generators; `async fn` and `await` work with promises.
 

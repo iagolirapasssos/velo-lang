@@ -133,5 +133,9 @@ ok("an open brace in a text points at its own line", () => {
   assert.equal(e.line, 2);
   assert.match(e.message, /needs its '}'/);
 });
+ok("... outside a list, a map or a call is a VelloScript error", () => {
+  for (const src of ["let x = ...[1]", "let x = [1 + ...[2]]", "let x = 1 + (...[2])", "print({a: 1}[...[1]])"]) assert.match(err(src).message, /goes only inside/, src);
+  for (const src of ["let x = [...[1], 2]", "print(...[1, 2])", "let m = {...{a: 1}}", "print(max(...[1, 2]))"]) assert.equal(compile(src).warnings.length, 0, src);
+});
 ok("there are dozens of standard modules", () => assert.ok(STD_MODULES.length >= 40));
 console.log(`\n${n} unit tests passed`);

@@ -133,7 +133,7 @@ export function pyModule(name) {
     py(`import ${name} as __m\n__f = __m\nfor __p in ${JSON.stringify(attr)}.split('.'):\n    __f = getattr(__f, __p)\nresult = __f(*__args) if callable(__f) else __f`, { __args: args }, false);
   const make = (path) => new Proxy(function () {}, {
     get(_, prop) {
-      if (prop === "then") return undefined;
+      if (prop === "then" || prop === "__ft") return undefined;
       if (prop === "get") return (a) => call(path ? path + "." + a : a, []);
       return make(path ? `${path}.${String(prop)}` : String(prop));
     },

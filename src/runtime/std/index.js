@@ -148,12 +148,12 @@ const time = {
 const pad2 = (n) => String(n).padStart(2, "0");
 // a date: a Date, a text like "2026-03-05" (or any text date.parse reads) or milliseconds since 1970
 const parseDay = (s) => {
-  const m = typeof s === "string" && /^(\d{4})-(\d{2})-(\d{2})$/.exec(s.trim());
+  const m = typeof s === "string" && /^\s*(\d{4})([-/])(\d{1,2})\2(\d{1,2})(?!\d)(.*)$/s.exec(s);
   if (!m) return new Date(s);
-  const d = new Date(+m[1], +m[2] - 1, +m[3]);
+  const d = new Date(+m[1], +m[3] - 1, +m[4]);
   // 2026-02-30 is not a day: JavaScript would quietly make it March 2
-  if (d.getFullYear() !== +m[1] || d.getMonth() !== +m[2] - 1 || d.getDate() !== +m[3]) throw new RangeError(rt("badDate", s.trim()));
-  return d;
+  if (d.getFullYear() !== +m[1] || d.getMonth() !== +m[3] - 1 || d.getDate() !== +m[4]) throw new RangeError(rt("badDate", s.trim()));
+  return m[2] === "-" && !m[5].trim() ? d : new Date(s);
 };
 function asDate(d, fn) {
   if (d instanceof Date) return d;
@@ -497,8 +497,9 @@ const geometry = {
 // ---------------- stats ----------------
 // stats works on numbers: "2" or nil in the data is a mistake, not a value to join as text
 function nums(xs, fn) {
-  const a = toList(xs);
-  for (const x of a) if (typeof x !== "number" && typeof x !== "boolean") throw new TypeError(rt("numArg", "stats." + fn, x === null || x === undefined ? "nil" : typeof x === "string" ? `text ${repr(x).slice(0, 30)}` : typeOf(x)));
+  let a = toList(xs);
+  for (const x of a) if (typeof x !== "number" && typeof x !== "boolean" && typeof x !== "bigint") throw new TypeError(rt("numArg", "stats." + fn, x === null || x === undefined ? "nil" : typeof x === "string" ? `text ${repr(x).slice(0, 30)}` : typeOf(x)));
+  if (a.some((x) => typeof x === "bigint")) a = a.map(Number);
   return a;
 }
 const stats = {

@@ -189,23 +189,38 @@ export function isType(v, spec) {
   }
   return typeOf(v) === spec;
 }
-// xs.sort() with no comparison function: the same order as sorted(xs)
-export function sortIn(o) {
-  if (Array.isArray(o)) return o.sort((a, b) => order(a, b));
-  return o.sort();
+// xs.sort(): the same order as sorted(xs). A function with one parameter gives the key (xs.sort(p => p.age));
+// with two it compares, as in JavaScript.
+export function sortIn(o, f) {
+  if (!Array.isArray(o)) return f === undefined ? o.sort() : o.sort(f);
+  if (f === undefined || f === null) return o.sort((a, b) => order(a, b));
+  return typeof f === "function" && f.length === 1 ? o.sort((a, b) => order(f(a), f(b))) : o.sort(f);
 }
-// obj.name = v where obj's class gives the field a type
-export function checkField(o, k, v) {
-  const T = o && o.constructor && o.constructor.__veloTypes;
-  if (T && Object.prototype.hasOwnProperty.call(T, k)) check(v, T[k], `${o.constructor.__veloName || "object"}.${k}`);
-  return v;
+// The field types of a class, kept on its prototype as __ft: {x: "float", next: [Node, "nil"]}.
+// No parent, so a field called toString or constructor is only there when the class gives it a type.
+class FieldTypes {}
+delete FieldTypes.prototype.constructor;
+Object.setPrototypeOf(FieldTypes.prototype, null);
+// A type that is a class, looked up when it is first needed: class Node { next: Node? } names itself,
+// and a field can use a class written further down.
+class Late { constructor(get) { this.get = get; this.spec = null; } }
+export const late = (get) => new Late(get);
+// nil.name = v, with the message JavaScript gives
+export function nilSet(k) { throw new TypeError(`Cannot set properties of null (setting '${k}')`); }
+// obj.name = v where obj's class gives the field a type (spec); the right value of a common type passes at once
+export function checkField(spec, v, o, k) {
+  if (spec === undefined) return v;
+  if (typeof v === "number" ? spec === "float" || spec === "num" || (spec === "int" && Number.isSafeInteger(v)) : typeof v === "string" && spec === "str") return v;
+  if (!(o.__ft instanceof FieldTypes)) return v; // an object from another language that answers to any name
+  return check(v, spec, `${(o.constructor && o.constructor.__veloName) || "object"}.${k}`);
 }
 export function check(v, spec, name) {
+  if (spec instanceof Late) spec = spec.spec || (spec.spec = spec.get());
   // an int past 2^53 has already lost digits: say so instead of going on with a wrong number
   if ((spec === "int" || (Array.isArray(spec) && spec.includes("int"))) && typeof v === "number" && Number.isInteger(v) && !Number.isSafeInteger(v)) { const e = new RangeError(rt("intTooBig", name, String(v))); e.name = "OverflowError"; throw e; }
   if (isType(v, spec)) return v;
   const want = Array.isArray(spec) ? spec.map((s) => (typeof s === "function" ? s.__veloName || s.name : s)).join(" | ") : typeof spec === "function" ? spec.__veloName || spec.name : spec;
-  const e = new TypeError(rt("type", name, want, `${typeOf(v)} ${repr(v)}`.slice(0, 80)));
+  const e = new TypeError(rt("type", name, want, v === null || v === undefined ? "nil" : `${typeOf(v)} ${repr(v)}`.slice(0, 80)));
   throw e;
 }
 
@@ -510,6 +525,8 @@ export function setIdx(o, i, v) {
     o[j] = v;
     return v;
   }
+  // p["s"] = v is checked like p.s = v
+  if (typeof i === "string" && o !== null && o !== undefined && o.__ft !== undefined) v = checkField(o.__ft[i], v, o, i);
   o[i] = v;
   return v;
 }
@@ -589,14 +606,13 @@ export function makeClass(C, name, fields, types = null) {
   const parentFields = parent && parent.__veloFields ? parent.__veloFields : [];
   C.__veloFields = [...parentFields, ...fields.filter((f) => !parentFields.includes(f))];
   C.__veloData = true;
-  C.__veloTypes = { ...(parent && parent.__veloTypes ? parent.__veloTypes : {}), ...(types || {}) };
-  const T = C.__veloTypes;
+  if (types) Object.defineProperty(C.prototype, "__ft", { value: Object.assign(new FieldTypes(), Object.getPrototypeOf(C.prototype).__ft, types) });
   // a plain function instead of a Proxy: Node(...) makes an object much faster.
   // `new` (from a child class's super) still builds the real class, and statics and instanceof
   // reach C through the prototype chain.
   const fs = C.__veloFields;
   const hasInit = typeof C.prototype.init === "function";
-  const anyTyped = Object.keys(T).length > 0;
+  const anyTyped = "__ft" in C.prototype;
   const P = function (...argList) {
     if (new.target) return Reflect.construct(C, argList, new.target);
     const o = new C();
@@ -607,7 +623,8 @@ export function makeClass(C, name, fields, types = null) {
     }
     let n = argList.length;
     const nm = n && argList[n - 1] instanceof Named ? argList[--n].o : null;
-    if (anyTyped) {
+    if (anyTyped && argList.length) {
+      const T = C.prototype.__ft;
       for (let i = 0; i < n && i < fs.length; i++) o[fs[i]] = T[fs[i]] ? check(argList[i], T[fs[i]], fs[i]) : argList[i];
       if (nm) for (const k of Object.keys(nm)) o[k] = T[k] ? check(nm[k], T[k], k) : nm[k];
     } else {

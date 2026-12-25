@@ -13,7 +13,7 @@ print("banana" in fruits)                   # true
 
 Reading an index that does not exist is an error with a clear message (`Index 10 is out of range (size 3)`), so bugs do not hide.
 
-List methods: `append(x)`, `extend(list)`, `insert(i, x)`, `remove(x)`, `remove_at(i)`, `pop()`, `clear()`, `first()`, `last()`, `contains(x)`, `count(x)`, `index_of(x)`, `sorted()`, `sort_by(f)`, `reversed()`, `unique()`, `shuffled()`, `chunk(n)`, `take(n)`, `skip(n)`, `sum()`, `avg()`, `group_by(f)`, `flatten()`, `zip(other)`, `is_empty()`, `copy()`, plus all JavaScript array methods such as `map`, `filter`, `reduce`, `find`, `some`, `every`, `join`, `includes`.
+List methods: `append(x)`, `extend(list)`, `insert(i, x)`, `remove(x)`, `remove_at(i)`, `pop()`, `clear()`, `first()`, `last()`, `contains(x)`, `count(x)`, `index_of(x)`, `sorted()`, `sort()` (changes the list; `sort(x => x.age)` sorts by a key and `sort((a, b) => a - b)` compares), `sort_by(f)`, `reversed()`, `unique()`, `shuffled()`, `chunk(n)`, `take(n)`, `skip(n)`, `sum()`, `avg()`, `group_by(f)`, `flatten()`, `zip(other)`, `is_empty()`, `copy()`, plus all JavaScript array methods such as `map`, `filter`, `reduce`, `find`, `some`, `every`, `join`, `includes`.
 
 ## Comprehensions
 

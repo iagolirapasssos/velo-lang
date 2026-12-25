@@ -32,6 +32,20 @@ print(acc)                 # Ana: $175.00
 - `to_str` controls how the object prints.
 - `static fn` belongs to the class itself.
 
+## Types of fields
+
+A field with a type is checked when the object is made and each time it gets a new value. The type can be the class itself, so lists of nodes and trees work:
+
+```velo
+class Node {
+  value: int = 0
+  next: Node? = nil
+}
+let list = Node(1, Node(2, Node(3)))
+print(list.next.next.value)     # 3
+try { list.value = "a" } catch e { print(e.message) }
+```
+
 ## Data classes
 
 If a class has no `init`, its fields become the constructor, in order or by name. Objects of such classes compare by value.
