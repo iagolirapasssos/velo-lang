@@ -1,0 +1,17 @@
+name: Documentation
+description: Something in the docs is wrong, missing or hard to follow
+labels: [docs]
+body:
+  - type: input
+    id: page
+    attributes:
+      label: Page
+      placeholder: "https://iagolirapasssos.github.io/velo-lang/docs/basics.html"
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is wrong or missing
+    validations:
+      required: true

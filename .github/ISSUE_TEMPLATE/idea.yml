@@ -1,0 +1,20 @@
+name: Idea
+description: Suggest a feature or a change to the language, a library or the docs
+labels: [idea]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: What you want to do
+      description: What are you trying to write in Velo, and why is it hard today?
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: The code you wish you could write
+      render: velo
+  - type: textarea
+    id: other
+    attributes:
+      label: Other languages or tools that do this well

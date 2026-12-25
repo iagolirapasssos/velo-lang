@@ -483,7 +483,8 @@ export function setIdx(o, i, v) {
   if (typeof i === "number" && Array.isArray(o)) {
     if (!Number.isInteger(i)) throw new RangeError(rt("indexInt", i));
     const j = i < 0 ? o.length + i : i;
-    if (j < 0) throw new RangeError(rt("index", i, o.length));
+    // xs[len(xs)] = v adds an item; further out would leave holes in the list, so it is an error
+    if (j < 0 || j > o.length) throw new RangeError(rt("index", i, o.length));
     o[j] = v;
     return v;
   }

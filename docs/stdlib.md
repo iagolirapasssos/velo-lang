@@ -12,7 +12,7 @@ Velo comes with 52 standard modules. Import one with `use name`.
 | [`sets`](#sets) | Set operations. |
 | [`json`](#json) | Read and write JSON. |
 | [`time`](#time) | Clocks, timers and measuring. |
-| [`date`](#date) | Dates: create, format, compare. |
+| [`date`](#date) | Dates: create, format, compare. `date.parse("2026-03-05")` and `date.today()` use the calendar of the computer (its time zone): a date without a time is that day, wherever you are. |
 | [`random`](#random) | Random numbers, choices, shuffling, seeds. |
 | [`regex`](#regex) | Regular expressions. |
 | [`fs`](#fs) | Files and folders (terminal). |
@@ -30,7 +30,7 @@ Velo comes with 52 standard modules. Import one with `use name`.
 | [`vector`](#vector) | Math vectors with + - * operators. |
 | [`matrix`](#matrix) | Matrices: multiply, determinant, inverse, solve. |
 | [`stats`](#stats) | Statistics. |
-| [`test`](#test) | Unit tests. |
+| [`test`](#test) | Unit tests. A program with a failed test ends with exit code 1, so `velo test` and CI tools see the failure. |
 | [`log`](#log) | Leveled logging. |
 | [`term`](#term) | Terminal colors, tables and progress bars. |
 | [`ai`](#ai) | Artificial intelligence: tensors, neural networks, machine learning, text, language models. |
@@ -145,15 +145,13 @@ use time
 
 ## date
 
-Dates: create, format, compare.
+Dates: create, format, compare. `date.parse("2026-03-05")` and `date.today()` use the calendar of the computer (its time zone): a date without a time is that day, wherever you are.
 
 ```velo
 use date
 ```
 
 `date.add_days()` &middot; `date.day()` &middot; `date.days_in_month()` &middot; `date.diff_days()` &middot; `date.format()` &middot; `date.hour()` &middot; `date.is_leap()` &middot; `date.iso()` &middot; `date.minute()` &middot; `date.month()` &middot; `date.now()` &middot; `date.of()` &middot; `date.parse()` &middot; `date.timestamp()` &middot; `date.today()` &middot; `date.weekday()` &middot; `date.year()`
-
-`date.parse("2026-03-05")` and `date.today()` use the calendar of the computer (its time zone): a date without a time is that day, wherever you are.
 
 ## random
 
@@ -327,15 +325,13 @@ use stats
 
 ## test
 
-Unit tests.
+Unit tests. A program with a failed test ends with exit code 1, so `velo test` and CI tools see the failure.
 
 ```velo
 use test
 ```
 
 `test.close()` &middot; `test.equal()` &middot; `test.not_equal()` &middot; `test.ok()` &middot; `test.results()` &middot; `test.run()` &middot; `test.summary()` &middot; `test.throws()`
-
-A program with a failed test ends with exit code 1, so `velo test` and CI tools see the failure.
 
 ## log
 

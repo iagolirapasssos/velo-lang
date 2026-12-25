@@ -89,3 +89,5 @@ error: TypeError: Cannot do text "5" & int
 3.5 4 0.5 ["a", "b"] true
 neutral neutral happy
 Não sei
+error: RangeError: Index 5 is out of range 
+[1, 2]

@@ -1,5 +1,12 @@
 # Changes
 
+## 1.5.2
+
+- `xs[i] = v` past the end of a list is an `IndexError` (it used to leave holes in the list); `xs[len(xs)] = v` still adds an item.
+- New: the [language specification](docs/spec.md), with the rules for what each kind of version may change, and a list of [what Velo has](docs/features.md).
+- Each change is now also tested against programs written in Velo (Cordel and VeloGPT) before it is released.
+- README: shorter, with an animation of an error and its fix; CONTRIBUTING.md and issue forms.
+
 ## 1.5.1
 
 - Dates: `date.parse("2026-03-05")` and `date.today()` use the local calendar (in Brazil the date no longer goes back a day).

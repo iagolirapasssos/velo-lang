@@ -38,12 +38,12 @@ const ABOUT = {
   ui: "Graphical interfaces: windows, buttons, inputs, lists, tables, charts, state.", g3d: "3D graphics written from scratch: scenes, meshes, lights, cameras, animation.", dom: "Web pages: elements, events and timers, in place of JavaScript.",
   math: "Numbers: roots, powers, trigonometry, primes, combinatorics.", text: "Text tools: case, slugs, wrapping, distance, and text.escape_html for text that visitors sent.", string: "Same as text.",
   lists: "List helpers.", maps: "Map helpers.", sets: "Set operations.", json: "Read and write JSON.", time: "Clocks, timers and measuring.", parallel: "Parallel programs: every CPU core (worker threads), shared memory, and many computers (velo worker).", mem: "Memory: see how much is used, free it now, pools, number blocks, weak references.", memory: "Same as mem.",
-  date: "Dates: create, format, compare.", random: "Random numbers, choices, shuffling, seeds.", regex: "Regular expressions.",
+  date: "Dates: create, format, compare. `date.parse(\"2026-03-05\")` and `date.today()` use the calendar of the computer (its time zone): a date without a time is that day, wherever you are.", random: "Random numbers, choices, shuffling, seeds.", regex: "Regular expressions.",
   fs: "Files and folders (terminal).", path: "File paths.", os: "System information and running commands.", env: "Environment variables.",
   process: "The running process.", http: "HTTP client and a small web server: http.serve(port, handler, max_body: bytes, host: \"0.0.0.0\"); it listens only on this computer unless you pass host: \"0.0.0.0\"; bodies over 10 MB get 413, errors in the handler get 500, and answers carry safe headers (nosniff, frame and referrer policies). A text answer is sent as HTML: put text that visitors sent through text.escape_html, or answer {body: ..., type: \"text/plain\"}.", url: "Parse and build URLs.", crypto: "Hashes, secure tokens, password hashing (scrypt), post-quantum cryptography in crypto.pq (ML-KEM, ML-DSA, SLH-DSA, X-Wing) and AES-256-GCM encryption (crypto.encrypt(text, password) slows down guessing with scrypt and a random salt). md5 and sha1 are legacy: not for passwords or signatures.",
   base64: "Base64 encoding.", uuid: "Unique ids.", csv: "Read and write CSV.", color: "Colors: hex, RGB, HSL, mixing.",
   vector: "Math vectors with + - * operators.", matrix: "Matrices: multiply, determinant, inverse, solve.", stats: "Statistics.",
-  test: "Unit tests.", log: "Leveled logging.", term: "Terminal colors, tables and progress bars.", queue: "First-in first-out queue.",
+  test: "Unit tests. A program with a failed test ends with exit code 1, so `velo test` and CI tools see the failure.", log: "Leveled logging.", term: "Terminal colors, tables and progress bars.", queue: "First-in first-out queue.",
   stack: "Last-in first-out stack.", heap: "Priority queue.", graph: "Graphs: BFS, DFS, shortest path.", collections: "Queue, Stack, Heap, Graph and Counter.",
   bits: "Bit operations.", iter: "Lazy sequences, permutations, combinations.", async: "Run tasks at the same time, timeouts, retries.",
   events: "Event emitters.", format: "Format bytes, durations, ordinals, roman numerals.", sort: "Sorting algorithms and helpers.",
@@ -60,7 +60,7 @@ for (const [m, mod] of Object.entries(v.STD)) {
 fs.writeFileSync(path.join(root, "docs/stdlib.md"), md);
 
 // docs
-const ORDER = ["index", "getting-started", "basics", "control-flow", "functions", "collections", "classes", "pattern-matching", "errors", "async", "parallel", "memory", "modules", "interop", "libraries", "ai", "ui", "3d", "web", "stdlib", "post-quantum", "velo-libs", "executables", "optimizing", "cli", "compiler", "cheatsheet"];
+const ORDER = ["index", "getting-started", "features", "basics", "control-flow", "functions", "collections", "classes", "pattern-matching", "errors", "async", "parallel", "memory", "modules", "interop", "libraries", "ai", "ui", "3d", "web", "stdlib", "post-quantum", "velo-libs", "executables", "optimizing", "cli", "compiler", "spec", "cheatsheet"];
 const titles = {};
 for (const d of ORDER) titles[d] = fs.readFileSync(path.join(root, "docs", d + ".md"), "utf8").match(/^#\s+(.*)/m)[1];
 const renderer = new marked.Renderer();

@@ -310,3 +310,9 @@ ctry(fn() => "5" & 1)
 print(bigint(7) / 2, bigint(8) / 2, bigint(2) ** -1, sorted(["b", "a"]), bigint(3) < 4)
 print(language.feeling("Dois mais dois são quatro").name, language.feeling("um solo de guitarra").name, language.feeling("Eu amo esse jogo").name)
 print(language.chat().learn("qual é o seu nome", "Sou o Bit.").answer("qual a capital da França?", "Não sei").text)
+
+# 1.5.2: writing past the end of a list
+var pend = [1]
+pend[1] = 2
+try { pend[5] = 9 } catch e { print("error:", str(e).split("(")[0]) }
+print(pend)

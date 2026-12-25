@@ -1,0 +1,40 @@
+name: Bug
+description: Something in Velo does not work as it should
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Velo version
+      description: The result of `velo version`
+      placeholder: "1.5.1"
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System
+      placeholder: "Windows 11 / Ubuntu 24.04 / macOS 15, executable or npm, browser if it is the playground"
+    validations:
+      required: true
+  - type: textarea
+    id: program
+    attributes:
+      label: The smallest program that shows the problem
+      render: velo
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened
+      description: Copy the whole message, if there is one.
+      render: text
+    validations:
+      required: true
