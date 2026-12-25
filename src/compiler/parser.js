@@ -144,7 +144,9 @@ class Parser {
     if (this.is("[")) { this.next(); const inner = this.typeAnn(); this.expect("]"); ty = { kind: "list", of: inner }; }
     else if (this.is("{")) { this.next(); const k = this.typeAnn(); this.expect(":"); const v = this.typeAnn(); this.expect("}"); ty = { kind: "map", key: k, of: v }; }
     else if (this.tk.type === "ident" || this.isKw("fn") || this.isKw("nil")) {
-      const name = this.next().value;
+      let name = this.next().value;
+      // t.Box: a type from a module imported with `use "./file" as t`
+      while (this.is(".") && this.peek().type === "ident") { this.next(); name += "." + this.next().value; }
       ty = { kind: "name", name };
       if (this.is("[")) { this.next(); const args = [this.typeAnn()]; while (this.is(",")) { this.next(); args.push(this.typeAnn()); } this.expect("]"); ty.args = args; }
     } else this.error(t("expected", "a type", this.describe(tk)));

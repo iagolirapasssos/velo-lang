@@ -1,2 +1,4 @@
 6 cm 4
 'Box.w' should be int but got str "a"
+6 Square
+TypeError: 'b' should be Box

@@ -1,5 +1,11 @@
 # Changes
 
+## 1.6.4
+
+- An enum works as a type of a parameter, variable, result or field: `fn f(c: Color)` no longer stops with "should be [object Object]", and `Color.Red is Color` is `true`.
+- A type alias is checked while the program runs: with `type Id = int | str`, `fn f(x: Id)` refuses a list.
+- A class or enum of a module imported with an alias can be a type: `use "./shapes" as t` and then `fn f(b: t.Box)`.
+
 ## 1.6.3
 
 - A class can be the type of its own field, and a field can use a class written further down: `class Node { next: Node? = nil }` (it was "Cannot access 'Node' before initialization").

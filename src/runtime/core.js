@@ -170,6 +170,8 @@ export function typeOf(x) {
 
 export function isType(v, spec) {
   if (Array.isArray(spec)) return spec.some((s) => isType(v, s));
+  // an enum as a type: one of its own values (Cor.Azul is Cor)
+  if (spec && typeof spec === "object" && spec.__veloEnum) return !!v && typeof v === "object" && v.__enum === spec.__veloEnum && spec[v.name] === v;
   if (typeof spec === "function") {
     if (spec === Number) return typeof v === "number";
     if (spec === String) return typeof v === "string";
@@ -219,7 +221,8 @@ export function check(v, spec, name) {
   // an int past 2^53 has already lost digits: say so instead of going on with a wrong number
   if ((spec === "int" || (Array.isArray(spec) && spec.includes("int"))) && typeof v === "number" && Number.isInteger(v) && !Number.isSafeInteger(v)) { const e = new RangeError(rt("intTooBig", name, String(v))); e.name = "OverflowError"; throw e; }
   if (isType(v, spec)) return v;
-  const want = Array.isArray(spec) ? spec.map((s) => (typeof s === "function" ? s.__veloName || s.name : s)).join(" | ") : typeof spec === "function" ? spec.__veloName || spec.name : spec;
+  const nameOf = (s) => (typeof s === "function" ? s.__veloName || s.name : s && typeof s === "object" && s.__veloEnum ? s.__veloEnum : s);
+  const want = Array.isArray(spec) ? spec.map(nameOf).join(" | ") : nameOf(spec);
   const e = new TypeError(rt("type", name, want, v === null || v === undefined ? "nil" : `${typeOf(v)} ${repr(v)}`.slice(0, 80)));
   throw e;
 }

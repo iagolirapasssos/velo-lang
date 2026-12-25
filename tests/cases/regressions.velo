@@ -389,3 +389,17 @@ print(tr(false), trn(1))
 for d in ["2026-02-30T10:00", "2026/02/30"] { terr(fn() { date.parse(d) }) }
 print([{v: 2}, {v: 1}].sort(x => x.v), [1, 3, 2].sort((a, b) => b - a))
 print(stats.mean([bigint(4), 2]))
+
+# 1.6.4: an enum as a type, and type aliases checked while running
+enum Hue { Blue, Green }
+fn huename(c: Hue) = c.name
+print(huename(Hue.Green), Hue.Blue is Hue, 3 is Hue)
+class Paint { c: Hue = Hue.Blue }
+let paint = Paint(Hue.Green)
+paint.c = Hue.Blue
+print(paint.c)
+try { huename("Green") } catch e { print(str(e).split(" but")[0]) }
+type Ident = int | str
+fn ident(x: Ident) = x
+print(ident(3), ident("a"))
+try { ident([1]) } catch e { print(str(e).split(" but")[0]) }

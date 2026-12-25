@@ -621,10 +621,21 @@ export class CodeGen {
     const n = ann.name;
     let base;
     if (TYPE_NAMES.includes(n)) { if (n === "any" || n === "void") return null; base = JSON.stringify(n); }
-    else {
+    else if (n.includes(".")) {
+      // t.Box: a class or enum from a module imported with an alias
+      const [head, ...rest] = n.split(".");
+      const v = this.ctx.scope.lookup(head);
+      if (!v) return null;
+      base = this.id(head) + rest.map((r) => this.prop(r)).join("");
+    } else {
       const v = this.ctx.scope.lookup(n);
-      if (!v || v.kind === "type") return null;
-      base = this.id(n);
+      if (!v) return null;
+      if (v.kind === "type") {
+        // type Id = int | str: check the type it stands for
+        const depth = (this.aliasDepth = (this.aliasDepth || 0) + 1);
+        try { if (depth > 20 || !v.hoisted || !v.hoisted.ty) return null; base = this.typeSpec(v.hoisted.ty); } finally { this.aliasDepth--; }
+        if (!base) return null;
+      } else base = this.id(n);
     }
     return ann.optional ? `[${base}, "nil"]` : base;
   }

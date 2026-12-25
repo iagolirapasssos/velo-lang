@@ -3,3 +3,8 @@ print(geo.area(2), geo.UNIT, geo.Box(4).w)
 # a typed field of a class from another file is checked here too
 let gbox = geo.Box(4)
 try { gbox.w = "a" } catch e { print(e.message) }
+# 1.6.4: a class or enum of the module, used as a type through the alias
+fn boxw(b: geo.Box) -> int = b.w
+fn shapename(s: geo.Shape) = s.name
+print(boxw(geo.Box(6)), shapename(geo.Shape.Square))
+try { boxw(5) } catch e { print(str(e).split(" but")[0]) }

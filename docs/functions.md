@@ -98,4 +98,15 @@ When a parameter has a type, VelloScript checks it when the function is called a
 Runtime error: TypeError: 'x' should be int but got str "a"
 ```
 
+A type can be a basic type (`int`, `str`, `[float]`...), a class, an enum, a name made with `type`, or a class or enum of a module imported with an alias:
+
+```velo
+enum Color { Red, Green }
+type Id = int | str
+fn paint(c: Color, id: Id) = "{id}: {c.name}"
+print(paint(Color.Green, 7))   # 7: Green
+```
+
+With `use "./shapes" as s`, write `fn area(b: s.Box)`.
+
 Use `velo build --release` to remove these checks in production builds.
