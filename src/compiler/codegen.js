@@ -967,18 +967,19 @@ export class CodeGen {
       return;
     }
     if (binop === "+") { this.emit(`${lv} = __v.add(${lv}, ${value});`); return; }
-    if (binop === "//") { this.emit(`${lv} = Math.floor(${lv} / ${value});`); return; }
     if (binop === "%") { this.emit(`${lv} = __v.mod(${lv}, ${value});`); return; }
-    // -= and *= also work on text, lists and objects with op_sub/op_mul
-    if (binop === "-" || binop === "*") { this.emit(`${lv} = ${this.binop(binop, lv, value)};`); return; }
+    // -=, *=, /=, //= and **= go through the helpers: text, lists and objects with op_sub/op_mul, and a clear error for nil
+    if (["-", "*", "/", "//", "**"].includes(binop)) { this.emit(`${lv} = ${this.binop(binop, lv, value)};`); return; }
     this.emit(`${lv} ${binop}= ${value};`);
   }
   binop(op, a, b) {
     if (op === "+") return `__v.add(${a}, ${b})`;
     if (op === "-") return `__v.sub(${a}, ${b})`;
     if (op === "*") return `__v.mul(${a}, ${b})`;
-    if (op === "//") return `Math.floor(${a} / ${b})`;
+    if (op === "//") return `__v.idiv(${a}, ${b})`;
     if (op === "%") return `__v.mod(${a}, ${b})`;
+    if (op === "/") return `__v.div(${a}, ${b})`;
+    if (op === "**") return `__v.pow(${a}, ${b})`;
     return `(${a} ${op} ${b})`;
   }
   lvalue(e) {
@@ -1008,6 +1009,8 @@ export class CodeGen {
       case "bind": binds.push([p.name, subj]); return "true";
       case "value": {
         const v = p.value;
+        // a whole number also matches the same bigint (match bigint(3) { 3 => ... })
+        if (v.type === "Num" && Number.isInteger(v.value)) return `(${subj} === ${this.expr(v)} || (typeof ${subj} === "bigint" && ${subj} == ${this.expr(v)}))`;
         if (v.type === "Num" || v.type === "Str" || v.type === "Bool") return `${subj} === ${this.expr(v)}`;
         if (v.type === "Nil") return `${subj} == null`;
         return `__v.eq(${subj}, ${this.expr(v)})`;
@@ -1262,6 +1265,8 @@ export class CodeGen {
       case "Unary": {
         const a = this.expr(e.arg);
         if (e.op === "not") return this.infer(e.arg) === "bool" ? `!(${a})` : `!__v.truthy(${a})`;
+        // -x of a value that may not be a number: the helper explains instead of giving NaN or -0
+        if (e.op === "-" && !["num", "fnum"].includes(this.infer(e.arg)) && e.arg.type !== "Num") return `__v.neg(${a})`;
         return `(${e.op}${a})`;
       }
       case "Await":
@@ -1307,7 +1312,13 @@ export class CodeGen {
         }
         return `${callee}${e.optional ? "?." : ""}(${this.callArgs(e.args, info && info.kind === "fn" ? info : null)})`;
       }
-      case "Member": return `${this.expr(e.obj)}${e.optional ? "?" : ""}${e.optional ? (/^\d+$/.test(e.prop) ? `.[${e.prop}]` : `.${e.prop}`) : this.prop(e.prop)}`;
+      case "Member":
+        // 5.abs() works; 5.x is a mistake (a number has no fields), and plain 5.x would not even be valid JavaScript
+        if (e.obj.type === "Num") {
+          if (!["times", "to_str", "abs", "round", "is_even", "is_odd"].includes(e.prop)) this.err(t("numberField", e.prop), e);
+          return `(${this.expr(e.obj)})${this.prop(e.prop)}`;
+        }
+        return `${this.expr(e.obj)}${e.optional ? "?" : ""}${e.optional ? (/^\d+$/.test(e.prop) ? `.[${e.prop}]` : `.${e.prop}`) : this.prop(e.prop)}`;
       case "Index": {
         const o = this.expr(e.obj);
         if (e.optional) return `${o}?.[${this.expr(e.index)}]`;
@@ -1416,7 +1427,7 @@ export class CodeGen {
     if (op === "+" && ta === "str" && tb === "str") return `(${a} + ${b})`;
     if (op === "+" && ta === "str") return `(${a} + __v.str(${b}))`;
     if (op === "+" && tb === "str") return `(__v.str(${a}) + ${b})`;
-    if (["+", "-", "*"].includes(op) && (ta === null || ta === "num") && (tb === null || tb === "num") && L.type !== "Str" && R.type !== "Str" && L.type !== "Template" && R.type !== "Template" && L.type !== "List" && R.type !== "List") {
+    if (["+", "-", "*", "/", "**", "//"].includes(op) && (ta === null || ta === "num") && (tb === null || tb === "num") && L.type !== "Str" && R.type !== "Str" && L.type !== "Template" && R.type !== "Template" && L.type !== "List" && R.type !== "List") {
       // types not known: plain math when both values are numbers at run time, the general helper otherwise
       const simple = (x, code) => x.type === "Num" || (x.type === "Name" && /^[A-Za-z_$][\w$]*$/.test(code));
       const pre = [];
@@ -1426,8 +1437,9 @@ export class CodeGen {
       const use = (x, code) => { if (x.type === "Num" || (!both && simple(x, code))) return code; const t = this.fresh("i"); pre.push(`${t} = ${code}`); return t; };
       const x = use(L, a), y = use(R, b);
       const tests = [ta === "num" ? null : `typeof ${x} === "number"`, tb === "num" ? null : `typeof ${y} === "number"`].filter(Boolean).join(" && ");
-      const helper = op === "+" ? "add" : op === "-" ? "sub" : "mul";
-      return `(${pre.length ? pre.join(", ") + ", " : ""}${tests} ? ${x} ${op} ${y} : __v.${helper}(${x}, ${y}))`;
+      const helper = { "+": "add", "-": "sub", "*": "mul", "/": "div", "**": "pow", "//": "idiv" }[op];
+      const plainOp = op === "//" ? `Math.floor(${x} / ${y})` : `${x} ${op} ${y}`;
+      return `(${pre.length ? pre.join(", ") + ", " : ""}${tests} ? ${plainOp} : __v.${helper}(${x}, ${y}))`;
     }
     switch (op) {
       case "+":
@@ -1440,8 +1452,11 @@ export class CodeGen {
         // * repeats text and lists, and - and * call op_mul/op_sub on objects, so they need the helper
         if (op === "*") return `__v.mul(${a}, ${b})`;
         if (op === "-") return `__v.sub(${a}, ${b})`;
+        // text and nil are not numbers: the helpers give a clear error instead of JavaScript's guess
+        if (op === "/") return `__v.div(${a}, ${b})`;
+        if (op === "**") return `__v.pow(${a}, ${b})`;
         return `(${a} ${op} ${b})`;
-      case "//": return `Math.floor(${a} / ${b})`;
+      case "//": return `__v.idiv(${a}, ${b})`;
       case "%": return R.type === "Num" && R.value > 0 && L.type !== "Str" ? `__v.mod(${a}, ${b})` : `__v.mod(${a}, ${b})`;
       case "==": case "!=": {
         const neg = op === "!=";

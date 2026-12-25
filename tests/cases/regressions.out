@@ -67,3 +67,14 @@ b 2
 6
 a 1
 b 2
+error: TypeError: Cannot do text "5" - int
+error: TypeError: Cannot do nil + int
+error: TypeError: Cannot do int / nil
+error: TypeError: Cannot do -nil
+52
+55
+3
+2
+true true false
+three 5 true 3 -4
+1 true

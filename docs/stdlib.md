@@ -333,6 +333,8 @@ use test
 
 `test.close()` &middot; `test.equal()` &middot; `test.not_equal()` &middot; `test.ok()` &middot; `test.results()` &middot; `test.run()` &middot; `test.summary()` &middot; `test.throws()`
 
+A program with a failed test ends with exit code 1, so `velo test` and CI tools see the failure.
+
 ## log
 
 Leveled logging.

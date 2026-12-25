@@ -82,13 +82,17 @@ Strings can be indexed and sliced: `s[0]`, `s[-1]`, `s[1:4]`, `s[::-1]`.
 | `??` | default when nil | `name ?? "anonymous"` |
 | `?.` | safe access | `user?.address?.city` |
 | `in`, `not in` | membership | `"a" in "cat"` |
-| `is` | type test | `x is str` |
+| `is` | type test | `x is str`, `f is fn`, `m is map` |
 | `|>` | pipe a value into a function | `x |> double |> print` |
 | `..` `..=` | ranges | `1..5` (1 to 4), `1..=5` (1 to 5) |
 | `& | ^ ~ << >>` | bit operations | |
 | `a ? b : c` | ternary | |
 
 `+` joins strings and lists, `*` repeats them: `"ab" * 3`, `[0] * 5`.
+
+Math needs numbers. Text and `nil` are not numbers, so `"5" - 2` and `nil + 1` stop the program with a clear message instead of guessing an answer. Turn text into a number with `int("5")` or `float("2.5")`, and give a missing value a default with `x ?? 0`. (Before Velo 1.5, `"5" - 2` gave 3 and `nil + 1` gave 1.)
+
+Numbers have a few methods: `5.abs()`, `3.7.round()`, `4.is_even()`, `3.times(f)`, `n.to_str()`.
 
 ### Order of evaluation
 

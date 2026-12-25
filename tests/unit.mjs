@@ -19,6 +19,7 @@ ok("the same use twice is an error", () => assert.match(err("use math\nuse math"
 ok("a parameter twice is an error", () => assert.match(err("fn f(x, x) { return x }").message, /appears twice/));
 ok("a field named constructor is an error", () => assert.match(err("class K {\n  constructor = 1\n}").message, /cannot be the name/));
 ok("a pattern without a value is an error", () => assert.match(err("var {}").message, /needs a value/));
+ok("a field on a number is an error", () => assert.match(err("let x = 5.x").message, /has no field/));
 ok("pub after a top-level defer is an error", () => assert.match(err('defer print("x")\npub fn g() { return 1 }').message, /before 'defer'/));
 ok("the return type is checked", () => assert.match(err('fn f() -> int { return "abc" }').message, /returns int/));
 ok("whole numbers past 2^53 are an error", () => assert.match(err("print(9007199254740993)").message, /too big/));

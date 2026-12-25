@@ -16,6 +16,7 @@ const M = {
   undefinedName: ["'{0}' is not defined", "'{0}' não foi definido", "'{0}' no está definido"],
   didYouMean: ["did you mean '{0}'?", "você quis dizer '{0}'?", "¿quisiste decir '{0}'?"],
   assignToLet: ["Cannot change '{0}' because it was declared with 'let'. Use 'var' for values that change.", "Não é possível mudar '{0}' porque foi declarado com 'let'. Use 'var' para valores que mudam.", "No se puede cambiar '{0}' porque se declaró con 'let'. Usa 'var' para valores que cambian."],
+  numberField: ["A number has no field '{0}'. Its methods are abs, round, times, to_str, is_even and is_odd", "Um número não tem o campo '{0}'. Os métodos dele são abs, round, times, to_str, is_even e is_odd", "Un número no tiene el campo '{0}'. Sus métodos son abs, round, times, to_str, is_even e is_odd"],
   patternNeedsValue: ["'{0}' with names in {} or [] needs a value to take them from, like {0} {a, b} = point", "'{0}' com nomes entre {} ou [] precisa de um valor de onde tirá-los, como {0} {a, b} = ponto", "'{0}' con nombres entre {} o [] necesita un valor de donde tomarlos, como {0} {a, b} = punto"],
   reservedMember: ["'{0}' cannot be the name of a field or method: Velo uses it for classes. Choose another name", "'{0}' não pode ser nome de campo ou método: a Velo usa esse nome nas classes. Escolha outro nome", "'{0}' no puede ser el nombre de un campo o método: Velo lo usa en las clases. Elige otro nombre"],
   redeclared: ["'{0}' is already declared in this scope", "'{0}' já foi declarado neste escopo", "'{0}' ya está declarado en este ámbito"],

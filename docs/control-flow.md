@@ -48,6 +48,9 @@ for fruit in ["apple", "pear"] { print(fruit) }
 for ch in "hey" { print(ch) }
 for i, fruit in ["apple", "pear"] { print(i, fruit) }   # index and value
 for n, word in zip([1, 2], ["one", "two"]) { print(n, word) }   # zip, enumerate and items give pairs: one name for each value
+let pairs = zip([1, 2], ["one", "two"])
+for n, word in pairs { print(n, word) }   # also when the pairs were kept in a variable
+for key, value in sorted(items({b: 2, a: 1})) { print(key, value) }   # and after sorted, filter, reversed, slices
 for key, value in {a: 1, b: 2} { print(key, value) }   # map entries
 ```
 

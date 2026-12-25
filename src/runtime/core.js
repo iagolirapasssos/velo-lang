@@ -16,6 +16,10 @@ export const R = {
 const RT = {
   index: ["Index {0} is out of range (size {1})", "Índice {0} fora do intervalo (tamanho {1})", "Índice {0} fuera de rango (tamaño {1})"],
   parallelFn: ["parallel needs a Velo function (fn) that uses only its parameters and standard modules", "parallel precisa de uma função Velo (fn) que use só os seus parâmetros e módulos padrão", "parallel necesita una función Velo (fn) que use solo sus parámetros y módulos estándar"],
+  mathType: ["Cannot do {1} {0} {2}.", "Não dá para fazer {1} {0} {2}.", "No se puede hacer {1} {0} {2}."],
+  mathNeg: ["Cannot do -{0}.", "Não dá para fazer -{0}.", "No se puede hacer -{0}."],
+  mathTextHint: ["Text is not a number: turn it into one first with int(x) or float(x).", "Texto não é número: transforme antes com int(x) ou float(x).", "Un texto no es un número: conviértelo antes con int(x) o float(x)."],
+  mathNilHint: ["One side is nil (no value): check where it should get its value, or use x ?? 0.", "Um dos lados é nil (sem valor): veja onde ele deveria receber o valor, ou use x ?? 0.", "Un lado es nil (sin valor): revisa dónde debería recibir su valor, o usa x ?? 0."],
   bigintWhole: ["bigint() needs a whole number, and {0} is not one. Use round() or floor() first", "bigint() precisa de um número inteiro, e {0} não é. Use round() ou floor() antes", "bigint() necesita un número entero, y {0} no lo es. Usa round() o floor() antes"],
   intTooBig: ["'{0}' should be an exact int, but {1} is past 9007199254740991, where numbers lose digits. Use bigint() for exact big numbers, or float if an approximate value is fine", "'{0}' deveria ser um int exato, mas {1} passou de 9007199254740991, onde os números perdem dígitos. Use bigint() para números grandes exatos, ou float se um valor aproximado servir", "'{0}' debería ser un int exacto, pero {1} pasó de 9007199254740991, donde los números pierden dígitos. Usa bigint() para números grandes exactos, o float si un valor aproximado sirve"],
   parallelOutside: ["'{0}' is not known inside the worker: a function sent to parallel can use only its parameters and standard modules, so pass '{0}' as an argument", "'{0}' não existe dentro do worker: uma função enviada ao parallel só pode usar os seus parâmetros e módulos padrão, então passe '{0}' como argumento", "'{0}' no existe dentro del worker: una función enviada a parallel solo puede usar sus parámetros y módulos estándar, así que pasa '{0}' como argumento"],
@@ -272,6 +276,47 @@ export function fmt(x, spec) {
 }
 
 // ---------- operators ----------
+// math on values that are not numbers: an error with a hint, instead of JavaScript's guesses
+// ("5" - 2 would give 3, nil + 1 would give 1). Numbers, bigints and booleans are math values.
+const mathOk = (x) => { const t = typeof x; return t === "number" || t === "bigint" || t === "boolean"; };
+function mathError(op, a, b, unary) {
+  const shown = (x) => (x === null || x === undefined ? "nil" : typeof x === "string" ? `text ${repr(x).slice(0, 30)}` : typeOf(x));
+  const hint = typeof a === "string" || typeof b === "string" ? "mathTextHint" : a == null || b == null ? "mathNilHint" : null;
+  return new TypeError((unary ? rt("mathNeg", shown(b)) : rt("mathType", op, shown(a), shown(b))) + (hint ? " " + rt(hint) : ""));
+}
+function num2(op, a, b) {
+  if (!mathOk(a) || !mathOk(b)) throw mathError(op, a, b);
+  if (typeof a === "bigint" || typeof b === "bigint") {
+    if (typeof a === "number" && !Number.isInteger(a) || typeof b === "number" && !Number.isInteger(b)) return null;
+    return [BigInt(a), BigInt(b)];
+  }
+  return [+a, +b];
+}
+export function div(a, b) {
+  if (typeof a === "number" && typeof b === "number") return a / b;
+  if (a && typeof a.op_div === "function") return a.op_div(b);
+  const p = num2("/", a, b);
+  return p === null ? Number(a) / Number(b) : typeof p[0] === "bigint" ? p[0] / p[1] : p[0] / p[1];
+}
+export function idiv(a, b) {
+  if (typeof a === "number" && typeof b === "number") return Math.floor(a / b);
+  const p = num2("//", a, b);
+  if (p === null) return Math.floor(Number(a) / Number(b));
+  if (typeof p[0] === "bigint") { const q = p[0] / p[1]; return (p[0] % p[1] !== 0n && (p[0] < 0n) !== (p[1] < 0n)) ? q - 1n : q; }
+  return Math.floor(p[0] / p[1]);
+}
+export function pow(a, b) {
+  if (typeof a === "number" && typeof b === "number") return a ** b;
+  if (a && typeof a.op_pow === "function") return a.op_pow(b);
+  const p = num2("**", a, b);
+  return p === null ? Number(a) ** Number(b) : p[0] ** p[1];
+}
+export function neg(a) {
+  if (typeof a === "number" || typeof a === "bigint") return -a;
+  if (a && typeof a.op_neg === "function") return a.op_neg();
+  if (typeof a === "boolean") return -a;
+  throw mathError("-", 0, a, true);
+}
 export function add(a, b) {
   const ta = typeof a, tb = typeof b;
   if (ta === "number" && tb === "number") return a + b;
@@ -280,15 +325,16 @@ export function add(a, b) {
   if (a && typeof a.op_add === "function") return a.op_add(b);
   if (a instanceof Set && b instanceof Set) return new Set([...a, ...b]);
   if (isPlainObject(a) && isPlainObject(b)) return mapMerge(a, b);
-  if (ta === "bigint" || tb === "bigint") return BigInt(a) + BigInt(b);
-  return a + b;
+  const p = num2("+", a, b);
+  return p === null ? Number(a) + Number(b) : p[0] + p[1];
 }
 export function sub(a, b) {
   if (typeof a === "number" && typeof b === "number") return a - b;
   if (a && typeof a.op_sub === "function") return a.op_sub(b);
   if (a instanceof Set && b instanceof Set) return new Set([...a].filter((x) => !b.has(x)));
   if (Array.isArray(a) && Array.isArray(b)) return a.filter((x) => !b.some((y) => eq(x, y)));
-  return a - b;
+  const p = num2("-", a, b);
+  return p === null ? Number(a) - Number(b) : p[0] - p[1];
 }
 export function mul(a, b) {
   const ta = typeof a, tb = typeof b;
@@ -297,7 +343,8 @@ export function mul(a, b) {
   if (tb === "string" && ta === "number") return b.repeat(Math.max(0, a));
   if (Array.isArray(a) && tb === "number") { let r = []; for (let i = 0; i < b; i++) r = r.concat(a); return r; }
   if (a && typeof a.op_mul === "function") return a.op_mul(b);
-  return a * b;
+  const p = num2("*", a, b);
+  return p === null ? Number(a) * Number(b) : p[0] * p[1];
 }
 export function mod(a, b) {
   if (typeof a === "number" && typeof b === "number") {
@@ -305,7 +352,10 @@ export function mod(a, b) {
     return r !== 0 && (r < 0) !== (b < 0) ? r + b : r;
   }
   if (a && typeof a.op_mod === "function") return a.op_mod(b);
-  return a % b;
+  const p = num2("%", a, b);
+  if (p === null) return mod(Number(a), Number(b));
+  if (typeof p[0] === "bigint") { const r = p[0] % p[1]; return r !== 0n && (r < 0n) !== (p[1] < 0n) ? r + p[1] : r; }
+  return mod(p[0], p[1]);
 }
 export function eq(a, b, seen) {
   if (a === b) return true;
@@ -344,9 +394,15 @@ export function eq(a, b, seen) {
 }
 export function has(container, item) {
   if (container === null || container === undefined) return false;
+  if (typeof item === "string" && typeof container === "object" && Object.getPrototypeOf(container) === MAP_PROTO) return Object.prototype.hasOwnProperty.call(container, item);
   if (typeof container === "string") return container.includes(str(item));
   if (Array.isArray(container)) {
-    if (typeof item !== "object" || item === null) return container.includes(item);
+    if (typeof item !== "object" || item === null) {
+      if (container.includes(item)) return true;
+      // 3 in [bigint(3)] and bigint(3) in [3]: the same whole number
+      if (typeof item === "bigint" || (typeof item === "number" && Number.isInteger(item))) return container.some((x) => (typeof x === "bigint" || typeof item === "bigint") && x == item);
+      return false;
+    }
     return container.some((x) => eq(x, item));
   }
   if (container instanceof Set || container instanceof Map) return container.has(item);
@@ -360,6 +416,8 @@ export function has(container, item) {
 // number blocks (mem.ints, parallel.floats, ...) are checked like lists
 const isBlock = (o) => ArrayBuffer.isView(o) && !(o instanceof DataView);
 export function idx(o, i) {
+  // Velo maps first: one check, and a key named op_index stays an ordinary key
+  if (typeof i === "string" && o !== null && typeof o === "object" && Object.getPrototypeOf(o) === MAP_PROTO) return o[i];
   if (typeof i === "number" && (Array.isArray(o) || typeof o === "string" || isBlock(o))) {
     const n = o.length;
     if (!Number.isInteger(i)) throw new RangeError(rt("indexInt", i));
@@ -373,6 +431,7 @@ export function idx(o, i) {
   return o[i];
 }
 export function setIdx(o, i, v) {
+  if (typeof i === "string" && o !== null && typeof o === "object" && Object.getPrototypeOf(o) === MAP_PROTO) { o[i] = v; return v; }
   if (typeof i === "number" && Array.isArray(o)) {
     if (!Number.isInteger(i)) throw new RangeError(rt("indexInt", i));
     const j = i < 0 ? o.length + i : i;

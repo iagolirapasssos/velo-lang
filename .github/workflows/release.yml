@@ -81,4 +81,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           V="${{ needs.build.outputs.version }}"
-          gh release create "v$V" release/* --title "Velo $V" --target "$GITHUB_SHA" --notes "Velo $V. Download the file for your system, rename it to velo (velo.exe on Windows) and put it on your PATH. See the docs: https://iagolirapasssos.github.io/velo-lang/docs/getting-started.html"
+          gh release create "v$V" release/* --title "Velo $V" --target "$GITHUB_SHA" --notes "Velo $V. Download the file for your system, rename it to velo (velo.exe on Windows) and put it on your PATH. See the docs: https://iagolirapasssos.github.io/velo-lang/docs/getting-started.html and what changed: https://github.com/iagolirapasssos/velo-lang/blob/main/CHANGELOG.md"

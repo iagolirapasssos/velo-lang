@@ -25,6 +25,8 @@ print(nodecrypto.randomUUID())
 let shuffled = extern js { [1, 2, 3, 4].sort(() => Math.random() - 0.5) }
 ```
 
+The value that `extern js` gives is the JavaScript value itself, not a copy: changing a field of a returned object changes it in JavaScript too, and getters keep working. Values that come from JSON, Python and `parallel` become Velo maps instead.
+
 ## Python
 
 `extern py(a, b) { ... }` runs real Python code. The names in parentheses are passed into Python. If the code sets a variable called `result`, that becomes the value of the block. Anything the code prints is shown.

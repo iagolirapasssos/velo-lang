@@ -6,6 +6,10 @@ let fixed = 1
 var changing = 2
 changing += 1
 
+# numbers
+let big = bigint(2) ** bigint(100)   # exact whole numbers of any size
+print(int("5") - 2, 7 // 2, -7 % 3, 5.abs())   # "5" - 2 is an error: text is not a number
+
 # strings
 let s = "Hi {fixed + 1} {3.14159:.2f}"
 print(s)
@@ -27,6 +31,7 @@ loop { break }
 
 # functions
 fn add(a, b = 0) = a + b
+print(add is fn)
 let inc = n => n + 1
 print(add(b: 2, a: 1), 5 |> inc)
 
