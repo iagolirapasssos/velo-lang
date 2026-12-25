@@ -50,7 +50,7 @@ const ABOUT = {
   geometry: "Areas, volumes, distances.", units: "Convert units (length, mass, time, temperature, data).", money: "Currency formatting and safe money math.",
   storage: "Save small values between runs (localStorage on the web, ~/.velo in the terminal).",
 };
-let md = `# Standard library reference\n\nVelo comes with ${Object.keys(v.STD).length} standard modules. Import one with \`use name\`.\n\n`;
+let md = `# Standard library reference\n\nVelloScript comes with ${Object.keys(v.STD).length} standard modules. Import one with \`use name\`.\n\n`;
 md += "| Module | What it is for |\n|---|---|\n" + Object.keys(v.STD).map((m) => `| [\`${m}\`](#${m}) | ${ABOUT[m] || ""} |`).join("\n") + "\n\n";
 md += "## Built-in functions\n\nThese work without `use`:\n\n" + Object.keys(v.b).map((k) => `\`${k}\``).join(", ") + "\n\n";
 for (const [m, mod] of Object.entries(v.STD)) {

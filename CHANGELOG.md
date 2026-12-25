@@ -1,5 +1,17 @@
 # Changes
 
+## 1.6.2
+
+- The type checker no longer reports correct programs whose lists change their items (`memo = [nil] * 6` and then `memo[i] = ...`, `xs.append(...)`, lists changed by a function), or whose variables change through `[a, b] = ...` or an `extern` block.
+- A result type is now always checked while the program runs: `fn f(x: int) -> str { return x }` is an error, and so is a `-> int` function that reaches its end without `return`.
+- A typed field is checked when it gets a new value: `p.s = 1` on a `str` field is an error.
+- `xs.sort()` orders numbers as numbers (`[10, 2, 1]` gives `[1, 2, 10]`; it used to give `[1, 10, 2]`) and refuses mixed values like `sorted` does.
+- `stats.mean`, `median`, `variance`, `stdev`, `percentile` and the others need numbers: `stats.mean([1, "2"])` is an error instead of 6.
+- `date.parse("2026-02-30")` is an error instead of March 2.
+- `use "./tools"` finds `tools.vello` when there is no `tools.velo`.
+- `{b: ...other}` is a clear error instead of broken JavaScript.
+- `velo --help` shows `--strict`; the npm package and the standard library page use the name VelloScript.
+
 ## 1.6.1
 
 - Velo is now called VelloScript, and Velo Studio is VelloScript Studio. Programs, the `velo` command, the npm package `velo-lang` and the address of the website stay the same. VelloScript Studio keeps its settings and extensions.

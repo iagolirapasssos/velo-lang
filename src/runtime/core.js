@@ -20,6 +20,7 @@ const RT = {
   orderType: ["Cannot compare {1} {0} {2}.", "Não dá para comparar {1} {0} {2}.", "No se puede comparar {1} {0} {2}."],
   orderTextHint: ["Text is compared only with text: turn it into a number first with int(x) or float(x), or the number into text with str(x).", "Texto só se compara com texto: transforme antes com int(x) ou float(x), ou o número em texto com str(x).", "Un texto solo se compara con texto: conviértelo antes con int(x) o float(x), o el número en texto con str(x)."],
   argNilHint: ["The value is nil (no value): check where it should get its value, or use x ?? 0.", "O valor é nil (sem valor): veja onde ele deveria receber o valor, ou use x ?? 0.", "El valor es nil (sin valor): revisa dónde debería recibir su valor, o usa x ?? 0."],
+  badDate: ["{0} is not a day on the calendar", "{0} não é um dia do calendário", "{0} no es un día del calendario"],
   dateArg: ["date.{0}() needs a date (from date.now, date.parse or a text like \"2026-03-05\"), not {1}.", "date.{0}() precisa de uma data (de date.now, date.parse ou um texto como \"2026-03-05\"), não de {1}.", "date.{0}() necesita una fecha (de date.now, date.parse o un texto como \"2026-03-05\"), no {1}."],
   numArg: ["{0}() needs a number, not {1}.", "{0}() precisa de um número, não de {1}.", "{0}() necesita un número, no {1}."],
   mathNeg: ["Cannot do -{0}.", "Não dá para fazer -{0}.", "No se puede hacer -{0}."],
@@ -187,6 +188,17 @@ export function isType(v, spec) {
     case "fn": return typeof v === "function";
   }
   return typeOf(v) === spec;
+}
+// xs.sort() with no comparison function: the same order as sorted(xs)
+export function sortIn(o) {
+  if (Array.isArray(o)) return o.sort((a, b) => order(a, b));
+  return o.sort();
+}
+// obj.name = v where obj's class gives the field a type
+export function checkField(o, k, v) {
+  const T = o && o.constructor && o.constructor.__veloTypes;
+  if (T && Object.prototype.hasOwnProperty.call(T, k)) check(v, T[k], `${o.constructor.__veloName || "object"}.${k}`);
+  return v;
 }
 export function check(v, spec, name) {
   // an int past 2^53 has already lost digits: say so instead of going on with a wrong number

@@ -1,6 +1,6 @@
 # Standard library reference
 
-Velo comes with 52 standard modules. Import one with `use name`.
+VelloScript comes with 52 standard modules. Import one with `use name`.
 
 | Module | What it is for |
 |---|---|

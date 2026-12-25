@@ -168,6 +168,14 @@ export class CodeGen {
   compile(program) {
     this.assigns = collectAssigns(program);
     this.fieldTypes = collectFieldTypes(program);
+    // names of fields that some class in this file gives a type: obj.name = v checks them
+    this.typedFields = new Set();
+    (function walk(x, out) {
+      if (!x || typeof x !== "object") return;
+      if (Array.isArray(x)) { for (const y of x) walk(y, out); return; }
+      if (x.type === "ClassDecl") for (const f of x.fields) if (f.ann && !f.isStatic) out.add(f.name);
+      for (const k in x) if (k !== "line" && k !== "col" && typeof x[k] === "object") walk(x[k], out);
+    })(program, this.typedFields);
     const top = new Scope(null, "top");
     this.ctx = { fn: null, loops: 0, scope: top, cls: null, isAsync: true, inMethod: false, temps: [] };
     const t0 = this.opts.target;
@@ -361,7 +369,8 @@ export class CodeGen {
             const code = this.expr(s.arg);
             // no check when the compiler already knows the value has the declared type (fib(n - 1) + fib(n - 2) -> int)
             // an int result still gets a quick check that it is exact (sums and products can pass 2^53)
-            const checkedName = s.arg.type === "Name" && (() => { const v = this.ctx.scope.lookup(s.arg.name); return v && v.pann === "int" && !(this.assigns.get(s.arg.name) || []).length; })();
+            const retInt = ret.kind === "name" && ret.name === "int" && !ret.optional;
+            const checkedName = retInt && s.arg.type === "Name" && (() => { const v = this.ctx.scope.lookup(s.arg.name); return v && v.pann === "int" && !(this.assigns.get(s.arg.name) || []).length; })();
             if (this.opts.checks && checkedName) this.emit(`return ${code};`);
             else if (this.opts.checks && ret.kind === "name" && ret.name === "int" && !ret.optional) {
               const tv = this.fresh("i");
@@ -663,6 +672,12 @@ export class CodeGen {
       for (const l of parts.prologue) this.emit(l);
       this.hoist(f.body.body, sc);
       this.stmts(f.body.body);
+      // fn f() -> int that reaches its end without return gives nil: check it like any other result
+      const ret = f.ret, last = f.body.body[f.body.body.length - 1];
+      if (this.opts.checks && ret && !gen && !(ret.kind === "name" && ["void", "any", "nil"].includes(ret.name)) && !ret.optional && !(last && ["Return", "Throw"].includes(last.type))) {
+        const spec = this.typeSpec(ret);
+        if (spec && !(ret.kind === "union" && ret.of.some((a) => a.optional || (a.kind === "name" && a.name === "nil")))) this.emit(`__v.check(null, ${spec}, "return");`);
+      }
     });
     const body = this.lines, bmap = this.map;
     if (this.ctx.temps.length) { body.unshift(`  let ${this.ctx.temps.join(", ")};`); bmap.unshift(bmap[0] || this.curLine); }
@@ -941,6 +956,12 @@ export class CodeGen {
       const ft = this.fieldTypes.get(tg.prop) === "num" ? "num" : this.fieldTypes.get(tg.prop);
       const rhs = binop ? this.binop(binop, lv, value) : value;
       this.emit(`${lv} = __v.check(${rhs}, ${JSON.stringify(ft)}, ${JSON.stringify(tg.prop)});`);
+      return;
+    }
+    // p.s = 1 on an object whose class gives s a type: checked like the constructor checks it
+    if (tg.type === "Member" && !tg.optional && this.opts.checks && this.typedFields && this.typedFields.has(tg.prop) && purePath(tg.obj)) {
+      const rhs = binop ? this.binop(binop, lv, value) : value;
+      this.emit(`${lv} = __v.checkField(${this.expr(tg.obj)}, ${JSON.stringify(tg.prop)}, ${rhs});`);
       return;
     }
     if (!binop) { this.emit(`${lv} = ${value};`); return; }
@@ -1291,6 +1312,8 @@ export class CodeGen {
       case "Call": {
         let info = null;
         if (e.callee.type === "Name") info = this.ctx.scope.lookup(e.callee.name);
+        // xs.sort() orders a list like sorted(xs): numbers as numbers, and an error for mixed values
+        if (e.callee.type === "Member" && e.callee.prop === "sort" && !e.callee.optional && !e.optional && !e.args.length) return `__v.sortIn(${this.expr(e.callee.obj)})`;
         const callee = this.expr(e.callee);
         if (e.callee.type === "Name" && info === null && ["sleep", "fetch_json", "fetch_text"].includes(e.callee.name) && (this.ctx.isAsync || !this.ctx.fn)) {
           return `(await ${callee}(${this.callArgs(e.args)}))`;

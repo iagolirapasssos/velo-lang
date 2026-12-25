@@ -122,7 +122,7 @@ So `"5" - 2`, `"5" / 2`, `nil + 1` and `-nil` are runtime errors with a hint.
 
 `fn name(a, b = 1, ...rest) { }` or `fn name(a) = expr`. A call may name its arguments: `f(b: 2, a: 1)`. A parameter twice, or two functions with one name in the same block, is a compile error. Lambdas: `fn(x) => x * 2` and `x => x * 2`. A function sees the names around it where it was written (closures).
 
-A typed parameter or result (`fn f(n: int) -> int`) is checked when the function is called or returns, unless `--release`.
+A typed parameter or result (`fn f(n: int) -> int`) is checked when the function is called or returns, unless `--release`. A function with a result type that reaches its end without `return` returns `nil`, which is checked too: `-> int` there is an error, `-> int?` is not.
 
 `fn*` and `yield` make generators; `async fn` and `await` work with promises.
 
@@ -136,7 +136,7 @@ class Point {
 }
 ```
 
-`Point(1.0, 2.0)` gives the fields in order (or by name: `Point(y: 2.0)`), unless the class has an `init` method, which then gets the arguments. Each object gets its own copy of the field values, worked out when the object is made. `class B extends A` inherits fields and methods; `super.name()` calls the parent's method. A field or method named `constructor`, `prototype` or `__proto__` is a compile error.
+`Point(1.0, 2.0)` gives the fields in order (or by name: `Point(y: 2.0)`), unless the class has an `init` method, which then gets the arguments. Each object gets its own copy of the field values, worked out when the object is made. A field with a type is checked when the object is made and each time it gets a new value (`p.x = "a"` on a `float` field is an error), unless `--release`. `class B extends A` inherits fields and methods; `super.name()` calls the parent's method. A field or method named `constructor`, `prototype` or `__proto__` is a compile error.
 
 `enum Color { Red, Green }` makes `Color.Red`, with `name`, `value`, `Color.values()` and `Color.from(v)`.
 
@@ -154,7 +154,7 @@ Compile errors stop the program before it starts and show the file, the line and
 
 ## 11. Type problems found before running
 
-Besides the checks while the program runs, the compiler looks for type problems: an expression whose value can never fit the type written for it, math or a comparison that cannot work on any value its operands can have, a call to a known function or class with an argument that never fits, more arguments than it takes or without an argument it needs, a call to a value that is not a function, and a method that a class (not `pub`, with every parent known) does not have. Item types of lists (`[int]`) are checked here, not while the program runs.
+Besides the checks while the program runs, the compiler looks for type problems: an expression whose value can never fit the type written for it, math or a comparison that cannot work on any value its operands can have, a call to a known function or class with an argument that never fits, more arguments than it takes or without an argument it needs, a call to a value that is not a function, and a method that a class (not `pub`, with every parent known) does not have. Item types of lists (`[int]`) are checked here, not while the program runs. Because the items of a list can change, the compiler knows them only where a list written in the code meets a written type (`let xs: [int] = ["a"]`) or where a list comes from something typed.
 
 A name whose type the compiler cannot know has the type `any`, which never causes a problem. `velo check` reports the problems as errors. `velo run` and `velo build` report them as warnings, or as errors with `--strict`. Which problems are found may grow in minor versions; a problem is reported only when the line would surely fail or break a written type when it runs.
 

@@ -113,6 +113,12 @@ ok("type checker: leaves working programs alone", () => {
     "pub class E { }\nlet e = E()\ne.added_elsewhere()",
     "use math\nprint(math.sqrt(4) + 1)",
     "fn v() -> void { return 1 }",
+    "var memo = [nil] * 6\nmemo[0] = 1\nfor i in 1..6 { memo[i] = memo[i - 1] * 2 }",
+    'var xs = [1, 2]\nxs.append("a")\nprint(xs[2] - 1)',
+    'var a = 0\nvar b = 0\n[a, b] = [1, "x"]\nprint(b - 1)',
+    'var n = 5\nextern js { n = "t" }\nprint(n - 1)',
+    'let ys = [1]\nfn put(l) { l[0] = "s" }\nput(ys)\nprint(ys[0] - 1)',
+    'var grid = [[0] * 3] * 3\ngrid[0][0] = "x"\nprint(grid[0][0] - 1)',
   ];
   for (const src of fine) assert.deepEqual(warns(src), [], src);
 });

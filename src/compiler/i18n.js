@@ -21,6 +21,7 @@ const M = {
   // compiler errors
   emojiName: [": emoji and symbols can go inside text, between quotes, but not in names", ": emoji e símbolos podem ir dentro de textos, entre aspas, mas não em nomes", ": los emoji y símbolos pueden ir dentro de textos, entre comillas, pero no en nombres"],
   unexpectedChar: ["Unexpected character '{0}'", "Caractere inesperado '{0}'", "Carácter inesperado '{0}'"],
+  spreadValue: ["'...' cannot be the value of a key. Put it on its own to copy a map in: {a: 1, ...other}", "'...' não pode ser o valor de uma chave. Use sozinho para copiar um mapa: {a: 1, ...outro}", "'...' no puede ser el valor de una clave. Úsalo solo para copiar un mapa: {a: 1, ...otro}"],
   openBrace: ["A '{' inside a text starts a value and needs its '}'. For the character itself, write \\{", "Um '{' dentro de um texto começa um valor e precisa do seu '}'. Para o próprio caractere, escreva \\{", "Una '{' dentro de un texto empieza un valor y necesita su '}'. Para el carácter mismo, escribe \\{"],
   unterminatedString: ["Unterminated string", "Texto (string) sem fechamento", "Cadena sin cerrar"],
   badEscape: ["Invalid escape {0}: use \\u{hex} with 1 to 6 hex digits, up to 10FFFF", "Escape inválido {0}: use \\u{hex} com 1 a 6 dígitos hexadecimais, até 10FFFF", "Escape no válido {0}: usa \\u{hex} con 1 a 6 dígitos hexadecimales, hasta 10FFFF"],

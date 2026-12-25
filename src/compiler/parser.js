@@ -633,7 +633,12 @@ class Parser {
           else if (ktk.type === "number") { this.next(); key = { type: "Str", value: String(ktk.value) }; }
           else if (this.is("[")) { this.next(); key = this.expression(); this.expect("]"); key = { type: "Computed", expr: key }; }
           else this.error(t("expected", "a key", this.describe(ktk)));
-          if (this.is(":")) { this.next(); this.skipNl(); entries.push({ key, value: this.expression() }); }
+          if (this.is(":")) {
+            this.next(); this.skipNl();
+            // {b: ...m} has no meaning: ...m goes on its own, as in {a: 1, ...m}
+            if (this.is("...")) this.error(t("spreadValue"));
+            entries.push({ key, value: this.expression() });
+          }
           else if (key.type === "Str" && (ktk.type === "ident")) entries.push({ key, value: this.node("Name", ktk, { name: ktk.value }) });
           else this.error(t("expected", "':'", this.describe(this.tk)));
         }

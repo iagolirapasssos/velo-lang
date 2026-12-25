@@ -144,6 +144,7 @@ class Checker {
       }
     }
   }
+  listTargetNames(t) { return t.type === "Name" ? [t.name] : t.type === "List" ? t.items.flatMap((x) => this.listTargetNames(x)) : []; }
   patternNames(p) {
     if (!p) return [];
     if (p.type === "Name") return [p.name];
@@ -217,6 +218,7 @@ class Checker {
         this.bindExpr(s.value, scope);
         this.bindExpr(s.target, scope);
         if (s.target.type === "Member") this.setMembers.add(s.target.prop);
+        if (s.target.type === "List") for (const n of this.listTargetNames(s.target)) { const b = scope.lookup(n); if (b) b.fixed = ANY; }
         if (s.target.type === "Name") {
           const b = scope.lookup(s.target.name);
           if (b) b.assigns.push({ op: s.op, value: s.value, target: s.target });
@@ -276,6 +278,7 @@ class Checker {
   }
   bindExpr(e, scope) {
     if (!e || typeof e !== "object") return;
+    if (e.type === "Extern") this.hasExtern = true; // JavaScript, Python or C++ code can change any variable
     switch (e.type) {
       case "Name": this.scopeOf.set(e, scope); return;
       case "Self": case "Super": this.scopeOf.set(e, this.classStack[this.classStack.length - 1] || null); return;
@@ -359,6 +362,7 @@ class Checker {
     if (b.pat) return this.annType({ kind: "name", name: b.pat.name }, b.scope);
     if (b.ann) return b.rest ? list(this.annType(b.ann, b.scope)) : this.annType(b.ann, b.scope);
     if (b.kind === "param") return b.rest ? list() : ANY;
+    if (this.hasExtern && b.kind === "var") return ANY;
     if (b.inferred) return b.cur;
     return ANY;
   }
@@ -435,12 +439,15 @@ class Checker {
       case "Name": return this.nameType(e);
       case "Self": { const c = this.scopeOf.get(e); return c && !c.decorated ? { k: "inst", cls: c } : ANY; }
       case "List": {
-        if (e.items.some((x) => x && x.type === "Spread")) return list();
-        return list(e.items.length ? join(...e.items.map((x) => this.infer(x))) : NEVER);
+        // the items of a list can change later (memo[i] = ..., xs.append(...)), so a list's item type is known
+        // only where the list literal itself meets a written type: let xs: [int] = ["a"]
+        if (!this.literal || e.items.some((x) => x && x.type === "Spread")) return list();
+        this.literal = false;
+        try { return list(e.items.length ? join(...e.items.map((x) => this.infer(x))) : NEVER); } finally { this.literal = true; }
       }
       case "Map": return map();
       case "Range": return RANGE;
-      case "Comprehension": return list(this.infer(e.expr));
+      case "Comprehension": return this.literal ? list(this.infer(e.expr)) : list();
       case "Lambda": return { k: "fn", decl: e.__info };
       case "Cond": case "IfExpr": return join(this.infer(e.cons), this.infer(e.alt));
       case "Match": return e.arms.some((a) => a.body && a.body.type === "Block") ? ANY : join(...e.arms.map((a) => this.infer(a.body)), NIL);
@@ -681,7 +688,7 @@ class Checker {
         const fn = this.fnStack[this.fnStack.length - 1];
         if (fn && fn.ret && !fn.gen && !fn.isAsync && !fn.decorated && !isVoid(fn.ret)) {
           const want = this.annType(fn.ret, fn.scope);
-          const got = s.arg ? this.infer(s.arg) : NIL;
+          const got = s.arg ? this.inferLiteral(s.arg) : NIL;
           if (!this.fits(got, want)) this.problem(s.arg || s, t("tcReturn", fn.node.name || "fn", show(want), show(got)));
         }
         break;
@@ -721,8 +728,12 @@ class Checker {
     for (const p of f.params || []) if (p.def) { this.checkExpr(p.def); if (p.ann && !p.rest) this.expectFits(p.def, this.annType(p.ann, info.scope), p.name); }
     this.fnStack.pop();
   }
+  inferLiteral(expr) {
+    this.literal = true;
+    try { return this.infer(expr); } finally { this.literal = false; }
+  }
   expectFits(expr, want, name) {
-    const got = this.infer(expr);
+    const got = this.inferLiteral(expr);
     if (!this.fits(got, want)) this.problem(expr, t("tcType", name, show(want), show(got)));
   }
   mathProblem(node, op, [x, y]) {
@@ -797,7 +808,8 @@ class Checker {
       if (o.k === "inst" && !e.optional) {
         const m = this.findMethod(o.cls, c.prop);
         if (m) { target = m.m.__info; label = `${o.cls.name}.${c.prop}`; }
-        else if (!this.findField(o.cls, c.prop) && !this.setMembers.has(c.prop) && this.closedClass(o.cls) && !o.cls.statics.has(c.prop) && !BASE_METHODS.has(c.prop)) {
+        // self can be another object when a method is lent out (JavaScript code does that), so only real objects count
+        else if (c.obj.type !== "Self" && !this.findField(o.cls, c.prop) && !this.setMembers.has(c.prop) && this.closedClass(o.cls) && !o.cls.statics.has(c.prop) && !BASE_METHODS.has(c.prop)) {
           this.problem(c, t("tcNoMethod", o.cls.name, c.prop));
         }
       } else if (o.k === "class") {
@@ -844,7 +856,7 @@ class Checker {
     if (missing.length && !isCtor) this.problem(e, t("tcMissing", label, missing.map((p) => p.name).join(", ")));
   }
   expectArg(expr, want, label, pname) {
-    const got = this.infer(expr);
+    const got = this.inferLiteral(expr);
     if (!this.fits(got, want)) this.problem(expr, t("tcArg", pname, label, show(want), show(got)));
   }
 }

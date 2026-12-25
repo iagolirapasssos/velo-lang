@@ -93,6 +93,13 @@ error: RangeError: Index 5 is out of range
 [1, 2]
 05/03/2026 2026 4
 TypeError: date.year() needs a date
+TypeError: 'return' should be str
+TypeError: 'return' should be int
+TypeError: 'RP.s' should be str
+[1, 2, 10]
+sort refuses mixed values
+TypeError: stats.mean() needs a number, not text "2".
+RangeError: 2026-02-30 is not a day on the calendar
 [stderr]
 warning: '-' does not work with str and int
   --> tests/cases/regressions.velo:277:20
@@ -100,30 +107,6 @@ warning: '-' does not work with str and int
  277 | mtry(fn() => mtext - 2)
      |                    ^
  278 | mtry(fn() => mnil + 1)
-warning: '+' does not work with nil and int
-  --> tests/cases/regressions.velo:278:19
- 277 | mtry(fn() => mtext - 2)
- 278 | mtry(fn() => mnil + 1)
-     |                   ^
- 279 | mtry(fn() => 7 / mnil)
-warning: '/' does not work with int and nil
-  --> tests/cases/regressions.velo:279:16
- 278 | mtry(fn() => mnil + 1)
- 279 | mtry(fn() => 7 / mnil)
-     |                ^
- 280 | mtry(fn() => -mnil)
-warning: '-' does not work with nil
-  --> tests/cases/regressions.velo:280:14
- 279 | mtry(fn() => 7 / mnil)
- 280 | mtry(fn() => -mnil)
-     |              ^
- 281 | mtry(fn() => mtext + 2)
-warning: '<' cannot compare nil with int
-  --> tests/cases/regressions.velo:304:19
- 303 | var cnil = nil
- 304 | ctry(fn() => cnil < 1)
-     |                   ^
- 305 | ctry(fn() => "5" < 6)
 warning: '<' cannot compare str with int
   --> tests/cases/regressions.velo:305:18
  304 | ctry(fn() => cnil < 1)
@@ -136,3 +119,15 @@ warning: '&' does not work with str and int
  309 | ctry(fn() => "5" & 1)
      |                  ^
  310 | print(bigint(7) / 2, bigint(8) / 2, bigint(2) ** -1, sorted(["b", "a"]), bigint(3) < 4)
+warning: 'rf' should return str, but this is int
+  --> tests/cases/regressions.velo:326:31
+ 325 | # 1.6.2: return types, typed fields, sort, stats, impossible dates
+ 326 | fn rf(x: int) -> str { return x }
+     |                               ^
+ 327 | try { rf(1) } catch e { print(str(e).split(" but")[0]) }
+warning: 'RP.s' should be str, but this is int
+  --> tests/cases/regressions.velo:334:14
+ 333 | let rp = RP()
+ 334 | try { rp.s = 1 } catch e { print(str(e).split(" but")[0]) }
+     |              ^
+ 335 | var rsort = [10, 2, 1]

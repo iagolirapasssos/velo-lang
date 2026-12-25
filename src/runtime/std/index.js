@@ -147,7 +147,14 @@ const time = {
 };
 const pad2 = (n) => String(n).padStart(2, "0");
 // a date: a Date, a text like "2026-03-05" (or any text date.parse reads) or milliseconds since 1970
-const parseDay = (s) => { const m = typeof s === "string" && /^(\d{4})-(\d{2})-(\d{2})$/.exec(s.trim()); return m ? new Date(+m[1], +m[2] - 1, +m[3]) : new Date(s); };
+const parseDay = (s) => {
+  const m = typeof s === "string" && /^(\d{4})-(\d{2})-(\d{2})$/.exec(s.trim());
+  if (!m) return new Date(s);
+  const d = new Date(+m[1], +m[2] - 1, +m[3]);
+  // 2026-02-30 is not a day: JavaScript would quietly make it March 2
+  if (d.getFullYear() !== +m[1] || d.getMonth() !== +m[2] - 1 || d.getDate() !== +m[3]) throw new RangeError(rt("badDate", s.trim()));
+  return d;
+};
 function asDate(d, fn) {
   if (d instanceof Date) return d;
   if (typeof d === "string" || (typeof d === "number" && isFinite(d))) { const r = typeof d === "string" ? parseDay(d) : new Date(d); if (!isNaN(r.getTime())) return r; }
@@ -488,17 +495,23 @@ const geometry = {
 };
 
 // ---------------- stats ----------------
+// stats works on numbers: "2" or nil in the data is a mistake, not a value to join as text
+function nums(xs, fn) {
+  const a = toList(xs);
+  for (const x of a) if (typeof x !== "number" && typeof x !== "boolean") throw new TypeError(rt("numArg", "stats." + fn, x === null || x === undefined ? "nil" : typeof x === "string" ? `text ${repr(x).slice(0, 30)}` : typeOf(x)));
+  return a;
+}
 const stats = {
-  mean: (xs) => { const a = toList(xs); return a.reduce((s, x) => s + x, 0) / a.length; },
-  median: (xs) => { const a = toList(xs).slice().sort((p, q) => p - q), n = a.length; return n % 2 ? a[(n - 1) / 2] : (a[n / 2 - 1] + a[n / 2]) / 2; },
+  mean: (xs) => { const a = nums(xs, "mean"); return a.reduce((s, x) => s + x, 0) / a.length; },
+  median: (xs) => { const a = nums(xs, "median").slice().sort((p, q) => p - q), n = a.length; return n % 2 ? a[(n - 1) / 2] : (a[n / 2 - 1] + a[n / 2]) / 2; },
   mode: (xs) => { const c = new Map(); let best = null, bn = 0; for (const x of iter(xs)) { const n = (c.get(x) || 0) + 1; c.set(x, n); if (n > bn) { bn = n; best = x; } } return best; },
-  variance: (xs, sample = false) => { const a = toList(xs), m = stats.mean(a); return a.reduce((s, x) => s + (x - m) ** 2, 0) / (a.length - (sample ? 1 : 0)); },
+  variance: (xs, sample = false) => { const a = nums(xs, "variance"), m = stats.mean(a); return a.reduce((s, x) => s + (x - m) ** 2, 0) / (a.length - (sample ? 1 : 0)); },
   stdev: (xs, sample = false) => Math.sqrt(stats.variance(xs, sample)),
-  percentile: (xs, p) => { const a = toList(xs).slice().sort((q, r) => q - r); const k = (a.length - 1) * (p / 100), f = Math.floor(k), c = Math.ceil(k); return f === c ? a[f] : a[f] + (a[c] - a[f]) * (k - f); },
-  correlation: (xs, ys) => { const a = toList(xs), c = toList(ys), ma = stats.mean(a), mc = stats.mean(c); let n = 0, da = 0, dc = 0; for (let i = 0; i < a.length; i++) { n += (a[i] - ma) * (c[i] - mc); da += (a[i] - ma) ** 2; dc += (c[i] - mc) ** 2; } return n / Math.sqrt(da * dc); },
-  linear_regression: (xs, ys) => { const a = toList(xs), c = toList(ys), ma = stats.mean(a), mc = stats.mean(c); let n = 0, d = 0; for (let i = 0; i < a.length; i++) { n += (a[i] - ma) * (c[i] - mc); d += (a[i] - ma) ** 2; } const slope = n / d; return { slope, intercept: mc - slope * ma }; },
+  percentile: (xs, p) => { const a = nums(xs, "percentile").slice().sort((q, r) => q - r); const k = (a.length - 1) * (p / 100), f = Math.floor(k), c = Math.ceil(k); return f === c ? a[f] : a[f] + (a[c] - a[f]) * (k - f); },
+  correlation: (xs, ys) => { const a = nums(xs, "correlation"), c = nums(ys, "correlation"), ma = stats.mean(a), mc = stats.mean(c); let n = 0, da = 0, dc = 0; for (let i = 0; i < a.length; i++) { n += (a[i] - ma) * (c[i] - mc); da += (a[i] - ma) ** 2; dc += (c[i] - mc) ** 2; } return n / Math.sqrt(da * dc); },
+  linear_regression: (xs, ys) => { const a = nums(xs, "linear_regression"), c = nums(ys, "linear_regression"), ma = stats.mean(a), mc = stats.mean(c); let n = 0, d = 0; for (let i = 0; i < a.length; i++) { n += (a[i] - ma) * (c[i] - mc); d += (a[i] - ma) ** 2; } const slope = n / d; return { slope, intercept: mc - slope * ma }; },
   sum: b.sum, min: b.min, max: b.max, range: (xs) => b.max(xs) - b.min(xs),
-  histogram: (xs, bins = 10) => { const a = toList(xs), lo = Math.min(...a), hi = Math.max(...a), w = (hi - lo) / bins || 1, h = new Array(bins).fill(0); for (const x of a) h[Math.min(bins - 1, Math.floor((x - lo) / w))]++; return h; },
+  histogram: (xs, bins = 10) => { const a = nums(xs, "histogram"), lo = Math.min(...a), hi = Math.max(...a), w = (hi - lo) / bins || 1, h = new Array(bins).fill(0); for (const x of a) h[Math.min(bins - 1, Math.floor((x - lo) / w))]++; return h; },
 };
 
 // ---------------- test ----------------

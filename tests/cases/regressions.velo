@@ -320,3 +320,21 @@ print(pend)
 # 1.6.1: date functions take a text date
 print(date.format("2026-03-05", "DD/MM/YYYY"), date.year("2026-03-05"), date.diff_days("2026-03-01", "2026-03-05"))
 try { date.year(nil) } catch e { print(str(e).split(" (")[0]) }
+
+use stats
+# 1.6.2: return types, typed fields, sort, stats, impossible dates
+fn rf(x: int) -> str { return x }
+try { rf(1) } catch e { print(str(e).split(" but")[0]) }
+fn rg(n: int) -> int {
+  if n > 0 { return n }
+}
+try { rg(-1) } catch e { print(str(e).split(" but")[0]) }
+class RP { s: str = "a" }
+let rp = RP()
+try { rp.s = 1 } catch e { print(str(e).split(" but")[0]) }
+var rsort = [10, 2, 1]
+rsort.sort()
+print(rsort)
+try { [3, "10", 2].sort() } catch e { print("sort refuses mixed values") }
+try { stats.mean([1, "2"]) } catch e { print(e) }
+try { date.parse("2026-02-30") } catch e { print(e) }
