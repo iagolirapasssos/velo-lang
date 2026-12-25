@@ -1,5 +1,5 @@
 // Built-in functions available everywhere, plus friendly methods on lists and strings.
-import { R, rt, str, repr, typeOf, isType, toList, iter, entries, eq, Range, popNamed, isPlainObject, fmt, add, newMap, mapFrom, mapMerge, veloMaps, parseJson, pairs, keepPairs } from "./core.js";
+import { R, rt, str, repr, typeOf, isType, toList, iter, entries, eq, Range, popNamed, isPlainObject, fmt, add, newMap, mapFrom, mapMerge, veloMaps, parseJson, pairs, keepPairs, order, numArg } from "./core.js";
 
 function truthy(x) {
   if (x === null || x === undefined || x === false || x === 0 || x === "") return false;
@@ -26,6 +26,9 @@ function cmp(a, b) {
     return a.length - b.length;
   }
   if (a && typeof a.op_cmp === "function") return a.op_cmp(b);
+  // sorted([3, "10", 2]) and sorted([1, nil]) are mistakes: order() explains them
+  const bad = (x) => x === null || x === undefined || typeof x === "string" || typeof x === "number" || typeof x === "bigint" || typeof x === "boolean" || Array.isArray(x);
+  if (bad(a) || bad(b)) return order(a, b);
   return str(a) < str(b) ? -1 : str(a) > str(b) ? 1 : 0;
 }
 export { cmp, truthy, len };
@@ -91,7 +94,7 @@ export const b = {
   },
   set: (x) => new Set(x === undefined ? [] : iter(x)),
   freeze: (x) => Object.freeze(x),
-  abs: Math.abs,
+  abs: (x) => (typeof x === "number" ? Math.abs(x) : typeof x === "bigint" ? (x < 0n ? -x : x) : Math.abs(numArg("abs", x))),
   min(...a) { const o = popNamed(a); const xs = a.length === 1 ? toList(a[0]) : a; return xs.reduce((m, x) => (cmp(o.key ? o.key(x) : x, o.key ? o.key(m) : m) < 0 ? x : m)); },
   max(...a) { const o = popNamed(a); const xs = a.length === 1 ? toList(a[0]) : a; return xs.reduce((m, x) => (cmp(o.key ? o.key(x) : x, o.key ? o.key(m) : m) > 0 ? x : m)); },
   sum(xs, start = 0) {
@@ -103,11 +106,11 @@ export const b = {
     }
     return s;
   },
-  round(x, digits = 0) { const f = 10 ** digits; return Math.round(x * f) / f; },
-  floor: Math.floor,
-  ceil: Math.ceil,
-  sqrt: Math.sqrt,
-  sign: Math.sign,
+  round(x, digits = 0) { if (typeof x === "bigint") return x; x = typeof x === "number" ? x : numArg("round", x); const f = 10 ** digits; return Math.round(x * f) / f; },
+  floor: (x) => (typeof x === "bigint" ? x : Math.floor(typeof x === "number" ? x : numArg("floor", x))),
+  ceil: (x) => (typeof x === "bigint" ? x : Math.ceil(typeof x === "number" ? x : numArg("ceil", x))),
+  sqrt: (x) => Math.sqrt(typeof x === "number" ? x : numArg("sqrt", x)),
+  sign: (x) => Math.sign(typeof x === "number" ? x : numArg("sign", x)),
   clamp: (x, lo, hi) => Math.min(hi, Math.max(lo, x)),
   lerp: (a, c, t) => a + (c - a) * t,
   sorted(xs, ...rest) { const o = popNamed(rest); if (typeof rest[0] === "function") o.key = rest[0]; return keepPairs(xs, sortedImpl(xs, o)); },
@@ -202,7 +205,8 @@ export function installMethods() {
     strip(chars) { if (!chars) return this.trim(); const e = chars.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); return this.replace(new RegExp(`^[${e}]+|[${e}]+$`, "g"), ""); },
     lstrip() { return this.trimStart(); },
     rstrip() { return this.trimEnd(); },
-    title() { return this.replace(/\b\w/g, (c) => c.toUpperCase()); },
+    // "são joão" -> "São João": letters with accents count as letters (\b\w does not see them)
+    title() { return this.replace(/(^|[^\p{L}\p{M}\p{N}])(\p{L})/gu, (_, sep, c) => sep + c.toUpperCase()); },
     capitalize() { return this.charAt(0).toUpperCase() + this.slice(1).toLowerCase(); },
     contains(s) { return this.includes(s); },
     starts_with(s) { return this.startsWith(s); },

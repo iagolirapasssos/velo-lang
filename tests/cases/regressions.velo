@@ -290,3 +290,23 @@ let mb = match bigint(3) {
 print(mb, 5.abs(), 4.is_even(), bigint(7) // bigint(2), -7 // 2)
 let mm = {"op_index": 1}
 print(mm["op_index"], "op_index" in mm)
+
+# 1.5.1: dates on the local calendar, title() with accents, CNPJ with letters, comparisons and math functions need numbers
+use date
+use validate
+use language
+print(date.format(date.parse("2026-03-05"), "DD/MM/YYYY"), "são joão da barra".title())
+print(validate.is_cnpj("12.ABC.345/01DE-35"), validate.is_cnpj("11.222.333/0001-81"), validate.is_cnpj("12.ABC.345/01DE-36"))
+fn ctry(f) {
+  try { print(f()) } catch e { print("error:", str(e).split(".")[0]) }
+}
+var cnil = nil
+ctry(fn() => cnil < 1)
+ctry(fn() => "5" < 6)
+ctry(fn() => sorted([3, "10", 2]))
+ctry(fn() => sqrt(cnil))
+ctry(fn() => abs("-3"))
+ctry(fn() => "5" & 1)
+print(bigint(7) / 2, bigint(8) / 2, bigint(2) ** -1, sorted(["b", "a"]), bigint(3) < 4)
+print(language.feeling("Dois mais dois são quatro").name, language.feeling("um solo de guitarra").name, language.feeling("Eu amo esse jogo").name)
+print(language.chat().learn("qual é o seu nome", "Sou o Bit.").answer("qual a capital da França?", "Não sei").text)

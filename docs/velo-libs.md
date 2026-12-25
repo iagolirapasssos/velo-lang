@@ -13,7 +13,7 @@ Besides the standard modules, Velo comes with libraries written in Velo itself. 
 | `hearing` | notes, claps, words and noises that you teach | |
 | `language` | feelings, language, chat bot, summaries (en, pt, es) | |
 | `agents` | characters that learn by playing: rewards, evolution, thinking ahead | |
-| `validate` | e-mail, URL, CPF, CNPJ, CEP, phone numbers, schemas | |
+| `validate` | e-mail, URL, CPF, CNPJ (also the new one with letters, from July 2026), CEP, phone numbers, schemas | |
 | `fraction` | exact fractions | |
 | `complex` | complex numbers | |
 | `cache` | LRU and expiring caches, `memoize` | |

@@ -153,6 +153,8 @@ use date
 
 `date.add_days()` &middot; `date.day()` &middot; `date.days_in_month()` &middot; `date.diff_days()` &middot; `date.format()` &middot; `date.hour()` &middot; `date.is_leap()` &middot; `date.iso()` &middot; `date.minute()` &middot; `date.month()` &middot; `date.now()` &middot; `date.of()` &middot; `date.parse()` &middot; `date.timestamp()` &middot; `date.today()` &middot; `date.weekday()` &middot; `date.year()`
 
+`date.parse("2026-03-05")` and `date.today()` use the calendar of the computer (its time zone): a date without a time is that day, wherever you are.
+
 ## random
 
 Random numbers, choices, shuffling, seeds.

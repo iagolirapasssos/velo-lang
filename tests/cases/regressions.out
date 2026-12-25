@@ -78,3 +78,14 @@ error: TypeError: Cannot do -nil
 true true false
 three 5 true 3 -4
 1 true
+05/03/2026 São João Da Barra
+true true false
+error: TypeError: Cannot compare nil < int
+error: TypeError: Cannot compare text "5" < int
+error: TypeError: Cannot compare text "10" < int
+error: TypeError: sqrt() needs a number, not nil
+error: TypeError: abs() needs a number, not text "-3"
+error: TypeError: Cannot do text "5" & int
+3.5 4 0.5 ["a", "b"] true
+neutral neutral happy
+Não sei

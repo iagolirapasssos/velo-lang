@@ -119,9 +119,11 @@ export function tokenize(src, file = "<input>") {
       continue;
     }
     // identifiers / keywords
-    if (/[A-Za-z_\u00C0-\uFFFF]/.test(ch)) {
+    // names follow the rules of JavaScript names: letters of any language (ação, π), digits and _,
+    // but not emoji or symbols, which would make the generated JavaScript invalid
+    if (/[\p{ID_Start}_]/u.test(ch)) {
       let s = "";
-      while (i < src.length && /[A-Za-z0-9_\u00C0-\uFFFF]/.test(src[i])) { s += src[i]; adv(); }
+      while (i < src.length && /[\p{ID_Continue}]/u.test(src[i])) { s += src[i]; adv(); }
       // raw string r"..."
       if (s === "r" && (src[i] === '"' || src[i] === "'")) {
         const q = src.slice(i, i + 3) === src[i].repeat(3) ? src[i].repeat(3) : src[i];
@@ -282,7 +284,7 @@ export function tokenize(src, file = "<input>") {
     // operators
     let op = null;
     for (const o of OPERATORS) if (src.startsWith(o, i)) { op = o; break; }
-    if (!op) err(t("unexpectedChar", ch));
+    if (!op) err(t("unexpectedChar", String.fromCodePoint(src.codePointAt(i))) + (/[\uD800-\uDBFF]/.test(ch) ? t("emojiName") : ""));
     if (op === "(" || op === "[" || op === "{") depth.push(op);
     if (op === ")" || op === "]" || op === "}") depth.pop();
     // a newline right before a closing brace is not needed, but harmless

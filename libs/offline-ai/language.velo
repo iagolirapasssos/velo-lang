@@ -39,8 +39,14 @@ pub fn root(word) {
 }
 
 # ---------- feelings ----------
-let GLAD = set(split("love loved lovely like good great awesome amazing happy joy fun funny nice best beautiful wonderful excellent cool perfect win won thank thanks glad enjoy sweet brilliant fantastic super friend smile laugh hope proud amo amei amar adoro adorei adorar gosto gostei bom boa otimo otima legal feliz alegre alegria lindo linda maravilhoso maravilhosa incrivel divertido divertida melhor perfeito perfeita ganhei venci obrigado obrigada excelente bonito bonita amigo amiga sorriso bacana massa show parabens genial encanta encanto quiero gusta gusto bueno buena feliz contento contenta hermoso hermosa increible mejor perfecto perfecta gane gracias divertida lindo amigo sonrisa estupendo maravilloso").map(root))
-let SAD = set(split("hate hated bad terrible awful sad angry boring horrible worst ugly stupid annoying cry lost lose fail failed broken scared fear afraid pain hurt tired sick wrong problem difficult disgusting lonely odeio odiei odiar detesto ruim pessimo pessima triste tristeza raiva bravo brava chato chata feio feia horrivel pior perdi perder medo dor doi cansado cansada doente errado errada problema dificil nojento chorar choro sozinho sozinha quebrado quebrada odio malo mala peor enojado enojada aburrido aburrida feo fea miedo dolor cansado enfermo llorar solo roto rota horrible fatal").map(root))
+# a word counts when it is in the list, or when its root (4 letters or more) is the root of a word in the list:
+# short roots would mix words up ("dois" and "doi", "sao" and "sa")
+let glad_words = split("love loved lovely like good great awesome amazing happy joy fun funny nice best beautiful wonderful excellent cool perfect win won thank thanks glad enjoy sweet brilliant fantastic friend smile laugh hope proud amo amei amar adoro adorei adorar gosto gostei bom boa otimo otima legal feliz alegre alegria lindo linda maravilhoso maravilhosa incrivel divertido divertida melhor perfeito perfeita ganhei venci obrigado obrigada excelente bonito bonita amigo amiga sorriso bacana massa show parabens genial encanta encanto quiero gusta gusto bueno buena feliz contento contenta hermoso hermosa increible mejor perfecto perfecta gane gracias divertida lindo amigo sonrisa estupendo maravilloso")
+let GLAD = set(glad_words.map(plain))
+let GLAD_ROOTS = set(glad_words.map(root).filter(r => r.length >= 4))
+let sad_words = split("hate hated bad terrible awful sad angry boring horrible worst ugly stupid annoying cry lost lose fail failed broken scared fear afraid pain hurt tired sick wrong problem difficult disgusting lonely odeio odiei odiar detesto ruim pessimo pessima triste tristeza raiva bravo brava chato chata feio feia horrivel pior perdi perder medo dor cansado cansada doente errado errada problema dificil nojento chorar choro sozinho sozinha quebrado quebrada odio malo mala peor enojado enojada aburrido aburrida feo fea miedo dolor cansado enfermo llorar roto rota horrible fatal")
+let SAD = set(sad_words.map(plain))
+let SAD_ROOTS = set(sad_words.map(root).filter(r => r.length >= 4))
 let NOT = set(split("not no never dont doesnt didnt isnt wasnt cant wont nao nunca nem jamais tampoco sin sem without"))
 let MORE = set(split("very really so too extremely super muito demais bastante tao muy tan demasiado mucho"))
 # {score: from -1 to 1, name: "happy" | "sad" | "neutral", words}
@@ -50,7 +56,9 @@ pub fn feeling(text) {
   let found = []
   list.forEach((w, i) => {
     let r = root(w)
-    let v = GLAD.has(r) ? 1 : (SAD.has(r) ? -1 : 0)
+    let glad = GLAD.has(w) or (r.length >= 4 and GLAD_ROOTS.has(r))
+    let sad = SAD.has(w) or (r.length >= 4 and SAD_ROOTS.has(r))
+    let v = glad ? 1 : (sad ? -1 : 0)
     if v == 0 { return nil }
     let near = list.slice(Math.max(0, i - 3), i)
     let after = list.at(i + 1)
@@ -167,8 +175,9 @@ pub class Chat {
     self.topics.learn(question, answer)
     return self
   }
-  # {text, sure}. When nothing is close: the text of other
-  fn answer(text, other = "", least = 0.3) {
+  # {text, sure}. When nothing is close enough: the text of other (an answer only when it is at least 45% sure,
+  # so "qual a capital da França?" does not get the answer of "qual é o seu nome")
+  fn answer(text, other = "", least = 0.45) {
     let g = self.topics.guess(text)
     if g.sure < least { return {text: other, sure: g.sure} }
     # other answers for the same question

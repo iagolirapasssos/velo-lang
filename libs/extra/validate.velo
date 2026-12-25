@@ -101,12 +101,23 @@ pub fn is_cpf(raw: str) -> bool {
 }
 
 # Brazilian CNPJ (with check digits)
+# CNPJ: the classic one with 14 digits, and the new one (from July 2026) whose first 12 characters can be
+# letters A-Z. Each character counts as its ASCII code minus 48 ("0" is 0, "A" is 17); the last two are digits.
+fn cnpj_chars(raw: str) -> str {
+  var out = ""
+  for ch in raw.upper().chars() {
+    if (ch >= "0" and ch <= "9") or (ch >= "A" and ch <= "Z") { out += ch }
+  }
+  return out
+}
+
 pub fn is_cnpj(raw: str) -> bool {
-  let digits = only_digits(raw)
-  if len(digits) != 14 { return false }
+  let c = cnpj_chars(raw)
+  if len(c) != 14 { return false }
+  if not (c[12] >= "0" and c[12] <= "9" and c[13] >= "0" and c[13] <= "9") { return false }
   var all_same = true
   for i in 1..14 {
-    if digits[i] != digits[0] {
+    if c[i] != c[0] {
       all_same = false
       break
     }
@@ -116,20 +127,20 @@ pub fn is_cnpj(raw: str) -> bool {
   let w1 = [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]
   var sum1 = 0
   for i in 0..12 {
-    sum1 += int(digits[i]) * w1[i]
+    sum1 += (ord(c[i]) - 48) * w1[i]
   }
   let r1 = sum1 % 11
   let d1 = r1 < 2 ? 0 : 11 - r1
-  if d1 != int(digits[12]) { return false }
+  if d1 != int(c[12]) { return false }
 
   let w2 = [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]
   var sum2 = 0
   for i in 0..13 {
-    sum2 += int(digits[i]) * w2[i]
+    sum2 += (ord(c[i]) - 48) * w2[i]
   }
   let r2 = sum2 % 11
   let d2 = r2 < 2 ? 0 : 11 - r2
-  return d2 == int(digits[13])
+  return d2 == int(c[13])
 }
 
 pub fn is_cep(raw: str) -> bool {
@@ -153,7 +164,7 @@ pub fn format_cpf(raw: str) -> str {
 }
 
 pub fn format_cnpj(raw: str) -> str {
-  let d = only_digits(raw)
+  let d = cnpj_chars(raw)
   if len(d) != 14 { return raw }
   return "{d[0:2]}.{d[2:5]}.{d[5:8]}/{d[8:12]}-{d[12:14]}"
 }

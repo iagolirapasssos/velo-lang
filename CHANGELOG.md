@@ -1,5 +1,16 @@
 # Changes
 
+## 1.5.1
+
+- Dates: `date.parse("2026-03-05")` and `date.today()` use the local calendar (in Brazil the date no longer goes back a day).
+- `"são joão".title()` gives `São João`.
+- `validate.is_cnpj` and `format_cnpj` accept the new CNPJ with letters (from July 2026).
+- Comparisons follow the same rule as math: `nil < 1`, `"5" < 6` and `sorted([3, "10", 2])` are errors; `sqrt`, `abs`, `round`, `floor`, `ceil`, `sign` and bit operations need numbers.
+- `bigint(7) / 2` is `3.5` (`/` is always exact); `bigint(2) ** -1` is `0.5`.
+- Emoji in names are a Velo error (they made invalid JavaScript); in text they still work.
+- `language.feeling`: neutral sentences stay neutral ("Dois mais dois são quatro", "um solo de guitarra"); short word roots no longer match. `language.chat().answer` answers only when it is at least 45% sure (it was 30%), otherwise it gives the `other` text.
+- Docs: comparisons, dates, operator methods `op_div`, `op_pow`, `op_neg`, sizes and module counts.
+
 ## 1.5.0
 
 **A change that can stop old programs:** math needs numbers. `"5" - 2`, `"5" / 2` and `nil + 1` now stop with a clear message (`Cannot do text "5" - int.`) instead of giving 3 or 1. Turn text into a number with `int(x)` or `float(x)`, and give a missing value a default with `x ?? 0`. `+` with text still joins (`"score: " + 10`), and `*` still repeats text and lists.

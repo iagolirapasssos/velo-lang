@@ -5,6 +5,7 @@ export const LANGS = ["en", "pt", "es"];
 
 const M = {
   // compiler errors
+  emojiName: [": emoji and symbols can go inside text, between quotes, but not in names", ": emoji e símbolos podem ir dentro de textos, entre aspas, mas não em nomes", ": los emoji y símbolos pueden ir dentro de textos, entre comillas, pero no en nombres"],
   unexpectedChar: ["Unexpected character '{0}'", "Caractere inesperado '{0}'", "Carácter inesperado '{0}'"],
   unterminatedString: ["Unterminated string", "Texto (string) sem fechamento", "Cadena sin cerrar"],
   badEscape: ["Invalid escape {0}: use \\u{hex} with 1 to 6 hex digits, up to 10FFFF", "Escape inválido {0}: use \\u{hex} com 1 a 6 dígitos hexadecimais, até 10FFFF", "Escape no válido {0}: usa \\u{hex} con 1 a 6 dígitos hexadecimales, hasta 10FFFF"],

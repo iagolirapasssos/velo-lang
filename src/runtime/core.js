@@ -17,7 +17,12 @@ const RT = {
   index: ["Index {0} is out of range (size {1})", "Índice {0} fora do intervalo (tamanho {1})", "Índice {0} fuera de rango (tamaño {1})"],
   parallelFn: ["parallel needs a Velo function (fn) that uses only its parameters and standard modules", "parallel precisa de uma função Velo (fn) que use só os seus parâmetros e módulos padrão", "parallel necesita una función Velo (fn) que use solo sus parámetros y módulos estándar"],
   mathType: ["Cannot do {1} {0} {2}.", "Não dá para fazer {1} {0} {2}.", "No se puede hacer {1} {0} {2}."],
+  orderType: ["Cannot compare {1} {0} {2}.", "Não dá para comparar {1} {0} {2}.", "No se puede comparar {1} {0} {2}."],
+  orderTextHint: ["Text is compared only with text: turn it into a number first with int(x) or float(x), or the number into text with str(x).", "Texto só se compara com texto: transforme antes com int(x) ou float(x), ou o número em texto com str(x).", "Un texto solo se compara con texto: conviértelo antes con int(x) o float(x), o el número en texto con str(x)."],
+  argNilHint: ["The value is nil (no value): check where it should get its value, or use x ?? 0.", "O valor é nil (sem valor): veja onde ele deveria receber o valor, ou use x ?? 0.", "El valor es nil (sin valor): revisa dónde debería recibir su valor, o usa x ?? 0."],
+  numArg: ["{0}() needs a number, not {1}.", "{0}() precisa de um número, não de {1}.", "{0}() necesita un número, no {1}."],
   mathNeg: ["Cannot do -{0}.", "Não dá para fazer -{0}.", "No se puede hacer -{0}."],
+  mathNot: ["Cannot do ~{0}.", "Não dá para fazer ~{0}.", "No se puede hacer ~{0}."],
   mathTextHint: ["Text is not a number: turn it into one first with int(x) or float(x).", "Texto não é número: transforme antes com int(x) ou float(x).", "Un texto no es un número: conviértelo antes con int(x) o float(x)."],
   mathNilHint: ["One side is nil (no value): check where it should get its value, or use x ?? 0.", "Um dos lados é nil (sem valor): veja onde ele deveria receber o valor, ou use x ?? 0.", "Un lado es nil (sin valor): revisa dónde debería recibir su valor, o usa x ?? 0."],
   bigintWhole: ["bigint() needs a whole number, and {0} is not one. Use round() or floor() first", "bigint() precisa de um número inteiro, e {0} não é. Use round() ou floor() antes", "bigint() necesita un número entero, y {0} no lo es. Usa round() o floor() antes"],
@@ -282,7 +287,7 @@ const mathOk = (x) => { const t = typeof x; return t === "number" || t === "bigi
 function mathError(op, a, b, unary) {
   const shown = (x) => (x === null || x === undefined ? "nil" : typeof x === "string" ? `text ${repr(x).slice(0, 30)}` : typeOf(x));
   const hint = typeof a === "string" || typeof b === "string" ? "mathTextHint" : a == null || b == null ? "mathNilHint" : null;
-  return new TypeError((unary ? rt("mathNeg", shown(b)) : rt("mathType", op, shown(a), shown(b))) + (hint ? " " + rt(hint) : ""));
+  return new TypeError((unary ? rt(op === "~" ? "mathNot" : "mathNeg", shown(b)) : rt("mathType", op, shown(a), shown(b))) + (hint ? " " + rt(hint) : ""));
 }
 function num2(op, a, b) {
   if (!mathOk(a) || !mathOk(b)) throw mathError(op, a, b);
@@ -292,11 +297,53 @@ function num2(op, a, b) {
   }
   return [+a, +b];
 }
+// order of two values for < > <= >= and sorting: numbers with numbers (bigints too), text with text,
+// lists item by item, dates by time, objects with op_cmp. Anything else (nil < 1, "5" < 6) is an error.
+export function order(a, b, op = "<") {
+  const ta = typeof a, tb = typeof b;
+  if (ta === "number" && tb === "number") return a < b ? -1 : a > b ? 1 : a === b ? 0 : NaN;
+  if (ta === "string" && tb === "string") return a < b ? -1 : a > b ? 1 : 0;
+  if (mathOk(a) && mathOk(b) && ta !== "boolean" && tb !== "boolean") return a < b ? -1 : a > b ? 1 : 0; // bigint with number
+  if (Array.isArray(a) && Array.isArray(b)) {
+    for (let i = 0; i < Math.min(a.length, b.length); i++) { const c = order(a[i], b[i], op); if (c) return c; }
+    return a.length - b.length;
+  }
+  if (a instanceof Date && b instanceof Date) return a - b;
+  if (a && typeof a.op_cmp === "function") return a.op_cmp(b);
+  if (ta === "boolean" && tb === "boolean") return a - b;
+  const shown = (x) => (x === null || x === undefined ? "nil" : typeof x === "string" ? `text ${repr(x).slice(0, 30)}` : typeOf(x));
+  const hint = ta === "string" || tb === "string" ? "orderTextHint" : a == null || b == null ? "mathNilHint" : null;
+  throw new TypeError(rt("orderType", op, shown(a), shown(b)) + (hint ? " " + rt(hint) : ""));
+}
+export const lt = (a, b) => (typeof a === "number" && typeof b === "number" ? a < b : order(a, b, "<") < 0);
+export const gt = (a, b) => (typeof a === "number" && typeof b === "number" ? a > b : order(a, b, ">") > 0);
+export const le = (a, b) => (typeof a === "number" && typeof b === "number" ? a <= b : order(a, b, "<=") <= 0);
+export const ge = (a, b) => (typeof a === "number" && typeof b === "number" ? a >= b : order(a, b, ">=") >= 0);
+// a number for sqrt, abs, round...: text and nil are errors, not 0 or a guess
+export function numArg(fname, x) {
+  if (typeof x === "number") return x;
+  if (typeof x === "bigint" || typeof x === "boolean") return Number(x);
+  const shown = x === null || x === undefined ? "nil" : typeof x === "string" ? `text ${repr(x).slice(0, 30)}` : typeOf(x);
+  const hint = typeof x === "string" ? "mathTextHint" : x == null ? "argNilHint" : null;
+  throw new TypeError(rt("numArg", fname, shown) + (hint ? " " + rt(hint) : ""));
+}
+export function bits(op, a, b) {
+  const p = num2(op, a, b);
+  const [x, y] = p === null ? [Number(a), Number(b)] : p;
+  switch (op) { case "&": return x & y; case "|": return x | y; case "^": return x ^ y; case "<<": return x << y; case ">>": return x >> y; }
+}
+export function bnot(a) {
+  if (typeof a === "number" || typeof a === "bigint") return ~a;
+  if (typeof a === "boolean") return ~a;
+  throw mathError("~", 0, a, true);
+}
 export function div(a, b) {
   if (typeof a === "number" && typeof b === "number") return a / b;
   if (a && typeof a.op_div === "function") return a.op_div(b);
   const p = num2("/", a, b);
-  return p === null ? Number(a) / Number(b) : typeof p[0] === "bigint" ? p[0] / p[1] : p[0] / p[1];
+  // / always gives the exact quotient (bigint(7) / 2 is 3.5); // gives the whole part
+  if (p === null || typeof p[0] === "bigint") { if (typeof p?.[0] === "bigint" && p[1] !== 0n && p[0] % p[1] === 0n) return p[0] / p[1]; return Number(a) / Number(b); }
+  return p[0] / p[1];
 }
 export function idiv(a, b) {
   if (typeof a === "number" && typeof b === "number") return Math.floor(a / b);
@@ -309,6 +356,7 @@ export function pow(a, b) {
   if (typeof a === "number" && typeof b === "number") return a ** b;
   if (a && typeof a.op_pow === "function") return a.op_pow(b);
   const p = num2("**", a, b);
+  if (p !== null && typeof p[0] === "bigint" && p[1] < 0n) return Number(a) ** Number(b); // bigint(2) ** -1 is 0.5
   return p === null ? Number(a) ** Number(b) : p[0] ** p[1];
 }
 export function neg(a) {

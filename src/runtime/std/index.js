@@ -147,9 +147,14 @@ const time = {
 };
 const pad2 = (n) => String(n).padStart(2, "0");
 const date = {
-  now: () => new Date(), today: () => new Date().toISOString().slice(0, 10), parse: (s) => new Date(s), of: (y, m, d = 1, h = 0, mi = 0, s = 0) => new Date(y, m - 1, d, h, mi, s),
+  // dates without a time ("2026-03-05") are days on the local calendar, not midnight in London (UTC):
+  // in Brazil, new Date("2026-03-05") would be the evening of March 4
+  now: () => new Date(),
+  today: () => { const d = new Date(); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`; },
+  parse: (s) => { const m = typeof s === "string" && /^(\d{4})-(\d{2})-(\d{2})$/.exec(s.trim()); return m ? new Date(+m[1], +m[2] - 1, +m[3]) : new Date(s); },
+  of: (y, m, d = 1, h = 0, mi = 0, s = 0) => new Date(y, m - 1, d, h, mi, s),
   year: (d) => d.getFullYear(), month: (d) => d.getMonth() + 1, day: (d) => d.getDate(), weekday: (d) => d.getDay(), hour: (d) => d.getHours(), minute: (d) => d.getMinutes(),
-  add_days: (d, n) => new Date(d.getTime() + n * 864e5), diff_days: (a, c) => Math.round((c - a) / 864e5),
+  add_days: (d, n) => { const r = new Date(d.getTime()); r.setDate(r.getDate() + n); return r; }, diff_days: (a, c) => Math.round((c - a) / 864e5),
   format(d, pattern = "YYYY-MM-DD") {
     return pattern.replace(/YYYY|MM|DD|HH|mm|ss/g, (t) => ({ YYYY: d.getFullYear(), MM: pad2(d.getMonth() + 1), DD: pad2(d.getDate()), HH: pad2(d.getHours()), mm: pad2(d.getMinutes()), ss: pad2(d.getSeconds()) })[t]);
   },

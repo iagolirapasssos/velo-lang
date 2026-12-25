@@ -52,6 +52,9 @@ Runtime error: IndexError: Index 5 is out of range (size 2)
 | `'s' should be an exact int, but ... is past 9007199254740991` | an `int` variable, parameter or result grew past 2^53 | use `bigint()` for exact big numbers, or `float` |
 | `'x' should be float but got str "a"` | a typed field, variable or parameter received another type | pass the right type, or change the type you wrote |
 
+| `Cannot compare text "5" < int.` | comparing text with a number, or anything with `nil` (`nil < 1`, `sorted([3, "10"])`) | compare numbers with numbers and text with text |
+| `sqrt() needs a number, not nil.` | `sqrt`, `abs`, `round`, `floor`, `ceil` and `sign` got text or `nil` | pass a number |
+
 `+` with text still joins: `"score: " + 10` is `score: 10`, and `"ab" * 3` repeats the text.
 
 ## assert and panic

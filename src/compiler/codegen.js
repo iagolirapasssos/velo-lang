@@ -1213,7 +1213,7 @@ export class CodeGen {
         if (e.name === "pi" && v.kind === "global") return "Math.PI";
         if (e.name === "inf" && v.kind === "global") return "Infinity";
         if (e.name === "nan" && v.kind === "global") return "NaN";
-        if (v.kind === "global" && ["sqrt", "floor", "ceil", "abs", "sign"].includes(e.name)) return `Math.${e.name}`;
+
         if (v.kind === "global" && BUILTINS.includes(e.name)) return `__v.b.${e.name}`;
         return this.id(e.name);
       }
@@ -1267,6 +1267,7 @@ export class CodeGen {
         if (e.op === "not") return this.infer(e.arg) === "bool" ? `!(${a})` : `!__v.truthy(${a})`;
         // -x of a value that may not be a number: the helper explains instead of giving NaN or -0
         if (e.op === "-" && !["num", "fnum"].includes(this.infer(e.arg)) && e.arg.type !== "Num") return `__v.neg(${a})`;
+        if (e.op === "~" && !["num", "fnum"].includes(this.infer(e.arg)) && e.arg.type !== "Num") return `__v.bnot(${a})`;
         return `(${e.op}${a})`;
       }
       case "Await":
@@ -1305,6 +1306,10 @@ export class CodeGen {
         if (e.callee.type === "Super") return `super.init(${this.callArgs(e.args)})`;
         const direct = this.directNew(e, info);
         if (direct) return direct;
+        // sqrt(x), abs(x)... of a number the compiler knows: plain Math; otherwise the builtin, which explains sqrt(nil)
+        if (e.callee.type === "Name" && (!info || info.kind === "global") && ["sqrt", "floor", "ceil", "abs", "sign"].includes(e.callee.name) && e.args.length === 1 && ["num", "fnum"].includes(this.infer(e.args[0])) && e.args[0].type !== "Spread" && e.args[0].type !== "NamedArg") {
+          return `Math.${e.callee.name}(${this.expr(e.args[0])})`;
+        }
         if (e.callee.type === "Name" && e.callee.name === "str" && (!info || info.kind === "global") && e.args.length === 1 && e.args[0].type !== "NamedArg" && e.args[0].type !== "Spread" && this.infer(e.args[0]) === "num") {
           // str(i) of a whole number is plain JavaScript; other numbers keep Velo's formatting (inf, nan, 0.1 + 0.2)
           const t = this.fresh("i");
@@ -1455,7 +1460,19 @@ export class CodeGen {
         // text and nil are not numbers: the helpers give a clear error instead of JavaScript's guess
         if (op === "/") return `__v.div(${a}, ${b})`;
         if (op === "**") return `__v.pow(${a}, ${b})`;
-        return `(${a} ${op} ${b})`;
+        {
+          // comparisons and bit operations on values of unknown type: plain when both are numbers, otherwise
+          // the helpers (they compare text with text, and explain nil < 1 or "5" < 6)
+          const simple = (x, code) => x.type === "Num" || (x.type === "Name" && /^[A-Za-z_$][\w$]*$/.test(code));
+          const cmpName = { "<": "lt", ">": "gt", "<=": "le", ">=": "ge" }[op];
+          const call = cmpName ? (x, y) => `__v.${cmpName}(${x}, ${y})` : (x, y) => `__v.bits(${JSON.stringify(op)}, ${x}, ${y})`;
+          if (simple(L, a) && simple(R, b)) {
+            const tests = [ta === "num" ? null : `typeof ${a} === "number"`, tb === "num" ? null : `typeof ${b} === "number"`].filter(Boolean).join(" && ");
+            return `(${tests} ? ${a} ${op} ${b} : ${call(a, b)})`;
+          }
+          if (ta === "str" && tb === "str" && cmpName) return `(${a} ${op} ${b})`;
+          return call(a, b);
+        }
       case "//": return `__v.idiv(${a}, ${b})`;
       case "%": return R.type === "Num" && R.value > 0 && L.type !== "Str" ? `__v.mod(${a}, ${b})` : `__v.mod(${a}, ${b})`;
       case "==": case "!=": {

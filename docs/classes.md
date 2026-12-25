@@ -67,7 +67,7 @@ Call the parent version of a method with `super.method(...)`, for example `super
 
 ## Operator methods
 
-Define these methods to make your classes work with operators: `op_add` (+), `op_sub` (-), `op_mul` (*), `op_mod` (%), `op_eq` (==), `op_cmp` (sorting), `op_index` (`x[i]`), `op_set_index` (`x[i] = v`), `op_in` (`in`), and `iter` (for loops).
+Define these methods to make your classes work with operators: `op_add` (+), `op_sub` (-), `op_mul` (*), `op_mod` (%), `op_div` (/), `op_pow` (**), `op_neg` (-x), `op_eq` (==), `op_cmp` (`<`, `>` and sorting), `op_index` (`x[i]`), `op_set_index` (`x[i] = v`), `op_in` (`in`), and `iter` (for loops).
 
 ## Enums
 
