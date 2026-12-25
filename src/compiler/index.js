@@ -2,33 +2,42 @@
 import { parse } from "./parser.js";
 import { CodeGen } from "./codegen.js";
 import { tokenize, VeloError } from "./lexer.js";
+import { typecheck } from "./typecheck.js";
 export { setLang, getLang, detectLang, t, LANGS } from "./i18n.js";
 export { BUILTINS, STD_MODULES, VELO_LIBS } from "./names.js";
-export { VeloError, tokenize, parse };
+export { VeloError, tokenize, parse, typecheck };
 
-export const VERSION = "1.5.3";
+export const VERSION = "1.6.0";
 
 /**
  * Compile Velo source to JavaScript.
  * @param {string} src Velo source code
  * @param {{file?: string, target?: "node"|"web", checks?: boolean}} opts
- * @returns {{code: string, map: number[], deps: string[]}}
+ * opts.typecheck: false skips the type checker; its findings are in `warnings` (VeloError objects)
+ * @returns {{code: string, map: number[], deps: string[], warnings: VeloError[]}}
  */
 export function compile(src, opts = {}) {
   const ast = parse(src, opts.file || "<input>");
   const gen = new CodeGen(opts);
-  return gen.compile(ast);
+  const res = gen.compile(ast);
+  let warnings = [];
+  if (opts.typecheck !== false) {
+    try { warnings = typecheck(ast, { file: opts.file || "<input>" }); }
+    catch { warnings = []; } // the checker never stops a program that compiles
+  }
+  res.warnings = warnings;
+  return res;
 }
 
 /** Format a VeloError with a code frame, like modern compilers do. */
-export function formatError(err, src, color = false) {
-  if (!(err instanceof VeloError) || !src) return String(err && err.message || err);
+export function formatError(err, src, color = false, kind = "error") {
+  if (!(err instanceof VeloError) || !src) return String(err && err.message || err) + "\n";
   const lines = src.split("\n");
   const l = err.line, c = Math.max(1, err.col);
-  const red = (s) => (color ? `\x1b[31m${s}\x1b[0m` : s);
+  const red = (s) => (color ? (kind === "error" ? `\x1b[31m${s}\x1b[0m` : `\x1b[33m${s}\x1b[0m`) : s);
   const dim = (s) => (color ? `\x1b[2m${s}\x1b[0m` : s);
   const bold = (s) => (color ? `\x1b[1m${s}\x1b[0m` : s);
-  let out = `${red(bold("error"))}: ${bold(err.message)}\n  ${dim("-->")} ${err.file}:${l}:${c}\n`;
+  let out = `${red(bold(kind))}: ${bold(err.message)}\n  ${dim("-->")} ${err.file}:${l}:${c}\n`;
   for (let i = Math.max(1, l - 1); i <= Math.min(lines.length, l + 1); i++) {
     const num = String(i).padStart(4);
     out += `${dim(num + " |")} ${lines[i - 1]}\n`;

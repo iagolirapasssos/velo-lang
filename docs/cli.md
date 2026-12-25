@@ -7,7 +7,8 @@ velo build <file> [options] Compile to JavaScript files in dist/
     --exe                   Also make a native executable (needs Bun)
     --target <target>       Cross-compile: bun-windows-x64, bun-linux-x64, bun-linux-arm64, bun-darwin-arm64, bun-darwin-x64
     --release               Remove runtime type checks for maximum speed
-velo check <file>           Find errors without running
+velo check <file>           Find errors and type problems without running (exit code 1 if any)
+    --strict                With run or build: stop on type problems instead of warning
 velo emit <file>            Print the JavaScript that Velo generates
 velo repl                   Interactive mode
 velo new <name>             Create a project folder

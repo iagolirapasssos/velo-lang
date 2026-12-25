@@ -4,6 +4,20 @@
 export const LANGS = ["en", "pt", "es"];
 
 const M = {
+  // type checker (velo check, and warnings before a program runs)
+  tcType: ["'{0}' should be {1}, but this is {2}", "'{0}' deveria ser {1}, mas isto é {2}", "'{0}' debería ser {1}, pero esto es {2}"],
+  tcReturn: ["'{0}' should return {1}, but this is {2}", "'{0}' deveria devolver {1}, mas isto é {2}", "'{0}' debería devolver {1}, pero esto es {2}"],
+  tcArg: ["Argument '{0}' of {1} should be {2}, but this is {3}", "O argumento '{0}' de {1} deveria ser {2}, mas isto é {3}", "El argumento '{0}' de {1} debería ser {2}, pero esto es {3}"],
+  tcTooMany: ["{0} takes {1} argument(s), but gets {2}", "{0} recebe {1} argumento(s), mas recebeu {2}", "{0} recibe {1} argumento(s), pero recibió {2}"],
+  tcMissing: ["{0} needs the argument(s) {1}", "{0} precisa do(s) argumento(s) {1}", "{0} necesita el/los argumento(s) {1}"],
+  tcNoParam: ["{0} has no parameter named '{1}'", "{0} não tem parâmetro chamado '{1}'", "{0} no tiene un parámetro llamado '{1}'"],
+  tcMath: ["'{0}' does not work with {1} and {2}", "'{0}' não funciona com {1} e {2}", "'{0}' no funciona con {1} y {2}"],
+  tcUnary: ["'{0}' does not work with {1}", "'{0}' não funciona com {1}", "'{0}' no funciona con {1}"],
+  tcOrder: ["'{0}' cannot compare {1} with {2}", "'{0}' não compara {1} com {2}", "'{0}' no compara {1} con {2}"],
+  tcNotFn: ["'{0}' is {1}, not a function", "'{0}' é {1}, não uma função", "'{0}' es {1}, no una función"],
+  tcNoMethod: ["{0} has no method '{1}'", "{0} não tem o método '{1}'", "{0} no tiene el método '{1}'"],
+  tcWarning: ["warning", "aviso", "aviso"],
+  tcFound: ["{0} type problem(s) found", "{0} problema(s) de tipo encontrado(s)", "{0} problema(s) de tipo encontrado(s)"],
   // compiler errors
   emojiName: [": emoji and symbols can go inside text, between quotes, but not in names", ": emoji e símbolos podem ir dentro de textos, entre aspas, mas não em nomes", ": los emoji y símbolos pueden ir dentro de textos, entre comillas, pero no en nombres"],
   unexpectedChar: ["Unexpected character '{0}'", "Caractere inesperado '{0}'", "Carácter inesperado '{0}'"],

@@ -74,5 +74,53 @@ ok("every builtin and module exists in the runtime", () => {
   for (const b of BUILTINS) assert.ok(b in v.b, "missing builtin " + b);
   for (const m of STD_MODULES) assert.ok(m in v.STD, "missing module " + m);
 });
+// the type checker: what it must find, and what it must leave alone
+const warns = (src) => compile(src).warnings.map((w) => w.message);
+ok("type checker: finds sure type errors", () => {
+  const cases = [
+    ['var b: str = "x"\nb = 3', /'b' should be str, but this is int/],
+    ['fn area(w: int, h: int) -> int = w * h\narea("2", 3)', /Argument 'w' of area should be int/],
+    ['fn area(w: int, h: int) -> int = w * h\narea(1)', /area needs the argument\(s\) h/],
+    ['fn two(a, b) = a\ntwo(1, 2, 3)', /two takes 2 argument\(s\), but gets 3/],
+    ['let s = "abc"\nprint(s - 1)', /'-' does not work with str and int/],
+    ['var n = 0\nn += 1\nprint(n < "z")', /cannot compare int with str/],
+    ['let xs: [int] = ["a"]', /should be \[int\], but this is \[str\]/],
+    ['class P { x: float = 0.0 }\nlet p = P("a")', /Argument 'x' of P should be float/],
+    ['class P { x: float = 0.0 }\nlet p = P()\np.size()', /P has no method 'size'/],
+    ['class P { x: float = 0.0 }\nlet p = P()\np.x = "a"', /'P.x' should be float/],
+    ['let k = 5\nk()', /'k' is int, not a function/],
+    ['print(nil + 1)', /'\+' does not work with nil and int/],
+    ['let f = fn(x: str) => x\nf(1)', /Argument 'x' of f should be str/],
+    ['fn g(n) -> str = n + 1\nfn h() -> str = 5 * 2', /'h' should return str, but this is int/],
+  ];
+  for (const [src, re] of cases) assert.ok(warns(src).some((m) => re.test(m)), `no warning ${re} for:\n${src}\ngot: ${warns(src).join(" / ")}`);
+});
+ok("type checker: leaves working programs alone", () => {
+  const fine = [
+    "var x: int = 10\nx = x / 2\nx = x // 3",
+    "let y: float = 3\nlet z: int? = nil",
+    "fn fact(n: int) -> int = n <= 1 ? 1 : n * fact(n - 1)\nprint(fact(5))",
+    "fn fib(n) {\n  if n < 2 { return n }\n  return fib(n - 1) + fib(n - 2)\n}\nprint(fib(10) + 1)",
+    "let big = bigint(2) ** 80\nprint(big + 1)",
+    'var acc = ""\nfor i in range(3) { acc = acc + str(i) }\nfor c in "abc" { acc += c }',
+    'class A { name: str = "?"\n  fn speak() -> str = self.name }\nclass D extends A { fn speak() -> str = "woof" }\nfn talk(a: A) -> str = a.speak()\nprint(talk(D("rex")))',
+    'var maybe: str? = nil\nmaybe = "x"\nprint(maybe + "!")',
+    'print([1] * 2, "ab" * 3, [1] + [2], set([1]) - set([2]))',
+    "fn opt(a, b = 2) = a + b\nprint(opt(1), opt(b: 5, a: 1))",
+    "fn many(...xs) = len(xs)\nprint(many(1, 2, 3))",
+    "var t = nil\nt = 5\nprint(t + 1)",
+    "class C { fn init() { self.go = () => 1 } }\nlet c = C()\nc.go()",
+    "pub class E { }\nlet e = E()\ne.added_elsewhere()",
+    "use math\nprint(math.sqrt(4) + 1)",
+    "fn v() -> void { return 1 }",
+  ];
+  for (const src of fine) assert.deepEqual(warns(src), [], src);
+});
+ok("type checker: velo check reports, velo run warns", () => {
+  const w = compile('let s = "a"\nprint(s - 1)').warnings[0];
+  assert.ok(w instanceof VeloError);
+  assert.equal(w.line, 2);
+  assert.deepEqual(compile('let s = "a"\nprint(s - 1)', { typecheck: false }).warnings, []);
+});
 ok("there are dozens of standard modules", () => assert.ok(STD_MODULES.length >= 40));
 console.log(`\n${n} unit tests passed`);

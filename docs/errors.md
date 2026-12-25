@@ -12,6 +12,31 @@ error: 'totl' is not defined (did you mean 'total'?)
      |       ^
 ```
 
+## Type problems
+
+Before a program runs, Velo also looks for type problems: places where a value can never fit, whatever the program does. It only reports what is sure to go wrong when that line runs, so a working program gets no warnings. It finds:
+
+- a value that does not fit a written type: `var name: str = "Ana"` and later `name = 3`, or `let xs: [int] = ["a"]`
+- a function or class called with the wrong kind of argument, too many arguments, or without one it needs
+- a result that does not fit the function's return type
+- math that cannot work: `"5" - 2`, `nil + 1`, `-{a: 1}`, `nil < 3`
+- a call to something that is not a function, like a number
+- a method that the class does not have (`p.lenght()` on a `Point`)
+
+```
+warning: Argument 'w' of area should be int, but this is str
+  --> shop.velo:5:6
+   4 | fn area(w: int, h: int) -> int = w * h
+   5 | area("2", 3)
+     |      ^
+```
+
+Where Velo cannot know a type (an untyped parameter, a value from JavaScript or Python, a `pub` class that other files can extend), it says nothing. Types you write make the checker see more.
+
+- `velo check app.velo` lists every problem and exits with 1, so it fits in CI.
+- `velo run` and `velo build` show the problems as warnings and still run, so programs that worked keep working.
+- `velo run --strict app.velo` stops before running when there is a problem.
+
 ## Throwing and catching
 
 ```velo

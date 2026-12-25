@@ -91,3 +91,46 @@ neutral neutral happy
 Não sei
 error: RangeError: Index 5 is out of range 
 [1, 2]
+[stderr]
+warning: '-' does not work with str and int
+  --> tests/cases/regressions.velo:277:20
+ 276 | let mtext = "5"
+ 277 | mtry(fn() => mtext - 2)
+     |                    ^
+ 278 | mtry(fn() => mnil + 1)
+warning: '+' does not work with nil and int
+  --> tests/cases/regressions.velo:278:19
+ 277 | mtry(fn() => mtext - 2)
+ 278 | mtry(fn() => mnil + 1)
+     |                   ^
+ 279 | mtry(fn() => 7 / mnil)
+warning: '/' does not work with int and nil
+  --> tests/cases/regressions.velo:279:16
+ 278 | mtry(fn() => mnil + 1)
+ 279 | mtry(fn() => 7 / mnil)
+     |                ^
+ 280 | mtry(fn() => -mnil)
+warning: '-' does not work with nil
+  --> tests/cases/regressions.velo:280:14
+ 279 | mtry(fn() => 7 / mnil)
+ 280 | mtry(fn() => -mnil)
+     |              ^
+ 281 | mtry(fn() => mtext + 2)
+warning: '<' cannot compare nil with int
+  --> tests/cases/regressions.velo:304:19
+ 303 | var cnil = nil
+ 304 | ctry(fn() => cnil < 1)
+     |                   ^
+ 305 | ctry(fn() => "5" < 6)
+warning: '<' cannot compare str with int
+  --> tests/cases/regressions.velo:305:18
+ 304 | ctry(fn() => cnil < 1)
+ 305 | ctry(fn() => "5" < 6)
+     |                  ^
+ 306 | ctry(fn() => sorted([3, "10", 2]))
+warning: '&' does not work with str and int
+  --> tests/cases/regressions.velo:309:18
+ 308 | ctry(fn() => abs("-3"))
+ 309 | ctry(fn() => "5" & 1)
+     |                  ^
+ 310 | print(bigint(7) / 2, bigint(8) / 2, bigint(2) ** -1, sorted(["b", "a"]), bigint(3) < 4)

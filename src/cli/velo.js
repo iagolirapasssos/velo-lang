@@ -96,6 +96,11 @@ function compileProject(entry, outDir, opts = {}) {
       if (e instanceof VeloError) { e.src = src; }
       throw e;
     }
+    // type problems in the program's own files (not in Velo's libraries): warnings, or errors with --strict
+    if (!lib && res.warnings && res.warnings.length && opts.warn !== false) {
+      for (const w of res.warnings) process.stderr.write(formatError(w, src, color, opts.strict ? "error" : t("tcWarning")));
+      if (opts.strict) { const e = new VeloError(t("tcFound", res.warnings.length), 0, 0, relCwd(file)); e.src = null; e.summary = true; throw e; }
+    }
     const outFile = path.join(outDir, rel + ".mjs");
     fs.mkdirSync(path.dirname(outFile), { recursive: true });
     fs.writeFileSync(outFile, res.code + inlineSourceMap(res.map, url.pathToFileURL(file).href) + "\n");
@@ -273,7 +278,7 @@ async function runWindow(file) {
 // ---------- build --web --precompile: a page with no compiler and no eval, for a strict Content-Security-Policy ----------
 async function buildPrecompiled(file, outDir, flags) {
   let res;
-  try { res = compileProject(file, outDir, { checks: !flags.release, libRoot: await libRoot() }); }
+  try { res = compileProject(file, outDir, { checks: !flags.release, strict: !!flags.strict, libRoot: await libRoot() }); }
   catch (e) { if (e instanceof VeloError) { process.stderr.write(formatError(e, e.src, color)); return 1; } throw e; }
   const { RUNTIME_WEB, RUNTIME_PQ } = await import("./runtime-source.gen.js");
   fs.writeFileSync(path.join(outDir, "velo-runtime.mjs"), RUNTIME_WEB);
@@ -346,7 +351,7 @@ async function build(file, flags) {
   let res;
   const t0 = performance.now();
   try {
-    res = compileProject(file, outDir, { checks: !flags.release, libRoot: await libRoot() });
+    res = compileProject(file, outDir, { checks: !flags.release, strict: !!flags.strict, libRoot: await libRoot() });
     if (flags.time) process.stdout.write(dim(`Compiled in ${(performance.now() - t0).toFixed(1)} ms`) + "\n");
   } catch (e) {
     if (e instanceof VeloError) { process.stderr.write(formatError(e, e.src, color)); return 1; }
@@ -497,7 +502,7 @@ async function bench(files, flags) {
           const dir = path.join(tmp, "inner");
           fs.rmSync(dir, { recursive: true, force: true });
           const t0 = performance.now();
-          compileProject(file, dir, { checks: !flags.debug, libRoot: await libRoot() });
+          compileProject(file, dir, { checks: !flags.debug, warn: false, libRoot: await libRoot() });
           inner.push(performance.now() - t0);
         }
         veloInner = median(inner);
@@ -718,16 +723,21 @@ export async function main(argv) {
         return 0;
       }
       if (foreign !== null) return foreign;
-      return runVelo(file, programArgs, { checks: !flags.release, time: flags.time });
+      return runVelo(file, programArgs, { checks: !flags.release, time: flags.time, strict: !!flags.strict });
     }
     case "build": if (!file) { help(); return 1; } return build(file, flags);
     case "check": case "emit": {
       if (!file || !fs.existsSync(file)) { process.stderr.write(red(t("noFile", file)) + "\n"); return 1; }
       const src = fs.readFileSync(file, "utf8");
       try {
-        const res = compile(src, { file, checks: !flags.release });
-        if (cmd === "emit") process.stdout.write(res.code);
-        else process.stdout.write(green(t("checkOk", file)) + "\n");
+        const res = compile(src, { file, checks: !flags.release, typecheck: cmd === "check" });
+        if (cmd === "emit") { process.stdout.write(res.code); return 0; }
+        if (res.warnings.length) {
+          for (const w of res.warnings) process.stderr.write(formatError(w, src, color));
+          process.stderr.write(red(t("tcFound", res.warnings.length)) + "\n");
+          return 1;
+        }
+        process.stdout.write(green(t("checkOk", file)) + "\n");
         return 0;
       } catch (e) {
         if (e instanceof VeloError) { process.stderr.write(formatError(e, src, color)); return 1; }

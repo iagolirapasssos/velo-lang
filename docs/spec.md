@@ -150,9 +150,15 @@ Compile errors stop the program before it starts and show the file, the line and
 
 ## 10. `--release`
 
-`--release` turns off the checks of types written in the code (typed variables, parameters, fields, results and list item types) and trusts them instead. A program that is correct with the checks gives the same results with `--release`. A program that breaks a written type may give wrong results with `--release`.
+`--release` turns off the checks of types written in the code (typed variables, parameters, fields and results) and trusts them instead. A program that is correct with the checks gives the same results with `--release`. A program that breaks a written type may give wrong results with `--release`.
 
-## 11. Versions and stability
+## 11. Type problems found before running
+
+Besides the checks while the program runs, the compiler looks for type problems: an expression whose value can never fit the type written for it, math or a comparison that cannot work on any value its operands can have, a call to a known function or class with an argument that never fits, more arguments than it takes or without an argument it needs, a call to a value that is not a function, and a method that a class (not `pub`, with every parent known) does not have. Item types of lists (`[int]`) are checked here, not while the program runs.
+
+A name whose type the compiler cannot know has the type `any`, which never causes a problem. `velo check` reports the problems as errors. `velo run` and `velo build` report them as warnings, or as errors with `--strict`. Which problems are found may grow in minor versions; a problem is reported only when the line would surely fail or break a written type when it runs.
+
+## 12. Versions and stability
 
 Velo uses three numbers, `major.minor.patch`:
 

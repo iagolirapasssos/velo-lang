@@ -1,5 +1,11 @@
 # Changes
 
+## 1.6.0
+
+- New: a type checker. Before a program runs, Velo finds values that can never fit a written type (also item types of lists), calls with a wrong argument, too many arguments or a missing one, results that do not fit the return type, math and comparisons that cannot work, calls to things that are not functions, and methods a class does not have. It only reports what is sure to fail. See [Errors](docs/errors.md#type-problems).
+- A change that can stop old programs: `velo check` now exits with 1 when it finds a type problem. `velo run` and `velo build` only warn, unless you add `--strict`.
+- `compile()` returns the problems in `warnings`.
+
 ## 1.5.3
 
 - Velo is now under the Apache License 2.0 (LICENSE and NOTICE), in place of the Velo License 1.0. Versions up to 1.5.2 keep the Velo License 1.0. Programs you write in Velo are still yours, with no conditions.
