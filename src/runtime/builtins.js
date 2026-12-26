@@ -46,6 +46,21 @@ function readLine(prompt = "") {
   return "";
 }
 
+// Error("message", data). It is also a type (e is Error, fn f(e: Error)) and a class others can extend:
+// class NotFound extends Error { path: str = "" } and then throw NotFound("no file", "a.txt")
+const BASE_INIT = Object.defineProperty(function init(msg, data) { this.message = msg === undefined ? "" : str(msg); if (data !== undefined) this.data = data; }, "__veloBase", { value: true });
+function VError(msg, data) {
+  if (new.target) return Reflect.construct(Error, [], new.target);
+  const e = new Error(str(msg));
+  if (data !== undefined) e.data = data;
+  return e;
+}
+VError.prototype = Object.create(Error.prototype, { init: { value: BASE_INIT, writable: true, configurable: true } });
+VError.__veloName = "Error";
+VError.__veloFields = ["message"];
+Object.defineProperty(VError, "name", { value: "Error" });
+// every error is an Error, also the ones JavaScript makes; the classes that extend it work as usual
+Object.defineProperty(VError, Symbol.hasInstance, { value(v) { return this === VError ? v instanceof Error : Function.prototype[Symbol.hasInstance].call(this, v); } });
 export const b = {
   print(...a) {
     const o = popNamed(a);
@@ -133,7 +148,7 @@ export const b = {
   deepcopy(x) { return deepCopy(x, new Map()); },
   hash(x) { const s = typeof x === "string" ? x : repr(x); let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; },
   assert(cond, msg) { if (!truthy(cond)) throw new Error(msg === undefined ? rt("assert") : str(msg)); },
-  Error: (msg, data) => { const e = new Error(str(msg)); if (data !== undefined) e.data = data; return e; },
+  Error: VError,
   panic(msg) { throw new Error(str(msg)); },
   sleep: (seconds = 0) => new Promise((r) => setTimeout(r, seconds * 1000)),
   chr: (n) => String.fromCodePoint(n),

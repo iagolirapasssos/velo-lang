@@ -64,3 +64,12 @@ let w = await parallel.map(inner_enum, [1])
 print(str(w[0]), w[0] == Suit.Hearts)
 fn same_twice(pair) = [pair[0] == pair[1], len(set(pair))]
 print(await parallel.map(same_twice, [[Suit.Hearts, Suit.Hearts]]))
+# 1.6.9: each task's enum keeps its own value, and values of an enum declared in a function come back the same
+fn level(i) { enum W { A = i }
+  return W.A }
+print([w.value for w in await parallel.map(level, [1, 2, 3])])
+fn made() { enum L { X }
+  return L.X }
+let l1 = made()
+let l2 = made()
+print(await parallel.map(fn(x) => x, [l1, l2]) == [l1, l2], await parallel.map(fn(p) => p[0] == p[1], [[l1, l1], [l1, l2]]))

@@ -1,5 +1,17 @@
 # Changes
 
+## 1.6.9
+
+- An enum value made inside a `parallel` task comes back with its own value: with `enum W { A = i }` the tasks gave `[1, 1, 1]` for 1, 2 and 3. A value of an enum declared in a function comes back as the same value that was sent.
+- `t.Id?` and `t.Id | nil` work when `Id` is a type alias of another file: `f(5)` was refused with "'b' should be t.Id | nil".
+- A `var` with a class, enum, list, map or optional type is checked every time it changes, as the documentation says: with `var a: Box = Box()`, `a = nil` is an error. Only `int`, `float`, `str` and `bool` were checked.
+- `Error` can be a type and a parent: `fn f(e: Error)`, `e is Error` and `class NotFound extends Error { path: str = "" }`. `Date`, `Buffer`, `RegExp` and other JavaScript classes can be types too (in 1.6.7 and 1.6.8 they stopped the program from compiling).
+- `velo check` checks the local files that the program uses, not only the first one.
+- The type checker follows names from file to file: aliases made of other types (`pub type Shape = Box | Color`), an object of the wrong class or enum (`t.Box()` for a `t.Color`), and calls to functions and classes of other files (`t.area(5)`). `a + b` with objects of another file's class that has `op_add` is no longer reported as a problem.
+- Each file of a program is read and parsed once: a program of 150 files that share a big one builds in 0.3 s instead of 6 s.
+- `fn f(...a, b)` and `...a = 1` are clear errors when the program is compiled.
+- Long chains of `else if`, blocks inside blocks and long method chains no longer count as deep expressions.
+
 ## 1.6.8
 
 - The type checker knows the pub classes, enums and types of the local files a program uses: with `use "./shapes" as s` and `fn area(b: s.Box)`, `area(5)` is a type problem in `velo check` (and a warning in `run` and `build`). The same holds for `use "./shapes" { Box }`, for enums (`s.Color`) and for type aliases (`s.Size`), in arguments, variables and results. A subclass of `s.Box` is accepted.

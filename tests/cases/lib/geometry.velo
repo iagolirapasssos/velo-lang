@@ -5,3 +5,5 @@ pub class Box {
 }
 pub enum Shape { Circle, Square }
 pub type Size = int | str
+pub type Any2 = Size
+pub fn width(b: Box?) -> int = b ? b.w : 0

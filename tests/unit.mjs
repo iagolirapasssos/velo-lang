@@ -1,8 +1,8 @@
 // Unit tests for the compiler: errors, messages and the runtime surface.
 import assert from "node:assert/strict";
-import { compile, setLang, detectLang, VeloError, BUILTINS, STD_MODULES } from "../src/compiler/index.js";
+import { compile, setLang, detectLang, VeloError, BUILTINS, STD_MODULES, parse, moduleRecord } from "../src/compiler/index.js";
 import { createRuntime } from "../src/runtime/runtime.js";
-import { ENUMS, enumOf } from "../src/runtime/core.js";
+import { enumOf, toWire, fromWire } from "../src/runtime/core.js";
 
 let n = 0;
 const ok = (name, f) => { f(); n++; console.log("ok  ", name); };
@@ -169,20 +169,52 @@ ok("an unknown type name is an error, and a literal given to a class type is che
   assert.doesNotThrow(() => compile("fn g(x: Later) = x\nclass Later {}"));
   assert.match(compile("class Box {}\nlet b: Box = 1").code, /check/);
 });
-ok("an enum declared in a function is not kept for ever", () => {
-  const before = ENUMS.size;
-  for (let i = 0; i < 1000; i++) enumOf("L", [["X", 0]], "f.velo:2:3");
-  assert.equal(ENUMS.size, before + 1);
+ok("enum values keep being the same through parallel, with the value they had", () => {
+  const L = () => enumOf("L", [["X", 0]], "f.velo:2:3").X;
+  const [a, b] = [L(), L()], trip = (x) => fromWire(structuredClone(toWire(x)));
+  assert.deepEqual([trip([a, b])[0] === a, trip([a, b])[1] === b], [true, true]);
+  // from a worker: enum W { A = i } has another value at each call
+  const back = [1, 2, 1].map((i) => fromWire(structuredClone(toWire(enumOf("W", [["A", i]], "f.velo:3:3").A, true))));
+  assert.deepEqual(back.map((x) => x.value), [1, 2, 1]);
+  assert.equal(back[0], back[2]); assert.notEqual(back[0], back[1]);
 });
-ok("type checker: classes, enums and types of another file", () => {
-  const modules = { "./shapes": { Box: { kind: "class" }, Color: { kind: "enum" }, Size: { kind: "type", ann: { kind: "union", of: [{ kind: "name", name: "int" }, { kind: "name", name: "str" }] } } } };
-  const w = (src) => compile(src, { modules }).warnings.map((x) => x.message);
-  assert.equal(w('use "./shapes" as s\nfn f(b: s.Box) = b\nf(5)').length, 1);
-  assert.equal(w('use "./shapes" as s\nfn g(c: s.Color) = c\ng("x")').length, 1);
-  assert.equal(w('use "./shapes" { Size }\nfn h(x: Size) = x\nh([1])').length, 1);
-  assert.equal(w('use "./shapes" as s\nlet a: s.Box = 1').length, 1);
-  assert.deepEqual(w('use "./shapes" as s\nfn f(b: s.Box) = b\nclass Sub extends s.Box {}\nf(s.Box())\nf(Sub())\nfn h(x: s.Size) = x\nh(3)'), []);
-  assert.deepEqual(compile('use "./shapes" as s\nfn f(b: s.Box) = b\nf(5)').warnings, []);
+{
+  const shapes = `pub class Box { w: int = 1
+  fn op_add(o) = self }
+pub class Big extends Box {}
+pub enum Color { Red }
+pub type Size = int | str
+pub type Same = Size
+pub type Shape = Box | Color
+pub fn area(b: Box) -> int = b.w
+pub fn make() -> Box = Box()
+class Hidden {}`;
+  const rec = moduleRecord(parse(shapes), "/shapes.velo", () => null);
+  const w = (src) => compile('use "./shapes" as s\nuse "./shapes" { Box, Color, Size, area }\n' + src, { modules: (from) => (from === "./shapes" ? rec : null) }).warnings.map((x) => x.message);
+  ok("type checker: wrong values for the types of another file", () => {
+    for (const src of ["fn f(b: s.Box) = b\nf(5)", 'fn g(c: s.Color) = c\ng("x")', "fn h(x: Size) = x\nh([1])", "let a: s.Box = 1", "fn r() -> s.Box = 2", "fn h(x: s.Same) = x\nh([1])", "fn h(x: s.Shape) = x\nh(1)",
+      "fn g(c: s.Color) = c\ng(s.Box())", "fn f(b: s.Box) = b\nf(s.Color.Red)", "fn f(b: s.Big) = b\nf(Box())", "fn f(b: s.Box) = b\nf(s.Box)", "class Loc {}\nfn f(b: Box) = b\nf(Loc())", "class Loc {}\nfn f(b: Loc) = b\nf(Box())",
+      "area(5)", "s.area(Color.Red)", "s.area()", 's.Box("x")', "fn g(c: Color) = c\nlet b = s.make()\ng(b)", "fn f(n: int) = n\nf(area(Box()))\nf(s.make())"]) assert.equal(w(src).length, 1, src + " -> " + w(src));
+  });
+  ok("type checker: right values for the types of another file give no problem", () => {
+    for (const src of ["fn f(b: s.Box) = b\nclass Sub extends s.Box {}\nf(s.Box())\nf(Sub())\nf(s.Big())\nf(s.make())", "fn h(x: s.Size?) = x\nh(3)\nh(nil)", "fn h(x: s.Shape) = x\nh(Color.Red)\nh(s.Big())", "fn f(a: s.Box, b: Box) = a + b", "fn f(a: s.Color | s.Box) = a\nclass Sub extends s.Box {}\nf(Sub())",
+      "fn f() { class Box { z: int = 1 }\n fn g(b: Box) = b\n return g(Box()) }", "s.Box(2)\ns.Big(w: 3)", "fn f(s: s.Box) = s\nf(Box())"]) assert.deepEqual(w(src), [], src);
+    assert.deepEqual(compile('use "./shapes" as s\nfn f(b: s.Box) = b\nf(5)').warnings, []);
+  });
+}
+ok("long chains of else if, blocks in blocks and method chains are not deep expressions", () => {
+  assert.doesNotThrow(() => compile("let a = 1\nif a == 0 {}" + Array.from({ length: 1400 }, (_, i) => ` else if a == ${i} {}`).join("")));
+  assert.doesNotThrow(() => compile("let a = 1\n" + "if a {\n".repeat(800) + "}\n".repeat(800)));
+  assert.doesNotThrow(() => compile('let a = "x"' + ".trim()".repeat(900)));
+});
+ok("...rest must be the last parameter, with no default", () => {
+  assert.match(err("fn f(...a, b) = b").message, /last parameter/);
+  assert.match(err("fn f(...a = 1) = a").message, /default value/);
+  assert.doesNotThrow(() => compile("fn f(a, ...b,) = b"));
+});
+ok("Error, Date and other JavaScript classes can be types", () => {
+  assert.doesNotThrow(() => compile("fn f(e: Error, d: Date?, b: Buffer) = e"));
+  assert.match(err("fn f(e: Eror) = e").message, /'Eror' is not a type/);
 });
 ok("there are dozens of standard modules", () => assert.ok(STD_MODULES.length >= 40));
 console.log(`\n${n} unit tests passed`);

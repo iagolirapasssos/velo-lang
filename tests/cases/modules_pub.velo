@@ -16,3 +16,8 @@ fn geow(geo: geo.Box) = geo.w
 print(sz(3), geosize("big"), geow(geo.Box(9)))
 try { sz([1]) } catch e { print(str(e).split(" but")[0]) }
 print(deepcopy(geo.Shape.Circle) == geo.Shape.Circle, copy(geo.Shape.Square) is geo.Shape)
+# 1.6.9: an optional alias of the module, and an alias of an alias
+fn opt(x: geo.Size?) = x
+fn two(x: geo.Any2 | nil) = x
+print(opt(5), opt(nil), two("a"), geo.width(nil), geo.width(geo.Box(3)))
+try { two([1]) } catch e { print(e.message) }

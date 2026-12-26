@@ -199,7 +199,8 @@ class Parser {
       const name = this.tk.type === "keyword" && this.tk.value === "self" ? this.next().value : this.expectIdent().value;
       let ann = null, def = null;
       if (this.is(":")) { this.next(); ann = this.typeAnn(); }
-      if (this.is("=")) { this.next(); def = this.expression(); }
+      if (this.is("=")) { if (rest) this.error(t("restDefault", name), ptk); this.next(); def = this.expression(); }
+      if (params.length && params[params.length - 1].rest) this.error(t("restLast", params[params.length - 1].name), ptk);
       params.push({ name, ann, def, rest, line: ptk.line, col: ptk.col });
       this.skipNl();
       if (this.is(",")) { this.next(); this.skipNl(); }

@@ -5,7 +5,7 @@ import path from "node:path";
 import os from "node:os";
 import url from "node:url";
 import module from "node:module";
-import { compile, formatError, VeloError, setLang, detectLang, t, VERSION, LANGS, inlineSourceMap, parse, moduleTypes } from "../compiler/index.js";
+import { compile, formatError, VeloError, setLang, detectLang, t, VERSION, LANGS, inlineSourceMap, parse, moduleRecord } from "../compiler/index.js";
 import { privateDir, writeAtomic } from "../runtime/tmpdir.js";
 
 // Node keeps the compiled form of the runtime between runs (in a folder only this user can open), so programs start faster
@@ -75,42 +75,48 @@ async function libRoot() {
   }
   return (libRootCache = dir);
 }
-// the pub classes, enums and types of the local files a program uses, so the type checker can tell that
-// f(5) is wrong for fn f(b: t.Box)
-function localModules(file, src) {
-  const out = {};
-  let ast;
-  try { ast = parse(src, file); } catch { return out; }
-  for (const s of ast.body || []) {
-    if (!s || s.type !== "Use" || (s.lang && s.lang !== "file") || typeof s.source !== "string" || !/^\.{1,2}\//.test(s.source)) continue;
-    let dep = path.resolve(path.dirname(file), /\.vell?o$/.test(s.source) ? s.source : s.source + ".velo");
-    if (!fs.existsSync(dep) && /\.velo$/.test(dep) && fs.existsSync(dep.replace(/\.velo$/, ".vello"))) dep = dep.replace(/\.velo$/, ".vello");
-    if (!fs.existsSync(dep)) continue;
-    try { out[s.source] = moduleTypes(fs.readFileSync(dep, "utf8"), dep); } catch {}
-  }
-  return out;
+// use "./tools" means tools.velo, or tools.vello when only that one exists
+function velloFile(f) { return !fs.existsSync(f) && /\.velo$/.test(f) && fs.existsSync(f.replace(/\.velo$/, ".vello")) ? f.replace(/\.velo$/, ".vello") : f; }
+// The files of a program, each read and parsed once: the compiler uses the parsed file, and the type checker
+// looks in it for the classes, enums, types and functions that other files use.
+function sourceFiles() {
+  const files = new Map();
+  const get = (file) => {
+    if (files.has(file)) return files.get(file);
+    const src = fs.readFileSync(file, "utf8");
+    const f = { file, src, ast: null, record: null };
+    files.set(file, f);
+    try { f.ast = parse(src, relCwd(file)); } catch { return f; } // compile() shows the error
+    f.record = moduleRecord(f.ast, file, (source) => {
+      const dep = velloFile(path.resolve(path.dirname(file), /\.vell?o$/.test(source) ? source : source + ".velo"));
+      try { return get(dep).record; } catch { return null; }
+    });
+    return f;
+  };
+  return get;
 }
 function compileProject(entry, outDir, opts = {}) {
   const root = path.dirname(path.resolve(entry));
   const queue = [path.resolve(entry)];
   const done = new Set();
   const outputs = [];
+  const read = sourceFiles();
   const exportsOf = new Map(), typeUses = []; // t.Box checks: the pub names of each file, and the uses to check
   while (queue.length) {
     const item = queue.shift();
     const lib = item.startsWith("velo-lib:") ? item.slice(9) : null;
     let file = lib ? path.join(opts.libRoot, lib) : item;
-    // use "./tools" means tools.velo, or tools.vello when only that one exists (the output keeps the name the program asked for)
-    const asked = file;
-    if (!lib && !fs.existsSync(file) && /\.velo$/.test(file) && fs.existsSync(file.replace(/\.velo$/, ".vello"))) file = file.replace(/\.velo$/, ".vello");
+    const asked = file; // the output keeps the name the program asked for
+    if (!lib) file = velloFile(file);
     if (done.has(file)) continue;
     done.add(file);
     if (!fs.existsSync(file)) throw new Error(t("noFile", path.relative(process.cwd(), file)));
-    const src = fs.readFileSync(file, "utf8");
+    const own = lib ? null : read(file);
+    const src = lib ? fs.readFileSync(file, "utf8") : own.src;
     const rel = lib ? path.join("velo-libs", lib) : path.relative(root, asked);
     let res;
     try {
-      res = compile(src, { file: lib ? "libs/" + lib : relCwd(file), checks: opts.checks !== false, srcUrl: url.pathToFileURL(file).href, libPath: lib || undefined, modules: lib ? undefined : localModules(file, src) });
+      res = compile(src, { file: lib ? "libs/" + lib : relCwd(file), checks: opts.checks !== false, srcUrl: url.pathToFileURL(file).href, libPath: lib || undefined, ...(own && own.ast ? { ast: own.ast, modules: own.record.load } : {}) });
     } catch (e) {
       if (e instanceof VeloError) { e.src = src; }
       throw e;
@@ -713,6 +719,44 @@ function parseFlags(argv) {
 
 process.stdout.on?.("error", (e) => { if (e.code === "EPIPE") process.exit(0); });
 
+// velo check: the file and the local files it uses
+function check(entry, flags) {
+  const read = sourceFiles(), first = path.resolve(entry);
+  const queue = [first], seen = new Set(queue);
+  let problems = 0, stopped = false;
+  for (const file of queue) {
+    const { src, ast, record } = read(file);
+    const shown = file === first ? entry : relCwd(file);
+    let res;
+    try { res = compile(src, { file: shown, checks: !flags.release, ...(ast ? { ast, modules: record.load } : {}) }); }
+    catch (e) {
+      if (!(e instanceof VeloError)) throw e;
+      process.stderr.write(formatError(e, src, color));
+      stopped = true;
+      continue;
+    }
+    const found = res.warnings;
+    // fn f(b: t.Nada): look in the other file for its pub names, as run and build do
+    for (const u of res.typeUses || []) {
+      const dep = velloFile(path.resolve(path.dirname(file), u.dep));
+      let names;
+      try { const d = read(dep); names = compile(d.src, { file: dep, typecheck: false }).exports || []; } catch { continue; }
+      if (!names.includes(u.name)) found.push(new VeloError(t("noTypeInFile", u.full, path.basename(dep)), u.line, u.col, shown));
+    }
+    for (const w of found) process.stderr.write(formatError(w, src, color));
+    problems += found.length;
+    for (const d of res.deps) {
+      if (d.startsWith("velo-lib:")) continue;
+      const dep = velloFile(path.resolve(path.dirname(file), d));
+      if (!seen.has(dep) && fs.existsSync(dep)) { seen.add(dep); queue.push(dep); }
+    }
+  }
+  if (problems) process.stderr.write(red(t("tcFound", problems)) + "\n");
+  if (problems || stopped) return 1;
+  process.stdout.write(green(t("checkOk", entry)) + "\n");
+  return 0;
+}
+
 export async function main(argv) {
   currentLang = setLang(detectLang());
   // `velo --lang pt run app.velo` works like `velo run --lang pt app.velo`
@@ -758,25 +802,10 @@ export async function main(argv) {
     case "build": if (!file) { help(); return 1; } return build(file, flags);
     case "check": case "emit": {
       if (!file || !fs.existsSync(file)) { process.stderr.write(red(t("noFile", file)) + "\n"); return 1; }
+      if (cmd === "check") return check(file, flags);
       const src = fs.readFileSync(file, "utf8");
       try {
-        const res = compile(src, { file, checks: !flags.release, typecheck: cmd === "check", modules: cmd === "check" ? localModules(file, src) : undefined });
-        if (cmd === "emit") { process.stdout.write(res.code); return 0; }
-        // fn f(b: t.Nada): look in the other file for its pub names, as run and build do
-        for (const u of res.typeUses || []) {
-          let dep = path.resolve(path.dirname(file), u.dep);
-          if (!fs.existsSync(dep) && /\.velo$/.test(dep) && fs.existsSync(dep.replace(/\.velo$/, ".vello"))) dep = dep.replace(/\.velo$/, ".vello");
-          if (!fs.existsSync(dep)) continue;
-          let names;
-          try { names = compile(fs.readFileSync(dep, "utf8"), { file: dep, typecheck: false }).exports || []; } catch { continue; }
-          if (!names.includes(u.name)) res.warnings.push(new VeloError(t("noTypeInFile", u.full, path.basename(dep)), u.line, u.col, file));
-        }
-        if (res.warnings.length) {
-          for (const w of res.warnings) process.stderr.write(formatError(w, src, color));
-          process.stderr.write(red(t("tcFound", res.warnings.length)) + "\n");
-          return 1;
-        }
-        process.stdout.write(green(t("checkOk", file)) + "\n");
+        process.stdout.write(compile(src, { file, checks: !flags.release, typecheck: false }).code);
         return 0;
       } catch (e) {
         if (e instanceof VeloError) { process.stderr.write(formatError(e, src, color)); return 1; }

@@ -63,6 +63,17 @@ try {
 
 You can throw any value: `throw "simple message"` or `throw Error("message", {code: 42})` (the second argument is available as `e.data`).
 
+`Error` is also a type and a class to extend. The message comes first, then the fields of the class:
+
+```velo
+class NotFound extends Error { path: str = "" }
+
+try { throw NotFound("no such file", "a.txt") } catch e {
+  if e is NotFound { print(e.path, e.message) }   # a.txt no such file
+  print(e is Error, e)                            # true NotFound: no such file
+}
+```
+
 ## Runtime errors
 
 Errors that happen while running show the VelloScript line:

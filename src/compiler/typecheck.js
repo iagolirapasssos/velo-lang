@@ -9,6 +9,7 @@
 // function results, repeated until they stop changing), check (reports problems with the final types).
 import { VeloError } from "./lexer.js";
 import { t } from "./i18n.js";
+import { isLocalUse, useName, findDecl, classChain, declId } from "./modules.js";
 
 const ANY = { k: "any" }, NEVER = { k: "never" };
 const P = (k) => ({ k });
@@ -26,6 +27,7 @@ function key(ty) {
     case "inst": case "class": return `${ty.k}:${ty.cls.id}`;
     case "enumv": case "enum": return `${ty.k}:${ty.e.id}`;
     case "fn": return ty.decl ? `fn:${ty.decl.id}` : "fn";
+    case "ext": case "extc": return `${ty.k}:${ty.id}`;
     case "union": return ty.of.map(key).sort().join("|");
     default: return ty.k;
   }
@@ -50,7 +52,7 @@ function join(...tys) {
 }
 const isAny = (ty) => ty.k === "any";
 const isVoid = (ann) => ann && ann.kind === "name" && (ann.name === "void" || ann.name === "any") && !ann.optional;
-const unknownish = (m) => m.k === "any" || m.k === "never" || m.k === "inst" || m.k === "ext";
+const unknownish = (m) => m.k === "any" || m.k === "never" || m.k === "inst" || m.k === "ext" || m.k === "extc";
 
 // how a type is written in a message
 function show(ty) {
@@ -61,6 +63,7 @@ function show(ty) {
     case "set": return "set";
     case "inst": return ty.cls.name;
     case "ext": return ty.name;
+    case "extc": return `${ty.kind} ${ty.name}`;
     case "class": return `class ${ty.cls.name}`;
     case "enumv": return ty.e.name;
     case "enum": return `enum ${ty.e.name}`;
@@ -137,12 +140,11 @@ class Checker {
           if (!s.ann) { b.inferred = true; b.cur = NEVER; this.inferred.push(b); }
         } else for (const n of this.patternNames(s.target)) this.newBinding(scope, n, { kind: s.kind, fixed: ANY });
       } else if (s.type === "Use") {
-        // the pub classes, enums and types of another file, when the velo command read that file (opts.modules)
-        const mod = this.opts.modules && this.opts.modules[s.source];
-        if (s.names) for (const n of s.names) this.newBinding(scope, n.as, { kind: "let", fixed: ANY, extType: mod && mod[n.name] ? this.extType(mod[n.name], n.as) : null });
+        // another file of the program, when the velo command can read it: opts.modules(source) gives its record
+        const mod = this.opts.modules && isLocalUse(s) ? this.opts.modules(s.source) : null;
+        if (s.names) for (const n of s.names) this.newBinding(scope, n.as, { kind: "let", fixed: ANY, ext: mod ? findDecl(mod, n.name, true) : null });
         else {
-          const name = s.alias || String(s.source).split(/[./]/).filter(Boolean).pop().replace(/\.vell?o$/, "");
-          this.newBinding(scope, name, { kind: "let", fixed: ANY, members: mod ? Object.fromEntries(Object.entries(mod).map(([k, v]) => [k, this.extType(v, name + "." + k)])) : null });
+          this.newBinding(scope, useName(s), { kind: "let", fixed: ANY, mod });
         }
       }
     }
@@ -386,11 +388,89 @@ class Checker {
     }
     return join(...out);
   }
-  // a class or enum of another file: its values come from that file, so only plain values (numbers, texts,
-  // lists, ...) are sure not to be one
-  extType(info, label) {
-    if (info.kind === "type") return info.ann ? this.annType(info.ann, null, 1) : ANY;
-    return { k: "ext", name: label, kind: info.kind };
+  // ---- names from other files. A declaration there is {rec, node}: the file's record and the node.
+  // The type of an object of that class or a value of that enum is `ext`; the class or enum itself is `extc`.
+  extType(d, label, depth = 0) {
+    const n = d && d.node;
+    if (!n) return ANY;
+    if (n.type === "TypeDecl") return this.annType(n.ty, { rec: d.rec }, depth + 1);
+    if (n.type === "EnumDecl") return { k: "ext", kind: "enum", name: label || n.name, id: declId(d), d };
+    if (n.type === "ClassDecl" && !(n.decorators && n.decorators.length)) return { k: "ext", kind: "class", name: label || n.name, id: declId(d), d };
+    return ANY;
+  }
+  // the declaration in another file that an expression names: Box (from use "./f" { Box }) or t.Box
+  extDecl(e) {
+    if (!e) return null;
+    if (e.type === "Paren") return this.extDecl(e.expr);
+    if (e.type === "Name") { const b = this.binding(e); return (b && b.ext) || null; }
+    if (e.type === "Member" && !e.optional && e.obj.type === "Name") { const b = this.binding(e.obj); return b && b.mod ? findDecl(b.mod, e.prop, true) : null; }
+    return null;
+  }
+  // the type of a value that comes from another file: t.Box(), t.Color.Red, t.make() (any when it is not sure)
+  extInfer(e, depth = 0) {
+    if (!e || depth > 10) return ANY;
+    if (e.type === "Paren") return this.extInfer(e.expr, depth + 1);
+    if ((e.type === "Call" && !e.optional) || e.type === "New") {
+      const d = this.extDecl(e.callee), n = d && d.node;
+      if (!n) return ANY;
+      if (n.type === "ClassDecl") {
+        // a class with an async init gives a promise
+        const chain = classChain(d);
+        return chain.some((c) => c === "unknown" || c.node.methods.some((m) => m.name === "init" && m.isAsync)) ? ANY : this.extType(d);
+      }
+      if (n.type === "FnDecl" && n.ret && !n.gen && !n.isAsync && !(n.decorators && n.decorators.length)) return this.annType(n.ret, { rec: d.rec });
+      return ANY;
+    }
+    if (e.type === "Member" && !e.optional) {
+      const d = this.extDecl(e.obj);
+      if (d && d.node.type === "EnumDecl") return d.node.members.some((m) => m.name === e.prop) ? this.extType(d) : ANY;
+    }
+    const d = this.extDecl(e);
+    if (d) {
+      const ty = d.node.type === "ClassDecl" || d.node.type === "EnumDecl" ? this.extType(d) : ANY;
+      return isAny(ty) ? ANY : { ...ty, k: "extc" };
+    }
+    if (e.type === "Name") { const b = this.binding(e); if (b && b.kind === "let" && b.decl && !b.ann) return this.extInfer(b.decl.value, depth + 1); }
+    return ANY;
+  }
+  // is an object of the class src (chain of classes) one of the class with this id and name?
+  extIsA(chain, id, name) {
+    for (const c of chain) {
+      if (c === "unknown") return true;
+      if (id ? declId(c) === id : c.node.name === name) return true;
+    }
+    return false;
+  }
+  // can a value fit when one side comes from another file? Says false only when it is sure.
+  extFits(src, dst) {
+    if (src.k === "extc") {
+      if (dst.k === "fn") return src.kind === "class";
+      return dst.k === "map" ? src.kind === "enum" : dst.k === "any"; // an enum is an object with its values in it
+    }
+    if (src.k === "ext") {
+      const cls = src.kind === "class";
+      switch (dst.k) {
+        case "ext": return cls && dst.kind === "class" ? this.extIsA(classChain(src.d), dst.id) : src.id === dst.id;
+        // the other file can use this one too, so a class here with the same name may be the same class
+        case "inst": return cls && this.extIsA(classChain(src.d), null, dst.cls.name);
+        case "enumv": return !cls && src.name.split(".").pop() === dst.e.name;
+        case "fn": return cls;
+        case "map": return !cls;
+        default: return false;
+      }
+    }
+    // dst.k === "ext"
+    if (src.k === "inst") {
+      if (dst.kind === "enum") return false;
+      for (let c = src.cls, n = 0; c && n < 50; n++) {
+        if (c.name === dst.d.node.name) return true;
+        const p = this.parentOf(c);
+        if (p === "unknown") { const d = this.extDecl(c.parentNode); return d && d.node.type === "ClassDecl" ? this.extIsA(classChain(d), dst.id) : true; }
+        c = p;
+      }
+      return false;
+    }
+    return src.k === "enumv" && dst.kind === "enum" && src.e.name === dst.d.node.name;
   }
   annType(ann, scope, depth = 0) {
     if (!ann || depth > 20) return ANY;
@@ -413,10 +493,11 @@ class Checker {
         case "set": ty = set(args[0] ? this.annType(args[0], scope, depth + 1) : ANY); break;
         case "any": ty = ANY; break;
         default: {
+          if (scope && scope.rec) { ty = this.extType(findDecl(scope.rec, n), null, depth); break; } // written in another file
           const dot = n.indexOf(".");
           const b = scope && scope.lookup(dot > 0 ? n.slice(0, dot) : n);
-          if (dot > 0) { ty = b && b.members && b.members[n.slice(dot + 1)] || ANY; break; }
-          if (b && b.extType) ty = b.extType;
+          if (dot > 0) { ty = b && b.mod ? this.extType(findDecl(b.mod, n.slice(dot + 1), true), n, depth) : ANY; break; }
+          if (b && b.ext) ty = this.extType(b.ext, n, depth);
           else if (b && b.kind === "class" && !b.cls.decorated) ty = { k: "inst", cls: b.cls };
           else if (b && b.kind === "enum") ty = { k: "enumv", e: b.e };
           else if (b && b.kind === "type") ty = this.annType(b.ann, b.scope, depth + 1);
@@ -568,7 +649,7 @@ class Checker {
   }
   bin1(op, x, y) {
     if (x.k === "never" || y.k === "never") return NEVER;
-    if (x.k === "inst" || y.k === "inst" || x.k === "any" || y.k === "any") return ANY;
+    if (unknownish(x) || unknownish(y)) return ANY; // objects can have op_add and the others
     const nx = NUMERIC.has(x.k), ny = NUMERIC.has(y.k);
     const big = x.k === "bigint" || y.k === "bigint";
     const whole = (k) => k === "int" || k === "bool";
@@ -612,7 +693,7 @@ class Checker {
     const out = []; let ok = false;
     for (const m of members(a)) {
       if (m.k === "never") { ok = true; continue; }
-      if (m.k === "inst" || m.k === "any") return { ty: ANY };
+      if (unknownish(m)) return { ty: ANY };
       if (op === "-" && NUMERIC.has(m.k)) { ok = true; out.push(m.k === "bool" ? INT : m); }
       else if (op === "~" && NUMERIC.has(m.k) && m.k !== "frac") { ok = true; out.push(m.k === "bigint" ? BIGINT : INT); }
       else if (op === "+" && NUMERIC.has(m.k)) { ok = true; out.push(m); }
@@ -626,8 +707,7 @@ class Checker {
     if (isAny(src) || isAny(dst) || src.k === "never") return true;
     if (dst.k === "union") return dst.of.some((d) => this.fits(src, d));
     if (src.k === "union") return src.of.some((s) => this.fits(s, dst));
-    if (src.k === "ext") return true;
-    if (dst.k === "ext") return !["int", "num", "frac", "bigint", "str", "bool", "nil", "range", "list", "map", "set", "fn"].includes(src.k) && !(dst.kind === "enum" && (src.k === "inst" || src.k === "class"));
+    if (src.k === "ext" || src.k === "extc" || dst.k === "ext") return this.extFits(src, dst);
     if (src.k === "inst" && dst.k !== "inst") return dst.k === "fn" ? true : false;
     switch (dst.k) {
       case "int": return ["int", "num", "bigint", "bool"].includes(src.k) && src.k !== "bool";
@@ -635,7 +715,7 @@ class Checker {
       case "str": case "bool": case "nil": case "range": return src.k === dst.k;
       case "fn": return src.k === "fn" || src.k === "class";
       case "list": return src.k === "list" && this.fits(src.of, dst.of);
-      case "map": return src.k === "map" && this.fits(src.of, dst.of);
+      case "map": return src.k === "enumv" || src.k === "enum" || (src.k === "map" && this.fits(src.of, dst.of));
       case "set": return src.k === "set" && this.fits(src.of, dst.of);
       case "inst": return src.k === "inst" && this.isSubclass(src.cls, dst.cls);
       case "enumv": return src.k === "enumv" && src.e.id === dst.e.id;
@@ -702,7 +782,7 @@ class Checker {
         const fn = this.fnStack[this.fnStack.length - 1];
         if (fn && fn.ret && !fn.gen && !fn.isAsync && !fn.decorated && !isVoid(fn.ret)) {
           const want = this.annType(fn.ret, fn.scope);
-          const got = s.arg ? this.inferLiteral(s.arg) : NIL;
+          const got = s.arg ? this.valueType(s.arg) : NIL;
           if (!this.fits(got, want)) this.problem(s.arg || s, t("tcReturn", fn.node.name || "fn", show(want), show(got)));
         }
         break;
@@ -735,7 +815,7 @@ class Checker {
     else if (f.body) {
       this.checkExpr(f.body);
       if (f.ret && !info.decorated && !isVoid(f.ret) && !info.gen && !info.isAsync) {
-        const want = this.annType(f.ret, info.scope), got = this.infer(f.body);
+        const want = this.annType(f.ret, info.scope), got = this.valueType(f.body);
         if (!this.fits(got, want)) this.problem(f.body, t("tcReturn", f.name || "fn", show(want), show(got)));
       }
     }
@@ -746,8 +826,13 @@ class Checker {
     this.literal = true;
     try { return this.infer(expr); } finally { this.literal = false; }
   }
+  // the type of a value where a written type waits for it
+  valueType(expr) {
+    const ty = this.inferLiteral(expr);
+    return isAny(ty) ? this.extInfer(expr) : ty;
+  }
   expectFits(expr, want, name) {
-    const got = this.inferLiteral(expr);
+    const got = this.valueType(expr);
     if (!this.fits(got, want)) this.problem(expr, t("tcType", name, show(want), show(got)));
   }
   mathProblem(node, op, [x, y]) {
@@ -808,6 +893,13 @@ class Checker {
   checkCall(e) {
     const c = e.callee;
     let target = null, label = null, skip = 0;
+    const d = this.extDecl(c);
+    if (d) {
+      const n = d.node, name = c.type === "Member" ? `${c.obj.name}.${c.prop}` : n.name;
+      if (n.type === "FnDecl" && !(n.decorators && n.decorators.length)) this.checkArgs(e, n.params || [], name, { rec: d.rec });
+      else if (n.type === "ClassDecl") this.checkExtCtor(e, d, name);
+      return;
+    }
     if (c.type === "Name") {
       const b = this.binding(c);
       if (b && b.kind === "fn" && !b.fn.decorated) { target = b.fn; label = c.name; }
@@ -844,6 +936,17 @@ class Checker {
     for (const c of chain) for (const [name, f] of c.fields) params.push({ name, ann: f.ann, def: f.value || (f.ann ? null : { type: "Nil" }), scope: c.scope, field: true });
     this.checkArgs(e, params, cls.name, cls.scope, 0, true);
   }
+  checkExtCtor(e, d, label) {
+    if (d.node.decorators && d.node.decorators.length) return;
+    const chain = classChain(d), params = [];
+    for (const c of chain) {
+      if (c === "unknown") return;
+      const init = c.node.methods.find((m) => m.name === "init" && !m.isStatic);
+      if (init) { this.checkArgs(e, init.params || [], label, { rec: c.rec }); return; }
+    }
+    for (const c of chain.reverse()) for (const f of c.node.fields) if (!f.isStatic) params.push({ name: f.name, ann: f.ann, def: f.value || (f.ann ? null : { type: "Nil" }), scope: { rec: c.rec } });
+    this.checkArgs(e, params, label, null, 0, true);
+  }
   checkArgs(e, params, label, scope, skip = 0, isCtor = false) {
     const args = e.args || [];
     if (args.some((a) => a && a.type === "Spread")) return;
@@ -870,7 +973,7 @@ class Checker {
     if (missing.length && !isCtor) this.problem(e, t("tcMissing", label, missing.map((p) => p.name).join(", ")));
   }
   expectArg(expr, want, label, pname) {
-    const got = this.inferLiteral(expr);
+    const got = this.valueType(expr);
     if (!this.fits(got, want)) this.problem(expr, t("tcArg", pname, label, show(want), show(got)));
   }
 }

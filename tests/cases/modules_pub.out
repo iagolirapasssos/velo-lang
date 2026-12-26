@@ -5,6 +5,8 @@ TypeError: 'b' should be Box
 3 big 9
 TypeError: 's' should be int | str
 true true
+5 nil a 0 3
+'x' should be geo.Any2 | nil but got list [1]
 [stderr]
 warning: Argument 'b' of boxw should be geo.Box, but this is int
   --> tests/cases/modules_pub.velo:10:12
@@ -18,3 +20,9 @@ warning: Argument 's' of sz should be int | str, but this is [int]
   17 | try { sz([1]) } catch e { print(str(e).split(" but")[0]) }
      |          ^
   18 | print(deepcopy(geo.Shape.Circle) == geo.Shape.Circle, copy(geo.Shape.Square) is geo.Shape)
+warning: Argument 'x' of two should be int | str | nil, but this is [int]
+  --> tests/cases/modules_pub.velo:23:11
+  22 | print(opt(5), opt(nil), two("a"), geo.width(nil), geo.width(geo.Box(3)))
+  23 | try { two([1]) } catch e { print(e.message) }
+     |           ^
+  24 | 

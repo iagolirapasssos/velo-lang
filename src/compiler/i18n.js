@@ -53,6 +53,8 @@ const M = {
   useTopLevel: ["'use' must be at the top level of the file", "'use' deve ficar no nível principal do arquivo", "'use' debe estar en el nivel principal del archivo"],
   unknownModule: ["Unknown standard module '{0}'", "Módulo padrão desconhecido '{0}'", "Módulo estándar desconocido '{0}'"],
   unknownExtern: ["Unknown extern language '{0}'. Use js, py or cpp.", "Linguagem extern desconhecida '{0}'. Use js, py ou cpp.", "Lenguaje extern desconocido '{0}'. Usa js, py o cpp."],
+  restLast: ["'...{0}' takes all the arguments that are left, so it must be the last parameter", "'...{0}' recebe todos os argumentos que sobram, então precisa ser o último parâmetro", "'...{0}' recibe todos los argumentos que quedan, así que debe ser el último parámetro"],
+  restDefault: ["'...{0}' cannot have a default value: it is an empty list when there are no arguments left", "'...{0}' não pode ter valor padrão: é uma lista vazia quando não sobram argumentos", "'...{0}' no puede tener valor por defecto: es una lista vacía cuando no quedan argumentos"],
   duplicateParam: ["The parameter '{0}' appears twice", "O parâmetro '{0}' aparece duas vezes", "El parámetro '{0}' aparece dos veces"],
   pubAfterDefer: ["'pub' must come before 'defer' at the top of a file: move the pub declarations up", "'pub' precisa vir antes de 'defer' no topo do arquivo: mova as declarações pub para cima", "'pub' debe ir antes de 'defer' en el nivel superior del archivo: mueva las declaraciones pub hacia arriba"],
   returnType: ["This function returns {0}, but this value is a {1}", "Esta função devolve {0}, mas este valor é {1}", "Esta función devuelve {0}, pero este valor es {1}"],

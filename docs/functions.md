@@ -22,7 +22,7 @@ Parameters can have default values. When calling, you can name any argument: `ar
 ## Any number of arguments
 
 ```velo
-fn total(...nums) = sum(nums)
+fn total(...nums) = sum(nums)   # ...nums is always the last parameter
 total(1, 2, 3)
 total(...[4, 5])     # spread a list into arguments
 ```
@@ -98,7 +98,7 @@ When a parameter has a type, VelloScript checks it when the function is called a
 Runtime error: TypeError: 'x' should be int but got str "a"
 ```
 
-A type can be a basic type (`int`, `str`, `[float]`...), a class, an enum, a name made with `type`, or a class or enum of a module imported with an alias:
+A type can be a basic type (`int`, `str`, `[float]`...), a class, an enum, `Error`, a JavaScript class such as `Date`, a name made with `type`, or a class or enum of a module imported with an alias:
 
 ```velo
 enum Color { Red, Green }
@@ -107,6 +107,6 @@ fn paint(c: Color, id: Id) = "{id}: {c.name}"
 print(paint(Color.Green, 7))   # 7: Green
 ```
 
-With `use "./shapes" as s`, write `fn area(b: s.Box)`. A `pub type` can be used from other files too: `use "./shapes" { Size }` or `s.Size`. `velo check`, `velo run` and `velo build` read the pub classes, enums and types of those files, so `area(5)` is a type problem before the program runs.
+With `use "./shapes" as s`, write `fn area(b: s.Box)`. A `pub type` can be used from other files too: `use "./shapes" { Size }` or `s.Size`. `velo check`, `velo run` and `velo build` read those files, so `area(5)`, `area(s.Color.Red)` and a wrong call to one of their functions are type problems before the program runs.
 
 Use `velo build --release` to remove these checks in production builds.

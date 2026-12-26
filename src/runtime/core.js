@@ -164,7 +164,7 @@ export function typeOf(x) {
   if (x instanceof Set) return "set";
   if (x instanceof Map || isPlainObject(x)) return "map";
   if (x instanceof Range) return "range";
-  if (x instanceof Error) return "error";
+  if (x instanceof Error) return (x.constructor && x.constructor.__veloName) || "error";
   if (x.__enum) return x.__enum;
   const c = x.constructor;
   return (c && (c.__veloName || c.name)) || "object";
@@ -177,7 +177,9 @@ export class TypeRef {
     if (this.spec === undefined) {
       const s = this.get();
       if (s === undefined || s === null) throw new TypeError(rt("noType", this.label));
-      this.spec = s;
+      // type A in one file can stand for a type of another file, which stands for another one
+      if (s instanceof TypeRef) { this.spec = "any"; this.spec = s.resolve(); } // "any" while it looks: two types that name each other end here
+      else this.spec = s;
     }
     return this.spec;
   }
@@ -624,6 +626,8 @@ export function makeClass(C, name, fields, types = null) {
   // fields of parents come first
   const parent = Object.getPrototypeOf(C);
   const parentFields = parent && parent.__veloFields ? parent.__veloFields : [];
+  // class NotFound extends Error: its name shows in messages
+  if (C.prototype instanceof Error) Object.defineProperty(C.prototype, "name", { value: name, writable: true, configurable: true });
   C.__veloFields = [...parentFields, ...fields.filter((f) => !parentFields.includes(f))];
   C.__veloData = true;
   if (types) Object.defineProperty(C.prototype, "__ft", { value: Object.assign(new FieldTypes(), Object.getPrototypeOf(C.prototype).__ft, types) });
@@ -631,12 +635,13 @@ export function makeClass(C, name, fields, types = null) {
   // `new` (from a child class's super) still builds the real class, and statics and instanceof
   // reach C through the prototype chain.
   const fs = C.__veloFields;
-  const hasInit = typeof C.prototype.init === "function";
+  const own = (init) => typeof init === "function" && !init.__veloBase; // Error's own init only serves super.init(message)
+  const hasInit = own(C.prototype.init);
   const anyTyped = "__ft" in C.prototype;
   const P = function (...argList) {
     if (new.target) return Reflect.construct(C, argList, new.target);
     const o = new C();
-    if (hasInit || typeof o.init === "function") {
+    if (hasInit || own(o.init)) {
       const r = o.init(...argList);
       if (r instanceof Promise) return r.then(() => o);
       return o;
@@ -658,13 +663,20 @@ export function makeClass(C, name, fields, types = null) {
   Object.defineProperty(P, "name", { value: name });
   return P;
 }
-// enum values sent to parallel workers and back keep being the same values. Each enum is known by its name
-// and the place in the code where it is declared, the same in every thread, so two enums with one name stay
-// apart. Only the newest enum of each place is kept (an enum declared in a function is made again at every
-// call, and the old ones are not kept for ever). Data with no enum in it goes as it is.
-export const ENUMS = new Map();
-// a value of an enum that this thread does not have: one object for each value, so == and sets work
-const FOREIGN = new Map();
+// Enum values sent to parallel workers and back keep being the same values. The main program gives a number to
+// each value it sends, and the worker sends that number back. A value of an enum made inside a worker has no
+// number: it is known by the place where the enum is declared, its name and its value (enum W { A = i } can have
+// another value at each call). Nothing here keeps a value that the program no longer uses.
+let wireCount = 0;
+const WIRE_ID = new WeakMap(), BY_KEY = new Map(); // value -> number; number or place -> WeakRef of the value
+const GONE = new FinalizationRegistry((k) => { const r = BY_KEY.get(k); if (r && !r.deref()) BY_KEY.delete(k); });
+function remember(key, m) { BY_KEY.set(key, new WeakRef(m)); GONE.register(m, key); return m; }
+function wireKey(y) {
+  if (y.id !== undefined) return y.id;
+  let v;
+  try { v = typeof y.value === "object" && y.value !== null ? JSON.stringify(y.value) : String(y.value); } catch { return null; }
+  return `${y.key}\u0000${y.name}\u0000${typeof y.value}:${v}`;
+}
 // index of the first item that is an object (a list of numbers or text gives its length)
 export function firstObject(x, n) {
   for (let i = 0; i < n; i++) if (typeof x[i] === "object") return i;
@@ -683,12 +695,16 @@ function hasEnum(x, seen) {
   if (isPlainObject(x)) { for (const k of Object.keys(x)) if (hasEnum(x[k], seen)) return true; }
   return false;
 }
-export function toWire(x) {
+export function toWire(x, inWorker = false) {
   if (x === null || typeof x !== "object" || !hasEnum(x, new Set())) return x;
   const done = new Map();
   const conv = (y) => {
     if (y === null || typeof y !== "object") return y;
-    if (typeof y.__enum === "string") return { __veloEnumRef: y.__enum, key: y.__ekey || y.__enum, name: y.name, value: y.value };
+    if (typeof y.__enum === "string") {
+      let id = WIRE_ID.get(y);
+      if (id === undefined && !inWorker) { WIRE_ID.set(y, id = ++wireCount); remember(id, y); }
+      return { __veloEnumRef: y.__enum, key: y.__ekey || y.__enum, name: y.name, value: y.value, id };
+    }
     if (done.has(y)) return done.get(y);
     if (Array.isArray(y)) { const out = []; done.set(y, out); for (const z of y) out.push(conv(z)); return out; }
     if (isPlainObject(y)) { const out = {}; done.set(y, out); for (const k of Object.keys(y)) out[k] = conv(y[k]); return out; }
@@ -702,14 +718,13 @@ export function fromWire(x) {
   const conv = (y) => {
     if (y === null || typeof y !== "object") return y;
     if (y.__veloEnumRef) {
-      const key = y.key || y.__veloEnumRef, E = ENUMS.get(key);
-      if (E && E[y.name] && E[y.name].value === y.value) return E[y.name];
-      const fk = key + "\u0000" + y.name;
-      let m = FOREIGN.get(fk);
+      const key = wireKey(y), known = key !== null && BY_KEY.get(key);
+      let m = known && known.deref();
       if (!m) {
         const n = y.__veloEnumRef, nm = y.name;
-        m = Object.freeze(Object.defineProperty({ name: nm, value: y.value, __enum: n, toString() { return `${n}.${nm}`; } }, "__ekey", { value: key }));
-        FOREIGN.set(fk, m);
+        m = Object.freeze(Object.defineProperty({ name: nm, value: y.value, __enum: n, toString() { return `${n}.${nm}`; } }, "__ekey", { value: y.key }));
+        if (y.id !== undefined) WIRE_ID.set(m, y.id);
+        if (key !== null) remember(key, m);
       }
       return m;
     }
@@ -737,7 +752,6 @@ export function enumOf(name, pairs, site) {
   Object.defineProperty(E, "from", { value: (v) => all.find((m) => m.value === v || m.name === v) ?? null });
   Object.defineProperty(E, "__veloEnum", { value: name });
   Object.freeze(E);
-  ENUMS.set(key, E);
   return E;
 }
 export function toError(x) {

@@ -3,6 +3,8 @@ import { VeloError } from "./lexer.js";
 import { t } from "./i18n.js";
 import { BUILTINS, STD_MODULES, JS_GLOBALS, TYPE_NAMES, JS_RESERVED, VELO_LIBS } from "./names.js";
 
+// JavaScript classes that can be a type: fn f(d: Date)
+const JS_CLASSES = new Set(JS_GLOBALS.filter((n) => /^[A-Z]/.test(n) && !["JSON", "Math", "Infinity", "NaN", "Intl", "Reflect", "Proxy", "Boolean", "Symbol", "BigInt"].includes(n)));
 const GLOBAL_SET = new Set([...BUILTINS, ...JS_GLOBALS]);
 // JavaScript classes that must be created with `new`; VelloScript adds it for you.
 const JS_CTORS = new Set(["Date", "Map", "Set", "WeakMap", "WeakSet", "URL", "URLSearchParams", "Promise", "Uint8Array", "Int32Array", "Float64Array", "Float32Array", "ArrayBuffer", "DataView", "TextEncoder", "TextDecoder", "Worker", "WebSocket", "Blob", "File", "FileReader", "Image", "Audio", "AbortController", "Response", "Request", "Headers", "RegExp", "Proxy", "Intl"]);
@@ -573,6 +575,7 @@ export class CodeGen {
           info.t = at;
           info.ann = s.ann;
         } else {
+          if (s.kind === "var" && s.ann && !this.anyAnn(s.ann)) info.ann = s.ann; // a class, a list, int? ...: checked too
           info.t = s.kind === "let" ? t0 : this.settle(s.target.name, t0);
         }
       }
@@ -589,6 +592,7 @@ export class CodeGen {
       this.emit(`${exp}${kw} { ${s.target.names.map((n) => this.id(n)).join(", ")} } = ${this.expr(s.value)};`);
     }
   }
+  anyAnn(ann) { return ann.kind === "union" ? ann.of.some((a) => this.anyAnn(a)) : ann.kind === "name" && ["any", "void"].includes(ann.name); }
   // is e surely of the plain type ann (int, float, num, str, bool)?
   knownType(e, ann) {
     if (!ann || ann.kind !== "name" || ann.optional) return false;
@@ -631,9 +635,37 @@ export class CodeGen {
     const spec = this.typeSpec(ann);
     if (!spec) return code;
     // the common types are tested right here; only a wrong value calls the full check (with its message)
+    if (!/^"/.test(spec)) {
+      const t = this.fresh("i"), sure = this.sureTest(ann, t);
+      if (sure) return `(${t} = ${code}, ${sure} ? ${t} : __v.check(${t}, ${spec}, ${JSON.stringify(name)}))`;
+    }
     const test = { '"int"': (t) => `Number.isSafeInteger(${t})`, '"float"': (t) => `typeof ${t} === "number"`, '"num"': (t) => `typeof ${t} === "number"`, '"str"': (t) => `typeof ${t} === "string"`, '"bool"': (t) => `typeof ${t} === "boolean"` }[spec];
     if (test) { const t = this.fresh("i"); return `(${test(`(${t} = ${code})`)} ? ${t} : __v.check(${t}, ${spec}, ${JSON.stringify(name)}))`; }
     return `__v.check(${code}, ${spec}, ${JSON.stringify(name)})`;
+  }
+  jsClass(n) {
+    if (!this.typeRefs.has(n)) {
+      const ref = this.fresh("ty");
+      this.typeRefs.set(n, ref);
+      this.typeRefLines.push(`const ${ref} = __v.typeRef(() => globalThis.${n}, ${JSON.stringify(n)});`);
+    }
+    return this.typeRefs.get(n);
+  }
+  // JavaScript that is true only when the value in the variable v surely has the type (so no check is needed), or null
+  sureTest(ann, v) {
+    if (ann.kind === "union") {
+      if (ann.of.some((a) => a.kind === "name" && a.name === "int")) return null; // an int past 2^53 needs the full check
+      const parts = ann.of.map((a) => this.sureTest(a, v)).filter(Boolean);
+      return parts.length ? parts.join(" || ") : null;
+    }
+    let test = null;
+    if (ann.kind === "list") test = `Array.isArray(${v})`;
+    else if (ann.kind === "name") {
+      test = { int: `Number.isSafeInteger(${v})`, float: `typeof ${v} === "number"`, num: `typeof ${v} === "number"`, str: `typeof ${v} === "string"`, bool: `typeof ${v} === "boolean"` }[ann.name] || null;
+      const x = !test && !TYPE_NAMES.includes(ann.name) && !ann.name.includes(".") ? this.ctx.scope.lookup(ann.name) : null;
+      if (x && x.kind === "class") test = `${v} instanceof __C_${ann.name}`; // the class itself: faster than through its constructor function
+    }
+    return ann.optional ? `${test ? `${test} || ` : ""}${v} === null` : test;
   }
   typeSpec(ann) {
     if (!ann) return null;
@@ -662,8 +694,9 @@ export class CodeGen {
       base = this.typeRefs.get(n);
     } else {
       const v = this.ctx.scope.lookup(n);
-      if (!v) this.err(t("unknownType", n), { line: ann.line || this.curLine, col: ann.col || 1 });
-      if (v.kind === "type") {
+      if (!v && !JS_CLASSES.has(n) && n !== "Error") this.err(t("unknownType", n), { line: ann.line || this.curLine, col: ann.col || 1 });
+      if (!v) base = n === "Error" ? "__v.b.Error" : this.jsClass(n);
+      else if (v.kind === "type") {
         // type Id = int | str: check the type it stands for
         const depth = (this.aliasDepth = (this.aliasDepth || 0) + 1);
         try { if (depth > 20 || !v.hoisted || !v.hoisted.ty) return null; base = this.typeSpec(v.hoisted.ty); } finally { this.aliasDepth--; }
@@ -943,7 +976,7 @@ export class CodeGen {
       const v = this.resolve(tg.name, tg);
       if (v && (v.kind === "let" || v.kind === "fn" || v.kind === "class" || v.kind === "enum")) this.err(t("assignToLet", tg.name), tg);
       const intAnn = v && v.ann && v.ann.kind === "name" && v.ann.name === "int" && !v.ann.optional;
-      if (v && v.ann && (this.infer(s.value) !== v.t || (intAnn && this.opts.checks))) {
+      if (v && v.ann && (annType(v.ann) ? this.infer(s.value) !== v.t || (intAnn && this.opts.checks) : this.opts.checks)) {
         // typed `var` that receives a value of unknown type: check it (or trust it with --release)
         const value = this.expr(s.value);
         const binop = s.op === "=" ? null : s.op.slice(0, -1);

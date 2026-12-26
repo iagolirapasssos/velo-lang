@@ -6,14 +6,17 @@ import { typecheck } from "./typecheck.js";
 import { t } from "./i18n.js";
 export { setLang, getLang, detectLang, t, LANGS } from "./i18n.js";
 export { BUILTINS, STD_MODULES, VELO_LIBS } from "./names.js";
+export { moduleRecord } from "./modules.js";
 export { VeloError, tokenize, parse, typecheck };
 
-export const VERSION = "1.6.8";
+export const VERSION = "1.6.9";
 
 /**
  * Compile VelloScript source to JavaScript.
  * @param {string} src VelloScript source code
  * @param {{file?: string, target?: "node"|"web", checks?: boolean}} opts
+ * opts.ast: the parsed program, when the caller already has it
+ * opts.modules: (source) => moduleRecord(...) of a local file, so the type checker knows what comes from it
  * opts.typecheck: false skips the type checker; its findings are in `warnings` (VeloError objects)
  * @returns {{code: string, map: number[], deps: string[], warnings: VeloError[]}}
  */
@@ -32,28 +35,19 @@ function tooDeep(ast, file) {
       const v = n[k];
       if (v && typeof v === "object") {
         if (Array.isArray(v)) { for (const x of v) if (x && typeof x === "object" && typeof x.type === "string") stack.push([x, d + 1]); }
-        else if (typeof v.type === "string") stack.push([v, d + 1]);
+        else if (typeof v.type === "string") {
+          // a long chain of else if, blocks inside blocks and a.f().g().h() are not deep expressions
+          const flat = v.type === "Block" || (n.type === "If" && k === "alt" && v.type === "If") || (n.type === "Call" && k === "callee" && v.type === "Member");
+          stack.push([v, flat ? d : d + 1]);
+        }
       }
     }
   }
 }
-/** The pub classes, enums and types of a file, for the type checker of the files that use it. */
-export function moduleTypes(src, file = "<input>") {
-  const out = {};
-  let ast;
-  try { ast = parse(src, file); } catch { return out; }
-  for (const s of ast.body || []) {
-    if (!s || !s.isPub) continue;
-    if (s.type === "ClassDecl") out[s.name] = { kind: "class" };
-    else if (s.type === "EnumDecl") out[s.name] = { kind: "enum" };
-    else if (s.type === "TypeDecl") out[s.name] = { kind: "type", ann: s.ty };
-  }
-  return out;
-}
 export function compile(src, opts = {}) {
   let ast, res;
   try {
-    ast = parse(src, opts.file || "<input>");
+    ast = opts.ast || parse(src, opts.file || "<input>");
     tooDeep(ast, opts.file || "<input>");
     const gen = new CodeGen(opts);
     res = gen.compile(ast);

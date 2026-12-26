@@ -123,6 +123,13 @@ Hue.Blue
 TypeError: 'c' should be Hue
 3 a
 TypeError: 'x' should be int | str
+'kbox' should be Bx but got nil
+'kopt' should be int | nil but got str "2"
+2 nil 2
+true true a.txt
+true false Bad: bad 3
+true false Error: plain
+true false TypeError: Cannot read properties
 [stderr]
 warning: '-' does not work with str and int
   --> tests/cases/regressions.velo:277:20
@@ -183,4 +190,16 @@ warning: Argument 'x' of ident should be int | str, but this is [int]
  404 | print(ident(3), ident("a"))
  405 | try { ident([1]) } catch e { print(str(e).split(" but")[0]) }
      |             ^
- 406 | 
+ 406 | # 1.6.9: a var of a class keeps its type; Error is a type and a parent
+warning: 'kbox' should be Bx, but this is nil
+  --> tests/cases/regressions.velo:411:14
+ 410 | var kbox: Bx = Bx()
+ 411 | try { kbox = nil } catch e { print(e.message) }
+     |              ^
+ 412 | kbox = Bx2(2)
+warning: 'kopt' should be int | nil, but this is str
+  --> tests/cases/regressions.velo:418:17
+ 417 | kopt += 1
+ 418 | try { kopt = str(kopt) } catch e { print(e.message) }
+     |                 ^
+ 419 | print(kbox.w, kchain, kopt)

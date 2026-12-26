@@ -32,7 +32,7 @@ parentPort.on("message", async (m) => {
     let value;
     if (m.kind === "map") { value = []; for (const x of m.items) value.push(await f(x)); }
     else value = await f(m.start, m.end, ...m.args);
-    const w = v.toWire ? v.toWire(value) : value;
+    const w = v.toWire ? v.toWire(value, true) : value;
     parentPort.postMessage({ id: m.id, ok: true, value: w, wire: w !== value });
   } catch (e) {
     let error = e && e.message !== undefined ? e.message : String(e);

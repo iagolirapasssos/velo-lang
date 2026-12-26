@@ -403,3 +403,23 @@ type Ident = int | str
 fn ident(x: Ident) = x
 print(ident(3), ident("a"))
 try { ident([1]) } catch e { print(str(e).split(" but")[0]) }
+# 1.6.9: a var of a class keeps its type; Error is a type and a parent
+class Bx { w: int = 1
+  next: Bx? = nil }
+class Bx2 extends Bx {}
+var kbox: Bx = Bx()
+try { kbox = nil } catch e { print(e.message) }
+kbox = Bx2(2)
+var kchain: Bx? = Bx(1, Bx(2))
+kchain = kchain.next
+kchain = kchain.next
+var kopt: int? = 1
+kopt += 1
+try { kopt = str(kopt) } catch e { print(e.message) }
+print(kbox.w, kchain, kopt)
+class NotFound extends Error { path: str = "" }
+class Bad extends Error { fn init(n) { super.init("bad {n}") } }
+fn kwhy(e: Error) = "{e.name}: {e.message}"
+for f in [fn() { throw NotFound("no file", "a.txt") }, fn() { throw Bad(3) }, fn() { throw Error("plain") }, fn() { return nil.x }] {
+  try { f() } catch e { print(e is Error, e is NotFound, e is NotFound ? e.path : kwhy(e).split(" of ")[0]) }
+}
