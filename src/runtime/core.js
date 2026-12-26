@@ -658,42 +658,80 @@ export function makeClass(C, name, fields, types = null) {
   Object.defineProperty(P, "name", { value: name });
   return P;
 }
-// enum values sent to parallel workers and back keep being the same values
-export const ENUMS = new Map();
-export function toWire(x, seen = new Set()) {
-  if (x === null || typeof x !== "object") return x;
-  if (x.__enum) return { __veloEnumRef: x.__enum, name: x.name, value: x.value };
-  if (seen.has(x)) return x;
+// enum values sent to parallel workers and back keep being the same values. Each enum has its own number,
+// so two enums with one name in two files stay apart. Data with no enum in it goes as it is (fast, and lists
+// that hold themselves or one list twice keep that shape).
+export const ENUMS = new Map(), ENUM_IDS = new Map();
+let enumCount = 0;
+// index of the first item that is an object (a list of numbers or text gives its length)
+export function firstObject(x, n) {
+  for (let i = 0; i < n; i++) if (typeof x[i] === "object") return i;
+  return n;
+}
+function hasEnum(x, seen) {
+  if (x === null || typeof x !== "object") return false;
+  if (x.__enum !== undefined && typeof x.__enum === "string") return true;
+  if (seen.has(x)) return false;
   seen.add(x);
-  if (Array.isArray(x)) return x.map((y) => toWire(y, seen));
-  if (isPlainObject(x)) { const o = {}; for (const k of Object.keys(x)) o[k] = toWire(x[k], seen); return o; }
-  return x;
+  if (Array.isArray(x)) {
+    const n = x.length, start = firstObject(x, n);
+    for (let i = start; i < n; i++) { const y = x[i]; if (y !== null && typeof y === "object" && hasEnum(y, seen)) return true; }
+    return false;
+  }
+  if (isPlainObject(x)) { for (const k of Object.keys(x)) if (hasEnum(x[k], seen)) return true; }
+  return false;
+}
+export function toWire(x) {
+  if (x === null || typeof x !== "object" || !hasEnum(x, new Set())) return x;
+  const done = new Map();
+  const conv = (y) => {
+    if (y === null || typeof y !== "object") return y;
+    if (typeof y.__enum === "string") return { __veloEnumRef: y.__enum, __eid: y.__eid, name: y.name, value: y.value };
+    if (done.has(y)) return done.get(y);
+    if (Array.isArray(y)) { const out = []; done.set(y, out); for (const z of y) out.push(conv(z)); return out; }
+    if (isPlainObject(y)) { const out = {}; done.set(y, out); for (const k of Object.keys(y)) out[k] = conv(y[k]); return out; }
+    return y;
+  };
+  return conv(x);
 }
 export function fromWire(x) {
   if (x === null || typeof x !== "object") return x;
-  if (x.__veloEnumRef) {
-    const E = ENUMS.get(x.__veloEnumRef);
-    if (E && E[x.name]) return E[x.name];
-    const n = x.__veloEnumRef, m = x.name;
-    return Object.freeze({ name: m, value: x.value, __enum: n, toString() { return `${n}.${m}`; } });
-  }
-  if (Array.isArray(x)) { for (let i = 0; i < x.length; i++) x[i] = fromWire(x[i]); return x; }
-  if (isPlainObject(x)) { for (const k of Object.keys(x)) x[k] = fromWire(x[k]); return x; }
-  return x;
+  const done = new Set();
+  const conv = (y) => {
+    if (y === null || typeof y !== "object") return y;
+    if (y.__veloEnumRef) {
+      const E = (y.__eid !== undefined && ENUM_IDS.get(y.__eid)) || ENUMS.get(y.__veloEnumRef);
+      if (E && E[y.name] && (y.__eid === undefined || E.__veloEnumId === y.__eid || !ENUM_IDS.size)) return E[y.name];
+      const n = y.__veloEnumRef, m = y.name;
+      return Object.freeze(Object.defineProperty({ name: m, value: y.value, __enum: n, toString() { return `${n}.${m}`; } }, "__eid", { value: y.__eid }));
+    }
+    if (done.has(y)) return y;
+    done.add(y);
+    if (Array.isArray(y)) {
+      const n = y.length;
+      for (let i = firstObject(y, n); i < n; i++) { const z = y[i]; if (z !== null && typeof z === "object") y[i] = conv(z); }
+      return y;
+    }
+    if (isPlainObject(y)) for (const k of Object.keys(y)) y[k] = conv(y[k]);
+    return y;
+  };
+  return conv(x);
 }
 export function enumOf(name, pairs) {
-  const E = {};
+  const E = {}, id = ++enumCount;
   const all = [];
   for (const [n, v] of pairs) {
-    const m = Object.freeze({ name: n, value: v, __enum: name, toString() { return `${name}.${n}`; } });
+    const m = Object.freeze(Object.defineProperty({ name: n, value: v, __enum: name, toString() { return `${name}.${n}`; } }, "__eid", { value: id }));
     E[n] = m;
     all.push(m);
   }
   Object.defineProperty(E, "values", { value: () => all.slice() });
   Object.defineProperty(E, "from", { value: (v) => all.find((m) => m.value === v || m.name === v) ?? null });
   Object.defineProperty(E, "__veloEnum", { value: name });
+  Object.defineProperty(E, "__veloEnumId", { value: id });
   Object.freeze(E);
   if (!ENUMS.has(name)) ENUMS.set(name, E);
+  ENUM_IDS.set(id, E);
   return E;
 }
 export function toError(x) {

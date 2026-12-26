@@ -1,5 +1,5 @@
 // Built-in functions available everywhere, plus friendly methods on lists and strings.
-import { R, rt, str, repr, typeOf, isType, toList, iter, entries, eq, Range, popNamed, isPlainObject, fmt, add, newMap, mapFrom, mapMerge, veloMaps, parseJson, pairs, keepPairs, order, numArg } from "./core.js";
+import { R, rt, str, repr, typeOf, isType, toList, iter, entries, eq, Range, popNamed, isPlainObject, fmt, add, newMap, mapFrom, mapMerge, veloMaps, parseJson, pairs, keepPairs, order, numArg, firstObject } from "./core.js";
 
 function truthy(x) {
   if (x === null || x === undefined || x === false || x === 0 || x === "") return false;
@@ -154,14 +154,21 @@ export const b = {
   get argv() { return R.argv; },
 };
 
+const TYPED_SLICE = Object.getPrototypeOf(Uint8Array).prototype.slice;
 // a copy all the way down: lists, maps, sets and objects are new; enum values, functions and classes stay themselves
 function deepCopy(x, seen) {
   if (x === null || typeof x !== "object") return x;
   if (x.__enum || x.__veloEnum) return x;
   if (seen.has(x)) return seen.get(x);
   let out;
-  if (Array.isArray(x)) { out = []; seen.set(x, out); for (const y of x) out.push(deepCopy(y, seen)); return keepPairs(x, out); }
-  if (ArrayBuffer.isView(x)) { out = x.slice(); seen.set(x, out); return out; }
+  if (Array.isArray(x)) {
+    // a list of numbers or text has nothing inside to copy: one quick slice
+    if (firstObject(x, x.length) === x.length) { out = x.slice(); seen.set(x, out); return keepPairs(x, out); }
+    out = []; seen.set(x, out); for (const y of x) out.push(deepCopy(y, seen)); return keepPairs(x, out);
+  }
+  if (x instanceof DataView) { out = new DataView(x.buffer.slice(x.byteOffset, x.byteOffset + x.byteLength)); seen.set(x, out); return out; }
+  // a Buffer's own slice() shares memory with it, so copy through the typed array one
+  if (ArrayBuffer.isView(x)) { out = TYPED_SLICE.call(x); seen.set(x, out); return out; }
   if (x instanceof Date) return new Date(x.getTime());
   if (x instanceof Set) { out = new Set(); seen.set(x, out); for (const y of x) out.add(deepCopy(y, seen)); return out; }
   if (x instanceof Map) { out = new Map(); seen.set(x, out); for (const [k, y] of x) out.set(deepCopy(k, seen), deepCopy(y, seen)); return out; }

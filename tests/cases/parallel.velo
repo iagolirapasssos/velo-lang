@@ -1,5 +1,6 @@
 use parallel
 use math
+use "./lib/geometry" as geo
 print(parallel.cpus() >= 1)
 print(await parallel.map(fn(x) => x * x, [1, 2, 3, 4, 5]))
 print(await parallel.map(fn(x) => math.sqrt(x), [16, 25]))
@@ -44,3 +45,13 @@ fn same(s) = s
 print(await parallel.map(suit_name, [Suit.Hearts, Suit.Spades]))
 let back = await parallel.map(same, [Suit.Spades])
 print(back[0] == Suit.Spades, back[0] is Suit)
+# 1.6.6: the same list twice, a list that holds itself, two enums with one name
+let hs = [Suit.Hearts]
+let twice = await parallel.map(same, [[hs, hs]])
+print(twice[0][1][0] is Suit, twice[0][0][0] == Suit.Hearts)
+var ring = [1, 2]
+ring.append(ring)
+print(await parallel.map(fn(l) => len(l), [ring]))
+enum Shape { Circle, Square }
+let shapes = await parallel.map(same, [geo.Shape.Square, Shape.Square])
+print(shapes[0] is geo.Shape, shapes[0] is Shape, shapes[1] is Shape)

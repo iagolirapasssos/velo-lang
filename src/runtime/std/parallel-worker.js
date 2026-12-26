@@ -28,11 +28,12 @@ const make = (src) => {
 parentPort.on("message", async (m) => {
   try {
     const f = make(m.src);
-    m = v.fromWire ? v.fromWire(m) : m;
+    if (m.wire && v.fromWire) m = v.fromWire(m);
     let value;
     if (m.kind === "map") { value = []; for (const x of m.items) value.push(await f(x)); }
     else value = await f(m.start, m.end, ...m.args);
-    parentPort.postMessage({ id: m.id, ok: true, value: v.toWire ? v.toWire(value) : value });
+    const w = v.toWire ? v.toWire(value) : value;
+    parentPort.postMessage({ id: m.id, ok: true, value: w, wire: w !== value });
   } catch (e) {
     let error = e && e.message !== undefined ? e.message : String(e);
     const free = e instanceof ReferenceError && /^(\\w+) is not defined/.exec(error);

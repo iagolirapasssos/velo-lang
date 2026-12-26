@@ -106,7 +106,7 @@ function compileProject(entry, outDir, opts = {}) {
       if (opts.strict) { const e = new VeloError(t("tcFound", res.warnings.length), 0, 0, relCwd(file)); e.src = null; e.summary = true; throw e; }
     }
     if (!lib) {
-      exportsOf.set(asked, res.exports || []);
+      exportsOf.set(asked, { names: res.exports || [], shown: path.basename(file) });
       for (const u of res.typeUses || []) typeUses.push({ ...u, from: file, src, target: path.resolve(path.dirname(file), u.dep) });
     }
     const outFile = path.join(outDir, rel + ".mjs");
@@ -118,8 +118,8 @@ function compileProject(entry, outDir, opts = {}) {
   }
   // fn f(b: t.Nada) where the file of t has no pub Nada: an error now, not when the program runs
   for (const u of typeUses) {
-    const names = exportsOf.get(u.target);
-    if (names && !names.includes(u.name)) { const e = new VeloError(t("noTypeInFile", u.full, u.dep), u.line, u.col, relCwd(u.from)); e.src = u.src; throw e; }
+    const ex = exportsOf.get(u.target);
+    if (ex && !ex.names.includes(u.name)) { const e = new VeloError(t("noTypeInFile", u.full, ex.shown), u.line, u.col, relCwd(u.from)); e.src = u.src; throw e; }
   }
   return { entryOut: path.join(outDir, path.relative(root, path.resolve(entry)) + ".mjs"), outputs };
 }
@@ -747,6 +747,15 @@ export async function main(argv) {
       try {
         const res = compile(src, { file, checks: !flags.release, typecheck: cmd === "check" });
         if (cmd === "emit") { process.stdout.write(res.code); return 0; }
+        // fn f(b: t.Nada): look in the other file for its pub names, as run and build do
+        for (const u of res.typeUses || []) {
+          let dep = path.resolve(path.dirname(file), u.dep);
+          if (!fs.existsSync(dep) && /\.velo$/.test(dep) && fs.existsSync(dep.replace(/\.velo$/, ".vello"))) dep = dep.replace(/\.velo$/, ".vello");
+          if (!fs.existsSync(dep)) continue;
+          let names;
+          try { names = compile(fs.readFileSync(dep, "utf8"), { file: dep, typecheck: false }).exports || []; } catch { continue; }
+          if (!names.includes(u.name)) res.warnings.push(new VeloError(t("noTypeInFile", u.full, path.basename(dep)), u.line, u.col, file));
+        }
         if (res.warnings.length) {
           for (const w of res.warnings) process.stderr.write(formatError(w, src, color));
           process.stderr.write(red(t("tcFound", res.warnings.length)) + "\n");

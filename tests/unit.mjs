@@ -137,5 +137,20 @@ ok("... outside a list, a map or a call is a VelloScript error", () => {
   for (const src of ["let x = ...[1]", "let x = [1 + ...[2]]", "let x = 1 + (...[2])", "print({a: 1}[...[1]])"]) assert.match(err(src).message, /goes only inside/, src);
   for (const src of ["let x = [...[1], 2]", "print(...[1, 2])", "let m = {...{a: 1}}", "print(max(...[1, 2]))"]) assert.equal(compile(src).warnings.length, 0, src);
 });
+ok("deepcopy of a Buffer or a typed array never shares memory with the original", () => {
+  const v = createRuntime().b;
+  const b = Buffer.from("abc"), c = v.deepcopy(b);
+  c[0] = 122;
+  assert.equal(b.toString(), "abc");
+  assert.ok(Buffer.isBuffer(c));
+  const f = new Float64Array([1, 2]), g = v.deepcopy(f);
+  g[0] = 9;
+  assert.equal(f[0], 1);
+  const d = new DataView(new ArrayBuffer(2)), e = v.deepcopy(d);
+  e.setUint8(0, 7);
+  assert.equal(d.getUint8(0), 0);
+  const nums = [1, 2, null, "x"], copy = v.deepcopy(nums);
+  assert.deepEqual(copy, nums); assert.notEqual(copy, nums);
+});
 ok("there are dozens of standard modules", () => assert.ok(STD_MODULES.length >= 40));
 console.log(`\n${n} unit tests passed`);

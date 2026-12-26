@@ -1,5 +1,14 @@
 # Changes
 
+## 1.6.6
+
+- `deepcopy` of a `Buffer` makes a real copy: in 1.6.5 a change to the copy changed the original.
+- `parallel.map` with big lists is as fast as in 1.6.4 again, and `deepcopy` of a list of numbers or text is several times faster. Data with no enum in it is sent as it is.
+- `parallel.map` works again with a list that holds itself, and with the same list twice in one task when it has enum values.
+- Two enums with the same name in two files stay apart in `parallel.map`.
+- `velo check` finds `t.Nada`, a type that the other file does not have, as `run` and `build` do.
+- The message for `t.Nada` names the real file (`tq.vello`, not `tq.velo`).
+
 ## 1.6.5
 
 - A type alias can be used from another file: `pub type Id = int | str` and then `use "./types" { Id }` or `t.Id`, checked while the program runs (it stopped correct programs with "should be undefined").

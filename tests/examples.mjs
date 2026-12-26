@@ -70,6 +70,7 @@ for (const f of fs.readdirSync(path.join(root, "examples")).filter((f) => f.ends
 if (spawnSync("bun", ["--version"]).status === 0) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "velo-par-exe-"));
   fs.copyFileSync(path.join(root, "tests", "cases", "parallel.velo"), path.join(tmp, "par.velo"));
+  fs.cpSync(path.join(root, "tests", "cases", "lib"), path.join(tmp, "lib"), { recursive: true });
   fs.copyFileSync(path.join(root, "tests", "cases", "velo_libs.velo"), path.join(tmp, "libs.velo"));
   const b = spawnSync(process.execPath, [cli, "build", "--exe", "par.velo"], { cwd: tmp, encoding: "utf8", timeout: 180000 });
   const exe = path.join(tmp, "dist", process.platform === "win32" ? "par.exe" : "par");
