@@ -77,8 +77,9 @@ print(await parallel.map(fn(x) => x, [l1, l2]) == [l1, l2], await parallel.map(f
 
 # a function sent to a worker can use the libraries the file brings in with `use`
 print(await parallel.map(fn(x) = sp.gamma(x), [1.0, 2.0, 3.0, 4.0]))
-print(await parallel.ranges(0, 4, fn(a, b) {
+# how many parts there are depends on the computer: add them up, so the answer does not
+print(sum(await parallel.ranges(0, 4, fn(a, b) {
   var t = 0.0
   for i in a..b { t += sp.erf(i) }
   return t
-}))
+})))
