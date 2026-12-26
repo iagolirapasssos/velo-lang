@@ -50,7 +50,7 @@ function join(...tys) {
 }
 const isAny = (ty) => ty.k === "any";
 const isVoid = (ann) => ann && ann.kind === "name" && (ann.name === "void" || ann.name === "any") && !ann.optional;
-const unknownish = (m) => m.k === "any" || m.k === "never" || m.k === "inst";
+const unknownish = (m) => m.k === "any" || m.k === "never" || m.k === "inst" || m.k === "ext";
 
 // how a type is written in a message
 function show(ty) {
@@ -60,6 +60,7 @@ function show(ty) {
     case "map": return "map";
     case "set": return "set";
     case "inst": return ty.cls.name;
+    case "ext": return ty.name;
     case "class": return `class ${ty.cls.name}`;
     case "enumv": return ty.e.name;
     case "enum": return `enum ${ty.e.name}`;
@@ -136,10 +137,12 @@ class Checker {
           if (!s.ann) { b.inferred = true; b.cur = NEVER; this.inferred.push(b); }
         } else for (const n of this.patternNames(s.target)) this.newBinding(scope, n, { kind: s.kind, fixed: ANY });
       } else if (s.type === "Use") {
-        if (s.names) for (const n of s.names) this.newBinding(scope, n.as, { kind: "let", fixed: ANY });
+        // the pub classes, enums and types of another file, when the velo command read that file (opts.modules)
+        const mod = this.opts.modules && this.opts.modules[s.source];
+        if (s.names) for (const n of s.names) this.newBinding(scope, n.as, { kind: "let", fixed: ANY, extType: mod && mod[n.name] ? this.extType(mod[n.name], n.as) : null });
         else {
-          const name = s.alias || String(s.source).split(/[./]/).filter(Boolean).pop().replace(/\.velo$/, "");
-          this.newBinding(scope, name, { kind: "let", fixed: ANY });
+          const name = s.alias || String(s.source).split(/[./]/).filter(Boolean).pop().replace(/\.vell?o$/, "");
+          this.newBinding(scope, name, { kind: "let", fixed: ANY, members: mod ? Object.fromEntries(Object.entries(mod).map(([k, v]) => [k, this.extType(v, name + "." + k)])) : null });
         }
       }
     }
@@ -383,6 +386,12 @@ class Checker {
     }
     return join(...out);
   }
+  // a class or enum of another file: its values come from that file, so only plain values (numbers, texts,
+  // lists, ...) are sure not to be one
+  extType(info, label) {
+    if (info.kind === "type") return info.ann ? this.annType(info.ann, null, 1) : ANY;
+    return { k: "ext", name: label, kind: info.kind };
+  }
   annType(ann, scope, depth = 0) {
     if (!ann || depth > 20) return ANY;
     let ty;
@@ -404,8 +413,11 @@ class Checker {
         case "set": ty = set(args[0] ? this.annType(args[0], scope, depth + 1) : ANY); break;
         case "any": ty = ANY; break;
         default: {
-          const b = scope && scope.lookup(n);
-          if (b && b.kind === "class" && !b.cls.decorated) ty = { k: "inst", cls: b.cls };
+          const dot = n.indexOf(".");
+          const b = scope && scope.lookup(dot > 0 ? n.slice(0, dot) : n);
+          if (dot > 0) { ty = b && b.members && b.members[n.slice(dot + 1)] || ANY; break; }
+          if (b && b.extType) ty = b.extType;
+          else if (b && b.kind === "class" && !b.cls.decorated) ty = { k: "inst", cls: b.cls };
           else if (b && b.kind === "enum") ty = { k: "enumv", e: b.e };
           else if (b && b.kind === "type") ty = this.annType(b.ann, b.scope, depth + 1);
           else ty = ANY;
@@ -614,6 +626,8 @@ class Checker {
     if (isAny(src) || isAny(dst) || src.k === "never") return true;
     if (dst.k === "union") return dst.of.some((d) => this.fits(src, d));
     if (src.k === "union") return src.of.some((s) => this.fits(s, dst));
+    if (src.k === "ext") return true;
+    if (dst.k === "ext") return !["int", "num", "frac", "bigint", "str", "bool", "nil", "range", "list", "map", "set", "fn"].includes(src.k) && !(dst.kind === "enum" && (src.k === "inst" || src.k === "class"));
     if (src.k === "inst" && dst.k !== "inst") return dst.k === "fn" ? true : false;
     switch (dst.k) {
       case "int": return ["int", "num", "bigint", "bool"].includes(src.k) && src.k !== "bool";

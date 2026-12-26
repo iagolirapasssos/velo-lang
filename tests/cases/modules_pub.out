@@ -5,3 +5,16 @@ TypeError: 'b' should be Box
 3 big 9
 TypeError: 's' should be int | str
 true true
+[stderr]
+warning: Argument 'b' of boxw should be geo.Box, but this is int
+  --> tests/cases/modules_pub.velo:10:12
+   9 | print(boxw(geo.Box(6)), shapename(geo.Shape.Square))
+  10 | try { boxw(5) } catch e { print(str(e).split(" but")[0]) }
+     |            ^
+  11 | # 1.6.5: a type alias of the module, a parameter with the module's name, enums copied and sent to workers
+warning: Argument 's' of sz should be int | str, but this is [int]
+  --> tests/cases/modules_pub.velo:17:10
+  16 | print(sz(3), geosize("big"), geow(geo.Box(9)))
+  17 | try { sz([1]) } catch e { print(str(e).split(" but")[0]) }
+     |          ^
+  18 | print(deepcopy(geo.Shape.Circle) == geo.Shape.Circle, copy(geo.Shape.Square) is geo.Shape)

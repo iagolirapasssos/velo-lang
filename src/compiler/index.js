@@ -8,7 +8,7 @@ export { setLang, getLang, detectLang, t, LANGS } from "./i18n.js";
 export { BUILTINS, STD_MODULES, VELO_LIBS } from "./names.js";
 export { VeloError, tokenize, parse, typecheck };
 
-export const VERSION = "1.6.7";
+export const VERSION = "1.6.8";
 
 /**
  * Compile VelloScript source to JavaScript.
@@ -37,6 +37,19 @@ function tooDeep(ast, file) {
     }
   }
 }
+/** The pub classes, enums and types of a file, for the type checker of the files that use it. */
+export function moduleTypes(src, file = "<input>") {
+  const out = {};
+  let ast;
+  try { ast = parse(src, file); } catch { return out; }
+  for (const s of ast.body || []) {
+    if (!s || !s.isPub) continue;
+    if (s.type === "ClassDecl") out[s.name] = { kind: "class" };
+    else if (s.type === "EnumDecl") out[s.name] = { kind: "enum" };
+    else if (s.type === "TypeDecl") out[s.name] = { kind: "type", ann: s.ty };
+  }
+  return out;
+}
 export function compile(src, opts = {}) {
   let ast, res;
   try {
@@ -54,7 +67,7 @@ export function compile(src, opts = {}) {
   }
   let warnings = [];
   if (opts.typecheck !== false) {
-    try { warnings = typecheck(ast, { file: opts.file || "<input>" }); }
+    try { warnings = typecheck(ast, { file: opts.file || "<input>", modules: opts.modules }); }
     catch { warnings = []; } // the checker never stops a program that compiles
   }
   res.warnings = warnings;

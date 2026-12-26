@@ -1,5 +1,9 @@
 # Changes
 
+## 1.6.8
+
+- The type checker knows the pub classes, enums and types of the local files a program uses: with `use "./shapes" as s` and `fn area(b: s.Box)`, `area(5)` is a type problem in `velo check` (and a warning in `run` and `build`). The same holds for `use "./shapes" { Box }`, for enums (`s.Color`) and for type aliases (`s.Size`), in arguments, variables and results. A subclass of `s.Box` is accepted.
+
 ## 1.6.7
 
 - An enum declared inside a function is no longer kept in memory for ever at each call (300 000 calls: 269 MB in 1.6.6, under 4 MB now).

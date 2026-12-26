@@ -174,5 +174,15 @@ ok("an enum declared in a function is not kept for ever", () => {
   for (let i = 0; i < 1000; i++) enumOf("L", [["X", 0]], "f.velo:2:3");
   assert.equal(ENUMS.size, before + 1);
 });
+ok("type checker: classes, enums and types of another file", () => {
+  const modules = { "./shapes": { Box: { kind: "class" }, Color: { kind: "enum" }, Size: { kind: "type", ann: { kind: "union", of: [{ kind: "name", name: "int" }, { kind: "name", name: "str" }] } } } };
+  const w = (src) => compile(src, { modules }).warnings.map((x) => x.message);
+  assert.equal(w('use "./shapes" as s\nfn f(b: s.Box) = b\nf(5)').length, 1);
+  assert.equal(w('use "./shapes" as s\nfn g(c: s.Color) = c\ng("x")').length, 1);
+  assert.equal(w('use "./shapes" { Size }\nfn h(x: Size) = x\nh([1])').length, 1);
+  assert.equal(w('use "./shapes" as s\nlet a: s.Box = 1').length, 1);
+  assert.deepEqual(w('use "./shapes" as s\nfn f(b: s.Box) = b\nclass Sub extends s.Box {}\nf(s.Box())\nf(Sub())\nfn h(x: s.Size) = x\nh(3)'), []);
+  assert.deepEqual(compile('use "./shapes" as s\nfn f(b: s.Box) = b\nf(5)').warnings, []);
+});
 ok("there are dozens of standard modules", () => assert.ok(STD_MODULES.length >= 40));
 console.log(`\n${n} unit tests passed`);

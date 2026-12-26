@@ -1,6 +1,6 @@
 {
   "name": "velo-lang",
-  "version": "1.6.7",
+  "version": "1.6.8",
   "description": "VelloScript: a modern, beginner-friendly compiled programming language that works with JavaScript, Python and C++.",
   "main": "src/compiler/index.js",
   "directories": {

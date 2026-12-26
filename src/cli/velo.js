@@ -5,7 +5,7 @@ import path from "node:path";
 import os from "node:os";
 import url from "node:url";
 import module from "node:module";
-import { compile, formatError, VeloError, setLang, detectLang, t, VERSION, LANGS, inlineSourceMap } from "../compiler/index.js";
+import { compile, formatError, VeloError, setLang, detectLang, t, VERSION, LANGS, inlineSourceMap, parse, moduleTypes } from "../compiler/index.js";
 import { privateDir, writeAtomic } from "../runtime/tmpdir.js";
 
 // Node keeps the compiled form of the runtime between runs (in a folder only this user can open), so programs start faster
@@ -75,6 +75,21 @@ async function libRoot() {
   }
   return (libRootCache = dir);
 }
+// the pub classes, enums and types of the local files a program uses, so the type checker can tell that
+// f(5) is wrong for fn f(b: t.Box)
+function localModules(file, src) {
+  const out = {};
+  let ast;
+  try { ast = parse(src, file); } catch { return out; }
+  for (const s of ast.body || []) {
+    if (!s || s.type !== "Use" || (s.lang && s.lang !== "file") || typeof s.source !== "string" || !/^\.{1,2}\//.test(s.source)) continue;
+    let dep = path.resolve(path.dirname(file), /\.vell?o$/.test(s.source) ? s.source : s.source + ".velo");
+    if (!fs.existsSync(dep) && /\.velo$/.test(dep) && fs.existsSync(dep.replace(/\.velo$/, ".vello"))) dep = dep.replace(/\.velo$/, ".vello");
+    if (!fs.existsSync(dep)) continue;
+    try { out[s.source] = moduleTypes(fs.readFileSync(dep, "utf8"), dep); } catch {}
+  }
+  return out;
+}
 function compileProject(entry, outDir, opts = {}) {
   const root = path.dirname(path.resolve(entry));
   const queue = [path.resolve(entry)];
@@ -95,7 +110,7 @@ function compileProject(entry, outDir, opts = {}) {
     const rel = lib ? path.join("velo-libs", lib) : path.relative(root, asked);
     let res;
     try {
-      res = compile(src, { file: lib ? "libs/" + lib : relCwd(file), checks: opts.checks !== false, srcUrl: url.pathToFileURL(file).href, libPath: lib || undefined });
+      res = compile(src, { file: lib ? "libs/" + lib : relCwd(file), checks: opts.checks !== false, srcUrl: url.pathToFileURL(file).href, libPath: lib || undefined, modules: lib ? undefined : localModules(file, src) });
     } catch (e) {
       if (e instanceof VeloError) { e.src = src; }
       throw e;
@@ -745,7 +760,7 @@ export async function main(argv) {
       if (!file || !fs.existsSync(file)) { process.stderr.write(red(t("noFile", file)) + "\n"); return 1; }
       const src = fs.readFileSync(file, "utf8");
       try {
-        const res = compile(src, { file, checks: !flags.release, typecheck: cmd === "check" });
+        const res = compile(src, { file, checks: !flags.release, typecheck: cmd === "check", modules: cmd === "check" ? localModules(file, src) : undefined });
         if (cmd === "emit") { process.stdout.write(res.code); return 0; }
         // fn f(b: t.Nada): look in the other file for its pub names, as run and build do
         for (const u of res.typeUses || []) {
