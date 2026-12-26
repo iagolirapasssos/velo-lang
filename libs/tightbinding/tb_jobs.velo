@@ -1,0 +1,740 @@
+# tb_jobs.velo - a study cut into independent jobs, so that any number of cores or computers can share it.
+#
+# `study` plans the work and puts the results together. It never computes anything heavy by itself: it hands lists of
+# small jobs to a pool. A pool is anything with
+#     size                             how many jobs it can do at the same time
+#     put(id, context)                 a system that jobs will ask for by its id
+#     map(task, id, args, on_done)     does the jobs, gives their results in order
+# `local_pool` does them one after the other, here. The IDE has one made of web workers, and one for a cluster: both
+# call `run_task` on the other side. Contexts, arguments and results are plain data: no code travels.
+use "./tb_config" { complete, model_of, structure_of, mechanics_model, has_energy, mesh_of, fine_factor, check }
+use "./tb_lattice" { from_json, supercell, recell, norm3, add3, dot3, neighbors, Structure }
+use "./tb_hamiltonian" { assemble, sparse_at }
+use "./tb_kspace" { path, mesh, special_points, occupation, fermi_level, broad_delta }
+use "./tb_scf" { levels_at, ground, gap_of }
+use "./tb_analysis" { dos, groups_by, shares, effective_mass, mass_along, fermi_velocity, optical_at, optical_result, chern }
+use "./tb_linalg" { eigs_near, slicer, zeros }
+use "./tb_kpm" { scaling, trace_moments, local_moments, density, filling, resolution }
+use "./tb_mechanics" { energy, relax, elastic_plan, elastic_point, elastic_result, birch_fit, phonon_plan, phonon_point, phonon_matrix, phonons_at, thermal, stress_of, GPA, CM1 }
+use "./tb_transport" { wire_blocks, lead_copies, transmission, device_of, thermoelectric }
+use "./tb_defects" { apply, apply_all }
+
+# ---------- the side that works ----------
+let KNOWN = Map()
+pub fn remember(id: str, context) {
+  KNOWN.set(id, {context: context, built: {}})
+  # old systems are dropped, so that a long session does not keep every one it ever had
+  while KNOWN.size > 6 { KNOWN.delete(KNOWN.keys().next().value) }
+}
+pub fn knows(id: str) = KNOWN.has(id)
+pub fn forget() { KNOWN.clear() }
+
+fn system_of(entry, hooks) {
+  if entry.built.sys == nil {
+    let c = entry.context
+    entry.built.sys = assemble(from_json(c.structure), c.model, c.terms, c.fields, hooks)
+  }
+  return entry.built.sys
+}
+fn set_v(sys, v) {
+  sys.vup = v == nil ? nil : v[0]
+  sys.vdown = v == nil ? nil : v[1]
+}
+fn grid(g) = Float64Array.from({length: g.n}, (_, i) => g.from + (g.to - g.from) * i / (g.n - 1))
+
+pub async fn run_task(task: str, id: str, a, hooks = nil, on_step = nil) {
+  let entry = KNOWN.get(id)
+  if entry == nil { throw Error("this worker does not know the system {id}") }
+  let c = entry.context
+  match task {
+    "levels" => {
+      # {ks: [[k, channel]], mode: values | weights | shares, groups, v}
+      let sys = system_of(entry, hooks)
+      set_v(sys, a.v)
+      return a.ks.map(x => {
+        let r = levels_at(sys, x[0], x[1], a.mode != "values")
+        if a.mode == "shares" { return {e: r.e, shares: shares(sys, r, a.groups)} }
+        return a.mode == "weights" ? {e: r.e, w: r.w} : {e: r.e}
+      })
+    }
+    "dos" => {
+      let sys = system_of(entry, hooks)
+      set_v(sys, a.v)
+      let E = grid(a.energies)
+      let list = a.ks.map(x => { let r = levels_at(sys, x[0], x[1], keys(a.groups).length > 0)
+        r.weight = x[2]
+        if r.w == nil { r.w = zeros(r.e.length * r.e.length) }
+        return r })
+      let d = dos(sys, list, E, a.width, a.groups)
+      return {total: [d.total, d.down], parts: [values(d.parts), d.parts_down == nil ? nil : values(d.parts_down)], edges: list.map(r => ({k: r.k, channel: r.channel, e: r.e}))}
+    }
+    "optics" => {
+      let sys = system_of(entry, hooks)
+      set_v(sys, a.v)
+      let w = grid(a.omegas)
+      let sum = zeros(w.length)
+      for x in a.ks { let part = optical_at(sys, x[0], x[2], x[1], a.axis, w, a.mu, a.smearing, a.width)
+        for i in 0..w.length { sum[i] += part[i] } }
+      return sum
+    }
+    "near" => {
+      let sys = system_of(entry, hooks)
+      set_v(sys, a.v)
+      return a.ks.map(x => {
+        let H = sparse_at(sys, x[0], x[1])
+        let r = eigs_near(H.H, a.sigma, a.count, H.S)
+        return {e: Float64Array.from(r.values)}
+      })
+    }
+    "kpm" => {
+      let sys = system_of(entry, hooks)
+      set_v(sys, a.v)
+      if entry.built.sparse == nil { entry.built.sparse = {} }
+      let key = "{a.channel}"
+      if entry.built.sparse[key] == nil { entry.built.sparse[key] = sparse_at(sys, [0.0, 0.0, 0.0], a.channel).H }
+      let H = entry.built.sparse[key]
+      if a.orbitals != nil { return local_moments(H, a.scaling, a.count, a.orbitals) }
+      if a.scaling == nil { return scaling(H) }
+      return trace_moments(H, a.scaling, a.count, a.seeds)
+    }
+    "count" => {
+      # levels below each energy, at k = 0; nil when the system is too wide for it
+      let sys = system_of(entry, hooks)
+      set_v(sys, a.v)
+      if entry.built.slicers == nil { entry.built.slicers = {} }
+      let key = "{a.channel}"
+      if not (key in entry.built.slicers) { entry.built.slicers[key] = slicer(sparse_at(sys, [0.0, 0.0, 0.0], a.channel).H) }
+      let s = entry.built.slicers[key]
+      return s == nil ? nil : a.energies.map(e => s.below(e))
+    }
+    "transmission" => {
+      if entry.built.wire == nil { entry.built.wire = {} }
+      let w = entry.built.wire
+      let key = "{a.channel}"
+      if w[key] == nil {
+        let lead = from_json(c.lead)
+        let sys = assemble(lead, c.model, c.terms, c.fields, hooks)
+        if c.device == nil { set_v(sys, a.v) }
+        w[key] = {lead: wire_blocks(sys, a.channel), device: c.device == nil ? nil : device_of(from_json(c.device), lead, c.model, c.terms, c.fields, a.channel)}
+      }
+      return a.energies.map(e => transmission(w[key].lead, e, w[key].device))
+    }
+    "energy" => {
+      let e = await energy(a.structure == nil ? from_json(c.structure) : from_json(a.structure), c.model, a.opt)
+      return light(e)
+    }
+    "relax" => {
+      let r = await relax(from_json(c.structure), c.model, a.opt + {on_step: on_step})
+      return {structure: r.structure.to_json(), energy: light(r.energy), steps: r.steps, track: r.track, converged: r.converged}
+    }
+    "elastic" => { return await elastic_point(from_json(c.structure), c.model, a.opt, a.v, a.sign) }
+    "phonon" => { return await phonon_point(from_json(c.structure), c.model, a.opt, a.move) }
+    "phonon-modes" => {
+      if entry.built.phonons == nil { entry.built.phonons = phonon_matrix(from_json(c.structure), c.supercell, c.points) }
+      return a.qs.map(q => phonons_at(entry.built.phonons, q).f)
+    }
+    _ => { throw Error("there is no job called {task}") }
+  }
+}
+fn light(e) = {total: e.total, band: e.band, repulsion: e.repulsion, scf: e.scf, entropy: e.entropy, cohesive: e.cohesive, mu: e.mu, gap: e.gap, converged: e.converged, notes: e.notes, forces: e.forces, virial: e.virial, fmax: e.fmax, charge: e.charge, moment: e.moment}
+
+# Everything on this core. `rest` is called between jobs: a page can use it to breathe
+pub fn local_pool(hooks = nil, rest = nil) = {
+  size: 1, name: "this core", put: (id, context) => { remember(id, context) }, map: async (task, id, args, on_done = nil, on_step = nil) => {
+    let out = []
+    for i, a in args { out.push(await run_task(task, id, a, hooks, on_step))
+      if on_done != nil { on_done(i + 1, args.length) }
+      if rest != nil { await rest() } }
+    return out
+  }
+}
+
+# Lists of numbers as text, for the trip to another computer
+pub fn pack(x) {
+  if x is Float64Array or x is Int32Array {
+    let bytes = Uint8Array(x.buffer, x.byteOffset, x.byteLength)
+    let parts = []
+    var i = 0
+    while i < bytes.length { parts.push(String.fromCharCode(...bytes.subarray(i, i + 8192)))
+      i += 8192 }
+    return {"$": x is Float64Array ? "f" : "i", d: btoa(parts.join(""))}
+  }
+  if x is list { return x.map(pack) }
+  if x != nil and x is map { let out = {}
+    for k, v in x { if not (v is fn) { out[k] = pack(v) } }
+    return out }
+  # JSON has no infinity and no NaN
+  if x is num and not Number.isFinite(x) { return {"$": "n", d: str(x)} }
+  return x
+}
+pub fn unpack(x) {
+  if x is list { return x.map(unpack) }
+  if x != nil and x is map {
+    if "$" in x {
+      if x["$"] == "n" { return Number(x.d) }
+      let t = atob(x.d)
+      let bytes = Uint8Array(t.length)
+      for i in 0..t.length { bytes[i] = t.charCodeAt(i) }
+      return x["$"] == "f" ? Float64Array(bytes.buffer) : Int32Array(bytes.buffer)
+    }
+    let out = {}
+    for k, v in x { out[k] = unpack(v) }
+    return out
+  }
+  return x
+}
+
+# ---------- the side that plans ----------
+let SMALL = {masses: 90, optics: 260, transport: 300, mechanics: 8, phonons: 6}
+# What a configuration would do, before doing it: sizes, which solver, and for each study whether it runs and why not
+pub fn plan(config, hooks = nil) {
+  let model = model_of(config.model)
+  let c = complete(config, model)
+  var s = structure_of(c.structure)
+  if hooks != nil and hooks.structure != nil { s = hooks.structure(s) ?? s }
+  return plan_of(c, model, s)
+}
+fn plan_of(c, model, s) {
+  let kinds = {}
+  for e in s.el { kinds[e] = (kinds[e] ?? 0) + 1 }
+  var orbitals = 0
+  for e, n in kinds {
+    let spec = (model.species ?? {})[e]
+    if spec == nil { if (model.ignore ?? ["H"]).includes(e) { continue }
+      throw Error("the model has no orbitals for {e}") }
+    orbitals += n * orbitals_in(spec)
+  }
+  let on = t => t != nil and t != false and t.on != false
+  let size = orbitals * (on(c.terms.soc) ? 2 : 1)
+  let cycles = on(c.terms.scc) or on(c.terms.hubbard)
+  let kind = c.solver.kind == "auto" ? (size <= c.solver.dense_up_to or cycles or model.orthogonal == false ? "dense" : "kpm") : c.solver.kind
+  let dims = s.dims()
+  let mech = mechanics_model(c, model, s)
+  let runs = {}
+  let why = {}
+  let decide = (name, able, reason, small) => {
+    let want = c.study[name]?.on ?? false
+    runs[name] = able and (want == true or (want == "auto" and small))
+    if want != false and not runs[name] { why[name] = able ? "large" : reason }
+  }
+  let dense = kind == "dense"
+  decide("bands", true, "", true)
+  decide("dos", true, "", true)
+  decide("charges", dense, "dense", true)
+  decide("masses", dense and dims > 0, dims == 0 ? "molecule" : "dense", size <= SMALL.masses)
+  decide("optics", dense and model.wannier != true, dense ? "wannier" : "dense", size <= SMALL.optics)
+  decide("topology", dense and dims == 2 and model.orthogonal != false, dims != 2 ? "sheet" : "orthogonal", size <= 60)
+  decide("transport", dims == 1, "wire", size <= SMALL.transport)
+  let atoms = s.count()
+  let no_model = mech == nil ? "energies" : ""
+  decide("relax", mech != nil, no_model, atoms <= 200)
+  decide("energy", mech != nil, no_model, atoms <= 200)
+  decide("eos", mech != nil and dims > 0, dims == 0 ? "molecule" : no_model, atoms <= SMALL.mechanics)
+  decide("elastic", mech != nil and dims > 0, dims == 0 ? "molecule" : no_model, atoms <= SMALL.mechanics)
+  decide("phonons", mech != nil and dims > 0, dims == 0 ? "molecule" : no_model, atoms <= SMALL.phonons)
+  return {atoms: atoms, orbitals: orbitals, size: size, dims: dims, solver: kind, runs: runs, why: why, mechanics: mech == nil ? nil : mech.name ?? mech.title ?? "own", formula: s.formula(), kinds: kinds, mesh: mesh_of(c, s)}
+}
+let COUNTS = {"s": 1, "pz": 1, "p": 3, "sp2": 3, "sp3": 4, "sp3s*": 5, "d5": 5, "sp3d5": 9, "sp3d5s*": 10, "sp3d5f7": 16}
+fn orbitals_in(spec) = spec.orbitals != nil ? spec.orbitals.length : spec.shells != nil ? spec.shells.reduce((a, x) => a + 2 * ["s", "p", "d", "f"].indexOf(x[0]) + 1, 0) : COUNTS[spec.basis ?? "s"] ?? 1
+
+fn chunks(list, pieces: int) {
+  let n = Math.max(1, Math.min(list.length, pieces))
+  let out = []
+  for i in 0..n { let part = list.slice(Math.floor(i * list.length / n), Math.floor((i + 1) * list.length / n))
+    if part.length > 0 { out.push(part) } }
+  return out
+}
+# The jobs should be short enough to spread well and to cancel fast, and long enough to be worth sending
+fn pieces_for(count: int, size: float, pool) -> int {
+  let each = 4e-9 * size ** 3 + 2e-8 * size * size + 2e-5      # seconds for one k-point, roughly
+  let per = Math.max(1, Math.round(0.25 / each))
+  return Math.max(Math.min(count, pool.size), Math.ceil(count / per))
+}
+let STAGES = ["structure", "relax", "ground", "bands", "dos", "masses", "optics", "topology", "transport", "energy", "eos", "elastic", "phonons"]
+
+# The whole study. report({stage, done, total, text}) is called as it goes; hooks may change the structure and the
+# Hamiltonian (they run on this side and on every local worker, never on a cluster).
+pub async fn study(config, pool, report = nil, hooks = nil) {
+  let started = Date.now()
+  let problems = check(config)
+  if problems.length > 0 { throw Error(problems.map(p => "{p.where}: {p.text}").join("\n")) }
+  let model = model_of(config.model)
+  let c = complete(config, model)
+  if keys(c.elements).length > 0 { model.elements = c.elements }
+  var s = structure_of(c.structure)
+  if hooks != nil and hooks.structure != nil { s = hooks.structure(s) ?? s }
+  let P = plan_of(c, model, s)
+  let run = P.runs
+  let times = {}
+  let notes = []
+  let note = list => { for t in list { if not notes.includes(t) { notes.push(t) } } }
+  let R = {format: "vellotb-results", name: c.name, config: config, plan: P, notes: notes, times: times, cores: pool.size, place: pool.name}
+  let tell = (stage, done, total, text = "") => { if report != nil { report({stage: stage, done: done, total: total, text: text}) } }
+  let timed = async (stage, work) => {
+    let t = Date.now()
+    tell(stage, 0, 1)
+    let r = await work()
+    times[stage] = (Date.now() - t) / 1000
+    tell(stage, 1, 1)
+    return r
+  }
+  let sm = c.smearing
+  let tag = "s" + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36)
+  let send = async (task, id, args, stage) => await pool.map(task, id, args, (d, t) => { tell(stage, d, t) })
+
+  # ---------- energies: relaxation first, because the rest may use its result ----------
+  let mech = mechanics_model(c, model, s)
+  let mech_terms = has_energy(model) ? c.terms : {}
+  let mech_opt = {mesh: mesh_of(c, s, s.dims() == 3 ? 0.6 : 0.7), smearing: {kind: "fermi", width: Math.max(0.05, sm.width)}, terms: mech_terms, fmax: c.study.relax.fmax, steps: c.study.relax.steps}
+  var settled = nil
+  if mech != nil and not has_energy(model) and (run.energy or run.relax or run.eos or run.elastic or run.phonons) { notes.push("Energies, forces and elastic constants come from another model, {mech.title}, because {model.title ?? "the electronic model"} has no total energy.") }
+  if run.relax or run.eos or run.elastic or run.phonons {
+    settled = await timed("relax", async () => {
+      pool.put(tag + "r", {structure: s.to_json(), model: mech})
+      let r = (await pool.map("relax", tag + "r", [{opt: mech_opt + {cell: c.study.relax.cell and s.dims() > 0, fmax: run.elastic or run.phonons ? Math.min(0.003, c.study.relax.fmax) : c.study.relax.fmax, pressure_tolerance: 0.0002}}], nil, (step, e, f) => { tell("relax", step, 0, "{e.toFixed(4)} eV, {f.toFixed(4)} eV/Å") }))[0]
+      note(r.energy.notes)
+      return r
+    })
+    let at = from_json(settled.structure)
+    R.relax = {structure: settled.structure, steps: settled.steps, converged: settled.converged, track: settled.track, energy: settled.energy, moved: farthest(s, at), measure: [s.measure(), at.measure()]}
+    if not settled.converged { notes.push("The relaxation stopped after {settled.steps} steps with a force of {settled.energy.fmax.toFixed(4)} eV/Å left.") }
+    if run.relax and c.study.relax.use { s = at }
+  }
+  R.structure = s.to_json()
+
+  # ---------- ground state ----------
+  let sys = assemble(s, model, c.terms, c.fields, hooks)
+  note(sys.notes)
+  let context = {structure: R.structure, model: model, terms: c.terms, fields: c.fields}
+  let id = tag + "e"
+  pool.put(id, context)
+  let both_ways = sys.hi == nil and not (sys.spin == "spinor" and (c.terms.hubbard.on or c.fields.magnetic != 0))
+  let groups = groups_by(sys, c.study.dos.groups ?? "shell")
+  let fat_groups = c.study.bands.fat == "none" ? {} : groups_by(sys, c.study.bands.fat ?? "shell")
+  R.system = {atoms: s.count(), orbitals: sys.n, size: sys.size(), electrons: sys.electrons, spin: sys.spin, dims: s.dims(), hoppings: sys.count - s.count(), shells: sys.shells, solver: P.solver, orthogonal: sys.o == nil}
+  var v = nil
+  if P.solver == "dense" {
+    let mk = mesh(s, mesh_of(c, s), c.kspace.shift, both_ways)
+    let g = await timed("ground", async () => await ground(sys, {mesh: mk, smearing: sm, terms: c.terms, weights: run.charges or c.terms.scc.on or c.terms.hubbard.on, on_step: (step, change, tol) => { tell("ground", step, 0, "{change.toExponential(1)} / {tol.toExponential(0)}") }, solve: async (sys, jobs, ww) => {
+      let now = sys.vup == nil ? nil : [sys.vup, sys.vdown]
+      let parts = chunks(jobs, pieces_for(jobs.length, sys.size(), pool))
+      let r = await pool.map("levels", id, parts.map(p => ({ks: p.map(j => [j.k, j.channel]), mode: ww ? "weights" : "values", v: now})), (d, t) => { if now == nil { tell("ground", d, t) } })
+      return r.flat().map((x, q) => ({k: jobs[q].k, channel: jobs[q].channel, e: x.e, w: x.w}))
+    }}))
+    note(sys.notes)
+    v = sys.vup == nil ? nil : [sys.vup, sys.vdown]
+    R.fermi = g.mu
+    R.gap = g.gap
+    R.mesh = {size: mk.size, points: mk.k.length, shift: mk.shift}
+    R.scf = c.terms.scc.on or c.terms.hubbard.on ? {converged: g.converged, steps: g.steps, history: g.history} : nil
+    R.electronic = g.energy
+    if run.charges or R.scf != nil { R.charge = g.charge
+      R.moment = sys.spin == "none" or (sys.spin == "spinor" and both_ways) ? nil : g.moment }
+    R.edges = g.levels.map(l => ({k: l.k, channel: l.channel, e: l.e}))
+  }
+
+  # ---------- large systems: Chebyshev expansion ----------
+  if P.solver == "kpm" or P.solver == "sparse" {
+    if s.dims() > 0 and Math.min(...[0, 1, 2].filter(a => s.pbc[a]).map(a => norm3(s.cell[a]))) < 25 { notes.push("The large-system solver looks at k = 0 only, and this cell is small: multiply it, or use the dense solver.") }
+    await timed("dos", async () => {
+      let k = c.solver
+      let total = []
+      let count: int = Math.max(32, k.moments)
+      for ch in sys.channels() {
+        let sc = (await pool.map("kpm", id, [{channel: ch, v: v}]))[0]
+        let seeds = Array.from({length: Math.max(1, k.vectors)}, (_, i) => k.seed * 1000 + i)
+        let parts = await send("kpm", id, seeds.map(x => ({channel: ch, scaling: sc, count: count, seeds: [x], v: v})), "dos")
+        let mu = zeros(count)
+        for p in parts { for i in 0..count { mu[i] += p[i] / seeds.length } }
+        total.push({sc: sc, mu: mu})
+      }
+      let sc = total[0].sc
+      let full = sys.weight()
+      # a first guess, on the mean of the two spins
+      let mean = total.length == 1 ? total[0].mu : total[0].mu.map((x, i) => (x + total[1].mu[i]) / 2)
+      let f = filling(mean, sc, sys.electrons / sys.size() / (total.length == 1 ? 1 : 1), total.length == 1 ? full : 2, sm)
+      R.fermi = f.mu
+      # random vectors blur the Fermi level where states are few, so the levels around it are counted exactly
+      let edge = await by_counting(pool, id, sys, v, f.mu, (sc.hi - sc.lo) / 2)
+      if edge != nil { R.fermi = edge.whole ? (edge.top + edge.bottom) / 2 : edge.top
+        let d = edge.whole ? Math.max(0.0, edge.bottom - edge.top) : 0.0
+        R.gap = {value: d, top: edge.top, bottom: edge.whole ? edge.bottom : edge.top, k_top: [0.0, 0.0, 0.0], k_bottom: [0.0, 0.0, 0.0], direct_value: d, direct: true, metal: d < 1e-3, at_gamma: s.dims() > 0} }
+      let g = {from: sc.lo, to: sc.hi, n: Math.max(400, c.study.dos.points)}
+      if c.study.dos.range is list { g.from = f.mu + c.study.dos.range[0]
+        g.to = f.mu + c.study.dos.range[1] }
+      let E = grid(g)
+      R.dos = {energies: E, total: density(total[0].mu, sc, E).map(x => x * full * sys.size()), down: total.length > 1 ? density(total[1].mu, sc, E).map(x => x * full * sys.size()) : nil, parts: {}, width: resolution(count, sc), kpm: {moments: count, vectors: k.vectors}}
+      R.electronic = {band: f.energy * sys.size()}
+      # local densities on the first dopant or defect, when somebody asks for atoms
+      if c.study.dos.atoms != nil {
+        let list = c.study.dos.atoms
+        let parts = await pool.map("kpm", id, list.map(i => ({channel: 0, scaling: sc, count: count, orbitals: Array.from({length: sys.offset[i] - sys.offset[i - 1]}, (_, o) => sys.offset[i - 1] + o), v: v})))
+        for q, i in list { R.dos.parts["{s.el[i - 1]}{i}"] = density(parts[q], sc, E).map(x => x * full) }
+      }
+    })
+    if run.bands {
+      await timed("bands", async () => {
+        let route = s.dims() == 0 or P.size > 9000 ? {k: [[0.0, 0.0, 0.0]], x: [0.0], marks: [{x: 0.0, name: "G"}], route: "G", kind: "point"} : path(s, c.kspace.path, Math.min(12, c.kspace.points_per_segment), c.kspace.points)
+        let r = await send("near", id, route.k.map(k => ({ks: [[k, 0]], sigma: (c.solver.near == "fermi" ? R.fermi : c.solver.near) + 1e-4, count: c.solver.levels, v: v})), "bands")
+        let nb = Math.min(...r.map(x => x[0].e.length))
+        R.bands = {k: route.k, x: route.x, marks: route.marks, route: route.route, kind: route.kind, partial: true, groups: [], channels: [{bands: Array.from({length: nb}, (_, b) => Float64Array.from(r, x => x[0].e[b])), shares: nil}]}
+      })
+    }
+  }
+
+  # ---------- bands ----------
+  if P.solver == "dense" and run.bands {
+    await timed("bands", async () => {
+      let route = path(s, c.kspace.path, c.kspace.points_per_segment, c.kspace.points)
+      let names = keys(fat_groups)
+      let channels = []
+      for ch in sys.channels() {
+        let ks = route.k.map(k => [k, ch])
+        let parts = await send("levels", id, chunks(ks, pieces_for(ks.length, sys.size(), pool)).map(p => ({ks: p, mode: names.length > 0 ? "shares" : "values", groups: fat_groups, v: v})), "bands")
+        let r = parts.flat()
+        let nb = r[0].e.length
+        channels.push({
+          bands: Array.from({length: nb}, (_, b) => Float64Array.from(r, x => x.e[b])),
+          shares: names.length == 0 ? nil : names.map((_, g) => Array.from({length: nb}, (_, b) => Float64Array.from(r, x => x.shares[g][b])))
+        })
+        for q, x in r { R.edges.push({k: route.k[q], channel: ch, e: x.e}) }
+      }
+      R.bands = {k: route.k, x: route.x, marks: route.marks, route: route.route, kind: route.kind, groups: names, channels: channels}
+      # the path often passes through the edges of the bands, which a mesh misses
+      R.gap = gap_of(R.edges, R.fermi, sys.electrons, sys.weight())
+    })
+  }
+
+  # ---------- densities ----------
+  if P.solver == "dense" and run.dos {
+    await timed("dos", async () => {
+      let d = c.study.dos
+      let mk = mesh(s, mesh_of(c, s, fine_factor(c, s, d.mesh_factor, d.width, sys.size())), c.kspace.shift, both_ways)
+      var lo = inf
+      var hi = -inf
+      for l in R.edges { lo = Math.min(lo, l.e[0])
+        hi = Math.max(hi, l.e[l.e.length - 1]) }
+      let g = d.range is list ? {from: R.fermi + d.range[0], to: R.fermi + d.range[1], n: d.points} : {from: lo - 8 * d.width, to: hi + 8 * d.width, n: d.points}
+      let jobs = []
+      for ch in sys.channels() { for q, k in mk.k { jobs.push([k, ch, mk.w[q]]) } }
+      let names = keys(groups)
+      let parts = await send("dos", id, chunks(jobs, pieces_for(jobs.length, sys.size(), pool)).map(p => ({ks: p, energies: g, width: d.width, groups: groups, v: v})), "dos")
+      let two = sys.channels().length == 2
+      let total = zeros(g.n)
+      let down = two ? zeros(g.n) : nil
+      let split = names.map(_ => zeros(g.n))
+      let split_down = two ? names.map(_ => zeros(g.n)) : nil
+      for p in parts {
+        add(total, p.total[0])
+        if two { add(down, p.total[1]) }
+        for q in 0..names.length { add(split[q], p.parts[0][q])
+          if two { add(split_down[q], p.parts[1][q]) } }
+      }
+      let named = list => { let out = {}
+        for q, name in names { out[name] = list[q] }
+        return out }
+      R.dos = {energies: grid(g), total: total, down: down, parts: named(split), parts_down: two ? named(split_down) : nil, width: d.width, mesh: mk.size, points: mk.k.length}
+      # a finer mesh also knows the Fermi level better
+      let fine = parts.flatMap(p => p.edges)
+      for x in fine { R.edges.push(x) }
+      if R.scf == nil and s.dims() > 0 {
+        let w = jobs.map(j => j[2])
+        R.fermi = fermi_level(fine.map((l, q) => ({e: l.e, w: w[q]})), sys.electrons, sys.weight(), sm)
+      }
+      R.gap = gap_of(R.edges, R.fermi, sys.electrons, sys.weight())
+    })
+  }
+  if R.gap != nil and R.edges != nil and s.dims() == 0 { R.levels = {e: R.edges[0].e, channels: sys.channels().map(ch => R.edges.find(l => l.channel == ch).e)} }
+
+  # ---------- edges of the bands: where exactly, how heavy ----------
+  set_v(sys, v)
+  if run.masses and R.gap != nil {
+    await timed("masses", async () => { band_edges(R, sys, s) })
+  }
+
+  # ---------- light ----------
+  if run.optics {
+    await timed("optics", async () => {
+      let o = c.study.optics
+      let mk = mesh(s, mesh_of(c, s, fine_factor(c, s, o.mesh_factor, o.width, sys.size(), 2.5)), s.dims() == 0 ? nil : [1, 1, 1], both_ways)
+      let jobs = []
+      for ch in sys.channels() { for q, k in mk.k { jobs.push([k, ch, mk.w[q]]) } }
+      let g = {from: 0.0, to: o.max, n: o.points}
+      R.optics = {axes: []}
+      for axis in o.axes {
+        let parts = await send("optics", id, chunks(jobs, pieces_for(jobs.length, sys.size() * 1.6, pool)).map(p => ({ks: p, axis: axis, omegas: g, mu: R.fermi, smearing: sm, width: o.width, v: v})), "optics")
+        let sum = zeros(g.n)
+        for p in parts { add(sum, p) }
+        R.optics.axes.push({axis: axis} + optical_result(s, grid(g), sum))
+      }
+      R.optics.mesh = mk.size
+    })
+  }
+  if run.topology {
+    await timed("topology", async () => {
+      if R.gap != nil and not R.gap.metal {
+        let filled = sys.spin == "none" ? Math.round(sys.electrons / 2) : sys.spin == "spinor" ? Math.round(sys.electrons) : nil
+        if filled == nil { notes.push("The Chern number is not computed for two separate spins.")
+          return nil }
+        let r = chern(sys, filled, c.study.topology.mesh)
+        R.topology = {chern: r.chern, bands: filled, mesh: c.study.topology.mesh, curvature: r.curvature}
+      } else { notes.push("The Chern number needs a gap at the Fermi level, and this material has none.") }
+    })
+  }
+
+  # ---------- current ----------
+  if run.transport {
+    await timed("transport", async () => {
+      let t = c.study.transport
+      let copies = lead_copies(s, model)
+      let a = s.pbc.indexOf(true)
+      let many = n => { let q = [1, 1, 1]
+        q[a] = n
+        return q }
+      let lead = copies == 1 ? s : supercell(s, ...many(copies))
+      var device = nil
+      if t.device != nil {
+        device = supercell(lead, ...many(Math.max(3, t.device.cells ?? 5)))
+        # random defects stay away from the two cells that join the leads
+        let ends = Array.from({length: lead.count()}, (_, i) => [device.at(i), device.at(device.count() - 1 - i)]).flat()
+        for step in (t.device.steps ?? []) { if step.off == true { continue }
+          let free = Array.from({length: device.count()}, (_, i) => i + 1).filter(i => not ends.some(p => norm3(add3(device.at(i - 1), p, -1.0)) < 1e-6))
+          device = apply(device, step.atoms != nil ? step : step + {among: free}) }
+      }
+      if R.scf != nil and (device != nil or copies > 1) { notes.push("Transport uses the hoppings without the self-consistent potentials.") }
+      pool.put(tag + "t", {lead: lead.to_json(), device: device?.to_json(), model: model, terms: c.terms, fields: c.fields})
+      let g = t.range is list ? {from: R.fermi + t.range[0], to: R.fermi + t.range[1], n: t.points} : {from: R.fermi - 3.0, to: R.fermi + 3.0, n: t.points}
+      # just beside the round numbers, where the flat edges of the bands often are
+      let E = grid(g).map(x => x + 1.7e-4)
+      R.transport = {energies: E, channels: [], device: device?.to_json(), copies: copies}
+      let cost = (device == nil ? 3 : 8) * (sys.size() * copies) ** 3 * 2e-7 + 1e-4
+      for ch in sys.channels() {
+        let r = (await send("transmission", tag + "t", chunks(Array.from(E), Math.max(pool.size, Math.ceil(E.length * cost / 0.4))).map(e => ({energies: e, channel: ch, v: v != nil and copies == 1 and device == nil ? v : nil})), "transport")).flat()
+        R.transport.channels.push({T: Float64Array.from(r, x => x.T), dos: Float64Array.from(r, x => x.dos)})
+      }
+      # T counts both spins together when they are equal: conductance in units of 2 e^2 / h
+      let sum = E.map((_, i) => R.transport.channels.reduce((x, y) => x + y.T[i], 0) / (sys.spin == "none" ? 1 : 2))
+      R.transport.total = sum
+      let edge = 8 * 8.6e-5 * t.temperature
+      let mus = Array.from({length: 121}, (_, i) => E[0] + edge + (E[E.length - 1] - E[0] - 2 * edge) * i / 120)
+      R.transport.thermo = {temperature: t.temperature, points: thermoelectric(E, sum, mus, t.temperature)}
+    })
+  }
+
+  # ---------- mechanics ----------
+  if run.energy {
+    await timed("energy", async () => {
+      pool.put(tag + "m", {structure: s.to_json(), model: mech})
+      R.energy = (await pool.map("energy", tag + "m", [{opt: mech_opt}]))[0]
+      note(R.energy.notes)
+    })
+  }
+  if settled != nil {
+    let base = from_json(settled.structure)
+    let mid = tag + "k"
+    pool.put(mid, {structure: settled.structure, model: mech})
+    if run.eos {
+      await timed("eos", async () => {
+        let o = c.study.eos
+        let points = []
+        let args = []
+        for i in 0..o.points {
+          let f = 1 + o.span * (2 * i / (o.points - 1) - 1) / base.dims()
+          let t = scaled(base, f)
+          points.push({v: t.measure(), scale: f})
+          args.push({structure: t.to_json(), opt: mech_opt + {forces: false}})
+        }
+        let r = await send("energy", mid, args, "eos")
+        for i, e in r { points[i].e = e.total }
+        let fit = birch_fit(points, base.dims())
+        R.eos = {points: points, fit: fit == nil ? nil : {v0: fit.v0, e0: fit.e0, bulk: fit.bulk, slope: fit.slope, unit: fit.unit}, per_atoms: base.count(), curve: fit == nil ? nil : points.length > 3 ? Array.from({length: 60}, (_, i) => { let x = points[0].v + (points[points.length - 1].v - points[0].v) * i / 59
+          return [x, fit.curve(x)] }) : nil}
+      })
+    }
+    if run.elastic {
+      await timed("elastic", async () => {
+        let o = c.study.elastic
+        let r = await send("elastic", mid, elastic_plan(base).map(p => ({v: p[0], sign: p[1], opt: mech_opt + {strain: o.strain}})), "elastic")
+        R.elastic = elastic_result(base, r, o.strain, o.thickness)
+        if r.some(p => not p.converged) { notes.push("Some strained cells did not finish relaxing: the elastic constants may be a little too high.") }
+      })
+    }
+    if run.phonons {
+      await timed("phonons", async () => {
+        let o = c.study.phonons
+        let size = o.supercell == "auto" ? [0, 1, 2].map(a => base.pbc[a] ? Math.max(1, Math.ceil((base.dims() == 3 ? 7.0 : 11.0) / norm3(base.cell[a]))) : 1) : o.supercell
+        let points = await send("phonon", mid, phonon_plan(base).map(m => ({move: m, opt: mech_opt + {supercell: size, step: o.step}})), "phonons")
+        let pid = tag + "p"
+        pool.put(pid, {structure: settled.structure, supercell: size, points: points})
+        let route = path(base, c.kspace.path, Math.min(60, c.kspace.points_per_segment), c.kspace.points)
+        let f = (await pool.map("phonon-modes", pid, chunks(route.k, pool.size * 2).map(q => ({qs: q})))).flat()
+        R.phonons = {x: route.x, marks: route.marks, route: route.route, supercell: size, bands: Array.from({length: f[0].length}, (_, b) => Float64Array.from(f, r => r[b])), unit: "THz"}
+        R.phonons.lowest = Math.min(...f.map(r => r[0]))
+        if R.phonons.lowest < -0.3 and R.phonons.lowest > -1.5 { notes.push("Some vibrations near q = 0 come out slightly imaginary (down to {R.phonons.lowest.toFixed(2)} THz). That is usually the size of the phonon supercell: make it larger to check.") }
+        if R.phonons.lowest <= -1.5 { notes.push("Some vibrations have imaginary frequencies (down to {R.phonons.lowest.toFixed(2)} THz): the structure is not stable in this model, or the phonon supercell is too small.") }
+        if o.dos {
+          let mk = mesh(base, [0, 1, 2].map(a => base.pbc[a] ? Math.ceil(24 / Math.cbrt(base.count())) : 1), [1, 1, 1])
+          let m = (await pool.map("phonon-modes", pid, chunks(mk.k, pool.size * 4).map(q => ({qs: q})))).flat()
+          var top = 0.0
+          for r in m { top = Math.max(top, r[r.length - 1]) }
+          let g = {from: Math.min(0, R.phonons.lowest) - 1, to: top * 1.05 + 1, n: 400}
+          let W = grid(g)
+          let D = zeros(g.n)
+          let width = Math.max(0.15, top / 120)
+          for q, r in m { for x in r { for i in 0..g.n { if Math.abs(W[i] - x) < 6 * width { D[i] += mk.w[q] * broad_delta(W[i] - x, {kind: "gaussian", width: width}) } } } }
+          R.phonons.dos = {f: W, d: D}
+          R.phonons.thermal = thermal(m, mk.w, o.temperatures)
+        }
+      })
+    }
+  }
+  # the levels of every k-point were only needed on the way
+  Reflect.deleteProperty(R, "edges")
+  times.total = (Date.now() - started) / 1000
+  R.finished = Date.now()
+  return R
+}
+# The last filled level and the first empty one, by counting: each round tries one energy for each core
+async fn by_counting(pool, id, sys, v, guess: float, far: float) {
+  let channels = sys.channels()
+  let want = sys.electrons / sys.weight()
+  let many = Math.max(3, pool.size)
+  let seen = []
+  let ask = async round => {
+    # a hair away from round numbers: an energy that is exactly a pivot stops the elimination
+    let list = round.map(e => e + 3.70129e-7)
+    let r = await pool.map("count", id, list.flatMap(e => channels.map(ch => ({channel: ch, energies: [e], v: v}))))
+    if r.some(x => x == nil) { return false }
+    for i, e in list { seen.push([e, channels.reduce((n, _, q) => n + r[i * channels.length + q][0], 0)]) }
+    seen.sort((a, b) => a[0] - b[0])
+    return true
+  }
+  if not await ask(Array.from({length: many}, (_, i) => guess - 0.4 + 0.8 * i / (many - 1))) { return nil }
+  # the energy of level number m, counted from 1
+  let level = async m => {
+    var step = 1.0
+    while seen[0][1] >= m or seen[seen.length - 1][1] < m {
+      if step > 2 * far + 2 { return nil }
+      if seen[0][1] >= m { await ask([seen[0][0] - step]) } else { await ask([seen[seen.length - 1][0] + step]) }
+      step *= 2
+    }
+    loop {
+      let i = seen.findIndex(x => x[1] >= m)
+      if i < 1 { return nil }
+      let [a, b] = [seen[i - 1][0], seen[i][0]]
+      if b - a < 2e-6 { return (a + b) / 2 }
+      await ask(Array.from({length: many}, (_, q) => a + (b - a) * (q + 1) / (many + 1)))
+    }
+  }
+  let m = Math.ceil(want - 1e-9)
+  let whole = Math.abs(want - Math.round(want)) < 1e-9
+  if m < 1 or m > sys.size() * channels.length { return nil }
+  let top = await level(m)
+  if top == nil { return nil }
+  if not whole or m == sys.size() * channels.length { return {top: top, bottom: top, whole: false} }
+  let bottom = await level(m + 1)
+  return bottom == nil ? nil : {top: top, bottom: bottom, whole: true}
+}
+fn add(to: [float], from: [float]) { for i in 0..to.length { to[i] += from[i] } }
+fn farthest(a, b) -> float {
+  var m = 0.0
+  for i in 0..a.count() { m = Math.max(m, norm3(add3(a.at(i), b.at(i), -1.0))) }
+  return m
+}
+fn scaled(s, f: float) {
+  let t = s.copy()
+  let on = [0, 1, 2].filter(a => s.pbc[a]).map(a => s.cell[a])
+  if on.length == 3 { t.cell = s.cell.map(v => v.map(x => x * f))
+    for i in 0..s.count() { t.place(i, s.at(i).map(x => x * f)) }
+    return t }
+  # only the directions that repeat are stretched
+  for a in 0..3 { if s.pbc[a] { t.cell[a] = s.cell[a].map(x => x * f) } }
+  let axes = []
+  for v in on { var u = v.slice()
+    for w in axes { u = add3(u, w, -dot3(u, w)) }
+    axes.push(u.map(x => x / norm3(u))) }
+  for i in 0..s.count() { var p = s.at(i)
+    for u in axes { p = add3(p, u, (f - 1) * dot3(s.at(i), u)) }
+    t.place(i, p) }
+  return t
+}
+# From the best point seen so far, small steps in k find the true edge; then the masses, or the velocity of a cone
+fn band_edges(R, sys, s) {
+  let full = sys.weight()
+  let on = [0, 1, 2].filter(a => s.pbc[a])
+  let find = (k0, channel, index, sign) => {
+    var k = k0.slice()
+    var best = sign * levels_at(sys, k, channel, false).e[index]
+    var step = 0.04
+    while step > 2e-5 {
+      var better = false
+      for a in on { for d in [1, -1] {
+        let t = k.slice()
+        t[a] += d * step
+        let e = sign * levels_at(sys, t, channel, false).e[index]
+        if e < best - 1e-10 { best = e
+          k = t
+          better = true }
+      } }
+      # the corners too: in slanted axes the valley may lie between them
+      for a in 0..on.length { for b in a + 1..on.length { for d in [[1, 1], [1, -1], [-1, 1], [-1, -1]] {
+        let t = k.slice()
+        t[on[a]] += d[0] * step
+        t[on[b]] += d[1] * step
+        let e = sign * levels_at(sys, t, channel, false).e[index]
+        if e < best - 1e-10 { best = e
+          k = t
+          better = true }
+      } } }
+      if not better { step /= 2.5 }
+    }
+    return {k: k.map(x => Math.abs(x) < 1e-4 ? 0.0 : x), e: sign * best, index: index, channel: channel}
+  }
+  let count = R.edges.filter(l => l.channel == R.edges[0].channel)[0].e.filter(e => e <= R.fermi).length
+  let edge = (sign, offset) => {
+    var pick = nil
+    for l in R.edges { let i = l.e.filter(e => e <= R.fermi).length - 1 + offset
+      if i < 0 or i >= l.e.length { continue }
+      if pick == nil or sign * l.e[i] < sign * pick.e { pick = {k: l.k, channel: l.channel, index: i, e: l.e[i]} } }
+    return pick == nil ? nil : find(pick.k, pick.channel, pick.index, sign)
+  }
+  if R.gap.metal {
+    # touching bands of a sheet: a cone has a velocity
+    if s.dims() == 2 {
+      var near = nil
+      let even = sys.spin == "polarized" ? nil : Math.round(sys.electrons / full)
+      for l in R.edges { let i = even ?? l.e.filter(e => e <= R.fermi).length
+        if i > 0 and i < l.e.length and (near == nil or l.e[i] - l.e[i - 1] < near.d) { near = {d: l.e[i] - l.e[i - 1], k: l.k, i: i, channel: l.channel} } }
+      if near != nil and near.d < 5e-3 { R.velocity = {k: near.k, value: fermi_velocity(sys, near.k, near.i, near.channel)} }
+    }
+    return nil
+  }
+  let v = edge(-1, 0)
+  let c = edge(1, 1)
+  if v == nil or c == nil { return nil }
+  let edges = {valence: [], conduction: []}
+  # bands that meet at the edge have one mass each: heavy and light holes
+  for x in [["valence", v, -1], ["conduction", c, 1]] {
+    let here = levels_at(sys, x[1].k, x[1].channel, false).e
+    var i = x[1].index
+    while i >= 0 and i < here.length and Math.abs(here[i] - x[1].e) < 1e-5 and edges[x[0]].length < 4 {
+      let twin = sys.spin == "spinor" ? 2 : 1
+      let meets = here.filter(e => Math.abs(e - x[1].e) < 1e-5).length > twin
+      if meets and s.dims() == 3 {
+        # one of each pair of spins
+        if edges[x[0]].length == 0 or Math.abs(i - (edges[x[0]][edges[x[0]].length - 1].index - 1)) >= twin { edges[x[0]].push({index: i + 1, directions: ["100", "110", "111"], masses: [[1, 0, 0], [1, 1, 0], [1, 1, 1]].map(d => x[2] * mass_along(sys, x[1].k, i, d, x[1].channel))}) }
+      } else { let m = effective_mass(sys, x[1].k, i, x[1].channel)
+        edges[x[0]].push({index: i + 1, masses: m.masses.map(z => x[2] * z), axes: m.axes}) }
+      i += x[2]
+    }
+  }
+  R.gap.top = v.e
+  R.gap.bottom = c.e
+  R.gap.k_top = v.k
+  R.gap.k_bottom = c.k
+  R.gap.value = Math.max(0, c.e - v.e)
+  R.gap.direct_value = Math.min(R.gap.direct_value, levels_at(sys, v.k, v.channel, false).e[v.index + 1] - v.e)
+  R.gap.direct = Math.abs(R.gap.direct_value - R.gap.value) < 2e-3
+  R.masses = edges
+}
+pub fn stages() = STAGES

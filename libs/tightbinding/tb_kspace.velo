@@ -1,0 +1,320 @@
+# tb_kspace.velo - the Brillouin zone: special points, paths, meshes, occupations.
+#
+# k-points are written in fractions of the reciprocal vectors of the cell.
+# Monkhorst and Pack, Phys. Rev. B 13, 5188 (1976): regular meshes.
+# Setyawan and Curtarolo, Comput. Mater. Sci. 49, 299 (2010): paths through the high-symmetry points.
+# Methfessel and Paxton, Phys. Rev. B 40, 3616 (1989): smearing that keeps the energy right.
+use "./tb_lattice" { dot3, norm3, unit3, cross3, add3, inverse3, frac_to_xyz }
+use "./tb_linalg" { zeros }
+
+pub let KB = 8.617333262e-5    # Boltzmann constant, eV / K
+
+# The special points of each lattice as cartesian points in units of 2 pi / a, so that they do not depend on how the
+# primitive vectors were chosen, or in fractions of the reciprocal vectors when frac is true
+let ZONES = {
+  "chain": {frac: true, points: {"G": [0, 0, 0], "X": [0.5, 0, 0]}, path: "G-X"},
+  "square": {frac: true, points: {"G": [0, 0, 0], "X": [0.5, 0, 0], "M": [0.5, 0.5, 0]}, path: "G-X-M-G"},
+  "rectangle": {frac: true, points: {"G": [0, 0, 0], "X": [0.5, 0, 0], "S": [0.5, 0.5, 0], "Y": [0, 0.5, 0]}, path: "G-X-S-Y-G"},
+  "hexagonal-60": {frac: true, points: {"G": [0, 0, 0], "M": [0.5, 0, 0], "K": [2 / 3, 1 / 3, 0]}, path: "G-M-K-G"},
+  "hexagonal-120": {frac: true, points: {"G": [0, 0, 0], "M": [0.5, 0, 0], "K": [1 / 3, 1 / 3, 0]}, path: "G-M-K-G"},
+  "oblique": {frac: true, points: {"G": [0, 0, 0], "X": [0.5, 0, 0], "C": [0.5, 0.5, 0], "Y": [0, 0.5, 0]}, path: "G-X-C-Y-G"},
+  "sc": {points: {"G": [0, 0, 0], "X": [0, 0.5, 0], "M": [0.5, 0.5, 0], "R": [0.5, 0.5, 0.5]}, path: "G-X-M-G-R-X"},
+  "fcc": {points: {"G": [0, 0, 0], "X": [0, 1, 0], "W": [0.5, 1, 0], "K": [0.75, 0.75, 0], "L": [0.5, 0.5, 0.5], "U": [0.25, 1, 0.25]}, path: "L-G-X-W-K-G"},
+  "bcc": {points: {"G": [0, 0, 0], "H": [0, 1, 0], "P": [0.5, 0.5, 0.5], "N": [0.5, 0.5, 0]}, path: "G-H-N-G-P-H"},
+  "hexagonal-3d-60": {frac: true, points: {"G": [0, 0, 0], "M": [0.5, 0, 0], "K": [2 / 3, 1 / 3, 0], "A": [0, 0, 0.5], "L": [0.5, 0, 0.5], "H": [2 / 3, 1 / 3, 0.5]}, path: "G-M-K-G-A-L-H-A"},
+  "hexagonal-3d-120": {frac: true, points: {"G": [0, 0, 0], "M": [0.5, 0, 0], "K": [1 / 3, 1 / 3, 0], "A": [0, 0, 0.5], "L": [0.5, 0, 0.5], "H": [1 / 3, 1 / 3, 0.5]}, path: "G-M-K-G-A-L-H-A"},
+  "tetragonal": {frac: true, points: {"G": [0, 0, 0], "X": [0.5, 0, 0], "M": [0.5, 0.5, 0], "Z": [0, 0, 0.5], "R": [0.5, 0, 0.5], "A": [0.5, 0.5, 0.5]}, path: "G-X-M-G-Z-R-A-Z"},
+  "orthorhombic": {frac: true, points: {"G": [0, 0, 0], "X": [0.5, 0, 0], "S": [0.5, 0.5, 0], "Y": [0, 0.5, 0], "Z": [0, 0, 0.5], "U": [0.5, 0, 0.5], "R": [0.5, 0.5, 0.5], "T": [0, 0.5, 0.5]}, path: "G-X-S-Y-G-Z-U-R-T-Z"},
+  "general": {frac: true, points: {"G": [0, 0, 0], "X": [0.5, 0, 0], "Y": [0, 0.5, 0], "Z": [0, 0, 0.5], "R": [0.5, 0.5, 0.5]}, path: "X-G-Y-G-Z-R"}
+}
+let close = (a, b) => Math.abs(a - b) < 1e-3 * Math.max(1.0, Math.abs(a), Math.abs(b))
+
+# Which of the lattices above a cell is, the cubic constant when there is one, and which vector is special
+pub fn lattice_type(s) {
+  let on = [0, 1, 2].filter(a => s.pbc[a])
+  let c = s.cell
+  let len = c.map(norm3)
+  let angle = (a, b) => dot3(c[a], c[b]) / (len[a] * len[b])
+  if on.length == 0 { return {kind: "molecule", axes: []} }
+  if on.length == 1 { return {kind: "chain", axes: on} }
+  if on.length == 2 {
+    let [a, b] = on
+    let g = angle(a, b)
+    if close(len[a], len[b]) {
+      if close(g, 0.5) { return {kind: "hexagonal-60", axes: on} }
+      if close(g, -0.5) { return {kind: "hexagonal-120", axes: on} }
+      if close(g, 0) { return {kind: "square", axes: on} }
+    }
+    return {kind: close(g, 0) ? "rectangle" : "oblique", axes: on}
+  }
+  let [ab, bc, ca] = [angle(0, 1), angle(1, 2), angle(2, 0)]
+  let equal = close(len[0], len[1]) and close(len[1], len[2])
+  if equal and close(ab, 0) and close(bc, 0) and close(ca, 0) { return {kind: "sc", a: len[0], axes: on} }
+  if equal and close(ab, 0.5) and close(bc, 0.5) and close(ca, 0.5) { return {kind: "fcc", a: len[0] * Math.SQRT2, axes: on} }
+  if equal and close(ab, -1 / 3) and close(bc, -1 / 3) and close(ca, -1 / 3) { return {kind: "bcc", a: len[0] * 2 / Math.sqrt(3), axes: on} }
+  # one vector at right angles to the other two
+  for k in [2, 0, 1] {
+    let a = (k + 1) % 3
+    let b = (k + 2) % 3
+    if close(angle(k, a), 0) and close(angle(k, b), 0) {
+      let g = angle(a, b)
+      let axes = [a, b, k]
+      if close(len[a], len[b]) {
+        if close(g, 0.5) { return {kind: "hexagonal-3d-60", axes: axes} }
+        if close(g, -0.5) { return {kind: "hexagonal-3d-120", axes: axes} }
+        if close(g, 0) { return {kind: "tetragonal", axes: axes} }
+      }
+      if close(g, 0) { return {kind: "orthorhombic", axes: axes} }
+    }
+  }
+  return {kind: "general", axes: on}
+}
+# {G: [0, 0, 0], K: [...]} in fractions of the reciprocal vectors
+pub fn special_points(s, own = nil) {
+  let t = lattice_type(s)
+  let out = {}
+  let z = ZONES[t.kind]
+  if z != nil {
+    for name, p in z.points {
+      if z.frac == true {
+        let k = [0.0, 0.0, 0.0]
+        for m, a in t.axes { k[a] = float(p[m]) }
+        out[name] = k
+      } else {
+        # cartesian on the cubic axes, which are found from the primitive vectors
+        let axes = cubic_axes(s.cell, t.kind)
+        let q = [0, 1, 2].map(a => (p[0] * axes[0][a] + p[1] * axes[1][a] + p[2] * axes[2][a]) / t.a)
+        out[name] = s.cell.map(v => dot3(v, q))
+      }
+    }
+  } else { out["G"] = [0.0, 0.0, 0.0] }
+  for name, p in (own ?? {}) { out[name] = p }
+  return {points: out, path: z == nil ? "G" : z.path, kind: t.kind}
+}
+# The cube behind a primitive fcc, bcc or cubic cell, even when the crystal was turned
+fn cubic_axes(c, kind) {
+  let sum = (a, b, d) => unit3(add3(add3(c[0].map(x => x * a), c[1], b), c[2], d))
+  if kind == "fcc" { return [sum(-1, 1, 1), sum(1, -1, 1), sum(1, 1, -1)] }
+  if kind == "bcc" { return [sum(0, 1, 1), sum(1, 0, 1), sum(1, 1, 0)] }
+  return [sum(1, 0, 0), sum(0, 1, 0), sum(0, 0, 1)]
+}
+# Points along "G-K-M-G" (or "G-X|U-L" with a jump). Gives the k-points, the distance along the path, and the labels.
+pub fn path(s, text = nil, per_segment = 60, own = nil) {
+  let sp = special_points(s, own)
+  let route = text == nil or text == "auto" or text == "" ? sp.path : text
+  let g = s.reciprocal()
+  let cart = k => [0, 1, 2].map(a => k[0] * g[0][a] + k[1] * g[1][a] + k[2] * g[2][a])
+  let at = name => {
+    let p = sp.points[name.trim()]
+    if p == nil { throw Error("this lattice has no point called '{name}'. It has {join(keys(sp.points), ", ")}; others can be written in kspace.points") }
+    return p
+  }
+  let ks = []
+  let x = []
+  let marks = []
+  var d = 0.0
+  let legs = []
+  for piece in route.split("|") {
+    let names = piece.split("-").map(t => t.trim()).filter(t => t != "")
+    for q in 0..names.length - 1 { legs.push([names[q], names[q + 1], norm3(cart(add3(at(names[q + 1]), at(names[q]), -1.0)))]) }
+  }
+  if legs.length == 0 { return {k: [at(route)], x: [0.0], marks: [{x: 0.0, name: route}], kind: sp.kind, route: route} }
+  let longest = Math.max(...legs.map(l => l[2]))
+  var last = nil
+  for leg in legs {
+    let a = at(leg[0])
+    let b = at(leg[1])
+    let n = Math.max(6, Math.round(per_segment * leg[2] / longest))
+    if last != leg[0] {
+      if last != nil { marks[marks.length - 1].name += "|" + leg[0] } else { marks.push({x: d, name: leg[0]}) }
+      ks.push(a.slice())
+      x.push(d)
+    }
+    for i in 1..=n {
+      ks.push(add3(a, add3(b, a, -1.0), i / n))
+      x.push(d + leg[2] * i / n)
+    }
+    d += leg[2]
+    marks.push({x: d, name: leg[1]})
+    last = leg[1]
+  }
+  return {k: ks, x: x, marks: marks, kind: sp.kind, route: route}
+}
+# A regular mesh. k and -k have the same levels when nothing breaks time reversal, so only one of each pair is kept,
+# with twice the weight. shift moves the mesh by half a step.
+pub fn mesh(s, size, shift = nil, reversal = true) {
+  let n = [0, 1, 2].map(a => s.pbc[a] ? Math.max(1, Math.round(a < size.length ? size[a] : 1)) : 1)
+  let off = (shift ?? [0, 0, 0]).map((x, a) => s.pbc[a] and x ? 0.5 : 0.0)
+  let out = []
+  let w = []
+  let seen = {}
+  let total = n[0] * n[1] * n[2]
+  for i in 0..n[0] { for j in 0..n[1] { for l in 0..n[2] {
+    let m = [i, j, l]
+    # -k is another point of the mesh: 2m + 2off goes to its negative
+    let key = m.map((q, a) => Math.round(2 * q + 2 * off[a]) % (2 * n[a])).join(",")
+    let other = m.map((q, a) => (4 * n[a] - Math.round(2 * q + 2 * off[a])) % (2 * n[a])).join(",")
+    if reversal and seen[other] != nil and other != key { w[seen[other]] += 1 / total
+      continue }
+    seen[key] = out.length
+    out.push(m.map((q, a) => {
+      let f = (q + off[a]) / n[a]
+      return f > 0.5 + 1e-9 ? f - 1 : f
+    }))
+    w.push(1 / total)
+  } } }
+  return {k: out, w: w, size: n, shift: off}
+}
+# A mesh with about the same spacing in every direction: `spacing` in 1/angstrom
+pub fn auto_mesh(s, spacing = 0.15) = s.reciprocal().map((g, a) => s.pbc[a] ? Math.max(1, Math.ceil(norm3(g) / spacing)) : 1)
+
+# ---------- occupations ----------
+fn erfc(x: float) -> float {
+  # W. J. Cody's rational form is overkill here: this series and continued fraction are good to 1e-14
+  let a = Math.abs(x)
+  var r = 0.0
+  if a < 2.5 {
+    var t = a
+    var s = a
+    var n = 0
+    while Math.abs(t) > 1e-17 * Math.abs(s) and n < 200 {
+      n += 1
+      t *= -a * a / n
+      s += t / (2 * n + 1)
+    }
+    r = 1 - 2 / Math.sqrt(Math.PI) * s
+  } else {
+    var f = 0.0
+    var k = 60
+    while k > 0 {
+      f = k / 2 / (a + f)
+      k -= 1
+    }
+    r = Math.exp(-a * a) / Math.sqrt(Math.PI) / (a + f)
+  }
+  return x < 0 ? 2 - r : r
+}
+# Occupation of a level at energy x above the Fermi level (from 0 to 1), its broadened delta, and the entropy term
+# kind: "fermi", "gaussian", "mp" (Methfessel-Paxton, with order) or "none"; width in eV
+pub fn occupation(x: float, sm) -> float {
+  let w: float = sm.width ?? 0.025
+  let kind = sm.kind ?? "fermi"
+  if kind == "none" or w <= 0 { return x < -1e-9 ? 1.0 : x > 1e-9 ? 0.0 : 0.5 }
+  let t = x / w
+  if kind == "fermi" { return t > 40 ? 0.0 : t < -40 ? 1.0 : 1 / (Math.exp(t) + 1) }
+  var f = t > 9 ? 0.0 : t < -9 ? 1.0 : 0.5 * erfc(t)
+  if kind == "mp" and Math.abs(t) < 9 {
+    # f_N = f_0 + sum A_n H_(2n-1)(t) exp(-t^2)
+    let ex = Math.exp(-t * t)
+    var hd = 0.0
+    var hp = ex
+    var ni = 0
+    var a = 1 / Math.sqrt(Math.PI)
+    for i in 1..=(sm.order ?? 1) {
+      hd = 2 * t * hp - 2 * ni * hd
+      ni += 1
+      a = -a / (i * 4)
+      f -= -a * hd
+      hp = 2 * t * hd - 2 * ni * hp
+      ni += 1
+    }
+  }
+  return f
+}
+pub fn broad_delta(x: float, sm) -> float {
+  let w: float = Math.max(1e-6, sm.width ?? 0.025)
+  let t = x / w
+  if (sm.kind ?? "fermi") == "fermi" {
+    if Math.abs(t) > 36 { return 0.0 }
+    return 1 / (2 + Math.exp(t) + Math.exp(-t)) / w
+  }
+  if Math.abs(t) > 9 { return 0.0 }
+  let ex = Math.exp(-t * t)
+  var d = ex / Math.sqrt(Math.PI)
+  if sm.kind == "mp" {
+    var hd = 0.0
+    var hp = ex
+    var ni = 0
+    var a = 1 / Math.sqrt(Math.PI)
+    for i in 1..=(sm.order ?? 1) {
+      hd = 2 * t * hp - 2 * ni * hd
+      ni += 1
+      a = -a / (i * 4)
+      hp = 2 * t * hd - 2 * ni * hp
+      ni += 1
+      d += a * hp
+    }
+  }
+  return d / w
+}
+# -T S per level (eV), the term that makes the free energy variational
+pub fn entropy_term(x: float, sm) -> float {
+  let w: float = sm.width ?? 0.025
+  let kind = sm.kind ?? "fermi"
+  if kind == "none" or w <= 0 { return 0.0 }
+  let t = x / w
+  if kind == "fermi" {
+    if Math.abs(t) > 36 { return 0.0 }
+    let f = 1 / (Math.exp(t) + 1)
+    return w * (f * Math.log(f) + (1 - f) * Math.log(1 - f))
+  }
+  if Math.abs(t) > 9 { return 0.0 }
+  let ex = Math.exp(-t * t)
+  var s = -0.5 * ex / Math.sqrt(Math.PI)
+  if kind == "mp" {
+    var hd = 0.0
+    var hp = ex
+    var ni = 0
+    var a = 1 / Math.sqrt(Math.PI)
+    for i in 1..=(sm.order ?? 1) {
+      hd = 2 * t * hp - 2 * ni * hd
+      ni += 1
+      let before = hp
+      hp = 2 * t * hd - 2 * ni * hp
+      ni += 1
+      a = -a / (i * 4)
+      s -= a * (0.5 * hp + ni * before)
+    }
+  }
+  return w * s
+}
+# The Fermi level: `levels` is a list of {e: values, w: weight}; `full` is how many electrons one level holds
+pub fn fermi_level(levels, electrons: float, full: int, sm) {
+  var lo = inf
+  var hi = -inf
+  var room = 0.0
+  for l in levels {
+    let e = l.e
+    if e.length == 0 { continue }
+    lo = Math.min(lo, e[0])
+    hi = Math.max(hi, e[e.length - 1])
+    room += l.w * e.length * full
+  }
+  if electrons > room + 1e-6 { throw Error("{electrons} electrons do not fit in {room} states") }
+  let count = mu => {
+    var n = 0.0
+    for l in levels { let e = l.e
+      let w = l.w * full
+      for x in e { n += w * occupation(x - mu, sm) } }
+    return n
+  }
+  let edge = 12 * Math.max(0.01, sm.width ?? 0.025) + 0.5
+  lo -= edge
+  hi += edge
+  for _ in 0..200 {
+    let mid = (lo + hi) / 2
+    if count(mid) < electrons { lo = mid } else { hi = mid }
+    if hi - lo < 1e-12 { break }
+  }
+  # in a gap any level between the bands gives the right count: take the middle of it
+  var mu = (lo + hi) / 2
+  var below = -inf
+  var above = inf
+  var filled = 0.0
+  for l in levels { for x in l.e {
+    if x <= mu { below = Math.max(below, x)
+      filled += l.w * full } else { above = Math.min(above, x) }
+  } }
+  if below > -inf and above < inf and Math.abs(filled - electrons) < 1e-6 and above - below > 8 * (sm.width ?? 0.025) { mu = (below + above) / 2 }
+  return mu
+}

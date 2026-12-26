@@ -1,0 +1,521 @@
+# tb_io.velo - files of other programs: structures, Wannier90, Slater-Koster tables, bands and densities from DFT.
+#
+#   structures   XYZ (plain and extended), POSCAR / CONTCAR, CIF, the JSON of this library
+#   Wannier90    seedname_hr.dat, seedname_centres.xyz, seedname.win
+#   tables       .skf of DFTB+
+#   references   Quantum ESPRESSO (bands.x .dat and .gnu, dos.x), VASP (EIGENVAL, DOSCAR, vasprun.xml), CSV, DAT, JSON
+use "./tb_lattice" { Structure, frac_to_xyz, xyz_to_frac, inverse3, from_json, norm3, dot3, proper_cell }
+use "./tb_elements" { element, ELEMENTS }
+
+let BOHR = 0.529177210544
+let HARTREE = 27.211386246
+let RY = 13.605693123
+
+# Element i of a list, or nil past its end
+fn nth(list, i) = i < list.length ? list[i] : nil
+fn lines_of(text) = text.replaceAll("\r", "").split("\n")
+fn numbers(line) = line.trim().split(js_split()).filter(x => x != "").map(to_number)
+fn words(line) = line.trim().split(js_split()).filter(x => x != "")
+let SPLIT = RegExp("[\\s,;]+")
+fn js_split() = SPLIT
+# 1.0D-03 is how Fortran writes 1.0E-03
+fn to_number(x) = Number(x.replace("D", "E").replace("d", "e"))
+fn all_numbers(line) {
+  let w = words(line)
+  return w.length > 0 and w.every(x => Number.isFinite(to_number(x)))
+}
+fn symbol_of(x) {
+  # "Si1", "SI", "14", "C_pbe" -> the element
+  let z = Number(x)
+  if Number.isInteger(z) and z > 0 { for name, e in ELEMENTS { if e.z == z { return name } } }
+  let t = x.replace(RegExp("[^A-Za-z].*$"), "")
+  let two = t.slice(0, 1).toUpperCase() + t.slice(1, 2).toLowerCase()
+  if ELEMENTS[two] != nil { return two }
+  let one = two.slice(0, 1)
+  return ELEMENTS[one] != nil ? one : (t == "" ? "X" : t)
+}
+
+# ---------- structures ----------
+pub fn read_structure(text: str, name = "") {
+  let low = name.toLowerCase()
+  if text.trim().startsWith("\{") { let o = JSON.parse(text)
+    return from_json(o.atoms != nil ? o : o.structure) }
+  if low.endsWith(".cif") or text.includes("_cell_length_a") { return read_cif(text) }
+  if low.endsWith(".xyz") or (Number.isInteger(Number(lines_of(text)[0].trim())) and lines_of(text)[0].trim() != "") { return read_xyz(text) }
+  return read_poscar(text)
+}
+fn read_xyz(text) {
+  let l = lines_of(text)
+  let n = Number(l[0].trim())
+  let head = nth(l, 1) ?? ""
+  let m = head.match(RegExp("Lattice=\"([^\"]+)\"", "i"))
+  let s = Structure([[20.0, 0.0, 0.0], [0.0, 20.0, 0.0], [0.0, 0.0, 20.0]], [false, false, false])
+  if m != nil {
+    let v = numbers(m[1])
+    s.cell = [v.slice(0, 3), v.slice(3, 6), v.slice(6, 9)]
+    let p = head.match(RegExp("pbc=\"([^\"]+)\"", "i"))
+    s.pbc = p == nil ? [true, true, true] : words(p[1]).map(x => x.toUpperCase().startsWith("T") or x == "1")
+  }
+  for i in 0..n {
+    let w = words(nth(l, 2 + i) ?? "")
+    if w.length < 4 { throw Error("line {i + 3} of this .xyz should have an element and three numbers") }
+    s.add(symbol_of(w[0]), [to_number(w[1]), to_number(w[2]), to_number(w[3])])
+  }
+  if m == nil {
+    # a box around the molecule
+    let lo = [inf, inf, inf]
+    let hi = [-inf, -inf, -inf]
+    for i in 0..n { for a in 0..3 { lo[a] = Math.min(lo[a], s.xyz[3 * i + a])
+      hi[a] = Math.max(hi[a], s.xyz[3 * i + a]) } }
+    for a in 0..3 { s.cell[a][a] = hi[a] - lo[a] + 10 }
+  }
+  s.title = head.includes("=") ? s.formula() : head.trim()
+  return s
+}
+pub fn to_xyz(s) {
+  let c = s.cell.map(v => v.map(x => x.toFixed(8)).join(" ")).join(" ")
+  let head = s.dims() == 0 ? (s.title == "" ? s.formula() : s.title) : "Lattice=\"{c}\" Properties=species:S:1:pos:R:3 pbc=\"{s.pbc.map(p => p ? "T" : "F").join(" ")}\""
+  return "{s.count()}\n{head}\n" + s.el.map((e, i) => "{e.padEnd(3)} {s.at(i).map(x => x.toFixed(8).padStart(15)).join(" ")}").join("\n") + "\n"
+}
+fn read_poscar(text) {
+  let l = lines_of(text)
+  var f = to_number(nth(l, 1) ?? "x")
+  if not Number.isFinite(f) { throw Error("this file is not a structure this library knows: it reads XYZ, POSCAR, CIF and its own JSON") }
+  let cell = [2, 3, 4].map(k => numbers(l[k]).slice(0, 3))
+  if f < 0 { let v = Math.abs(Structure(cell).volume())
+    f = Math.cbrt(-f / v) }
+  let s = Structure(cell.map(v => v.map(x => x * f)), [true, true, true])
+  var at = 5
+  var names = words(l[5])
+  if all_numbers(l[5]) { names = words(l[0]) } else { at = 6 }
+  let counts = numbers(l[at])
+  at += 1
+  if l[at].trim().toLowerCase().startsWith("s") { at += 1 }
+  let direct = l[at].trim().toLowerCase().startsWith("d")
+  at += 1
+  for k, c in counts { for _ in 0..c {
+    let p = numbers(words(l[at]).slice(0, 3).join(" "))
+    s.add(symbol_of(nth(names, k) ?? "X"), direct ? frac_to_xyz(s.cell, p) : p.map(x => x * f))
+    at += 1
+  } }
+  # a wide empty layer means a sheet: let the user decide, but start from the usual answer
+  s.pbc = guess_pbc(s)
+  s.title = l[0].trim() == "" ? s.formula() : l[0].trim()
+  return s
+}
+fn guess_pbc(s) {
+  let inv = inverse3(s.cell)
+  return [0, 1, 2].map(a => {
+    let f = Array.from({length: s.count()}, (_, i) => { let x = dot3(inv[a], s.at(i))
+      return x - Math.floor(x) }).sort((x, y) => x - y)
+    if f.length == 0 { return true }
+    var hole = f[0] + 1 - f[f.length - 1]
+    for i in 1..f.length { hole = Math.max(hole, f[i] - f[i - 1]) }
+    return hole / norm3(inv[a]) < 9.0
+  })
+}
+pub fn to_poscar(s) {
+  let kinds = Array.from(set(s.el))
+  let inv = inverse3(s.cell)
+  let out = ["{s.title == "" ? s.formula() : s.title}", "1.0"]
+  for v in s.cell { out.push(v.map(x => x.toFixed(10).padStart(18)).join("")) }
+  out.push(kinds.join(" "), kinds.map(k => s.el.filter(e => e == k).length).join(" "), "Direct")
+  for k in kinds { for i in 0..s.count() { if s.el[i] == k { out.push(xyz_to_frac(inv, s.at(i)).map(x => x.toFixed(10).padStart(15)).join(" ")) } } }
+  return out.join("\n") + "\n"
+}
+# CIF with its symmetry operations
+fn read_cif(text) {
+  let get = key => { let m = text.match(RegExp("^\\s*" + key + "\\s+(\\S+)", "mi"))
+    return m == nil ? nil : to_number(m[1].replace(RegExp("\\(.*$"), "").replaceAll("'", "")) }
+  let [a, b, c] = ["a", "b", "c"].map(x => get("_cell_length_" + x))
+  let [al, be, ga] = ["alpha", "beta", "gamma"].map(x => (get("_cell_angle_" + x) ?? 90.0) * Math.PI / 180)
+  if a == nil or b == nil or c == nil { throw Error("this CIF has no cell lengths") }
+  let cx = c * Math.cos(be)
+  let cy = c * (Math.cos(al) - Math.cos(be) * Math.cos(ga)) / Math.sin(ga)
+  let clean = x => Math.abs(x) < 1e-9 ? 0.0 : x
+  let cell = [[a, 0.0, 0.0], [clean(b * Math.cos(ga)), b * Math.sin(ga), 0.0], [clean(cx), clean(cy), Math.sqrt(c * c - cx * cx - cy * cy)]]
+  let ops = []
+  let atoms = []
+  let l = lines_of(text)
+  var i = 0
+  while i < l.length {
+    if l[i].trim().toLowerCase() != "loop_" { i += 1
+      continue }
+    i += 1
+    let heads = []
+    while i < l.length and l[i].trim().startsWith("_") { heads.push(l[i].trim().toLowerCase().split(RegExp("\\s"))[0])
+      i += 1 }
+    let rows = []
+    while i < l.length {
+      let t = l[i].trim()
+      if t == "" or t.startsWith("_") or t.toLowerCase().startsWith("loop_") or t.startsWith("#") or t.toLowerCase().startsWith("data_") { break }
+      rows.push((t.match(RegExp("'[^']*'|\"[^\"]*\"|\\S+", "g")) ?? []).map(x => x.replaceAll("'", "").replaceAll("\"", "")))
+      i += 1
+    }
+    let col = names => heads.findIndex(h => names.includes(h))
+    let op = col(["_symmetry_equiv_pos_as_xyz", "_space_group_symop_operation_xyz", "_space_group_symop.operation_xyz"])
+    if op >= 0 { for r in rows { ops.push(r[op]) } }
+    let fx = col(["_atom_site_fract_x"])
+    if fx >= 0 {
+      let sy = col(["_atom_site_type_symbol"])
+      let lb = col(["_atom_site_label"])
+      let num = x => to_number(x.replace(RegExp("\\(.*$"), ""))
+      for r in rows { atoms.push([symbol_of(r[sy >= 0 ? sy : lb]), num(r[fx]), num(r[col(["_atom_site_fract_y"])]), num(r[col(["_atom_site_fract_z"])])]) }
+    }
+  }
+  if atoms.length == 0 { throw Error("this CIF has no atoms in fractional coordinates") }
+  let s = Structure(cell, [true, true, true])
+  let kept = []
+  for at in atoms { for op in (ops.length == 0 ? ["x,y,z"] : ops) {
+    let p = op.toLowerCase().split(",").map(e => { let v = symmetry_term(e, at[1], at[2], at[3])
+      return v - Math.floor(v + 1e-6) })
+    if kept.some(k => k[0] == at[0] and [0, 1, 2].every(q => { let d = Math.abs(k[q + 1] - p[q])
+      return Math.min(d, 1 - d) < 1e-3 })) { continue }
+    kept.push([at[0], p[0], p[1], p[2]])
+    s.add(at[0], frac_to_xyz(cell, p))
+  } }
+  s.pbc = guess_pbc(s)
+  let title = text.match(RegExp("_chemical_formula_sum\\s+'?([^'\\n]+)", "i"))
+  s.title = title == nil ? s.formula() : title[1].trim()
+  return s
+}
+# "-x+1/2" at a point
+fn symmetry_term(e: str, x: float, y: float, z: float) -> float {
+  var out = 0.0
+  for t in (e.replaceAll(" ", "").match(RegExp("[+-]?[^+-]+", "g")) ?? []) {
+    let sign = t.startsWith("-") ? -1.0 : 1.0
+    let body = t.replace(RegExp("^[+-]"), "")
+    let m = body.match(RegExp("^(\\d*\\.?\\d*)\\*?([xyz])$"))
+    if m != nil { out += sign * (m[1] == "" ? 1.0 : Number(m[1])) * (m[2] == "x" ? x : m[2] == "y" ? y : z)
+      continue }
+    let f = body.split("/")
+    out += sign * (f.length == 2 ? Number(f[0]) / Number(f[1]) : Number(body))
+  }
+  return out
+}
+pub fn to_cif(s) {
+  let [a, b, c] = s.cell
+  let deg = (u, v) => Math.acos(Math.max(-1, Math.min(1, dot3(u, v) / norm3(u) / norm3(v)))) * 180 / Math.PI
+  let inv = inverse3(s.cell)
+  return "data_{s.formula()}\n_symmetry_space_group_name_H-M 'P 1'\n_symmetry_Int_Tables_number 1\n_cell_length_a {norm3(a).toFixed(6)}\n_cell_length_b {norm3(b).toFixed(6)}\n_cell_length_c {norm3(c).toFixed(6)}\n_cell_angle_alpha {deg(b, c).toFixed(5)}\n_cell_angle_beta {deg(a, c).toFixed(5)}\n_cell_angle_gamma {deg(a, b).toFixed(5)}\nloop_\n_atom_site_label\n_atom_site_type_symbol\n_atom_site_fract_x\n_atom_site_fract_y\n_atom_site_fract_z\n" + s.el.map((e, i) => "{e}{i + 1} {e} {xyz_to_frac(inv, s.at(i)).map(x => x.toFixed(8)).join(" ")}").join("\n") + "\n"
+}
+
+# ---------- Wannier90 ----------
+# seedname_hr.dat: {n, R: [[a, b, c]], weight, re, im}; element (m, n) of cell r is at r n^2 + (n_ - 1) n + m - 1 in the file
+pub fn read_hr(text: str) {
+  let l = lines_of(text)
+  let n = Number(l[1].trim())
+  let cells = Number(l[2].trim())
+  if not Number.isInteger(n) or not Number.isInteger(cells) { throw Error("this does not look like a Wannier90 _hr.dat: its second and third lines should be the number of functions and of cells") }
+  let deg = []
+  var at = 3
+  while deg.length < cells { deg.push(...numbers(l[at]))
+    at += 1 }
+  let out = {n: n, comment: l[0].trim(), R: [], weight: deg, re: [], im: []}
+  for r in 0..cells {
+    let re = Float64Array(n * n)
+    let im = Float64Array(n * n)
+    var R = nil
+    for _ in 0..n * n {
+      let v = numbers(l[at])
+      at += 1
+      if v.length < 7 { throw Error("line {at} of the _hr.dat is not complete") }
+      R = v.slice(0, 3)
+      let q = (v[3] - 1) * n + v[4] - 1
+      re[q] = v[5] / deg[r]
+      im[q] = v[6] / deg[r]
+    }
+    out.R.push(R)
+    out.re.push(re)
+    out.im.push(im)
+  }
+  return out
+}
+# seedname.win: the cell, and the path of the bands
+pub fn read_win(text: str) {
+  let l = lines_of(text)
+  let out = {cell: nil, path: []}
+  for i in 0..l.length {
+    let t = l[i].trim().toLowerCase()
+    if t == "begin unit_cell_cart" {
+      let unit_ = words(l[i + 1])
+      let first = all_numbers(l[i + 1]) ? i + 1 : i + 2
+      let f = first == i + 2 and unit_[0].toLowerCase().startsWith("b") ? BOHR : 1.0
+      out.cell = [0, 1, 2].map(k => numbers(l[first + k]).map(x => x * f))
+    }
+    if t == "begin kpoint_path" {
+      var k = i + 1
+      while k < l.length and not l[k].trim().toLowerCase().startsWith("end") {
+        let w = words(l[k])
+        if w.length >= 8 { out.path.push([w[0], w.slice(1, 4).map(Number), w[4], w.slice(5, 8).map(Number)]) }
+        k += 1
+      }
+    }
+  }
+  return out
+}
+# A model from an _hr.dat: every Wannier function becomes a site with one orbital, at its centre when the centres are
+# known, and every matrix element a hopping. o: {cell, centres (text of _centres.xyz), electrons, tolerance (eV), pbc}
+pub fn wannier_model(hr, o) {
+  if o.cell == nil { throw Error("a Wannier Hamiltonian needs the cell vectors: give the .win file, or type the cell") }
+  let n = hr.n
+  let centers = []
+  if o.centres != nil {
+    for line in lines_of(o.centres) { let w = words(line)
+      if w.length >= 4 and w[0] == "X" { centers.push(w.slice(1, 4).map(to_number)) } }
+  }
+  let tol: float = o.tolerance ?? 1e-5
+  let used = [0, 1, 2].map(a => hr.R.some(R => R[a] != 0))
+  let s = Structure(o.cell, o.pbc ?? used)
+  for i in 0..n { s.add("X", nth(centers, i) ?? [0.0, 0.0, 0.0]) }
+  s.title = o.name ?? "Wannier90"
+  let hop = []
+  var left = 0.0
+  for r, R in hr.R { for i in 0..n { for j in 0..n {
+    let q = i * n + j
+    let t = hr.re[r][q]
+    let u = hr.im[r][q]
+    let home = i == j and R.every(x => x == 0)
+    if Math.hypot(t, u) < tol { left = Math.max(left, Math.hypot(t, u))
+      continue }
+    # the file lists both H(R) and H(-R), and each hopping of a model adds its own mirror image
+    hop.push({i: i + 1, j: j + 1, R: R, t: home ? t : t / 2, ti: home ? 0.0 : u / 2})
+  } } }
+  return {
+    structure: s,
+    model: {title: "Wannier90: {o.name ?? "hr.dat"}", about: "{n} Wannier functions, {hr.R.length} cells. {hr.comment}", ref: "pizzi2020", more_refs: ["marzari1997"], good_for: ["bands", "transport", "topology"], wannier: true,
+      species: {X: {basis: "s", onsite: {"s": 0.0}, electrons: (o.electrons ?? n) / n}}, pairs: {}, missing: "none", range: {cutoff: 0.01}, hoppings: hop}
+  }
+}
+
+# ---------- Slater-Koster files of DFTB+ ----------
+# One pair: {step, h: {dd_sigma: [...]...}, s: {...}, atom: {e: [d, p, s], u, f}, repulsion: {...}}, in eV and angstrom
+pub fn read_skf(text: str) {
+  let l = lines_of(text)
+  if l[0].startsWith("@") { throw Error("this is the extended .skf format, with f orbitals: only the simple one is read") }
+  # 3*0.0 means 0.0 three times
+  let nums = line => { let out = []
+    for w in words(line) { let m = w.split("*")
+      if m.length == 2 { for _ in 0..Number(m[0]) { out.push(to_number(m[1])) } } else { out.push(to_number(w)) } }
+    return out }
+  let head = nums(l[0])
+  let step = head[0]
+  let count = Math.round(head[1])
+  var at = 1
+  let second = nums(l[1])
+  var atom = nil
+  # the same element twice: energies, spin energy, Hubbard parameters and occupations come first
+  if second.length == 10 { atom = {e: second.slice(0, 3).map(x => x * HARTREE), u: second.slice(4, 7).map(x => x * HARTREE), f: second.slice(7, 10)}
+    at = 2 }
+  let poly = nums(l[at])
+  at += 1
+  let names = ["dd_sigma", "dd_pi", "dd_delta", "pd_sigma", "pd_pi", "pp_sigma", "pp_pi", "sd_sigma", "sp_sigma", "ss_sigma"]
+  let h = {}
+  let s = {}
+  for k in names { h[k] = []
+    s[k] = [] }
+  var rows = 0
+  while at < l.length and rows < count {
+    if l[at].trim().toLowerCase().startsWith("spline") { break }
+    let v = nums(l[at])
+    if v.length < 20 { break }
+    for q, k in names { h[k].push(v[q] * HARTREE)
+      s[k].push(v[q + 10]) }
+    at += 1
+    rows += 1
+  }
+  while at < l.length and not l[at].trim().toLowerCase().startsWith("spline") { at += 1 }
+  var rep = nil
+  if at < l.length {
+    let [n, rc] = nums(l[at + 1])
+    let e = nums(l[at + 2])
+    let parts = []
+    for q in 0..n { let v = nums(l[at + 3 + q])
+      parts.push({from: v[0] * BOHR, to: v[1] * BOHR, c: v.slice(2).map((x, p) => x * HARTREE / BOHR ** p)}) }
+    rep = {type: "spline", cutoff: rc * BOHR, exp: [e[0] / BOHR, e[1], e[2] * HARTREE], exp_scale: HARTREE, parts: parts}
+  } else if poly.length >= 10 and poly[9] > 0 {
+    rep = {type: "power", cutoff: poly[9] * BOHR, c: poly.slice(1, 9).map((x, p) => x * HARTREE / BOHR ** (p + 2))}
+  }
+  let keep = t => { let out = {}
+    for k, v in t { if v.some(x => x != 0) { out[k] = v } }
+    return out }
+  return {from: step * BOHR, step: step * BOHR, h: keep(h), s: keep(s), atom: atom, repulsion: rep, mass: poly[0]}
+}
+# A model from a set of files: {"C-C": text, "C-H": text, ...}. V(p, s) of a mixed pair is in the file of the other order.
+pub fn skf_model(files, o = {}) {
+  let species = {}
+  let pairs = {}
+  let rep = {}
+  let read = {}
+  var cutoff = 0.0
+  for name, text in files { read[name] = read_skf(text) }
+  for name, f in read {
+    let [a, b] = name.split("-")
+    if a == b and f.atom != nil {
+      let shells = ["d", "p", "s"].filter((_, i) => f.atom.f[i] > 0 or (o.shells ?? {})[a]?.includes(["d", "p", "s"][i]) == true)
+      let orbitals = []
+      let onsite = {}
+      let u = {}
+      for sh in ["s", "p", "d"] { if shells.includes(sh) { orbitals.push(sh)
+        onsite[sh] = f.atom.e[["d", "p", "s"].indexOf(sh)]
+        u[sh] = f.atom.u[["d", "p", "s"].indexOf(sh)] } }
+      let l_top = orbitals[orbitals.length - 1]
+      species[a] = {shells: orbitals, onsite: onsite, electrons: f.atom.f.reduce((x, y) => x + y, 0), gamma_u: u["s"] ?? u[l_top], occupations: {s: f.atom.f[2], p: f.atom.f[1], d: f.atom.f[0]}}
+    }
+    if f.repulsion != nil { rep[name] = f.repulsion }
+    let first = keys(f.h)[0]
+    if first != nil { cutoff = Math.max(cutoff, f.from + f.step * f.h[first].length) }
+  }
+  for name, f in read {
+    let [a, b] = name.split("-")
+    if pairs["{b}-{a}"] != nil { continue }
+    let values = {}
+    let over = {}
+    let put = (t, out) => { for k, v in t { out[k] = {type: "table", from: f.from, step: f.step, values: v} } }
+    put(f.h, values)
+    put(f.s, over)
+    let other = read["{b}-{a}"]
+    if a != b and other != nil { let g = other
+      for k, v in g.h { if k[0] != k[1] { values["{k[1]}{k[0]}{k.slice(2)}"] = {type: "table", from: g.from, step: g.step, values: v} } }
+      for k, v in g.s { if k[0] != k[1] { over["{k[1]}{k[0]}{k.slice(2)}"] = {type: "table", from: g.from, step: g.step, values: v} } } }
+    pairs[name] = {values: values, overlap: over}
+  }
+  return {title: o.title ?? "Slater-Koster files", about: "Read from .skf files: {keys(files).join(", ")}", ref: "elstner1998", good_for: ["bands", "energy", "relax", "elastic", "phonons"], species: species, pairs: pairs, range: {cutoff: cutoff, smooth: 0.3}, orthogonal: false, repulsion: {pairs: rep}, terms: {scc: {on: true}}}
+}
+
+# ---------- references from DFT ----------
+# Bands: {kind: "bands", bands: [spin][band][k], k: [[...]] or nil, x: [...], fermi, source}. Energies in eV.
+pub fn read_bands(text: str, name = "") {
+  let low = name.toLowerCase()
+  let l = lines_of(text)
+  if text.trim().startsWith("\{") {
+    let o = JSON.parse(text)
+    let b = o.bands ?? o.results?.bands
+    if b is map and b.channels != nil { return {kind: "bands", bands: b.channels.map(c => c.bands), k: b.k, x: b.x, fermi: b.fermi ?? o.fermi, source: "JSON"} }
+    if b is list { return finish({bands: b[0][0] is list ? b : [b], k: o.k, x: o.x, fermi: o.fermi, source: "JSON"}) }
+    throw Error("this JSON has no bands")
+  }
+  if text.includes("<modeling>") or low.endsWith(".xml") { return read_vasprun(text) }
+  if l[0].includes("&plot") { return read_qe_dat(l) }
+  if low.includes("eigenval") or looks_eigenval(l) { return read_eigenval(l) }
+  return read_columns(l, low)
+}
+fn finish(o) {
+  o.kind = "bands"
+  if o.x == nil {
+    let n = o.bands[0][0].length
+    let x = [0.0]
+    for i in 1..n { x.push(x[i - 1] + (o.k == nil ? 1.0 : Math.hypot(...[0, 1, 2].map(a => (o.k[i][a] ?? 0) - (o.k[i - 1][a] ?? 0))))) }
+    o.x = x
+  }
+  return o
+}
+# bands.x: &plot nbnd= 8, nks= 120 / then k and energies for each point
+fn read_qe_dat(l) {
+  let m = l[0].match(RegExp("nbnd=\\s*(\\d+).*nks=\\s*(\\d+)", "i"))
+  let [nb, nk] = [Number(m[1]), Number(m[2])]
+  let v = []
+  for i in 1..l.length { if l[i].trim() != "" { v.push(...numbers(l[i].replace(RegExp("(\\d)-", "g"), "$1 -"))) } }
+  let k = []
+  let bands = Array.from({length: nb}, () => [])
+  for i in 0..nk { let p = i * (nb + 3)
+    k.push(v.slice(p, p + 3))
+    for b in 0..nb { bands[b].push(v[p + 3 + b]) } }
+  return finish({bands: [bands], k: k, cartesian: true, source: "Quantum ESPRESSO"})
+}
+fn looks_eigenval(l) = l.length > 8 and numbers(l[0]).length == 4 and numbers(nth(l, 5) ?? "").length == 3 and numbers(nth(l, 7) ?? "").length == 4
+fn read_eigenval(l) {
+  let [_, nk, nb] = numbers(l[5])
+  let spins = numbers(l[0])[3] == 2 ? 2 : 1
+  let k = []
+  let bands = Array.from({length: spins}, () => Array.from({length: nb}, () => []))
+  var at = 6
+  for _ in 0..nk {
+    while l[at].trim() == "" { at += 1 }
+    k.push(numbers(l[at]).slice(0, 3))
+    at += 1
+    for b in 0..nb { let v = numbers(l[at])
+      for c in 0..spins { bands[c][b].push(v[1 + c]) }
+      at += 1 }
+  }
+  return finish({bands: bands, k: k, source: "VASP EIGENVAL"})
+}
+fn read_vasprun(text) {
+  let fermi = text.match(RegExp("<i name=\"efermi\">\\s*([-\\d.Ee+]+)"))
+  let kp = text.match(RegExp("<varray name=\"kpointlist\"\\s*>([\\s\\S]*?)</varray>"))
+  let k = (kp == nil ? "" : kp[1]).split("</v>").filter(x => x.includes("<v>")).map(x => numbers(x.split("<v>")[1]))
+  let from = text.lastIndexOf("<eigenvalues>")
+  if from < 0 { throw Error("this vasprun.xml has no eigenvalues") }
+  let body = text.slice(from, text.indexOf("</eigenvalues>", from))
+  let bands = []
+  for spin in body.split(RegExp("<set comment=\"spin ?\\d\">")).slice(1) {
+    let list = []
+    for q, block in spin.split(RegExp("<set comment=\"kpoint ?\\d+\">")).slice(1) {
+      let e = block.split("</r>").filter(x => x.includes("<r>")).map(x => numbers(x.split("<r>")[1])[0])
+      for b, x in e { if list[b] == nil { list.push([]) }
+        list[b].push(x) }
+    }
+    bands.push(list)
+  }
+  return finish({bands: bands, k: k, fermi: fermi == nil ? nil : Number(fermi[1]), source: "VASP vasprun.xml"})
+}
+# Plain columns: `x e1 e2 e3 ...`, or two columns in blocks, one block for each band (gnuplot, bands.x .gnu)
+fn read_columns(l, low) {
+  let rows = l.map(t => t.trim() == "" ? [] : all_numbers(t) ? numbers(t) : nil).filter(r => r != nil)
+  let first = rows.find(r => r.length > 0)
+  if first == nil { throw Error("no numbers were found in this file. Bands can come as CSV or DAT columns, or from Quantum ESPRESSO and VASP") }
+  if first.length == 2 {
+    let blocks = [[]]
+    for r in rows {
+      let b = blocks[blocks.length - 1]
+      if r.length == 0 { if b.length > 0 { blocks.push([]) }
+        continue }
+      if b.length > 0 and r[0] < b[b.length - 1][0] - 1e-9 { blocks.push([r])
+        continue }
+      b.push(r)
+    }
+    let good = blocks.filter(b => b.length > 1)
+    return {kind: "bands", bands: [good.map(b => b.map(r => r[1]))], x: good[0].map(r => r[0]), source: low.endsWith(".gnu") ? "Quantum ESPRESSO" : "columns"}
+  }
+  let full = rows.filter(r => r.length == first.length)
+  return {kind: "bands", bands: [Array.from({length: first.length - 1}, (_, b) => full.map(r => r[b + 1]))], x: full.map(r => r[0]), source: "columns"}
+}
+# Density of states: {kind: "dos", e, total, down, fermi, source}
+pub fn read_dos(text: str, name = "") {
+  let l = lines_of(text)
+  if text.trim().startsWith("\{") { let o = JSON.parse(text)
+    let d = o.dos ?? o
+    return {kind: "dos", e: d.energies ?? d.e, total: d.total ?? d.dos, down: d.down, fermi: o.fermi ?? d.fermi, source: "JSON"} }
+  let six = numbers(nth(l, 5) ?? "")
+  if name.toLowerCase().includes("doscar") or (l.length > 8 and all_numbers(l[5]) and six.length == 5 and six[2] == Math.round(six[2]) and six[2] > 10) {
+    let n = Math.round(six[2])
+    let rows = l.slice(6, 6 + n).map(numbers)
+    let spin = rows[0].length >= 5
+    return {kind: "dos", e: rows.map(r => r[0]), total: rows.map(r => r[1]), down: spin ? rows.map(r => r[2]) : nil, fermi: six[3], source: "VASP DOSCAR"}
+  }
+  let f = text.match(RegExp("EFermi\\s*=\\s*([-\\d.]+)", "i"))
+  let rows = l.filter(t => t.trim() != "" and all_numbers(t)).map(numbers).filter(r => r.length >= 2)
+  if rows.length < 2 { throw Error("no density of states was found in this file") }
+  let spin = f != nil and rows[0].length == 4
+  return {kind: "dos", e: rows.map(r => r[0]), total: rows.map(r => r[1]), down: spin ? rows.map(r => r[2]) : nil, fermi: f == nil ? nil : Number(f[1]), source: f == nil ? "columns" : "Quantum ESPRESSO"}
+}
+# Which of the two a file holds
+pub fn read_reference(text: str, name = "") {
+  let low = name.toLowerCase()
+  if low.includes("dos") or RegExp("EFermi\\s*=", "i").test(text.slice(0, 400)) { return read_dos(text, name) }
+  if text.trim().startsWith("\{") { let o = JSON.parse(text)
+    if o.bands == nil and o.dos != nil { return read_dos(text, name) } }
+  return read_bands(text, name)
+}
+
+# ---------- tables ----------
+# columns: {name: list}. Numbers keep the digits they have.
+pub fn to_csv(columns) {
+  let names = keys(columns)
+  let n = names.length == 0 ? 0 : columns[names[0]].length
+  let cell = x => { let t = x == nil ? "" : x is num ? str(x) : str(x)
+    return RegExp("[\",\\n]").test(t) ? "\"" + t.replaceAll("\"", "\"\"") + "\"" : t }
+  let out = [names.map(cell).join(",")]
+  for i in 0..n { out.push(names.map(k => cell(columns[k][i])).join(",")) }
+  return out.join("\n") + "\n"
+}

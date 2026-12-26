@@ -1,0 +1,206 @@
+# tb_transport.velo - electrons crossing a wire: transmission, conductance, thermopower.
+#
+#   T(E) = Tr[ Gamma_L G Gamma_R G^H ],   G = [E S - H - Sigma_L - Sigma_R]^-1
+#
+# The leads are perfect, endless copies of a cell; the device is a longer piece of the same wire with anything inside:
+# vacancies, dopants, bends. Its first and last cells have to be untouched, because the leads are joined there.
+#
+# Landauer, IBM J. Res. Dev. 1, 223 (1957); Fisher and Lee, Phys. Rev. B 23, 6851 (1981)
+# Lopez Sancho, Lopez Sancho and Rubio, J. Phys. F 15, 851 (1985): the surface of a lead by repeated doubling
+use "./tb_linalg" { Dense, dense, zeros, inverse, matmul, dagger }
+use "./tb_hamiltonian" { assemble, potential }
+use "./tb_lattice" { supercell, norm3, unit3, dot3, add3, proper_cell }
+
+let G0 = 7.748091729e-5    # 2 e^2 / h, siemens
+let KB = 8.617333262e-5
+
+# H and S between a cell and itself, and between a cell and the next one along the wire
+pub fn wire_blocks(sys, channel = 0) {
+  let axis = sys.s.pbc.indexOf(true)
+  if sys.s.dims() != 1 { throw Error("transport needs a structure that repeats in exactly one direction: a ribbon, tube or chain") }
+  let total = sys.size()
+  let make = () => dense(total, true)
+  let out = {h0: make(), h1: make(), s0: make(), s1: make()}
+  let n = sys.n
+  var far = 0
+  for m, c in (sys.spin == "spinor" ? [0, 1] : [channel]) {
+    let v = potential(sys, c)
+    for q in 0..sys.count {
+      let R = sys.bR[3 * q + axis]
+      if Math.abs(R) > far { far = Math.abs(R) }
+      if R < 0 or R > 1 { continue }
+      let H = R == 0 ? out.h0 : out.h1
+      let S = R == 0 ? out.s0 : out.s1
+      let i = sys.bi[q]
+      let j = sys.bj[q]
+      var p = sys.at[q]
+      for a in sys.offset[i]..sys.offset[i + 1] { for b in sys.offset[j]..sys.offset[j + 1] {
+        let k = (a + m * n) * total + b + m * n
+        let same = R == 0 and a == b and sys.bd[4 * q + 3] == 0.0
+        let o = sys.o == nil ? (same ? 1.0 : 0.0) : sys.o[p]
+        H.re[k] += sys.h[p] + (v == nil ? 0.0 : o * 0.5 * (v[a] + v[b]))
+        if sys.hi != nil { H.im[k] += sys.hi[p] }
+        S.re[k] += o
+        p += 1
+      } }
+    }
+  }
+  if sys.soc != nil { for x in sys.soc { let k = x[0] * total + x[1]
+    out.h0.re[k] += x[2]
+    out.h0.im[k] += x[3] } }
+  out.reach = far
+  return out
+}
+# How many copies of the cell a lead cell needs so that it only touches the next one
+pub fn lead_copies(s, model) -> int {
+  let sys = assemble(s, model)
+  let axis = s.pbc.indexOf(true)
+  var far = 1
+  for q in 0..sys.count { far = Math.max(far, Math.abs(sys.bR[3 * q + axis])) }
+  return far
+}
+fn combine(E: float, eta: float, S, H) {
+  # (E + i eta) S - H
+  let n = H.n
+  let o = dense(n, true)
+  let [sr, si, hr, hi, a, b] = [S.re, S.im, H.re, H.im, o.re, o.im]
+  for q in 0..n * n { a[q] = E * sr[q] - eta * si[q] - hr[q]
+    b[q] = E * si[q] + eta * sr[q] - hi[q] }
+  return o
+}
+fn minus(A, B) {
+  let o = dense(A.n, true)
+  for q in 0..A.n * A.n { o.re[q] = A.re[q] - B.re[q]
+    o.im[q] = A.im[q] - B.im[q] }
+  return o
+}
+fn size_of(A) -> float { var s = 0.0
+  for q in 0..A.re.length { s = Math.max(s, Math.abs(A.re[q]), Math.abs(A.im[q])) }
+  return s }
+# The surface Green function of a half-infinite chain with onsite D = E S0 - H0 and couplings t (to the next cell)
+# and u (back). Each round doubles the length of the chain it stands for.
+fn surface(D, t, u) {
+  var es = D
+  var e = D
+  var a = t
+  var b = u
+  for _ in 0..60 {
+    let g = inverse(e)
+    let ag = matmul(a, g)
+    let bg = matmul(b, g)
+    let agb = matmul(ag, b)
+    let bga = matmul(bg, a)
+    es = minus(es, agb)
+    e = minus(minus(e, agb), bga)
+    a = matmul(ag, a)
+    b = matmul(bg, b)
+    if size_of(a) < 1e-10 and size_of(b) < 1e-10 { break }
+  }
+  return inverse(es)
+}
+fn broadening(S) {
+  # Gamma = i (Sigma - Sigma^H)
+  let d = dagger(S)
+  let o = dense(S.n, true)
+  for q in 0..S.n * S.n { o.re[q] = -(S.im[q] - d.im[q])
+    o.im[q] = S.re[q] - d.re[q] }
+  return o
+}
+# The transmission at one energy. lead: wire_blocks of the lead cell. device: nil for the perfect wire, or
+# {h, s, left, right}: matrices of the device and the places of the lead's orbitals in its first and last cells
+pub fn transmission(lead, E: float, device = nil, eta = 1e-6) {
+  let D = combine(E, eta, lead.s0, lead.h0)
+  # V = E S1 - H1 couples a cell to the next; W = V^H in the energy sense couples it back
+  let V = combine(E, 0.0, lead.s1, lead.h1)
+  let W = combine(E, 0.0, dagger(lead.s1), dagger(lead.h1))
+  let right = surface(D, V, W)              # surface cell of a chain that goes on to the right
+  let left = surface(D, W, V)
+  let sr = matmul(matmul(V, right), W)
+  let sl = matmul(matmul(W, left), V)
+  let m = lead.h0.n
+  if device == nil {
+    let G = inverse(minus(minus(D, sl), sr))
+    return {T: trace4(broadening(sl), G, broadening(sr)), dos: spectral(G, lead.s0)}
+  }
+  let n = device.h.n
+  let A = combine(E, eta, device.s, device.h)
+  add_at(A, sl, device.left, -1.0)
+  add_at(A, sr, device.right, -1.0)
+  let G = inverse(A)
+  # only the corner of G between the two ends matters
+  let corner = dense(m, true)
+  for i in 0..m { for j in 0..m { let q = device.left[i] * n + device.right[j]
+    corner.re[i * m + j] = G.re[q]
+    corner.im[i * m + j] = G.im[q] } }
+  return {T: trace4(broadening(sl), corner, broadening(sr)), dos: spectral(G, device.s)}
+}
+fn add_at(A, S, where, f) {
+  let m = S.n
+  for i in 0..m { for j in 0..m { let q = where[i] * A.n + where[j]
+    A.re[q] += f * S.re[i * m + j]
+    A.im[q] += f * S.im[i * m + j] } }
+}
+fn trace4(L, G, R) -> float {
+  let x = matmul(matmul(L, G), matmul(R, dagger(G)))
+  var t = 0.0
+  for i in 0..x.n { t += x.re[i * x.n + i] }
+  return Math.max(0, t)
+}
+fn spectral(G, S) -> float {
+  # -1/pi Im Tr(G S)
+  let n = G.n
+  var t = 0.0
+  for i in 0..n { for j in 0..n { t += G.im[i * n + j] * S.re[j * n + i] + G.re[i * n + j] * S.im[j * n + i] } }
+  return -t / Math.PI
+}
+# Matrices of a device: a structure that repeats along the wire, made of whole lead cells. The atoms of its first and
+# last lead cells are found by their positions.
+pub fn device_of(dev, lead_s, model, terms, fields, channel) {
+  let sys = assemble(dev, model, terms, fields)
+  let lead = assemble(lead_s, model, terms, fields)
+  let axis = dev.pbc.indexOf(true)
+  let b = wire_blocks(sys, channel)
+  let u = unit3(dev.cell[axis])
+  let L = norm3(dev.cell[axis])
+  let l = norm3(lead_s.cell[axis])
+  let cells = Math.round(L / l)
+  if Math.abs(L - cells * l) > 0.02 or cells < 3 { throw Error("the device should be 3 or more lead cells long: it has {(L / l).toFixed(2)}") }
+  let n = sys.n
+  let m = lead.n
+  let find = shift => {
+    let out = []
+    for i in 0..lead_s.count() {
+      let p = add3(lead_s.at(i), u, shift * l)
+      var at = -1
+      for j in 0..dev.count() {
+        let d = add3(dev.at(j), p, -1.0)
+        let along = dot3(d, u)
+        let e = add3(d, u, -L * Math.round(along / L))
+        if norm3(e) < 0.15 and dev.el[j] == lead_s.el[i] { at = j }
+      }
+      if at < 0 { throw Error("the first and last cells of the device must be like the leads: atom {i + 1} ({lead_s.el[i]}) of the lead is missing or moved there. Use a longer device, or put the defect nearer to its middle") }
+      for o in 0..lead.offset[i + 1] - lead.offset[i] { out.push(sys.offset[at] + o) }
+    }
+    return sys.spin == "spinor" ? out + out.map(x => x + n) : out
+  }
+  return {h: b.h0, s: b.s0, left: find(0), right: find(cells - 1), sys: sys}
+}
+# Conductance (in units of G0), thermopower (V/K) and electronic heat conductance from T(E), at chemical potentials mu
+pub fn thermoelectric(energies, T, mus, temperature: float) {
+  let kt = KB * Math.max(1, temperature)
+  let de = energies[1] - energies[0]
+  return mus.map(mu => {
+    var a = 0.0
+    var b = 0.0
+    var c = 0.0
+    for i in 0..energies.length {
+      let x = (energies[i] - mu) / kt
+      if Math.abs(x) > 40 { continue }
+      let w = 1 / (2 + Math.exp(x) + Math.exp(-x)) / kt * de * T[i]
+      a += w
+      b += w * (energies[i] - mu)
+      c += w * (energies[i] - mu) ** 2
+    }
+    return {mu: mu, G: a, S: a > 1e-12 ? -b / a / Math.max(1, temperature) : 0.0, kappa: a > 1e-12 ? G0 * (c - b * b / a) / Math.max(1, temperature) : 0.0}
+  })
+}

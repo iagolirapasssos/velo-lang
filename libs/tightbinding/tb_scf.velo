@@ -1,0 +1,415 @@
+# tb_scf.velo - the ground state: levels, Fermi level, charges, magnetic moments, and the loops that make them agree.
+#
+#   SCC      H1 = 1/2 S_ab (V_i + V_j),  V_i = sum_j gamma_ij (q_j - q0_j)       charges move, and the potential follows
+#   Hubbard  V(a, up) = U (n(a, down) - n0 / 2)                                   mean field, one U per orbital
+#
+# References
+#   Elstner, Porezag, Jungnickel, Elsner, Haugk, Frauenheim, Suhai and Seifert, Phys. Rev. B 58, 7260 (1998): SCC-DFTB
+#   Mulliken, J. Chem. Phys. 23, 1833 (1955): populations
+#   Ohno, Theor. Chim. Acta 2, 219 (1964); Klopman, J. Am. Chem. Soc. 86, 4550 (1964): the other gamma
+#   Ewald, Ann. Phys. 369, 253 (1921): the sum of 1/r over a crystal
+#   Johnson, Phys. Rev. B 38, 12807 (1988): modified Broyden mixing
+#   Hubbard, Proc. R. Soc. A 276, 238 (1963); Fujita, Wakabayashi, Nakada and Kusakabe, J. Phys. Soc. Jpn. 65, 1920 (1996)
+use "./tb_linalg" { eigh, eigh_with, cholesky, zeros, inverse, dense }
+use "./tb_lattice" { neighbors, proper_cell, inverse3, norm3, cross3, dot3, frac_to_xyz, Structure }
+use "./tb_hamiltonian" { at_k, valence }
+use "./tb_kspace" { fermi_level, occupation, entropy_term }
+use "./tb_defects" { two_colors }
+
+let E2 = 14.399645478          # e^2 / (4 pi eps0), eV angstrom
+let HARTREE = 27.211386246
+let BOHR = 0.529177210544
+
+# ---------- one k-point ----------
+# The levels at k and, for each of them, how much of it sits on each orbital (Mulliken): row = level, column = orbital
+pub fn levels_at(sys, k, channel = 0, with_weights = true, keep_vectors = false) {
+  let m = at_k(sys, k, channel)
+  let r = eigh(m.H, m.S, with_weights or keep_vectors)
+  let out = {k: k, channel: channel, e: r.values}
+  if with_weights { out.w = weights(r, m.S, sys) }
+  if keep_vectors { out.re = r.re
+    out.im = r.im }
+  return out
+}
+pub fn weights(r, S, sys) {
+  let total: int = r.n
+  let n: int = sys.n
+  let out = zeros(total * total)
+  if S == nil { square(r.re, r.im, out, total) } else { with_overlap(r.re, r.im ?? zeros(total * total), S.re, S.im ?? zeros(total * total), out, total) }
+  return out
+}
+fn square(a: [float], im, out: [float], n: int) {
+  let size = n * n
+  for q in 0..size { out[q] = a[q] * a[q] }
+  if im != nil { add_square(im, out, size) }
+}
+fn add_square(b: [float], out: [float], size: int) { for q in 0..size { out[q] += b[q] * b[q] } }
+fn with_overlap(a: [float], b: [float], s: [float], t: [float], out: [float], n: int) {
+  # Re(c*_a (S c)_a)
+  for k in 0..n {
+    let row = k * n
+    for i in 0..n {
+      let line = i * n
+      var x = 0.0
+      var y = 0.0
+      for j in 0..n {
+        let p = line + j
+        let q = row + j
+        x += s[p] * a[q] - t[p] * b[q]
+        y += s[p] * b[q] + t[p] * a[q]
+      }
+      let q = row + i
+      out[q] = a[q] * x + b[q] * y
+    }
+  }
+}
+
+# ---------- mixing ----------
+pub class Mixer {
+  kind = "broyden"
+  alpha = 0.3
+  memory = 8
+  last_in = nil
+  last_f = nil
+  df = []
+  du = []
+  fn next(x, out) {
+    let n = x.length
+    let F = out.map((v, i) => v - x[i])
+    let a = self.alpha
+    var y = x.map((v, i) => v + a * F[i])
+    if self.kind != "linear" and self.last_f != nil {
+      let d = F.map((v, i) => v - self.last_f[i])
+      let norm = Math.sqrt(d.reduce((s, v) => s + v * v, 0))
+      if norm > 1e-14 {
+        self.df.push(d.map(v => v / norm))
+        self.du.push(d.map((v, i) => (a * v + x[i] - self.last_in[i]) / norm))
+        if self.df.length > self.memory { self.df.shift()
+          self.du.shift() }
+      }
+      let m = self.df.length
+      if m > 0 {
+        let dot = (u, v) => u.reduce((s, z, i) => s + z * v[i], 0)
+        let A = dense(m)
+        for i in 0..m { for j in 0..m { A.re[i * m + j] = dot(self.df[i], self.df[j]) + (i == j ? 1e-4 : 0.0) } }
+        let B = inverse(A).re
+        let c = self.df.map(v => dot(v, F))
+        for l in 0..m {
+          var g = 0.0
+          for i in 0..m { g += c[i] * B[i * m + l] }
+          y = y.map((v, i) => v - g * self.du[l][i])
+        }
+      }
+    }
+    self.last_in = x.slice()
+    self.last_f = F
+    return y
+  }
+}
+
+# ---------- gamma ----------
+# The short-range part of the DFTB gamma: gamma = 1/r - s(r), in atomic units (Elstner et al., appendix)
+fn short_part(ua: float, ub: float, r: float) -> float {
+  let a = 3.2 * ua
+  let b = 3.2 * ub
+  if Math.abs(a - b) < 1e-5 {
+    let t = 0.5 * (a + b)
+    return Math.exp(-t * r) * (1 / r + 11 / 16 * t + 3 / 16 * t * t * r + 1 / 48 * t * t * t * r * r)
+  }
+  let a2 = a * a
+  let b2 = b * b
+  let d = a2 - b2
+  let one = (p, q, p2, q2, d) => Math.exp(-p * r) * (q2 * q2 * p / (2 * d * d) - (q2 * q2 * q2 - 3 * q2 * q2 * p2) / (d * d * d * r))
+  return one(a, b, a2, b2, d) + one(b, a, b2, a2, -d)
+}
+# gamma - 1/r between two atoms, in eV, with U in eV and r in angstrom
+fn beyond_coulomb(kind, ui: float, uj: float, r: float) -> float {
+  if kind == "ohno" {
+    let g = 0.5 * E2 * (1 / ui + 1 / uj)
+    return E2 / Math.sqrt(r * r + g * g) - E2 / r
+  }
+  return -HARTREE * short_part(ui / HARTREE, uj / HARTREE, r / BOHR)
+}
+fn erfc(x: float) -> float {
+  # Numerical Recipes' Chebyshev fit, relative error below 1.2e-7 everywhere, polished by the exact slope
+  let z = Math.abs(x)
+  if z > 9 { return x > 0 ? 0.0 : 2.0 }
+  var s = z
+  var t = z
+  if z < 2.2 {
+    var n = 0
+    while Math.abs(t) > 1e-17 { n += 1
+      t *= -z * z / n
+      s += t / (2 * n + 1) }
+    let e = 1 - 1.1283791670955126 * s
+    return x < 0 ? 2 - e : e
+  }
+  var f = 0.0
+  var k = 50
+  while k > 0 { f = k / 2 / (z + f)
+    k -= 1 }
+  let e = Math.exp(-z * z) * 0.5641895835477563 / (z + f)
+  return x < 0 ? 2 - e : e
+}
+# The matrix gamma_ij of a structure (eV). Crystals use Ewald sums; ribbons, tubes and sheets are treated as crystals
+# with empty space between their copies, three times their own thickness and at least 30 angstrom.
+pub fn gamma_matrix(s, U, kind = "dftb") {
+  let n = s.count()
+  let G = zeros(n * n)
+  if s.dims() == 0 {
+    for i in 0..n { for j in 0..n {
+      if i == j { G[i * n + j] = U[i]
+        continue }
+      let r = Math.hypot(s.xyz[3 * i] - s.xyz[3 * j], s.xyz[3 * i + 1] - s.xyz[3 * j + 1], s.xyz[3 * i + 2] - s.xyz[3 * j + 2])
+      G[i * n + j] = E2 / r + beyond_coulomb(kind, U[i], U[j], r)
+    } }
+    return G
+  }
+  let cell = proper_cell(s)
+  for a in 0..3 { if not s.pbc[a] {
+    let u = cell[a].map(x => x / norm3(cell[a]))
+    var lo = inf
+    var hi = -inf
+    for i in 0..n { let h = dot3(u, s.at(i))
+      lo = Math.min(lo, h)
+      hi = Math.max(hi, h) }
+    let len = Math.max(30.0, 3 * (hi - lo)) + hi - lo
+    cell[a] = u.map(x => x * len)
+  } }
+  let full = Structure(cell, [true, true, true], s.el, s.xyz)
+  let V = Math.abs(dot3(cell[0], cross3(cell[1], cell[2])))
+  let short = Math.min(...[0, 1, 2].map(a => V / norm3(cross3(cell[(a + 1) % 3], cell[(a + 2) % 3]))))
+  # the split between real and reciprocal space that makes both sums short
+  let eta = Math.min(0.5, Math.max(0.12, 2.6 / Math.max(short, 5)))
+  let rc = Math.min(5.6 / eta, 45.0)
+  let nl = neighbors(full, rc)
+  for q in 0..nl.size() {
+    let r = nl.d[4 * q + 3]
+    G[nl.i[q] * n + nl.j[q]] += E2 * erfc(eta * r) / r + (r < 30 ? beyond_coulomb(kind, U[nl.i[q]], U[nl.j[q]], r) : 0.0)
+  }
+  let b = inverse3(cell).map(v => v.map(x => 2 * Math.PI * x))
+  let gmax = 2 * eta * 5.6
+  let m = [0, 1, 2].map(a => Math.ceil(gmax * norm3(cell[a]) / (2 * Math.PI)))
+  for i in 0..=m[0] { for j in -m[1]..=m[1] { for l in -m[2]..=m[2] {
+    # half of the vectors: g and -g give the same cosine
+    if i == 0 and (j < 0 or (j == 0 and l <= 0)) { continue }
+    let g = [0, 1, 2].map(a => i * b[0][a] + j * b[1][a] + l * b[2][a])
+    let g2 = dot3(g, g)
+    if g2 > gmax * gmax { continue }
+    let f = 2 * E2 * 4 * Math.PI / V * Math.exp(-g2 / (4 * eta * eta)) / g2
+    let cs = zeros(n)
+    let sn = zeros(n)
+    for a in 0..n { let t = g[0] * s.xyz[3 * a] + g[1] * s.xyz[3 * a + 1] + g[2] * s.xyz[3 * a + 2]
+      cs[a] = Math.cos(t)
+      sn[a] = Math.sin(t) }
+    add_waves(G, cs, sn, f, n)
+  } } }
+  let base = -E2 * Math.PI / (eta * eta * V)
+  for i in 0..n { for j in 0..n { G[i * n + j] += base } }
+  for i in 0..n { G[i * n + i] += U[i] - 2 * eta / Math.sqrt(Math.PI) * E2 }
+  return G
+}
+fn add_waves(G: [float], cs: [float], sn: [float], f: float, n: int) {
+  for a in 0..n {
+    let x = f * cs[a]
+    let y = f * sn[a]
+    let row = a * n
+    for b in 0..n {
+      let q = row + b
+      G[q] += x * cs[b] + y * sn[b]
+    }
+  }
+}
+# The Hubbard parameter of an atom for SCC: written in the species (gamma_u, eV), or a rough chemical hardness
+fn hardness(k, name) -> float {
+  let known = {H: 11.42, B: 8.0, C: 9.92, N: 11.72, O: 13.47, F: 15.0, Si: 6.74, P: 7.9, S: 8.95, Ga: 5.6, Ge: 6.1, As: 7.5, Al: 5.5, Se: 7.9}
+  let u = k.spec.gamma_u ?? known[name]
+  if u == nil { throw Error("self-consistent charges need the Hubbard parameter of {name}: write it in species.{name}.gamma_u, in eV") }
+  return u
+}
+
+# ---------- the ground state ----------
+# opt: {mesh: {k, w}, smearing, terms, weights, on_step, solve}. `solve` can hand the k-points to other cores: it takes
+# (sys, list of {k, channel}, with_weights) and gives the results in order.
+pub async fn ground(sys, opt) {
+  let mesh = opt.mesh
+  let sm = opt.smearing ?? {kind: "fermi", width: 0.025}
+  let terms = opt.terms ?? {}
+  let n = sys.n
+  let s = sys.s
+  let scc = terms.scc != nil and terms.scc != false and terms.scc.on != false ? terms.scc : nil
+  let hub = terms.hubbard != nil and terms.hubbard != false and terms.hubbard.on != false ? terms.hubbard : nil
+  let solve = opt.solve ?? (async (sys, jobs, ww) => jobs.map(j => levels_at(sys, j.k, j.channel, ww)))
+  let jobs = []
+  for c in sys.channels() { for q, k in mesh.k { jobs.push({k: k, channel: c, w: mesh.w[q]}) } }
+  let full = sys.weight()
+  let run = async ww => {
+    let res = await solve(sys, jobs, ww)
+    for q, r in res { r.weight = jobs[q].w }
+    let mu = fermi_level(res.map(r => ({e: r.e, w: r.weight})), sys.electrons, full, sm)
+    return {levels: res, mu: mu}
+  }
+  # neutral atoms: how many electrons each orbital starts with
+  let q0 = zeros(s.count())
+  let start = zeros(n)
+  for i in 0..s.count() {
+    let k = sys.species[s.el[i]]
+    if k == nil { continue }
+    q0[i] = valence(k, s.el[i])
+    let given = k.orbs.every(o => o.occ != nil)
+    for a, o in k.orbs { start[sys.offset[i] + a] = given ? o.occ : q0[i] / k.orbs.length }
+  }
+  let populations = g => {
+    let up = zeros(n)
+    let down = zeros(n)
+    for r in g.levels {
+      let size = r.e.length
+      for m in 0..size {
+        let f = occupation(r.e[m] - g.mu, sm) * r.weight * full
+        if f == 0.0 { continue }
+        if sys.spin == "spinor" { add_row(up, r.w, m * size, f, n)
+          add_row(down, r.w, m * size + n, f, n) }
+        else if sys.spin == "polarized" { add_row(r.channel == 0 ? up : down, r.w, m * size, f, n) }
+        else { add_row(up, r.w, m * size, f / 2, n)
+          add_row(down, r.w, m * size, f / 2, n) }
+      }
+    }
+    return {up: up, down: down}
+  }
+  var gamma = nil
+  if scc != nil {
+    let U = Array.from({length: s.count()}, (_, i) => sys.species[s.el[i]] == nil ? 10.0 : hardness(sys.species[s.el[i]], s.el[i]))
+    sys.hard = U
+    gamma = scc.matrix ?? gamma_matrix(s, U, scc.gamma ?? "dftb")
+  }
+  let u = zeros(n)
+  if hub != nil { for a, o in sys.orbs {
+    let spec = sys.species[s.el[sys.site[a]]].spec
+    let own = o.u ?? (spec.hubbard ?? {})[o.shell]
+    u[a] = own ?? hub.u ?? 0.0
+  } }
+  let history = []
+  var result = nil
+  var up = start.map(x => x / 2)
+  var down = start.map(x => x / 2)
+  if scc == nil and hub == nil {
+    result = await run(opt.weights != false)
+    if opt.weights != false { let p = populations(result)
+      up = p.up
+      down = p.down }
+  } else {
+    if hub != nil {
+      # a first guess with moments, or the loop would stay without them
+      let how = hub.start ?? "antiferro"
+      let color = how == "antiferro" ? two_colors(s) : nil
+      for a in 0..n { if u[a] != 0 {
+        let i = sys.site[a]
+        let m = how is list ? (i < how.length ? how[i] : 0.0) : how == "none" ? 0.0 : (hub.moment ?? 0.3) * (color == nil or color[i] == 0 ? 1 : -1)
+        up[a] += m / 2
+        down[a] -= m / 2
+      } }
+    }
+    let mixer = Mixer(scc?.mixing ?? hub?.mixing ?? "broyden", scc?.alpha ?? hub?.alpha ?? 0.3, 8)
+    let tol: float = scc?.tolerance ?? hub?.tolerance ?? 1e-6
+    let most: int = scc?.steps ?? hub?.steps ?? 200
+    # what is mixed: the charge of each atom, or the population of each orbital and spin when there is a Hubbard term
+    let pack = (p, q) => hub == nil ? atom_charges(sys, p, q) : Array.from(p) + Array.from(q)
+    var x = pack(up, down)
+    var done = false
+    for step in 1..=most {
+      set_potentials(sys, x, hub != nil, gamma, q0, u, start)
+      result = await run(true)
+      let p = populations(result)
+      let y = pack(p.up, p.down)
+      var change = 0.0
+      for i in 0..x.length { change = Math.max(change, Math.abs(y[i] - x[i])) }
+      history.push(change)
+      up = p.up
+      down = p.down
+      if opt.on_step != nil { opt.on_step(step, change, tol) }
+      if change < tol { done = true
+        break }
+      x = mixer.next(x, y)
+    }
+    result.converged = done
+    if not done { sys.notes.push("The self-consistent loop stopped after {most} steps with a change of {history[history.length - 1].toExponential(1)}: the result is not converged. Try a smaller mixing or more steps.") }
+  }
+  # ---------- energies ----------
+  var band = 0.0
+  var entropy = 0.0
+  for r in result.levels { for e in r.e {
+    let f = occupation(e - result.mu, sm)
+    band += f * r.weight * full * e
+    entropy += entropy_term(e - result.mu, sm) * r.weight * full
+  } }
+  var twice = 0.0
+  let charge = atom_charges(sys, up, down)
+  if gamma != nil { for i in 0..s.count() { for j in 0..s.count() { twice -= 0.5 * gamma[i * s.count() + j] * (charge[i] - q0[i]) * (charge[j] + q0[j]) } } }
+  if hub != nil { for a in 0..n { twice -= u[a] * up[a] * down[a] } }
+  let gap = gap_of(result.levels, result.mu, sys.electrons, full)
+  return {
+    levels: result.levels, mu: result.mu, gap: gap, up: up, down: down, neutral: q0,
+    charge: Array.from({length: s.count()}, (_, i) => q0[i] - charge[i]),
+    moment: atom_charges(sys, up, down.map(x => -x)),
+    energy: {band: band, entropy: entropy, double_counting: twice, electronic: band + twice, free: band + twice + entropy},
+    converged: result.converged ?? true, steps: history.length, history: history, gamma: gamma
+  }
+}
+fn add_row(out: [float], w: [float], from: int, f: float, n: int) { for a in 0..n {
+  let q = from + a
+  out[a] += f * w[q]
+} }
+pub fn atom_charges(sys, up, down) {
+  let out = Array.from({length: sys.s.count()}, () => 0.0)
+  for a in 0..sys.n { out[sys.site[a]] += up[a] + down[a] }
+  return out
+}
+fn set_potentials(sys, x, by_orbital, gamma, q0, u, start) {
+  let n = sys.n
+  let na = sys.s.count()
+  let v = zeros(na)
+  if gamma != nil {
+    let q = by_orbital ? atom_charges(sys, x.slice(0, n), x.slice(n)) : x
+    for i in 0..na { var t = 0.0
+      for j in 0..na { t += gamma[i * na + j] * (q[j] - q0[j]) }
+      v[i] = t }
+  }
+  sys.vup = zeros(n)
+  sys.vdown = zeros(n)
+  for a in 0..n {
+    let base = v[sys.site[a]]
+    sys.vup[a] = base + (by_orbital ? u[a] * (x[n + a] - start[a] / 2) : 0.0)
+    sys.vdown[a] = base + (by_orbital ? u[a] * (x[a] - start[a] / 2) : 0.0)
+  }
+}
+# The gap: top of the filled levels, bottom of the empty ones, where they are, and whether the gap is direct
+pub fn gap_of(levels, mu: float, electrons: float, full: int) {
+  var top = -inf
+  var bottom = inf
+  var kv = nil
+  var kc = nil
+  var direct = inf
+  for r in levels {
+    var v = -inf
+    var c = inf
+    for e in r.e { if e <= mu { v = Math.max(v, e) } else { c = Math.min(c, e) } }
+    if v > top { top = v
+      kv = r.k }
+    if c < bottom { bottom = c
+      kc = r.k }
+  }
+  # vertical gap for each k, both spins together
+  let by = Map()
+  for r in levels {
+    let key = r.k.join(",")
+    let x = by.get(key) ?? {v: -inf, c: inf}
+    for e in r.e { if e <= mu { x.v = Math.max(x.v, e) } else { x.c = Math.min(x.c, e) } }
+    by.set(key, x)
+  }
+  for x in Array.from(by.values()) { direct = Math.min(direct, x.c - x.v) }
+  # count: in an insulator every k has the same number of filled levels
+  let filled = levels.map(r => r.e.filter(e => e <= mu).length)
+  let same = filled.every((x, i) => levels[i].channel != levels[0].channel or x == filled[0])
+  let gap = same ? Math.max(0, bottom - top) : 0.0
+  return {value: gap, top: top, bottom: bottom, k_top: kv, k_bottom: kc, direct_value: direct, direct: Math.abs(direct - gap) < 1e-4, metal: gap < 1e-3}
+}

@@ -1,0 +1,692 @@
+# tb_build.velo - structures made by rule: crystals, ribbons, slabs, tubes, tori, cones, scrolls, fullerenes,
+# flakes, wires, dots, twisted bilayers.
+#
+# Curved shapes are made by bending a flat sheet, so any two-dimensional crystal can be rolled, not only graphene.
+# Saito, Dresselhaus and Dresselhaus, Physical Properties of Carbon Nanotubes (1998): chiral and translation vectors.
+# Lopes dos Santos, Peres and Castro Neto, Phys. Rev. Lett. 99, 256802 (2007): cells of twisted bilayers.
+use "./tb_elements" { element }
+use "./tb_lattice" { Structure, dot3, cross3, norm3, unit3, add3, inverse3, frac_to_xyz, xyz_to_frac, neighbors, bonds, supercell, recell, rotate, rotation_about, rotation_between, merge, pi_normals, strain }
+
+let S3 = 1.7320508075688772
+
+# ---------- crystal types ----------
+# cell in units of a (and c for the third number of each vector), atoms in fractions of the cell; el is a place in
+# the list of elements. A configuration can bring its own crystal with cell and atoms written out.
+pub let PROTOTYPES = {
+  "honeycomb": {dims: 2, about: "graphene, boron nitride, silicene", cell: [[1, 0, 0], [0.5, S3 / 2, 0], [0, 0, 1]], atoms: [[0, 1 / 3, 1 / 3, 0], [1, 2 / 3, 2 / 3, 0]], buckle: true, c: 20.0},
+  "square": {dims: 2, about: "one atom on a square", cell: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], atoms: [[0, 0, 0, 0]], c: 20.0},
+  "triangular": {dims: 2, about: "one atom on a triangle", cell: [[1, 0, 0], [0.5, S3 / 2, 0], [0, 0, 1]], atoms: [[0, 0, 0, 0]], c: 20.0},
+  "kagome": {dims: 2, about: "corner-sharing triangles", cell: [[1, 0, 0], [0.5, S3 / 2, 0], [0, 0, 1]], atoms: [[0, 0, 0, 0], [0, 0.5, 0, 0], [0, 0, 0.5, 0]], c: 20.0},
+  "lieb": {dims: 2, about: "square with atoms on its edges", cell: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], atoms: [[0, 0, 0, 0], [1, 0.5, 0, 0], [1, 0, 0.5, 0]], c: 20.0},
+  "mx2": {dims: 2, about: "MoS2 and family, trigonal prisms", cell: [[1, 0, 0], [0.5, S3 / 2, 0], [0, 0, 1]], atoms: [[0, 1 / 3, 1 / 3, 0], [1, 2 / 3, 2 / 3, "h"], [1, 2 / 3, 2 / 3, "-h"]], c: 25.0},
+  "phosphorene": {dims: 2, about: "black phosphorus, one layer", cell: [["a", 0, 0], [0, "b", 0], [0, 0, 1]], atoms: [[0, "u", 0, "h"], [0, "-u", 0, "-h"], [0, "u+", 0.5, "-h"], [0, "-u+", 0.5, "h"]], c: 25.0},
+  "sc": {dims: 3, about: "simple cubic", cell: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], atoms: [[0, 0, 0, 0]]},
+  "bcc": {dims: 3, about: "body-centered cubic", cell: [[-0.5, 0.5, 0.5], [0.5, -0.5, 0.5], [0.5, 0.5, -0.5]], atoms: [[0, 0, 0, 0]]},
+  "fcc": {dims: 3, about: "face-centered cubic", cell: [[0, 0.5, 0.5], [0.5, 0, 0.5], [0.5, 0.5, 0]], atoms: [[0, 0, 0, 0]]},
+  "diamond": {dims: 3, about: "diamond, silicon, germanium", cell: [[0, 0.5, 0.5], [0.5, 0, 0.5], [0.5, 0.5, 0]], atoms: [[0, 0, 0, 0], [0, 0.25, 0.25, 0.25]]},
+  "zincblende": {dims: 3, about: "GaAs and family", cell: [[0, 0.5, 0.5], [0.5, 0, 0.5], [0.5, 0.5, 0]], atoms: [[0, 0, 0, 0], [1, 0.25, 0.25, 0.25]]},
+  "rocksalt": {dims: 3, about: "NaCl and family", cell: [[0, 0.5, 0.5], [0.5, 0, 0.5], [0.5, 0.5, 0]], atoms: [[0, 0, 0, 0], [1, 0.5, 0.5, 0.5]]},
+  "cesium-chloride": {dims: 3, about: "CsCl and family", cell: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], atoms: [[0, 0, 0, 0], [1, 0.5, 0.5, 0.5]]},
+  "perovskite": {dims: 3, about: "ABX3, cubic", cell: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], atoms: [[0, 0, 0, 0], [1, 0.5, 0.5, 0.5], [2, 0.5, 0.5, 0], [2, 0.5, 0, 0.5], [2, 0, 0.5, 0.5]]},
+  "hcp": {dims: 3, about: "hexagonal close packed", cell: [[1, 0, 0], [0.5, S3 / 2, 0], [0, 0, 1]], atoms: [[0, 1 / 3, 1 / 3, 0.25], [0, 2 / 3, 2 / 3, 0.75]], ca: 1.633},
+  "wurtzite": {dims: 3, about: "GaN, ZnO and family", cell: [[1, 0, 0], [0.5, S3 / 2, 0], [0, 0, 1]], atoms: [[0, 1 / 3, 1 / 3, 0], [0, 2 / 3, 2 / 3, 0.5], [1, 1 / 3, 1 / 3, 0.375], [1, 2 / 3, 2 / 3, 0.875]], ca: 1.633},
+  "graphite": {dims: 3, about: "AB stacked layers", cell: [[1, 0, 0], [0.5, S3 / 2, 0], [0, 0, 1]], atoms: [[0, 1 / 3, 1 / 3, 0], [0, 2 / 3, 2 / 3, 0], [0, 1 / 3, 1 / 3, 0.5], [0, 0, 0, 0.5]], ca: 2.72},
+  "chain": {dims: 1, about: "atoms on a line", cell: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], atoms: [[0, 0, 0, 0]], c: 20.0},
+  "dimer-chain": {dims: 1, about: "two bonds that alternate (SSH)", cell: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], atoms: [[0, 0, 0, 0], [1, "d", 0, 0]], c: 20.0}
+}
+# crystal({prototype: "diamond", a: 5.431, elements: ["Si"]})
+pub fn crystal(o) {
+  if o.cell != nil {
+    let s = Structure(o.cell.map(v => v.slice()), o.pbc ?? [true, true, true])
+    for a in o.atoms { s.add(a.el ?? a[0], a.pos ?? frac_to_xyz(o.cell, a.frac ?? a.slice(1))) }
+    s.title = o.title ?? ""
+    return s
+  }
+  let p = PROTOTYPES[o.prototype]
+  if p == nil { throw Error("there is no crystal type called '{o.prototype}'. The ready ones are {join(keys(PROTOTYPES), ", ")}; or write cell and atoms") }
+  let els = o.elements ?? ["C"]
+  let a: float = o.a ?? 2.46
+  if not (a > 0) { throw Error("the lattice constant a should be more than 0") }
+  let b: float = o.b ?? a
+  let c: float = p.dims == 3 ? (o.c ?? a * (p.ca ?? 1.0)) : (o.c ?? p.c)
+  let scale = [a, p.dims == 1 ? c : (o.prototype == "phosphorene" ? 1.0 : a), c]
+  let cell = p.cell.map(v => v.map((x, k) => x == "a" ? a : x == "b" ? b : x * (p.dims == 1 ? [a, c, c][k] : p.dims == 2 and k < 2 ? a : k == 2 ? c : (p.cell[2][0] != 0 or p.cell[2][1] != 0 ? a : a))))
+  let s = Structure(cell, [p.dims >= 1, p.dims >= 2, p.dims >= 3], [], [], nil, nil, "")
+  let h: float = o.height ?? 0.0        # distance of the outer layer from the middle one
+  let u: float = o.u ?? 0.0
+  let word = x => match x {
+    "u" => u, "-u" => -u, "u+" => u + 0.5, "-u+" => 0.5 - u, "d" => o.d ?? 0.45, "h" => h / c, "-h" => -h / c, _ => x
+  }
+  for i, t in p.atoms {
+    let f = [word(t[1]), word(t[2]), word(t[3])]
+    let q = frac_to_xyz(cell, f)
+    if p.buckle == true and (o.buckling ?? 0) != 0 { q[2] += (i == 0 ? -0.5 : 0.5) * o.buckling }
+    s.add(els[Math.min(t[0], els.length - 1)], q)
+  }
+  s.title = o.title ?? s.formula()
+  return s
+}
+
+fn cap_of(o, usual) = "cap" in o ? o.cap : usual
+
+# ---------- cutting ----------
+# The atoms of the crystal for which inside(p) is true, from copies in the given range. Cut bonds get a hydrogen
+# each when cap is an element name. Atoms left with a single bond are dropped when tidy is true.
+fn carve(s, range, inside, out_cell, out_pbc, cap, tidy) {
+  let reach = 1.0
+  let big = Structure(out_cell, out_pbc)
+  let inv = inverse3(out_cell)
+  let on = out_pbc
+  let half = 1e-6
+  for a in range[0][0]..=range[0][1] { for b in range[1][0]..=range[1][1] { for c in range[2][0]..=range[2][1] {
+    let v = frac_to_xyz(s.cell, [a, b, c])
+    for i in 0..s.count() {
+      let p = add3(s.at(i), v)
+      let f = xyz_to_frac(inv, p)
+      var ok = true
+      for k in 0..3 { if on[k] and (f[k] < -half or f[k] >= 1 - half) { ok = false } }
+      if ok and inside(p) { big.add(s.el[i], p) }
+    }
+  } } }
+  var out = big
+  if tidy {
+    loop {
+      let nl = bonds(out)
+      let keep = i => nl.first[i + 1] - nl.first[i] > 1
+      let n = out.count()
+      out = out.only(keep)
+      if out.count() == n or out.count() == 0 { break }
+    }
+  }
+  if cap != nil { out = cap_bonds(out, s, cap) }
+  return out
+}
+# One cap atom on every bond that the crystal had and the piece lost
+pub fn cap_bonds(piece, bulk, cap = "H") {
+  let nb = bonds(bulk)
+  let want = []      # the bond vectors of each atom of the crystal
+  for i in 0..bulk.count() { want.push(Array.from({length: nb.first[i + 1] - nb.first[i]}, (_, k) => [nb.d[4 * (nb.first[i] + k)], nb.d[4 * (nb.first[i] + k) + 1], nb.d[4 * (nb.first[i] + k) + 2]])) }
+  let inv = inverse3(bulk.cell)
+  let have = bonds(piece)
+  let out = piece.copy()
+  for i in 0..piece.count() {
+    let p = piece.at(i)
+    # which atom of the crystal this one is
+    var kind = -1
+    for b in 0..bulk.count() {
+      if bulk.el[b] != piece.el[i] { continue }
+      let f = xyz_to_frac(inv, add3(p, bulk.at(b), -1.0))
+      if f.every(x => Math.abs(x - Math.round(x)) < 1e-4) { kind = b
+        break }
+    }
+    if kind < 0 { continue }
+    for v in want[kind] {
+      var found = false
+      for k in have.first[i]..have.first[i + 1] {
+        if norm3([have.d[4 * k] - v[0], have.d[4 * k + 1] - v[1], have.d[4 * k + 2] - v[2]]) < 0.1 { found = true }
+      }
+      if not found {
+        let r = element(cap).radius + element(piece.el[i]).radius
+        out.add(cap, add3(p, unit3(v), r))
+      }
+    }
+  }
+  return out
+}
+fn vacuum_box(s, pad = 10.0) {
+  # a box around the free directions, with the atoms in its middle
+  let n = s.count()
+  if n == 0 { return s }
+  let on = [0, 1, 2].filter(k => s.pbc[k])
+  if on.length == 0 {
+    let lo = [inf, inf, inf]
+    let hi = [-inf, -inf, -inf]
+    for i in 0..n { let p = s.at(i)
+      for k in 0..3 { lo[k] = Math.min(lo[k], p[k])
+        hi[k] = Math.max(hi[k], p[k]) } }
+    let size = [0, 1, 2].map(k => hi[k] - lo[k] + 2 * pad)
+    s.cell = [[size[0], 0.0, 0.0], [0.0, size[1], 0.0], [0.0, 0.0, size[2]]]
+    s.shift([0, 1, 2].map(k => size[k] / 2 - (hi[k] + lo[k]) / 2))
+  }
+  return s
+}
+pub fn boxed(s, pad = 10.0) = vacuum_box(s, pad)
+
+# A piece of a sheet or crystal: {shape: "hexagon"|"triangle"|"circle"|"rectangle"|"sphere"|"cube", size, size2, cap}
+pub fn flake(s, o) {
+  let r: float = o.size ?? 10.0
+  let r2: float = o.size2 ?? r
+  let edge = (n: int, turn: float) => p => {
+    for k in 0..n {
+      let t = turn + 2 * Math.PI * k / n
+      if p[0] * Math.cos(t) + p[1] * Math.sin(t) > r + 1e-6 { return false }
+    }
+    return true
+  }
+  let turn = (o.turn ?? 0.0) * Math.PI / 180
+  let test = match o.shape ?? "hexagon" {
+    "hexagon" => edge(6, turn), "triangle" => edge(3, turn), "circle" => (p => p[0] * p[0] + p[1] * p[1] <= r * r + 1e-6),
+    "rectangle" => (p => Math.abs(p[0]) <= r / 2 + 1e-6 and Math.abs(p[1]) <= r2 / 2 + 1e-6),
+    "sphere" => (p => dot3(p, p) <= r * r + 1e-6), "cube" => (p => Math.abs(p[0]) <= r / 2 + 1e-6 and Math.abs(p[1]) <= r / 2 + 1e-6 and Math.abs(p[2]) <= r / 2 + 1e-6),
+    _ => nil
+  }
+  if test == nil { throw Error("a piece can be a hexagon, triangle, circle, rectangle, sphere or cube, not '{o.shape}'") }
+  let flat = s.dims() < 3
+  let base = s.copy()
+  # the middle: an atom, or the hollow of the first cell
+  let c = (o.center ?? (flat ? "hollow" : "atom")) == "atom" ? base.at(0) : hollow(base)
+  base.shift(c.map(x => -x))
+  let far = Math.max(r, r2) * 2.1
+  let inv = inverse3(base.cell)
+  let m = [0, 1, 2].map(k => s.pbc[k] ? Math.ceil(far * norm3(inv[k])) + 1 : 0)
+  let out = carve(base, m.map(x => [-x, x]), p => (flat ? test([p[0], p[1], 0.0]) : test(p)), [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], [false, false, false], cap_of(o, "H"), true)
+  out.title = "{s.title} {o.shape ?? "hexagon"}"
+  return vacuum_box(out)
+}
+# The point of the cell that is farthest from every atom, in the plane of a sheet
+fn hollow(s) {
+  var best = -1.0
+  var at = [0.0, 0.0, 0.0]
+  let z = s.center()[2]
+  for i in 0..12 { for j in 0..12 {
+    let p = frac_to_xyz(s.cell, [i / 12, j / 12, 0.0])
+    p[2] = z
+    var near = inf
+    for a in -1..=1 { for b in -1..=1 { for k in 0..s.count() {
+      let d = norm3(add3(add3(s.at(k), frac_to_xyz(s.cell, [a, b, 0])), p, -1.0))
+      if d < near { near = d }
+    } } }
+    if near > best + 1e-6 { best = near
+      at = p }
+  } }
+  return at
+}
+
+# A ribbon of any sheet: it repeats along p a1 + q a2 and is `width` wide.
+# For honeycomb sheets, edge: "zigzag" or "armchair" with width counted in zigzag chains or dimer lines, the usual N.
+pub fn ribbon(s, o) {
+  if s.dims() != 2 { throw Error("a ribbon is cut from a two-dimensional crystal") }
+  let base = s.copy()
+  let edge = o.edge ?? "zigzag"
+  let hex = Math.abs(dot3(unit3(s.cell[0]), unit3(s.cell[1])) - 0.5) < 1e-6 and Math.abs(norm3(s.cell[0]) - norm3(s.cell[1])) < 1e-6
+  let along = o.along ?? (edge == "armchair" and hex ? [1, 1] : [1, 0])
+  let axis = add3(s.cell[0].map(x => x * along[0]), s.cell[1], along[1])
+  let R = rotation_between(axis, [1.0, 0.0, 0.0])
+  let flat = rotate(base, R)
+  let L = norm3(axis)
+  let up = flat.cell[0][1] * along[1] - flat.cell[1][1] * along[0]
+  # height of every row of atoms above the axis
+  let rows = []
+  let limit = 400
+  let W: int = o.width ?? 8
+  if W < 1 { throw Error("the ribbon needs a width of at least 1") }
+  let copies = Math.max(8, 4 * W)
+  let heights = set([])
+  for a in -copies..=copies { for b in -copies..=copies { for i in 0..flat.count() {
+    if along[1] == 0 and a != 0 { continue }
+    let y = flat.xyz[3 * i + 1] + a * flat.cell[0][1] + b * flat.cell[1][1]
+    heights.add(Math.round(y * 1e4) / 1e4)
+  } } }
+  let ys = Array.from(heights).sort((a, b) => a - b).filter(y => y > -1e-6)
+  var from = ys[0]
+  var to = from
+  if hex and s.count() == 2 and o.along == nil {
+    # armchair: one row of atoms per dimer line; zigzag: two rows per chain, starting where a chain starts
+    if edge == "armchair" { to = ys[W - 1] } else {
+      let start = ys.length > 2 and ys[1] - ys[0] < ys[2] - ys[1] ? 0 : 1
+      from = ys[start]
+      to = ys[start + 2 * W - 1]
+    }
+  } else { to = from + (o.width_angstrom ?? W * Math.abs(up) / Math.max(1, 1)) - 1e-3 }
+  let mid = (from + to) / 2
+  let inside = p => p[1] >= from - 1e-3 and p[1] <= to + 1e-3
+  let cell = [[L, 0.0, 0.0], [0.0, to - from + 24.0, 0.0], [0.0, 0.0, s.cell[2] == nil ? 20.0 : norm3(s.cell[2])]]
+  let out = carve(flat, [[-copies, copies], [-copies, copies], [0, 0]], inside, cell, [true, false, false], cap_of(o, "H"), false)
+  out.shift([0.0, cell[1][1] / 2 - mid, 0.0])
+  out.title = hex ? "{W}-{edge == "armchair" ? "AGNR" : "ZGNR"} {s.title}" : "{s.title} ribbon"
+  out.units = 1
+  let n: int = o.cells ?? 1
+  return n > 1 ? supercell(out, n) : out
+}
+
+# A slab of a three-dimensional crystal: Miller indices, number of layers, empty space, caps.
+# conventional: the indices refer to the cubic axes instead of the primitive cell.
+pub fn slab(s, o) {
+  let hkl = o.miller ?? [0, 0, 1]
+  if s.dims() != 3 { throw Error("a slab is cut from a three-dimensional crystal") }
+  if hkl.every(x => x == 0) { throw Error("the Miller indices cannot be all zero") }
+  # indices on the primitive reciprocal axes: g . a_i
+  let inv = inverse3(s.cell)
+  let g = o.conventional == false or o.a == nil ? hkl.map(x => x) : s.cell.map(v => dot3(v, hkl.map(x => x / o.a)))
+  var scale = 1.0
+  for f in [1, 2, 3, 4] { if g.every(x => Math.abs(x * f - Math.round(x * f)) < 1e-6) { scale = f
+    break } }
+  let h = g.map(x => Math.round(x * scale))
+  let d = h.reduce((a, b) => gcd(a, Math.abs(b)), 0)
+  let m = h.map(x => x / d)
+  let flat = []
+  let steps = []
+  for a in -4..=4 { for b in -4..=4 { for c in -4..=4 {
+    let k = a * m[0] + b * m[1] + c * m[2]
+    if k == 0 and not (a == 0 and b == 0 and c == 0) { flat.push([a, b, c]) }
+    if k == 1 { steps.push([a, b, c]) }
+  } } }
+  let len = v => norm3(frac_to_xyz(s.cell, v))
+  flat.sort((a, b) => len(a) - len(b) || b[0] - a[0] || b[1] - a[1])
+  let u = flat[0]
+  var best = nil
+  var area = inf
+  for v in flat {
+    let x = norm3(cross3(frac_to_xyz(s.cell, u), frac_to_xyz(s.cell, v)))
+    if x > 1e-6 and x < area - 1e-6 { area = x
+      best = v }
+  }
+  let n = unit3(cross3(frac_to_xyz(s.cell, u), frac_to_xyz(s.cell, best)))
+  steps.sort((a, b) => len(a) - len(b))
+  let bulk = recell(s, [u, best, steps[0]])
+  # u along x, the normal along z
+  var turned = rotate(bulk, rotation_between(n, [0.0, 0.0, 1.0]))
+  let ax = turned.cell[0]
+  turned = rotate(turned, rotation_about([0.0, 0.0, 1.0], -Math.atan2(ax[1], ax[0])))
+  if turned.cell[2][2] < 0 { turned = rotate(turned, rotation_about([1.0, 0.0, 0.0], Math.PI)) }
+  let step = Math.abs(turned.cell[2][2])
+  let layers: int = o.layers ?? 4
+  let vac: float = o.vacuum ?? 15.0
+  let thick = layers * step
+  let cell = [turned.cell[0], turned.cell[1], [0.0, 0.0, thick + vac]]
+  var low = inf
+  for i in 0..turned.count() { low = Math.min(low, turned.xyz[3 * i + 2]) }
+  let out = carve(turned, [[-6, 6], [-6, 6], [-1, layers + 1]].map((r, k) => k < 2 ? [-6 - layers, 6 + layers] : r), p => p[2] > low - 1e-4 and p[2] < low + thick - 1e-4, cell, [true, true, false], cap_of(o, nil), false)
+  let c = out.center()
+  out.shift([0.0, 0.0, (thick + vac) / 2 - c[2]])
+  out.title = "{s.title} ({hkl.join("")}) slab"
+  return out
+}
+pub fn gcd(a: int, b: int) -> int {
+  var x = Math.abs(a)
+  var y = Math.abs(b)
+  while y != 0 {
+    let t = x % y
+    x = y
+    y = t
+  }
+  return x
+}
+# A wire of a crystal along a lattice direction, `radius` around the axis
+pub fn wire(s, o) {
+  let dir = o.direction ?? [0, 0, 1]
+  var axis = o.a == nil ? frac_to_xyz(s.cell, dir) : dir.map(x => x * o.a)
+  # the shortest lattice vector along that direction
+  let inv = inverse3(s.cell)
+  var f = xyz_to_frac(inv, axis)
+  var best = nil
+  for k in [1, 2, 3, 4, 6] { for w in [1, 2, 3] {
+    let g = f.map(x => x * w / k)
+    if g.every(x => Math.abs(x - Math.round(x)) < 1e-6) and (best == nil or w / k < best) { best = w / k }
+  } }
+  if best == nil { throw Error("no lattice vector points along that direction") }
+  axis = axis.map(x => x * best)
+  let turned = rotate(s, rotation_between(axis, [0.0, 0.0, 1.0]))
+  let L = norm3(axis)
+  let r: float = o.radius ?? 6.0
+  let far = [0, 1, 2].map(k => Math.ceil((r + L + 4) * norm3(inverse3(turned.cell)[k])) + 1)
+  let out = carve(turned, far.map(x => [-x, x]), p => p[0] * p[0] + p[1] * p[1] <= r * r + 1e-6, [[2 * r + 24.0, 0.0, 0.0], [0.0, 2 * r + 24.0, 0.0], [0.0, 0.0, L]], [false, false, true], cap_of(o, "H"), true)
+  out.shift([r + 12.0, r + 12.0, 0.0])
+  out.title = "{s.title} [{dir.join("")}] wire"
+  out.units = 1
+  return out
+}
+
+# ---------- bending sheets ----------
+# The rectangle of the sheet between the chiral vector C = n a1 + m a2 and the shortest lattice vector T at right
+# angles to it. Gives the atoms as (x along C, y along T, z, element).
+fn rolled_cell(s, n: int, m: int) {
+  if s.dims() != 2 { throw Error("only a two-dimensional crystal can be rolled") }
+  if n == 0 and m == 0 { throw Error("the tube indices cannot be both zero") }
+  let a1 = s.cell[0]
+  let a2 = s.cell[1]
+  let C = add3(a1.map(x => x * n), a2, m)
+  let Cl = norm3(C)
+  var best = nil
+  let top = 2 * (Math.abs(n) + Math.abs(m)) + 2
+  # t1 a1 + t2 a2 at right angles to C: t1 (a1.C) + t2 (a2.C) = 0
+  let p1 = dot3(a1, C)
+  let p2 = dot3(a2, C)
+  for t1 in 0..=top {
+    let t2 = Math.abs(p2) < 1e-9 ? (t1 == 0 ? 1 : nil) : -t1 * p1 / p2
+    if t2 == nil or (t1 == 0 and Math.abs(p2) > 1e-9) { continue }
+    let k = Math.round(t2)
+    if Math.abs(t2 - k) < 1e-5 and not (t1 == 0 and k == 0) { best = [t1, k]
+      break }
+  }
+  if best == nil and Math.abs(p1) < 1e-9 { best = [1, 0] }
+  if best == nil { throw Error("this sheet has no lattice vector at right angles to ({n}, {m}) that is short enough: try other indices") }
+  let T = add3(a1.map(x => x * best[0]), a2, best[1])
+  let Tl = norm3(T)
+  let cu = unit3(C)
+  let tu = unit3(T)
+  # right-handed: C x T along +z
+  if cross3(cu, tu)[2] < 0 { for k in 0..3 { tu[k] = -tu[k] } }
+  let atoms = []
+  let reach = Math.abs(n) + Math.abs(m) + Math.abs(best[0]) + Math.abs(best[1]) + 2
+  for a in -reach..=reach { for b in -reach..=reach { for i in 0..s.count() {
+    let p = add3(s.at(i), add3(a1.map(x => x * a), a2, b))
+    let x = dot3(p, cu)
+    let y = dot3(p, tu)
+    if x > -1e-6 and x < Cl - 1e-6 and y > -1e-6 and y < Tl - 1e-6 { atoms.push([x, y, p[2], s.el[i]]) }
+  } } }
+  atoms.sort((a, b) => a[1] - b[1] || a[0] - b[0])
+  let mid = s.center()[2]
+  for q in atoms { q[2] -= mid }
+  let want = Math.round(Cl * Tl / norm3(cross3(a1, a2))) * s.count()
+  if atoms.length != want { throw Error("the rolled cell came out with {atoms.length} atoms instead of {want}") }
+  return {C: Cl, T: Tl, atoms: atoms}
+}
+# A nanotube of any sheet with indices (n, m), along z. walls: a list of [n, m] for tubes inside tubes.
+# open: true cuts it (a piece with ends), cap puts hydrogen on the ends.
+pub fn nanotube(s, o) {
+  let walls = o.walls ?? [[o.n ?? 10, o.m ?? 0]]
+  let count: int = o.cells ?? 1
+  let parts = walls.map(w => rolled_cell(s, w[0], w[1]))
+  var length = parts[0].T
+  for p in parts {
+    if Math.abs(p.T - length) > 1e-3 and Math.abs(p.T / length - Math.round(p.T / length)) > 1e-3 and Math.abs(length / p.T - Math.round(length / p.T)) > 1e-3 { throw Error("the walls do not repeat together along the axis: {length.toFixed(3)} and {p.T.toFixed(3)} angstrom. Pick walls of the same kind, such as (5,5) and (10,10)") }
+    length = Math.max(length, p.T)
+  }
+  let out = Structure()
+  out.normals = []
+  var rmax = 0.0
+  for w, p in parts {
+    let r = p.C / (2 * Math.PI)
+    rmax = Math.max(rmax, r)
+    let times = Math.round(length / p.T)
+    for c in 0..times { for q in p.atoms {
+      let t = q[0] / r
+      let u = [Math.cos(t), Math.sin(t), 0.0]
+      out.add(q[3], [(r + q[2]) * u[0], (r + q[2]) * u[1], q[1] + c * p.T], u)
+    } }
+  }
+  let box = 2 * rmax + 20.0
+  out.cell = [[box, 0.0, 0.0], [0.0, box, 0.0], [0.0, 0.0, length]]
+  out.pbc = [false, false, true]
+  out.shift([box / 2, box / 2, 0.0])
+  out.title = "{walls.map(w => "({w[0]},{w[1]})").join("@")} {s.title} nanotube"
+  out.units = 1
+  let long = count > 1 ? supercell(out, 1, 1, count) : out
+  if o.open == true {
+    let cut = long.copy()
+    cut.pbc = [false, false, false]
+    cut.units = nil
+    return vacuum_box(o.cap == nil ? cut : cap_ends(cut, long, o.cap))
+  }
+  return long
+}
+fn cap_ends(cut, full, cap) {
+  let nb = bonds(full)
+  let out = cut.copy()
+  for k in 0..nb.size() {
+    if nb.R[3 * k] != 0 or nb.R[3 * k + 1] != 0 or nb.R[3 * k + 2] != 0 {
+      let i = nb.i[k]
+      let v = unit3([nb.d[4 * k], nb.d[4 * k + 1], nb.d[4 * k + 2]])
+      out.add(cap, add3(cut.at(i), v, element(cap).radius + element(cut.el[i]).radius), cut.normals == nil ? nil : cut.normals[i])
+    }
+  }
+  return out
+}
+# Bends a tube (or anything that repeats along z) into a ring. turns > 0 gives a coil instead, with `pitch`.
+pub fn torus(s, o) {
+  let cells: int = o.cells ?? 40
+  let tube = nanotube(s, o + {cells: cells, open: false})
+  return bend(tube, o)
+}
+pub fn bend(tube, o) {
+  let L = tube.cell[2][2]
+  let c = [tube.cell[0][0] / 2, tube.cell[1][1] / 2]
+  let turns: float = o.turns ?? 0.0
+  let pitch: float = o.pitch ?? 0.0
+  let closed = turns == 0.0
+  # a coil with radius R and rise h per turn: each turn has a length of sqrt((2 pi R)^2 + h^2)
+  let R = closed ? L / (2 * Math.PI) : Math.sqrt(Math.max(1e-6, (L / turns) ** 2 - pitch * pitch)) / (2 * Math.PI)
+  var rt = 0.0
+  for i in 0..tube.count() { rt = Math.max(rt, Math.hypot(tube.xyz[3 * i] - c[0], tube.xyz[3 * i + 1] - c[1])) }
+  if R < rt * 1.15 { throw Error("the ring is too small for this tube: use more cells (ring radius {R.toFixed(1)}, tube radius {rt.toFixed(1)} angstrom)") }
+  let rise = closed ? 0.0 : pitch / (2 * Math.PI)
+  let out = Structure()
+  out.normals = []
+  for i in 0..tube.count() {
+    let a = tube.xyz[3 * i] - c[0]
+    let b = tube.xyz[3 * i + 1] - c[1]
+    let t = tube.xyz[3 * i + 2] / L * 2 * Math.PI * (closed ? 1.0 : turns)
+    let nr = [Math.cos(t), Math.sin(t), 0.0]
+    let along = unit3([-R * Math.sin(t), R * Math.cos(t), rise])
+    let nz = cross3(along, nr).map(x => -x)
+    let v = tube.normals == nil ? [0.0, 0.0, 1.0] : tube.normals[i]
+    let p = [0, 1, 2].map(k => R * nr[k] + a * nr[k] + b * nz[k] + (k == 2 ? rise * t : 0.0))
+    out.add(tube.el[i], p, unit3([0, 1, 2].map(k => v[0] * nr[k] + v[1] * nz[k] + v[2] * along[k])))
+  }
+  out.pbc = [false, false, false]
+  out.title = closed ? tube.title.replace("nanotube", "torus") : tube.title.replace("nanotube", "coil")
+  return vacuum_box(out)
+}
+# A cone: a round flake with `wedges` sixths of a turn taken out and the edges joined
+pub fn cone(s, o) {
+  let k: int = o.wedges ?? 1
+  if k < 1 or k > 5 { throw Error("a cone takes out 1 to 5 wedges of 60 degrees") }
+  let r: float = o.size ?? 12.0
+  let base = s.copy()
+  base.shift(hollow(base).map(x => -x))
+  let part = 1 - k / 6                       # sine of half the opening angle
+  let cosb = Math.sqrt(1 - part * part)
+  let out = Structure()
+  out.normals = []
+  let reach = Math.ceil(r / norm3(s.cell[0]) * 1.2) + 2
+  let top = 2 * Math.PI * part
+  for a in -reach..=reach { for b in -reach..=reach { for i in 0..base.count() {
+    let p = add3(base.at(i), frac_to_xyz(base.cell, [a, b, 0]))
+    let d = Math.hypot(p[0], p[1])
+    if d > r + 1e-6 { continue }
+    var t = Math.atan2(p[1], p[0]) - 1e-4
+    if t < 0 { t += 2 * Math.PI }
+    if t >= top - 1e-7 { continue }
+    let f = (t + 1e-4) / part
+    let n = [cosb * Math.cos(f), cosb * Math.sin(f), part]
+    out.add(base.el[i], [d * part * Math.cos(f) + p[2] * n[0], d * part * Math.sin(f) + p[2] * n[1], -d * cosb + p[2] * n[2]], n)
+  } } }
+  let nl = bonds(out)
+  let clean = out.only(i => nl.first[i + 1] - nl.first[i] > 1)
+  clean.title = "{s.title} cone {Math.round(2 * Math.asin(part) * 180 / Math.PI * 10) / 10} deg"
+  return vacuum_box(clean)
+}
+# A ribbon wound around itself: an Archimedean spiral with `gap` between turns. It repeats along z.
+pub fn scroll(s, o) {
+  let gap: float = o.gap ?? 3.4
+  let inner: float = o.inner ?? 6.0
+  let rib = ribbon(s, {edge: o.edge ?? "zigzag", width: o.width ?? 40, cells: o.cells ?? 1, cap: nil})
+  let k = gap / (2 * Math.PI)
+  let out = Structure()
+  out.normals = []
+  var y0 = inf
+  for i in 0..rib.count() { y0 = Math.min(y0, rib.xyz[3 * i + 1]) }
+  let z0 = rib.center()[2]
+  for i in 0..rib.count() {
+    let len = rib.xyz[3 * i + 1] - y0
+    # the angle whose arc is `len`, by Newton's method on the arc length of r = inner + k t
+    let arc = t => {
+      let r = inner + k * t
+      let f = r => 0.5 * (r * Math.sqrt(r * r + k * k) + k * k * Math.log(r + Math.sqrt(r * r + k * k)))
+      return (f(r) - f(inner)) / k
+    }
+    var t = len / inner
+    for _ in 0..30 {
+      let r = inner + k * t
+      t -= (arc(t) - len) / Math.sqrt(r * r + k * k)
+    }
+    let r = inner + k * t
+    let tangent = unit3([k * Math.cos(t) - r * Math.sin(t), k * Math.sin(t) + r * Math.cos(t), 0.0])
+    let n = [tangent[1], -tangent[0], 0.0]
+    let h = rib.xyz[3 * i + 2] - z0
+    out.add(rib.el[i], [r * Math.cos(t) + h * n[0], r * Math.sin(t) + h * n[1], rib.xyz[3 * i]], n)
+  }
+  var far = 0.0
+  for i in 0..out.count() { far = Math.max(far, Math.hypot(out.xyz[3 * i], out.xyz[3 * i + 1])) }
+  let box = 2 * far + 20.0
+  out.cell = [[box, 0.0, 0.0], [0.0, box, 0.0], [0.0, 0.0, rib.cell[0][0]]]
+  out.pbc = [false, false, true]
+  out.shift([box / 2, box / 2, 0.0])
+  out.title = "{s.title} scroll"
+  out.units = o.cells ?? 1
+  return out
+}
+# A ribbon joined to itself after half a turn
+pub fn mobius(s, o) {
+  let edge = o.edge ?? "zigzag"
+  let W: int = o.width ?? 4
+  let cells: int = o.cells ?? 30
+  let one = ribbon(s, {edge: edge, width: W, cells: 1, cap: nil})
+  # the half turn sends the ribbon to its mirror image: for half of the widths that image is moved by half a cell
+  let glide = edge == "armchair" ? W % 2 == 0 : W % 2 == 1
+  let long = supercell(one, cells + 1)
+  let L = one.cell[0][0] * (cells + (glide ? 0.5 : 0.0))
+  let R = L / (2 * Math.PI)
+  let c = one.center()
+  let out = Structure()
+  out.normals = []
+  for i in 0..long.count() {
+    let x = long.xyz[3 * i]
+    if x > L - 1e-6 { continue }
+    let w = long.xyz[3 * i + 1] - c[1]
+    let t = x / L * 2 * Math.PI
+    let nr = [Math.cos(t), Math.sin(t), 0.0]
+    let ch = Math.cos(t / 2)
+    let sh = Math.sin(t / 2)
+    let across = [ch * nr[0], ch * nr[1], sh]
+    let h = long.xyz[3 * i + 2] - c[2]
+    let n = [-sh * nr[0], -sh * nr[1], ch]
+    out.add(long.el[i], [0, 1, 2].map(k => R * nr[k] + w * across[k] + h * n[k]), n)
+  }
+  out.title = "{s.title} Moebius ribbon"
+  return vacuum_box(out)
+}
+# Ripples: a sheet or ribbon with its height following a sine wave, keeping the bond lengths along the surface nearly equal
+pub fn ripple(s, o) {
+  let out = s.copy()
+  let amp: float = o.height ?? 1.0
+  let k = 2 * Math.PI * (o.waves ?? 1)
+  let inv = inverse3(s.cell)
+  let axis: int = o.axis ?? 0
+  out.normals = []
+  let grad = inv[axis].map(x => x * k * amp)
+  for i in 0..s.count() {
+    let p = s.at(i)
+    let f = dot3(inv[axis], p) * k
+    out.xyz[3 * i + 2] += amp * Math.sin(f)
+    out.normals.push(unit3([-grad[0] * Math.cos(f), -grad[1] * Math.cos(f), 1.0]))
+  }
+  out.title = s.title + " ripple"
+  return out
+}
+
+# ---------- closed cages ----------
+# C60: the truncated icosahedron, with the two bond lengths of the real molecule (6-6 and 5-6, in angstrom)
+pub fn c60(o = {}) {
+  let short: float = o.short ?? 1.40
+  let long: float = o.long ?? 1.45
+  let g = (1 + Math.sqrt(5)) / 2
+  let ico = []
+  for a in [-1, 1] { for b in [-g, g] {
+    ico.push([0.0, a, b], [a, b, 0.0], [b, 0.0, a])
+  } }
+  # on each edge of the icosahedron two atoms: short apart, and long from the ones of the next edge
+  let edge = short + 2 * long
+  let out = Structure()
+  out.normals = []
+  for i in 0..12 { for j in 0..12 {
+    if i != j and Math.abs(norm3(add3(ico[i], ico[j], -1.0)) - 2) < 1e-6 {
+      let p = add3(ico[i], add3(ico[j], ico[i], -1.0), long / edge).map(x => x * edge / 2)
+      out.add(o.element ?? "C", p, unit3(p))
+    }
+  } }
+  out.title = "{o.element ?? "C"}60"
+  return vacuum_box(out)
+}
+
+# ---------- layers ----------
+# Layers on top of each other. stacking: "AA", "AB", "ABA"..., where each letter moves the layer by a third of the cell
+pub fn stack(s, o) {
+  let order = o.stacking ?? "AB"
+  let gap: float = o.gap ?? 3.35
+  let out = Structure(s.cell.map(v => v.slice()), s.pbc.slice())
+  out.tags = []
+  let height = gap * (order.length - 1)
+  out.cell[2] = [0.0, 0.0, height + (o.vacuum ?? 20.0)]
+  for k, letter in order.split("") {
+    let f = {A: 0, B: 1, C: 2}[letter] ?? 0
+    let v = frac_to_xyz(s.cell, [f / 3, f / 3, 0])
+    for i in 0..s.count() { out.add(s.el[i], add3(s.at(i), [v[0], v[1], k * gap]), nil, k) }
+  }
+  out.title = "{s.title} {order}"
+  return out
+}
+# Two layers with a twist, in their exact common cell: angle from cos = (3m2 + 3mr + r2/2) / (3m2 + 3mr + r2)
+pub fn twisted(s, o) {
+  let m: int = o.m ?? 6
+  let r: int = o.r ?? 1
+  if gcd(m, r) != 1 { throw Error("m and r should have no common factor") }
+  if r % 3 == 0 { throw Error("r should not be a multiple of 3 here") }
+  let gap: float = o.gap ?? 3.35
+  let one = recell(s, [[m, m + r, 0], [-(m + r), 2 * m + r, 0], [0, 0, 1]])
+  let two = recell(o.other == nil ? s : crystal(o.other), [[m + r, m, 0], [-m, 2 * m + r, 0], [0, 0, 1]])
+  let ta = Math.atan2(one.cell[0][1], one.cell[0][0])
+  let tb = Math.atan2(two.cell[0][1], two.cell[0][0])
+  let up = rotate(two, rotation_about([0.0, 0.0, 1.0], ta - tb))
+  let down = one
+  let out = Structure(down.cell.map(v => v.slice()), [true, true, false])
+  out.tags = []
+  out.cell[2] = [0.0, 0.0, gap + (o.vacuum ?? 20.0)]
+  for i in 0..down.count() { out.add(down.el[i], down.at(i), nil, 0) }
+  for i in 0..up.count() { out.add(up.el[i], add3(up.at(i), [0.0, 0.0, gap]), nil, 1) }
+  let c = (3 * m * m + 3 * m * r + r * r / 2) / (3 * m * m + 3 * m * r + r * r)
+  out.title = "twisted {s.title} {(Math.acos(c) * 180 / Math.PI).toFixed(2)} deg"
+  let R = rotation_about([0.0, 0.0, 1.0], -ta)
+  let flat = rotate(out, R)
+  flat.tags = out.tags
+  return flat
+}
+# One sheet on another: the second is strained to the cell of the first. n and m copies of each make the cells similar
+pub fn hetero(a, b, o) {
+  let A = supercell(a, o.n ?? 1, o.n ?? 1)
+  let B = supercell(b, o.m ?? 1, o.m ?? 1)
+  let inv = inverse3([B.cell[0], B.cell[1], [0.0, 0.0, 1.0]])
+  let out = Structure(A.cell.map(v => v.slice()), [true, true, false])
+  out.tags = []
+  var top = -inf
+  for i in 0..A.count() { out.add(A.el[i], A.at(i), nil, 0)
+    top = Math.max(top, A.xyz[3 * i + 2]) }
+  var low = inf
+  for i in 0..B.count() { low = Math.min(low, B.xyz[3 * i + 2]) }
+  for i in 0..B.count() {
+    let f = xyz_to_frac(inv, B.at(i))
+    let p = [0, 1].map(k => f[0] * A.cell[0][k] + f[1] * A.cell[1][k])
+    out.add(B.el[i], [p[0], p[1], top + (o.gap ?? 3.35) + B.xyz[3 * i + 2] - low], nil, 1)
+  }
+  out.cell[2] = [0.0, 0.0, (o.gap ?? 3.35) + 25.0]
+  out.title = "{a.title} / {b.title}"
+  return out
+}
+
+# Everything above by name, for configurations: {kind: "nanotube", sheet: {...}, n: 10, m: 0}
+pub fn build(o) {
+  let sheet = () => crystal(o.sheet ?? o.crystal ?? {prototype: "honeycomb", a: 2.46, elements: ["C"]})
+  return match o.kind ?? "crystal" {
+    "crystal" => crystal(o.crystal ?? o),
+    "ribbon" => ribbon(sheet(), o), "flake" => flake(sheet(), o), "dot" => flake(sheet(), {shape: "sphere"} + o),
+    "slab" => slab(sheet(), {a: (o.sheet ?? o.crystal ?? {}).a} + o), "wire" => wire(sheet(), {a: (o.sheet ?? o.crystal ?? {}).a} + o),
+    "nanotube" => nanotube(sheet(), o), "torus" => torus(sheet(), o), "coil" => torus(sheet(), {turns: 1.5, pitch: 20.0} + o),
+    "cone" => cone(sheet(), o), "scroll" => scroll(sheet(), o), "mobius" => mobius(sheet(), o), "ripple" => ripple(supercell(sheet(), o.n ?? 10, o.m ?? 1), o),
+    "c60" => c60(o), "stack" => stack(sheet(), o), "twisted" => twisted(sheet(), o),
+    "hetero" => hetero(sheet(), crystal(o.other), o),
+    _ => throw_kind(o.kind)
+  }
+}
+pub let KINDS = ["crystal", "ribbon", "flake", "dot", "slab", "wire", "nanotube", "torus", "coil", "cone", "scroll", "mobius", "ripple", "c60", "stack", "twisted", "hetero"]
+fn throw_kind(k) { throw Error("there is no structure called '{k}'. The ready ones are {join(KINDS, ", ")}") }

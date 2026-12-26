@@ -1,0 +1,220 @@
+# tb_kpm.velo - densities of states of very large systems, without solving for the levels.
+#
+# The Hamiltonian, scaled to fit in [-1, 1], is expanded in Chebyshev polynomials; each term needs one product of the
+# sparse matrix with a vector, so the cost grows with the number of orbitals and not with its cube.
+#
+#   rho(E) = [ mu_0 g_0 + 2 sum mu_n g_n T_n(x) ] / (pi sqrt(1 - x^2)),   mu_n = Tr T_n(H) / N
+#
+# Weisse, Wellein, Alvermann and Fehske, Rev. Mod. Phys. 78, 275 (2006): the method, Jackson's kernel, random traces.
+use "./tb_linalg" { spmv, gershgorin, zeros }
+use "./tb_defects" { random_from }
+use "./tb_kspace" { occupation }
+
+# The scaling of the spectrum: H = a x + b with x in [-1 + margin, 1 - margin]
+pub fn scaling(H, margin = 0.02) {
+  let [lo, hi] = narrow(H, gershgorin(H))
+  let a = Math.max(1e-6, (hi - lo) / (2 - 2 * margin))
+  return {a: a, b: (hi + lo) / 2, lo: lo, hi: hi}
+}
+# Gershgorin's circles can be much wider than the spectrum: a few Lanczos steps bring them closer
+fn narrow(H, wide) {
+  let n: int = H.n
+  if n < 3 { return wide }
+  let next = random_from(7)
+  var u = [zeros(n), zeros(n)]
+  for i in 0..n { u[0][i] = next() - 0.5 }
+  var norm = Math.sqrt(dot(u[0], u[0], n))
+  for i in 0..n { u[0][i] /= norm }
+  var before = [zeros(n), zeros(n)]
+  var beta = 0.0
+  let A = []
+  let B = []
+  for step in 0..Math.min(n - 1, 40) {
+    let w = [zeros(n), zeros(n)]
+    spmv(H, u[0], u[1], w[0], w[1])
+    let alpha = dot(u[0], w[0], n) + dot(u[1], w[1], n)
+    for p in 0..2 { axpy(-alpha, u[p], w[p], n)
+      axpy(-beta, before[p], w[p], n) }
+    beta = Math.sqrt(dot(w[0], w[0], n) + dot(w[1], w[1], n))
+    A.push(alpha)
+    B.push(beta)
+    if beta < 1e-10 { break }
+    before = u
+    u = w.map(x => x.map(v => v / beta))
+  }
+  # the ends of the small tridiagonal matrix by bisection (Sturm sequences); the last beta bounds the error
+  let k = A.length
+  let below = x => {
+    var c = 0
+    var q = 1.0
+    for i in 0..k { q = A[i] - x - (i == 0 ? 0 : B[i - 1] * B[i - 1] / (q == 0 ? 1e-30 : q))
+      if q < 0 { c += 1 } }
+    return c
+  }
+  let find = want => {
+    var a = wide[0]
+    var b = wide[1]
+    for _ in 0..60 { let m = (a + b) / 2
+      if below(m) >= want { b = m } else { a = m } }
+    return (a + b) / 2
+  }
+  let lo = find(1)
+  let hi = find(k)
+  let pad = Math.max(B[k - 1], 0.02 * (hi - lo))
+  return [Math.max(wide[0], lo - pad), Math.min(wide[1], hi + pad)]
+}
+fn dot(a: [float], b: [float], n: int) -> float {
+  var s = 0.0
+  for i in 0..n { s += a[i] * b[i] }
+  return s
+}
+fn axpy(f: float, x: [float], y: [float], n: int) { for i in 0..n { y[i] += f * x[i] } }
+fn step_real(ptr: [int], col: [int], h: [float], x: [float], old: [float], n: int, ia: float, shift: float) {
+  # old = 2 (H - b)/a x - old
+  var from = 0
+  for i in 0..n {
+    let next = i + 1
+    let to = ptr[next]
+    var s = 0.0
+    for k in from..to {
+      let j = col[k]
+      s += h[k] * x[j]
+    }
+    old[i] = 2 * ia * (s - shift * x[i]) - old[i]
+    from = to
+  }
+}
+fn step_complex(ptr: [int], col: [int], h: [float], g: [float], x: [float], y: [float], ox: [float], oy: [float], n: int, ia: float, shift: float) {
+  var from = 0
+  for i in 0..n {
+    let next = i + 1
+    let to = ptr[next]
+    var s = 0.0
+    var t = 0.0
+    for k in from..to {
+      let j = col[k]
+      let a = x[j]
+      let b = y[j]
+      s += h[k] * a - g[k] * b
+      t += h[k] * b + g[k] * a
+    }
+    ox[i] = 2 * ia * (s - shift * x[i]) - ox[i]
+    oy[i] = 2 * ia * (t - shift * y[i]) - oy[i]
+    from = to
+  }
+}
+# The moments <v|T_n(x)|v> for one starting vector, two for each product with H
+fn moments_of(H, sc, vr, vi, count: int) {
+  let n: int = H.n
+  let out = zeros(count)
+  let ia = 1 / sc.a
+  let is_complex = H.im != nil
+  var a = vr
+  var ai = vi
+  var b = zeros(n)
+  var bi = is_complex ? zeros(n) : nil
+  # T_1 v
+  spmv(H, a, ai, b, bi)
+  for i in 0..n { b[i] = ia * (b[i] - sc.b * a[i])
+    if is_complex { bi[i] = ia * (bi[i] - sc.b * ai[i]) } }
+  let inner = (x, xi, y, yi) => dot(x, y, n) + (is_complex ? dot(xi, yi, n) : 0.0)
+  let m0 = inner(a, ai, a, ai)
+  let m1 = inner(b, bi, a, ai)
+  out[0] = m0
+  if count > 1 { out[1] = m1 }
+  # the first pair must not be overwritten: `a` may be the caller's vector
+  a = a.slice()
+  if is_complex { ai = ai.slice() }
+  var k = 1
+  while 2 * k < count {
+    out[2 * k] = 2 * inner(b, bi, b, bi) - m0
+    if is_complex { step_complex(H.ptr, H.col, H.re, H.im, b, bi, a, ai, n, ia, sc.b) } else { step_real(H.ptr, H.col, H.re, b, a, n, ia, sc.b) }
+    # now a holds T_(k+1) v and b holds T_k v
+    if 2 * k + 1 < count { out[2 * k + 1] = 2 * inner(a, ai, b, bi) - m1 }
+    let t = a
+    let ti = ai
+    a = b
+    ai = bi
+    b = t
+    bi = ti
+    k += 1
+  }
+  return out
+}
+# Moments of the trace from random vectors: seeds is a list of numbers, one vector each. Gives the sum over them,
+# divided by the number of orbitals, so parts made on different cores can be added.
+pub fn trace_moments(H, sc, count: int, seeds) {
+  let n: int = H.n
+  let sum = zeros(count)
+  let each = []
+  for seed in seeds {
+    let next = random_from(1000003 * seed + 17)
+    let vr = zeros(n)
+    let vi = H.im == nil ? nil : zeros(n)
+    for i in 0..n {
+      if vi == nil { vr[i] = next() < 0.5 ? -1.0 : 1.0 } else { let t = 2 * Math.PI * next()
+        vr[i] = Math.cos(t)
+        vi[i] = Math.sin(t) }
+    }
+    let m = moments_of(H, sc, vr, vi, count)
+    for k in 0..count { sum[k] += m[k] / n }
+  }
+  return sum
+}
+# Local moments: the density of states on one orbital, or on a list of them added up
+pub fn local_moments(H, sc, count: int, orbitals) {
+  let n: int = H.n
+  let sum = zeros(count)
+  for a in orbitals {
+    let v = zeros(n)
+    v[a] = 1.0
+    let m = moments_of(H, sc, v, H.im == nil ? nil : zeros(n), count)
+    for k in 0..count { sum[k] += m[k] }
+  }
+  return sum
+}
+pub fn jackson(count: int) {
+  let q = Math.PI / (count + 1)
+  return Float64Array.from({length: count}, (_, n) => ((count - n + 1) * Math.cos(q * n) + Math.sin(q * n) / Math.tan(q)) / (count + 1))
+}
+# The density at the given energies (states per eV per orbital, before spin)
+pub fn density(mu, sc, energies) {
+  let g = jackson(mu.length)
+  return Float64Array.from(energies, e => {
+    let x = (e - sc.b) / sc.a
+    if Math.abs(x) >= 1 { return 0.0 }
+    let t = Math.acos(x)
+    var s = mu[0] * g[0]
+    for n in 1..mu.length { s += 2 * mu[n] * g[n] * Math.cos(n * t) }
+    return Math.max(0, s / (Math.PI * Math.sqrt(1 - x * x) * sc.a))
+  })
+}
+# The width of a delta function after the expansion, in eV, at the middle of the spectrum
+pub fn resolution(count: int, sc) = Math.PI * sc.a / count
+# Fermi level and band energy per orbital, from the moments (Gauss-Chebyshev points make the integrals exact)
+pub fn filling(mu, sc, electrons_per_orbital: float, full: int, sm) {
+  let g = jackson(mu.length)
+  let m = 4 * mu.length
+  let x = zeros(m)
+  let w = zeros(m)
+  for i in 0..m {
+    let t = Math.PI * (i + 0.5) / m
+    var s = mu[0] * g[0]
+    for n in 1..mu.length { s += 2 * mu[n] * g[n] * Math.cos(n * t) }
+    x[i] = sc.a * Math.cos(t) + sc.b
+    w[i] = s / m * full
+  }
+  let count = f => {
+    var n = 0.0
+    for i in 0..m { n += w[i] * occupation(x[i] - f, sm) }
+    return n
+  }
+  var lo = sc.lo - 1
+  var hi = sc.hi + 1
+  for _ in 0..80 { let mid = (lo + hi) / 2
+    if count(mid) < electrons_per_orbital { lo = mid } else { hi = mid } }
+  let f = (lo + hi) / 2
+  var e = 0.0
+  for i in 0..m { e += w[i] * x[i] * occupation(x[i] - f, sm) }
+  return {mu: f, energy: e}
+}

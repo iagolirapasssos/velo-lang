@@ -1,0 +1,867 @@
+# tb_hamiltonian.velo - from atoms and a model to the matrices H and S.
+#
+# The model is data (see tb_config.velo): which orbitals each species has, how a bond between two species gives its
+# hoppings, how far the interactions go, and which terms are on. Nothing about a material is written in this file.
+#
+#   H = sum e_i + sum V(r_ij) + H_env + H_field + H_SOC + potentials set by the self-consistent loops (tb_scf.velo)
+#
+# References
+#   Slater and Koster, Phys. Rev. 94, 1498 (1954): two-center integrals
+#   Harrison, Electronic Structure and the Properties of Solids (1980): V ~ 1/r^2
+#   Goodwin, Skinner and Pettifor, Europhys. Lett. 9, 701 (1989): power law with a smooth end
+#   Mehl and Papaconstantopoulos, Phys. Rev. B 54, 4519 (1996): density-dependent on-site energies, NRL form
+#   Tang, Wang, Chan and Ho, Phys. Rev. B 53, 979 (1996): screening of a bond by the atoms around it
+#   Peierls, Z. Phys. 80, 763 (1933): magnetic field as a phase of the hoppings
+use "./tb_elements" { element }
+use "./tb_orbitals" { make_orbitals, species_of, sk_block, read_key, key_of, swap_sign, angular_momentum, rotations }
+use "./tb_lattice" { Neighbors, neighbors, shells_of, shell_index, pi_normals, dot3, norm3, unit3, cross3, inverse3, xyz_to_frac, proper_cell, bonds }
+use "./tb_linalg" { Dense, dense, zeros, Sparse }
+
+let E_OVER_HBAR = 1.519267447e-5    # e / hbar in 1 / (T angstrom^2)
+let FLUX_QUANTUM = 413566.7697      # h / e in T angstrom^2
+pub let MU_B = 5.7883817982e-5      # Bohr magneton, eV / T
+
+# ---------- how a hopping depends on distance ----------
+# Smooth end of the interactions: 1 below rc - width, 0 above rc, with continuous first and second derivatives
+pub fn smooth_cut(r: float, rc: float, width: float) -> float {
+  if r >= rc { return 0.0 }
+  if width <= 0 or r <= rc - width { return 1.0 }
+  let x = (r - rc + width) / width
+  return 1 - x * x * x * (10 - 15 * x + 6 * x * x)
+}
+# The same with a choice: `fermi` ends the interactions like 1 / (1 + exp((r - rc) / l)), as the NRL models do
+pub fn ending(r: float, rc: float, smooth: float, fermi) -> float {
+  if fermi == nil { return smooth_cut(r, rc, smooth) }
+  return r >= rc ? 0.0 : 1 / (1 + Math.exp((r - rc) / fermi))
+}
+# The factor (or, for polynomial, nrl and table, the value itself) at distance r
+pub fn radial(p, r: float) -> float {
+  match p.type ?? "constant" {
+    "constant" => { return 1.0 }
+    "harrison" => { return Math.pow(p.r0 / r, p.n ?? 2.0) }
+    "exponential" => { return Math.exp(-(r - p.r0) / p.delta) }
+    "gsp" => {
+      if p.tail != nil and r > p.tail.r1 {
+        if r >= p.tail.rm { return 0.0 }
+        return horner(p.tail.c, r - p.tail.r1)
+      }
+      let n = p.n ?? 2.0
+      return Math.pow(p.r0 / r, n) * Math.exp((p.scale ?? n) * (Math.pow(p.r0 / p.rc, p.nc) - Math.pow(r / p.rc, p.nc)))
+    }
+    "polynomial" => { return horner(p.c, r) }
+    "nrl" => { return (p.e + r * ((p.f ?? 0) + r * ((p.g ?? 0) + r * (p.d ?? 0)))) * Math.exp(-p.h * p.h * r) }
+    "table" => { return in_table(p, r) }
+    _ => { throw Error("a hopping cannot depend on distance as '{p.type}'. The ways are constant, harrison, exponential, gsp, polynomial, nrl and table") }
+  }
+}
+let ABSOLUTE = {"polynomial": true, "nrl": true, "table": true}
+fn horner(c, x: float) -> float {
+  var s = 0.0
+  var i = c.length - 1
+  while i >= 0 {
+    s = s * x + c[i]
+    i -= 1
+  }
+  return s
+}
+# Evenly spaced values, cubic between four points
+fn in_table(p, r: float) -> float {
+  let v = p.values
+  let x = (r - p.from) / p.step
+  if x < 0 { return v[0] }
+  let n = v.length
+  if x >= n - 1 { return 0.0 }
+  let i = Math.min(Math.max(1, Math.floor(x)), n - 3)
+  let t = x - i
+  let [a, b, c, d] = [v[i - 1], v[i], v[i + 1], v[i + 2]]
+  return b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)))
+}
+
+# The integrals of one pair of species, ready to be asked for: get(a, b, m, r, shell) for H, or the same for S
+fn compile_values(values, shared, reversed: bool) {
+  let table = {}
+  for key, spec in values {
+    let k = read_key(key)
+    let whole = spec is map ? shared + spec : shared
+    let v = spec is map ? spec.v ?? spec.value ?? 1.0 : spec
+    let kind = whole.type ?? "constant"
+    # H_ij with j-i: the integral keeps its value, with the orbitals named in the other order
+    let name = reversed ? key_of(k.b, k.a, k.m) : key_of(k.a, k.b, k.m)
+    let entry = {v: v, p: whole, absolute: ABSOLUTE[kind] == true, list: v is list}
+    table[name] = entry
+  }
+  return table
+}
+fn ask(table, a: str, b: str, m: int, r: float, shell: int, same: bool) -> float {
+  # same: both atoms are of one species, so V(p, s) is V(s, p) and may be given only once
+  let e = table[key_of(a, b, m)] ?? (same ? table[key_of(b, a, m)] : nil)
+  if e == nil { return 0.0 }
+  let v = e.list ? (shell < e.v.length ? e.v[shell] : 0.0) : e.v
+  if v == 0.0 { return 0.0 }
+  let f = radial(e.p, r)
+  return e.absolute ? f * (e.v is num ? e.v : 1.0) : v * f
+}
+class PairLaw {
+  h = {}
+  s = nil
+  same = false
+  cutoff = nil
+}
+fn pair_law(model, a: str, b: str, notes) {
+  let pairs = model.pairs ?? {}
+  let find = (x, y) => pairs["{x}-{y}"]
+  var spec = find(a, b)
+  var reversed = false
+  if spec == nil { spec = find(b, a)
+    reversed = spec != nil and a != b }
+  if spec == nil { spec = pairs["*"] }
+  let make = (spec, reversed, same) => {
+    let shared = spec.radial ?? {type: spec.type ?? "constant"}
+    let over = spec.overlap
+    return PairLaw(compile_values(spec.values ?? {}, shared, reversed), over == nil ? nil : compile_values(over, spec.overlap_radial ?? shared, reversed), same, spec.cutoff)
+  }
+  if spec != nil { return [make(spec, reversed, a == b)] }
+  # a pair nobody described: the mean of the two pure pairs, or the only one there is
+  let pure = [[a, a], [b, b]].filter(p => find(p[0], p[1]) != nil)
+  if pure.length == 0 or model.missing == "none" {
+    notes.push("There are no hoppings between {a} and {b} in this model, so those bonds count as zero.")
+    return []
+  }
+  notes.push(pure.length == 2 ? "The model has no {a}-{b} hoppings: the mean of {a}-{a} and {b}-{b} is used." : "The model has no {a}-{b} hoppings: the ones of {pure[0][0]}-{pure[0][0]} are used.")
+  return pure.map(p => make(find(p[0], p[1]), false, true))
+}
+
+# ---------- the assembled model ----------
+pub class System {
+  s = nil                 # the structure
+  n: int = 0              # orbitals, without spin
+  offset = nil            # first orbital of each atom
+  site = nil              # the atom of each orbital
+  orbs = []               # the orbital of each index
+  species = {}
+  # blocks: atoms i and j, cell R, vector d (dx, dy, dz, r), and where the numbers start
+  count: int = 0
+  bi = nil
+  bj = nil
+  bR = nil
+  bd = nil
+  at = nil
+  h = nil
+  hi = nil                # imaginary parts, when there is a magnetic field or complex hoppings
+  o = nil                 # overlaps, or nil for an orthogonal basis
+  spin = "none"           # "none", "polarized" (two separate spins) or "spinor" (spin-orbit coupling)
+  soc = nil               # [row, column, re, im] in the doubled basis
+  v0 = nil                # potential of the electric field on each orbital
+  vup = nil               # potentials of the self-consistent loops
+  vdown = nil
+  split = nil             # half of e_up - e_down of each orbital, and Zeeman energy
+  electrons = 0.0
+  notes = []
+  field = nil
+  shells = nil
+  redo = nil              # rebuilds the blocks with every bond a little longer, for the forces
+  hard = nil              # the Hubbard parameter of each atom, when charges are self-consistent
+  fn size() -> int = self.spin == "spinor" ? 2 * self.n : self.n
+  # how many electrons a full level holds
+  fn weight() -> int = self.spin == "none" ? 2 : 1
+  fn channels() = self.spin == "polarized" ? [0, 1] : [0]
+}
+
+pub fn assemble(s, model, terms = {}, fields = {}, hooks = nil) {
+  let notes = []
+  let extra = model.elements
+  let species = {}
+  let kinds = Array.from(set(s.el))
+  for e in kinds {
+    let spec = (model.species ?? {})[e]
+    if spec == nil {
+      if (model.ignore ?? ["H"]).includes(e) { notes.push("{e} atoms have no orbitals in this model: they only close the edges in the drawing.")
+        continue }
+      throw Error("the model has no orbitals for {e}. Give it a basis in model.species, or choose another model")
+    }
+    let k = species_of(make_orbitals(spec, e))
+    k.spec = spec
+    species[e] = k
+  }
+  let n_atoms = s.count()
+  let offset = Int32Array(n_atoms + 1)
+  let orbs = []
+  let site = []
+  for i in 0..n_atoms {
+    let k = species[s.el[i]]
+    if k != nil { for o in k.orbs { orbs.push(o)
+      site.push(i) } }
+    offset[i + 1] = orbs.length
+  }
+  var sys = System()
+  sys.s = s
+  sys.n = orbs.length
+  if sys.n == 0 { throw Error("this structure has no orbitals: draw some atoms, or choose a model that knows its elements") }
+  sys.offset = offset
+  sys.site = Int32Array.from(site)
+  sys.orbs = orbs
+  sys.species = species
+  sys.notes = notes
+
+  # ---------- how far ----------
+  let range = model.range ?? {shells: 1}
+  var limits = nil
+  var cutoff: float = range.cutoff ?? 0.0
+  let live = s.only(i => species[s.el[i]] != nil)
+  if range.cutoff == nil {
+    if range.distances != nil {
+      # shells written by the user: each pair takes the nearest distance, if it is closer than the tolerance
+      cutoff = Math.max(...range.distances) + (range.tolerance ?? 0.1)
+    } else {
+      let found = shells_of(live, range.shells ?? 1, range.bond_factor ?? 1.25, range.gap ?? 0.2, extra)
+      limits = found.limits ?? [0.0]
+      cutoff = found.cutoff
+      sys.shells = found.centers
+    }
+  }
+  # Wannier functions may share a place, and all their hoppings are listed
+  let nl = model.wannier == true ? Neighbors(s.count(), Int32Array(s.count() + 1), [], [], [], []) : neighbors(s, Math.max(cutoff, 0.1))
+  let smooth: float = range.cutoff != nil ? range.smooth ?? 0.0 : 0.0
+  let shell_of = r => {
+    if range.distances != nil {
+      var best = -1
+      var off = range.tolerance ?? 0.1
+      for k, d in range.distances { if Math.abs(d - r) <= off { best = k
+        off = Math.abs(d - r) } }
+      return best
+    }
+    return limits == nil ? 0 : shell_index(limits, r)
+  }
+
+  # ---------- the axes of each atom's orbitals ----------
+  let frames_kind = model.frames ?? "auto"
+  let only_pi = kinds.every(e => species[e] == nil or species[e].orbs.every(o => o.l == 1 and o.m == 0))
+  let flat = is_flat(live)
+  let use_normals = frames_kind == "normal" or (frames_kind == "auto" and only_pi and (not flat or s.normals != nil))
+  var frames = nil
+  if use_normals {
+    let normals = s.normals ?? pi_normals(s)
+    frames = normals.map(v => normal_frame(v))
+    if not flat { notes.push("The pz orbitals point along the normal of the surface at each atom.") }
+  }
+  let scalar = frames_kind == "scalar"
+
+  # ---------- blocks ----------
+  let laws = {}
+  let law_of = (a, b) => {
+    let key = a + "-" + b
+    if laws[key] == nil { laws[key] = pair_law(model, a, b, notes) }
+    return laws[key]
+  }
+  let env = model.environment ?? {}
+  let bi: [int] = []
+  let bj: [int] = []
+  let bR: [int] = []
+  let bd: [float] = []
+  let at: [int] = []
+  let h: [float] = []
+  let ov: [float] = []
+  let with_s = model.orthogonal == false
+  let start = (i, j, a, b, c, dx, dy, dz, r) => {
+    let p = h.length
+    bi.push(i)
+    bj.push(j)
+    bR.push(a, b, c)
+    bd.push(dx, dy, dz, r)
+    at.push(p)
+    let size = (offset[i + 1] - offset[i]) * (offset[j + 1] - offset[j])
+    for _ in 0..size { h.push(0.0)
+      if with_s { ov.push(0.0) } }
+    return p
+  }
+  # coordination and density of each atom, when the on-site energies depend on them
+  let around = env.onsite == nil ? nil : local_density(s, nl, env.onsite)
+  # on-site blocks
+  for i in 0..n_atoms {
+    let k = species[s.el[i]]
+    if k == nil { continue }
+    let m = k.orbs.length
+    let p = start(i, i, 0, 0, 0, 0.0, 0.0, 0.0, 0.0)
+    for a, o in k.orbs {
+      var e: float = o.e_up != nil and o.e_down != nil ? (o.e_up + o.e_down) / 2 : o.e
+      if around != nil { e += onsite_shift(env.onsite, s.el[i], o, around[i]) }
+      h[p + a * m + a] = e
+      if with_s { ov[p + a * m + a] = 1.0 }
+    }
+    if env.crystal_field != nil {
+      # <i|V_j|i>: the neighbour's potential on the orbitals of one atom, with the same angular rules
+      for q in nl.first[i]..nl.first[i + 1] {
+        let b = s.el[nl.j[q]]
+        let spec = env.crystal_field["{s.el[i]}-{b}"] ?? env.crystal_field["*"]
+        if spec == nil { continue }
+        let table = compile_values(spec.values, spec.radial ?? {type: "constant"}, false)
+        let r = nl.d[4 * q + 3]
+        let c = ending(r, cutoff, smooth, range.fermi)
+        sk_block(k, k, nl.d[4 * q] / r, nl.d[4 * q + 1] / r, nl.d[4 * q + 2] / r, (x, y, z) => c * ask(table, x, y, z, r, shell_of(r), true), frames == nil ? nil : frames[i], frames == nil ? nil : frames[i], h, p)
+      }
+    }
+  }
+  # bonds
+  let cache = Map()
+  let plain = frames == nil and env.screening == nil and hooks == nil
+  let shells = []
+  # the numbers of one bond, added from position p of h and ov
+  let bond = (i, j, dx, dy, dz, shell, h, ov, p) => {
+    let a = species[s.el[i]]
+    let b = species[s.el[j]]
+    let r = Math.sqrt(dx * dx + dy * dy + dz * dz)
+    let list = law_of(s.el[i], s.el[j])
+    for law in list {
+      if law.cutoff != nil and r > law.cutoff { continue }
+      let f = ending(r, law.cutoff ?? cutoff, smooth, range.fermi) / list.length
+      if f == 0.0 { continue }
+      if scalar {
+        for x, oa in a.orbs { for y, ob in b.orbs {
+          let m = oa.l == 0 or ob.l == 0 ? 0 : 1
+          h[p + x * b.orbs.length + y] += f * ask(law.h, oa.shell, ob.shell, m, r, shell, law.same)
+          if with_s and law.s != nil { ov[p + x * b.orbs.length + y] += f * ask(law.s, oa.shell, ob.shell, m, r, shell, law.same) }
+        } }
+        continue
+      }
+      let Fi = frames == nil ? nil : frames[i]
+      let Fj = frames == nil ? nil : frames[j]
+      sk_block(a, b, dx / r, dy / r, dz / r, (x, y, m) => f * ask(law.h, x, y, m, r, shell, law.same), Fi, Fj, h, p)
+      if with_s and law.s != nil { sk_block(a, b, dx / r, dy / r, dz / r, (x, y, m) => f * ask(law.s, x, y, m, r, shell, law.same), Fi, Fj, ov, p) }
+    }
+  }
+  for q in 0..nl.size() {
+    let i = nl.i[q]
+    let j = nl.j[q]
+    let a = species[s.el[i]]
+    let b = species[s.el[j]]
+    if a == nil or b == nil { continue }
+    let dx = nl.d[4 * q]
+    let dy = nl.d[4 * q + 1]
+    let dz = nl.d[4 * q + 2]
+    let r = nl.d[4 * q + 3]
+    let shell = shell_of(r)
+    if shell < 0 { continue }
+    if law_of(s.el[i], s.el[j]).length == 0 { continue }
+    let p = start(i, j, nl.R[3 * q], nl.R[3 * q + 1], nl.R[3 * q + 2], dx, dy, dz, r)
+    shells.push([bi.length - 1, shell])
+    let size = a.orbs.length * b.orbs.length
+    var key = nil
+    if plain {
+      key = "{s.el[i]}|{s.el[j]}|{Math.round(dx * 1e7)}|{Math.round(dy * 1e7)}|{Math.round(dz * 1e7)}"
+      let known = cache.get(key)
+      if known != nil {
+        for w in 0..size { h[p + w] = h[known + w]
+          if with_s { ov[p + w] = ov[known + w] } }
+        continue
+      }
+    }
+    bond(i, j, dx, dy, dz, shell, h, ov, p)
+    if env.screening != nil {
+      let f = 1 - screening(nl, i, j, dx, dy, dz, r, env.screening)
+      for w in 0..size { h[p + w] *= f }
+    }
+    if key != nil { cache.set(key, p) }
+  }
+  # the same blocks with every bond longer by `by` along one axis: forces are made from two of these
+  sys.redo = (axis, by) => {
+    if frames != nil { throw Error("forces need orbitals on the axes of the crystal: a pz model that follows a curved surface has none. Use an sp3 model, such as carbon by Xu et al.") }
+    if sys.hi != nil { throw Error("forces are not ready for magnetic fields or complex hoppings") }
+    let nh = Float64Array(sys.h.length)
+    let no = with_s ? Float64Array(sys.h.length) : nil
+    let done = Map()
+    for x in shells {
+      let k = x[0]
+      let i = sys.bi[k]
+      let j = sys.bj[k]
+      let p = sys.at[k]
+      let key = "{s.el[i]}|{s.el[j]}|{Math.round(sys.bd[4 * k] * 1e7)}|{Math.round(sys.bd[4 * k + 1] * 1e7)}|{Math.round(sys.bd[4 * k + 2] * 1e7)}"
+      let known = done.get(key)
+      let size = (offset[i + 1] - offset[i]) * (offset[j + 1] - offset[j])
+      if known != nil {
+        nh.copyWithin(p, known, known + size)
+        if no != nil { no.copyWithin(p, known, known + size) }
+        continue
+      }
+      bond(i, j, sys.bd[4 * k] + (axis == 0 ? by : 0.0), sys.bd[4 * k + 1] + (axis == 1 ? by : 0.0), sys.bd[4 * k + 2] + (axis == 2 ? by : 0.0), x[1], nh, no, p)
+      done.set(key, p)
+    }
+    return {h: nh, o: no}
+  }
+  sys.count = bi.length
+  sys.bi = Int32Array.from(bi)
+  sys.bj = Int32Array.from(bj)
+  sys.bR = Int32Array.from(bR)
+  sys.bd = Float64Array.from(bd)
+  sys.at = Int32Array.from(at)
+  sys.h = Float64Array.from(h)
+  sys.o = with_s ? Float64Array.from(ov) : nil
+
+  # ---------- electrons ----------
+  var electrons = 0.0
+  for i in 0..n_atoms {
+    let k = species[s.el[i]]
+    if k != nil { electrons += valence(k, s.el[i], extra) }
+  }
+  sys.electrons = electrons + (fields.doping ?? 0.0)
+  if sys.electrons < 0 or sys.electrons > 2 * sys.n { throw Error("{sys.electrons} electrons do not fit in {sys.n} orbitals: check the electrons of each species and the doping") }
+
+  # ---------- hoppings written one by one ----------
+  if model.hoppings != nil { sys = add_hoppings(sys, model.hoppings) }
+  if hooks != nil and hooks.hamiltonian != nil { sys = hooks.hamiltonian(sys) ?? sys }
+
+  # ---------- fields ----------
+  let E = fields.electric
+  if E != nil and norm3(E) > 0 { add_electric(sys, E) }
+  let B: float = fields.magnetic ?? 0.0
+  if B != 0.0 or (fields.flux ?? 0) != 0 { add_magnetic(sys, B, fields.flux) }
+
+  # ---------- spin ----------
+  let magnetic_orbs = orbs.some(o => o.e_up != nil and o.e_down != nil)
+  let hubbard = terms.hubbard != nil and terms.hubbard != false and terms.hubbard.on != false
+  let zeeman = (fields.zeeman ?? false) and B != 0.0
+  let soc = terms.soc != nil and terms.soc != false and terms.soc.on != false
+  if soc { sys.spin = "spinor" } else if hubbard or magnetic_orbs or zeeman or terms.spin == "polarized" { sys.spin = "polarized" }
+  if magnetic_orbs or zeeman {
+    sys.split = Float64Array.from(orbs, o => (o.e_up != nil and o.e_down != nil ? (o.e_up - o.e_down) / 2 : 0.0) + (zeeman ? MU_B * B : 0.0))
+  }
+  if soc { add_soc(sys, frames, notes) }
+  return sys
+}
+pub fn valence(k, name: str, extra = nil) -> float {
+  if k.spec.electrons != nil { return k.spec.electrons }
+  let given = k.orbs.reduce((a, o) => a + (o.occ ?? 0), 0)
+  if given > 0 { return given }
+  if k.orbs.length == 1 { return 1.0 }
+  return Math.min(element(name, extra).valence, 2 * k.orbs.length)
+}
+fn is_flat(s) {
+  var lo = inf
+  var hi = -inf
+  for i in 0..s.count() { lo = Math.min(lo, s.xyz[3 * i + 2])
+    hi = Math.max(hi, s.xyz[3 * i + 2]) }
+  return hi - lo < 1e-3
+}
+# axes with the third one along v, as columns
+fn normal_frame(v) {
+  let z = unit3(v)
+  let x = unit3(cross3(Math.abs(z[1]) < 0.9 ? [0.0, 1.0, 0.0] : [1.0, 0.0, 0.0], z))
+  let y = cross3(z, x)
+  return [[x[0], y[0], z[0]], [x[1], y[1], z[1]], [x[2], y[2], z[2]]]
+}
+
+# ---------- local environment ----------
+# coordination: Z = sum f(r). density: rho = sum exp(-lambda^2 r) f(r)
+pub fn local_density(s, nl, o) {
+  let rc = o.cutoff ?? 2.0
+  let w = o.smooth ?? 0.3
+  let far = o.kind == "density" ? neighbors(s, rc) : (o.cutoff == nil ? nl : neighbors(s, rc))
+  let out = zeros(s.count())
+  for q in 0..far.size() {
+    if s.el[far.j[q]] == "H" and o.hydrogen != true { continue }
+    let r = far.d[4 * q + 3]
+    let f = o.cutoff == nil and o.kind != "density" ? 1.0 : ending(r, rc, w, o.fermi)
+    out[far.i[q]] += o.kind == "density" ? Math.exp(-(o.lambda ?? 1.0) ** 2 * r) * f : f
+  }
+  return out
+}
+pub fn onsite_shift(o, name, orb, x: float) -> float {
+  let own = (o.shift ?? {})[name] ?? o.shift
+  let a = own is num ? own : own == nil ? 0.0 : own[orb.shell] ?? 0.0
+  if o.kind == "density" {
+    # e = b rho^(2/3) + c rho^(4/3) + d rho^2
+    let c = a is list ? a : [a, 0.0, 0.0]
+    return c[0] * Math.pow(x, 2 / 3) + (c.length > 1 ? c[1] : 0.0) * Math.pow(x, 4 / 3) + (c.length > 2 ? c[2] : 0.0) * x * x
+  }
+  return a * (x - (o.reference ?? 3))
+}
+fn screening(nl, i, j, dx, dy, dz, r, o) {
+  var x = 0.0
+  for q in nl.first[i]..nl.first[i + 1] {
+    let ex = nl.d[4 * q] - dx
+    let ey = nl.d[4 * q + 1] - dy
+    let ez = nl.d[4 * q + 2] - dz
+    let far = Math.sqrt(ex * ex + ey * ey + ez * ez)
+    if far < 1e-6 { continue }
+    x += Math.exp(-(o.b2 ?? 1.0) * Math.pow((nl.d[4 * q + 3] + far) / r, o.b3 ?? 2.0))
+  }
+  return Math.tanh((o.b1 ?? 1.0) * x)
+}
+
+# ---------- extra terms ----------
+# [{i, j, a, b, R, t, ti}]: atoms i and j and their orbitals a and b counted from 1; the conjugate is added too
+pub fn add_hoppings(sys, list) {
+  let bi = Array.from(sys.bi)
+  let bj = Array.from(sys.bj)
+  let bR = Array.from(sys.bR)
+  let bd = Array.from(sys.bd)
+  let at = Array.from(sys.at)
+  let h = Array.from(sys.h)
+  let hi = sys.hi == nil ? h.map(_ => 0.0) : Array.from(sys.hi)
+  let ov = sys.o == nil ? nil : Array.from(sys.o)
+  let c = proper_cell(sys.s)
+  let index = Map()
+  for k in 0..bi.length { index.set("{bi[k]}|{bj[k]}|{bR[3 * k]}|{bR[3 * k + 1]}|{bR[3 * k + 2]}", k) }
+  let put = (i, j, a, b, R, t, ti) => {
+    let key = "{i}|{j}|{R[0]}|{R[1]}|{R[2]}"
+    let m = sys.offset[j + 1] - sys.offset[j]
+    var k = index.get(key)
+    if k == nil {
+      k = bi.length
+      index.set(key, k)
+      bi.push(i)
+      bj.push(j)
+      bR.push(R[0], R[1], R[2])
+      let d = [0, 1, 2].map(x => sys.s.xyz[3 * j + x] - sys.s.xyz[3 * i + x] + R[0] * c[0][x] + R[1] * c[1][x] + R[2] * c[2][x])
+      bd.push(d[0], d[1], d[2], norm3(d))
+      at.push(h.length)
+      for _ in 0..(sys.offset[i + 1] - sys.offset[i]) * m { h.push(0.0)
+        hi.push(0.0)
+        if ov != nil { ov.push(0.0) } }
+    }
+    let p = at[k] + a * m + b
+    h[p] += t
+    hi[p] += ti
+  }
+  for x in list {
+    let i = x.i - 1
+    let j = x.j - 1
+    let a = (x.a ?? 1) - 1
+    let b = (x.b ?? 1) - 1
+    let R = x.R ?? [0, 0, 0]
+    if i < 0 or j < 0 or i >= sys.s.count() or j >= sys.s.count() { throw Error("a hopping goes from atom {x.i} to atom {x.j}, but this structure has {sys.s.count()} atoms") }
+    if a >= sys.offset[i + 1] - sys.offset[i] or b >= sys.offset[j + 1] - sys.offset[j] { throw Error("a hopping names an orbital that atom {x.i} or {x.j} does not have") }
+    put(i, j, a, b, R, x.t ?? 0.0, x.ti ?? 0.0)
+    if not (i == j and a == b and R.every(v => v == 0)) { put(j, i, b, a, R.map(v => -v), x.t ?? 0.0, -(x.ti ?? 0.0)) }
+  }
+  sys.count = bi.length
+  sys.bi = Int32Array.from(bi)
+  sys.bj = Int32Array.from(bj)
+  sys.bR = Int32Array.from(bR)
+  sys.bd = Float64Array.from(bd)
+  sys.at = Int32Array.from(at)
+  sys.h = Float64Array.from(h)
+  sys.hi = hi.some(x => x != 0) ? Float64Array.from(hi) : nil
+  sys.o = ov == nil ? nil : Float64Array.from(ov)
+  return sys
+}
+# change(h, value) for every matrix element, once for each pair: h has i, j (atoms from 1), a, b (their orbitals),
+# d (the vector between the atoms), r and R. It gives the new value, a number or [real, imaginary].
+pub fn edit_hoppings(sys, change) {
+  let index = Map()
+  for k in 0..sys.count { index.set("{sys.bi[k]}|{sys.bj[k]}|{sys.bR[3 * k]}|{sys.bR[3 * k + 1]}|{sys.bR[3 * k + 2]}", k) }
+  let hi = sys.hi ?? Float64Array(sys.h.length)
+  var twisted = sys.hi != nil
+  for k in 0..sys.count {
+    let [i, j] = [sys.bi[k], sys.bj[k]]
+    let R = [sys.bR[3 * k], sys.bR[3 * k + 1], sys.bR[3 * k + 2]]
+    let back = index.get("{j}|{i}|{-R[0]}|{-R[1]}|{-R[2]}")
+    if back == nil or back < k { continue }
+    let ni = sys.offset[i + 1] - sys.offset[i]
+    let nj = sys.offset[j + 1] - sys.offset[j]
+    for a in 0..ni { for b in 0..nj {
+      if back == k and b < a { continue }
+      let p = sys.at[k] + a * nj + b
+      let q = sys.at[back] + b * ni + a
+      let v = change({i: i + 1, j: j + 1, a: sys.orbs[sys.offset[i] + a], b: sys.orbs[sys.offset[j] + b], d: [sys.bd[4 * k], sys.bd[4 * k + 1], sys.bd[4 * k + 2]], r: sys.bd[4 * k + 3], R: R}, sys.h[p])
+      let re = v is list ? v[0] : v
+      let im = v is list and p != q ? v[1] : 0.0
+      if not Number.isFinite(re) or not Number.isFinite(im) { throw Error("the new hopping between atoms {i + 1} and {j + 1} is not a number") }
+      sys.h[p] = re
+      sys.h[q] = re
+      if v is list { hi[p] = im
+        hi[q] = p == q ? 0.0 : -im
+        twisted = true }
+    } }
+  }
+  if twisted { sys.hi = hi }
+  return sys
+}
+fn add_electric(sys, E) {
+  let s = sys.s
+  for a in 0..3 { if s.pbc[a] and Math.abs(dot3(E, unit3(s.cell[a]))) > 1e-9 { throw Error("an electric field along a direction that repeats would make the potential grow without end: use a direction where the material ends") } }
+  let c = s.center()
+  sys.v0 = Float64Array.from(sys.site, i => E[0] * (s.xyz[3 * i] - c[0]) + E[1] * (s.xyz[3 * i + 1] - c[1]) + E[2] * (s.xyz[3 * i + 2] - c[2]))
+}
+# Field along z, in tesla. When the plane repeats both ways the flux through the cell has to be a whole number of
+# flux quanta h/e, so the field is rounded to the nearest one that is, and `sys.field` says which.
+fn add_magnetic(sys, B, flux) {
+  let s = sys.s
+  let c = s.cell
+  let across = [0, 1, 2].filter(a => s.pbc[a] and Math.hypot(c[a][0], c[a][1]) > 1e-9)
+  let h = sys.h
+  let re = Float64Array(h.length)
+  let im = Float64Array(h.length)
+  let old = sys.hi
+  let phase = zeros(sys.count)
+  var used = B
+  if across.length == 2 {
+    let [a, b] = across
+    if Math.abs(c[a][2]) > 1e-9 or Math.abs(c[b][2]) > 1e-9 { throw Error("the magnetic field points along z: turn the sheet so that it lies in the xy plane") }
+    let area = c[a][0] * c[b][1] - c[a][1] * c[b][0]
+    let p = flux ?? Math.round(B * area / FLUX_QUANTUM)
+    if p == 0 { throw Error("a field of {B} T puts less than one flux quantum in this cell. Use a larger supercell, or a field of at least {(FLUX_QUANTUM / Math.abs(area)).toFixed(0)} T") }
+    used = p * FLUX_QUANTUM / area
+    let inv = inverse3(proper_cell(s))
+    let f = Array.from({length: s.count()}, (_, i) => xyz_to_frac(inv, s.at(i)))
+    for k in 0..sys.count {
+      let i = sys.bi[k]
+      let j = sys.bj[k]
+      let R1 = sys.bR[3 * k + a]
+      let R2 = sys.bR[3 * k + b]
+      phase[k] = 2 * Math.PI * p * (R1 * f[j][b] - (f[j][b] + R2 - f[i][b]) * (f[i][a] + f[j][a] + R1) / 2)
+    }
+  } else {
+    # Landau gauge along the direction that repeats, if any
+    let u = across.length == 1 ? unit3([c[across[0]][0], c[across[0]][1], 0.0]) : [1.0, 0.0, 0.0]
+    if across.length == 1 and Math.abs(c[across[0]][2]) > 1e-9 { throw Error("the magnetic field points along z: turn the wire so that it lies in the xy plane, or along z") }
+    let mid = s.center()
+    for k in 0..sys.count {
+      let i = sys.bi[k]
+      let wi = u[0] * (s.xyz[3 * i + 1] - mid[1]) - u[1] * (s.xyz[3 * i] - mid[0])
+      let du = u[0] * sys.bd[4 * k] + u[1] * sys.bd[4 * k + 1]
+      let dw = u[0] * sys.bd[4 * k + 1] - u[1] * sys.bd[4 * k]
+      phase[k] = E_OVER_HBAR * B * du * (wi + dw / 2)
+    }
+  }
+  for k in 0..sys.count {
+    let cs = Math.cos(phase[k])
+    let sn = Math.sin(phase[k])
+    let end = k + 1 < sys.count ? sys.at[k + 1] : h.length
+    for w in sys.at[k]..end {
+      let x = h[w]
+      let y = old == nil ? 0.0 : old[w]
+      re[w] = x * cs - y * sn
+      im[w] = x * sn + y * cs
+    }
+  }
+  sys.h = re
+  sys.hi = im
+  sys.field = used
+}
+# H = lambda L.S on every shell with a spin-orbit strength; the basis doubles: all orbitals with spin up, then down
+fn add_soc(sys, frames, notes) {
+  let list = []
+  let n = sys.n
+  let Ls = {}
+  var any = false
+  for i in 0..sys.s.count() {
+    let k = sys.species[sys.s.el[i]]
+    if k == nil { continue }
+    let given = k.spec.soc
+    if given == nil { continue }
+    for sh in k.shells {
+      let strength: float = given is num ? (sh.l == 1 ? given : 0.0) : given[sh.name] ?? 0.0
+      if strength == 0.0 or sh.l == 0 { continue }
+      any = true
+      if Ls[sh.l] == nil { Ls[sh.l] = angular_momentum(sh.l) }
+      var L = Ls[sh.l]
+      if frames != nil {
+        # the orbitals follow the axes of the atom, and spin stays on the axes of the crystal
+        let F = frames[i]
+        let M = rotations([[F[0][0], F[1][0], F[2][0]], [F[0][1], F[1][1], F[2][1]], [F[0][2], F[1][2], F[2][2]]], sh.l)[sh.l]
+        L = L.map(A => M.map(r => M.map(c => r.reduce((t, x, p) => t + x * c.reduce((u, y, q) => u + A[p][q] * y, 0), 0))))
+      }
+      for a in sh.items { for b in sh.items {
+        let p = sys.offset[i] + a[0]
+        let q = sys.offset[i] + b[0]
+        let [mx, my, mz] = L.map(A => A[a[1] + sh.l][b[1] + sh.l] * strength / 2)
+        if mz != 0 { list.push([p, q, 0.0, mz], [p + n, q + n, 0.0, -mz]) }
+        if mx != 0 or my != 0 { list.push([p, q + n, my, mx], [p + n, q, -my, mx]) }
+      } }
+    }
+  }
+  if not any { notes.push("Spin-orbit coupling is on, but no species has a strength: give one in species.X.soc.") }
+  sys.soc = list
+}
+
+# ---------- matrices ----------
+# The potential on each orbital for one spin: field, self-consistent part and splitting. nil when there is none.
+pub fn potential(sys, channel: int) {
+  let v = channel == 0 ? sys.vup : sys.vdown
+  if sys.v0 == nil and v == nil and sys.split == nil { return nil }
+  let out = zeros(sys.n)
+  let sign = channel == 0 ? 1.0 : -1.0
+  for a in 0..sys.n { out[a] = (sys.v0 == nil ? 0.0 : sys.v0[a]) + (v == nil ? 0.0 : v[a]) + (sys.split == nil ? 0.0 : sign * sys.split[a]) }
+  return out
+}
+fn fill(H: [float], HI, h: [float], him, n: int, offset: [int], bi: [int], bj: [int], at: [int], cs: [float], sn: [float], count: int, shift: int, total: int) {
+  # H[i, j] += block exp(i phase)
+  let hi: [float] = him ?? h
+  let complex_block = him != nil
+  let Hi: [float] = HI ?? H
+  let complex_out = HI != nil
+  for k in 0..count {
+    let i = bi[k]
+    let j = bj[k]
+    let c = cs[k]
+    let s = sn[k]
+    let i1 = i + 1
+    let j1 = j + 1
+    let oi = offset[i]
+    let oj = offset[j]
+    let mi = offset[i1] - oi
+    let mj = offset[j1] - oj
+    var p = at[k]
+    for a in 0..mi {
+      let row = (oi + a + shift) * total + oj + shift
+      for b in 0..mj {
+        let q = row + b
+        let x = h[p]
+        if complex_block {
+          let y = hi[p]
+          H[q] += x * c - y * s
+          if complex_out { Hi[q] += x * s + y * c }
+        } else {
+          H[q] += x * c
+          if complex_out { Hi[q] += x * s }
+        }
+        p += 1
+      }
+    }
+  }
+}
+pub fn phases(sys, k, atoms: bool) {
+  # k in fractions of the reciprocal vectors. atoms: phase from atom to atom instead of from cell to cell
+  let cs = zeros(sys.count)
+  let sn = zeros(sys.count)
+  let kc = atoms ? k_cartesian(sys.s, k) : nil
+  var is_real = true
+  for q in 0..sys.count {
+    let t = atoms ? kc[0] * sys.bd[4 * q] + kc[1] * sys.bd[4 * q + 1] + kc[2] * sys.bd[4 * q + 2] : 2 * Math.PI * (k[0] * sys.bR[3 * q] + k[1] * sys.bR[3 * q + 1] + k[2] * sys.bR[3 * q + 2])
+    cs[q] = Math.cos(t)
+    sn[q] = Math.sin(t)
+    if Math.abs(sn[q]) > 1e-12 { is_real = false }
+  }
+  return {cs: cs, sn: sn, real: is_real}
+}
+pub fn k_cartesian(s, k) {
+  let g = s.reciprocal()
+  return [0, 1, 2].map(a => k[0] * g[0][a] + k[1] * g[1][a] + k[2] * g[2][a])
+}
+# H(k) and S(k) as dense matrices. channel 0 is spin up, 1 spin down (only different when the spin is polarized)
+pub fn at_k(sys, k = [0.0, 0.0, 0.0], channel = 0, atoms = false) {
+  let ph = phases(sys, k, atoms)
+  let n = sys.n
+  let total = sys.size()
+  let is_complex = not ph.real or sys.hi != nil or sys.soc != nil
+  let H = dense(total, is_complex)
+  let S = sys.o == nil ? nil : dense(total, not ph.real)
+  let parts = sys.spin == "spinor" ? [0, 1] : [channel]
+  for m, c in parts {
+    let shift = m * n
+    fill(H.re, H.im, sys.h, sys.hi, n, sys.offset, sys.bi, sys.bj, sys.at, ph.cs, ph.sn, sys.count, shift, total)
+    if S != nil { fill(S.re, S.im, sys.o, nil, n, sys.offset, sys.bi, sys.bj, sys.at, ph.cs, ph.sn, sys.count, shift, total) }
+    let v = potential(sys, c)
+    if v != nil {
+      if S == nil { for a in 0..n {
+        let q = (a + shift) * total + a + shift
+        H.re[q] += v[a]
+      } } else { add_potential(H, S, v, n, shift, total) }
+    }
+  }
+  if sys.soc != nil { for x in sys.soc {
+    let q = x[0] * total + x[1]
+    H.re[q] += x[2]
+    H.im[q] += x[3]
+  } }
+  return {H: H, S: S}
+}
+# In a basis that is not orthogonal a potential enters as S_ab (v_a + v_b) / 2
+fn add_potential(H, S, v: [float], n: int, shift: int, total: int) {
+  let hr: [float] = H.re
+  let sr: [float] = S.re
+  let two = S.im != nil
+  let hi: [float] = two ? H.im : hr
+  let si: [float] = two ? S.im : sr
+  for a in 0..n {
+    let row = (a + shift) * total + shift
+    let va = v[a]
+    for b in 0..n {
+      let q = row + b
+      let f = 0.5 * (va + v[b])
+      hr[q] += f * sr[q]
+      if two { hi[q] += f * si[q] }
+    }
+  }
+}
+# The same as sparse matrices, for large systems
+pub fn sparse_at(sys, k = [0.0, 0.0, 0.0], channel = 0) {
+  let ph = phases(sys, k, false)
+  let n = sys.n
+  let total = sys.size()
+  let is_complex = not ph.real or sys.hi != nil or sys.soc != nil
+  let parts = sys.spin == "spinor" ? [0, 1] : [channel]
+  let make = (block, blocki, with_v) => {
+    let rows = Int32Array(total + 1)
+    # how many entries each row can have
+    for m, c in parts { for q in 0..sys.count {
+      let i = sys.bi[q]
+      let mj = sys.offset[sys.bj[q] + 1] - sys.offset[sys.bj[q]]
+      for a in sys.offset[i]..sys.offset[i + 1] { rows[a + m * n + 1] += mj }
+    } }
+    if with_v and sys.soc != nil { for x in sys.soc { rows[x[0] + 1] += 1 } }
+    for a in 0..total { rows[a + 1] += rows[a] }
+    let col = Int32Array(rows[total])
+    let re = zeros(rows[total])
+    let im = is_complex ? zeros(rows[total]) : nil
+    let next = rows.slice()
+    for m, c in parts {
+      let v = with_v ? potential(sys, c) : nil
+      for q in 0..sys.count {
+        let i = sys.bi[q]
+        let j = sys.bj[q]
+        let mj = sys.offset[j + 1] - sys.offset[j]
+        let diag = sys.bd[4 * q + 3] == 0.0 and i == j
+        var p = sys.at[q]
+        for a in sys.offset[i]..sys.offset[i + 1] { for b in 0..mj {
+          let g = sys.offset[j] + b
+          var x = block[p]
+          let y = blocki == nil ? 0.0 : blocki[p]
+          if v != nil {
+            if sys.o != nil { x += sys.o[p] * 0.5 * (v[a] + v[g]) } else if diag and a == g { x += v[a] }
+          }
+          let w = next[a + m * n]
+          next[a + m * n] = w + 1
+          col[w] = g + m * n
+          re[w] = x * ph.cs[q] - y * ph.sn[q]
+          if im != nil { im[w] = x * ph.sn[q] + y * ph.cs[q] }
+          p += 1
+        } }
+      }
+    }
+    if with_v and sys.soc != nil { for x in sys.soc {
+      let w = next[x[0]]
+      next[x[0]] = w + 1
+      col[w] = x[1]
+      re[w] = x[2]
+      im[w] = x[3]
+    } }
+    return Sparse(total, rows, col, re, im)
+  }
+  return {H: make(sys.h, sys.hi, true), S: sys.o == nil ? nil : make(sys.o, nil, false)}
+}
+# dH/dk along x, y or z (and dS/dk), in eV angstrom, with phases from atom to atom: the velocity times hbar
+pub fn slope_at(sys, k, axis: int, channel = 0) {
+  let ph = phases(sys, k, true)
+  let n = sys.n
+  let total = sys.size()
+  let cs = zeros(sys.count)
+  let sn = zeros(sys.count)
+  for q in 0..sys.count {
+    # i d exp(i k d)
+    let d = sys.bd[4 * q + axis]
+    cs[q] = -d * ph.sn[q]
+    sn[q] = d * ph.cs[q]
+  }
+  let H = dense(total, true)
+  let S = sys.o == nil ? nil : dense(total, true)
+  for m in 0..(sys.spin == "spinor" ? 2 : 1) {
+    fill(H.re, H.im, sys.h, sys.hi, n, sys.offset, sys.bi, sys.bj, sys.at, cs, sn, sys.count, m * n, total)
+    if S != nil {
+      fill(S.re, S.im, sys.o, nil, n, sys.offset, sys.bi, sys.bj, sys.at, cs, sn, sys.count, m * n, total)
+      let v = potential(sys, m == 1 ? 1 : channel)
+      if v != nil { add_potential(H, S, v, n, m * n, total) }
+    }
+  }
+  return {H: H, S: S}
+}

@@ -1,0 +1,511 @@
+# tb_lattice.velo - atoms, cells and neighbours. Lengths in angstrom.
+#
+# A Structure has three cell vectors, a flag that says along which of them it repeats, and its atoms. A direction
+# that does not repeat still has a vector: it gives the box that a slab or a molecule is drawn in.
+use "./tb_elements" { element }
+
+pub fn dot3(a, b) -> float = a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+pub fn cross3(a, b) = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+pub fn norm3(a) -> float = Math.sqrt(dot3(a, a))
+pub fn unit3(a) {
+  let n = norm3(a)
+  return n > 0 ? [a[0] / n, a[1] / n, a[2] / n] : [0.0, 0.0, 1.0]
+}
+pub fn add3(a, b, f = 1.0) = [a[0] + f * b[0], a[1] + f * b[1], a[2] + f * b[2]]
+pub fn inverse3(m) {
+  let v = dot3(m[0], cross3(m[1], m[2]))
+  if Math.abs(v) < 1e-12 { throw Error("the three cell vectors lie on one plane: the cell has no volume") }
+  # rows of the inverse transposed: b_i with a_i . b_j = 1 when i = j
+  return [cross3(m[1], m[2]).map(x => x / v), cross3(m[2], m[0]).map(x => x / v), cross3(m[0], m[1]).map(x => x / v)]
+}
+
+pub class Structure {
+  cell = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
+  pbc = [false, false, false]
+  el = []           # the element of each atom
+  xyz = []          # x, y, z of each atom, one after the other
+  normals = nil     # the direction of each atom's pi orbital, when it is not the z axis
+  tags = nil        # free labels, such as the layer or the piece an atom came from
+  title = ""
+  units = nil       # for wires: how many copies of the smallest cell this one holds along its axis
+  fn count() -> int = self.el.length
+  fn at(i) = [self.xyz[3 * i], self.xyz[3 * i + 1], self.xyz[3 * i + 2]]
+  fn place(i, p) {
+    self.xyz[3 * i] = p[0]
+    self.xyz[3 * i + 1] = p[1]
+    self.xyz[3 * i + 2] = p[2]
+    return self
+  }
+  fn add(name, p, normal = nil, tag = nil) {
+    if self.normals != nil or normal != nil {
+      if self.normals == nil { self.normals = Array.from({length: self.count()}, () => [0.0, 0.0, 1.0]) }
+      self.normals.push(normal ?? [0.0, 0.0, 1.0])
+    }
+    if self.tags != nil or tag != nil {
+      if self.tags == nil { self.tags = Array.from({length: self.count()}, () => nil) }
+      self.tags.push(tag)
+    }
+    self.el.push(name)
+    self.xyz.push(p[0], p[1], p[2])
+    return self
+  }
+  fn copy() = Structure(self.cell.map(v => v.slice()), self.pbc.slice(), self.el.slice(), Array.from(self.xyz), self.normals == nil ? nil : self.normals.map(v => v.slice()), self.tags == nil ? nil : self.tags.slice(), self.title, self.units)
+  # keeps the atoms for which test(i) is true
+  fn only(test) {
+    let s = Structure(self.cell.map(v => v.slice()), self.pbc.slice(), [], [], self.normals == nil ? nil : [], self.tags == nil ? nil : [], self.title, self.units)
+    for i in 0..self.count() {
+      if test(i) {
+        s.el.push(self.el[i])
+        s.xyz.push(self.xyz[3 * i], self.xyz[3 * i + 1], self.xyz[3 * i + 2])
+        if s.normals != nil { s.normals.push(self.normals[i]) }
+        if s.tags != nil { s.tags.push(self.tags[i]) }
+      }
+    }
+    return s
+  }
+  fn volume() = Math.abs(dot3(self.cell[0], cross3(self.cell[1], self.cell[2])))
+  fn dims() = self.pbc.filter(x => x).length
+  # the size of the repeating part: volume, area or length of the cell; nil for a molecule
+  fn measure() {
+    let a = [0, 1, 2].filter(i => self.pbc[i]).map(i => self.cell[i])
+    if a.length == 3 { return self.volume() }
+    if a.length == 2 { return norm3(cross3(a[0], a[1])) }
+    return a.length == 1 ? norm3(a[0]) : nil
+  }
+  fn formula() {
+    let n = {}
+    for e in self.el { n[e] = (n[e] ?? 0) + 1 }
+    let names = keys(n).sort((a, b) => a == "C" ? -1 : b == "C" ? 1 : a < b ? -1 : 1)
+    return names.map(e => e + (n[e] == 1 ? "" : str(n[e]))).join("")
+  }
+  # the reciprocal vectors of the directions that repeat, with 2 pi; the others are zero
+  fn reciprocal() {
+    # directions that do not repeat are replaced by ones at right angles, so that they do not tilt the others
+    let c = proper_cell(self)
+    let b = inverse3(c)
+    return [0, 1, 2].map(i => self.pbc[i] ? b[i].map(x => 2 * Math.PI * x) : [0.0, 0.0, 0.0])
+  }
+  fn center() {
+    let n = self.count()
+    let c = [0.0, 0.0, 0.0]
+    for i in 0..n { for a in 0..3 { c[a] += self.xyz[3 * i + a] / Math.max(1, n) } }
+    return c
+  }
+  fn shift(v) {
+    for i in 0..self.count() { for a in 0..3 { self.xyz[3 * i + a] += v[a] } }
+    return self
+  }
+  fn to_json() = {cell: self.cell, pbc: self.pbc, atoms: self.el.map((e, i) => [e, round_to(self.xyz[3 * i]), round_to(self.xyz[3 * i + 1]), round_to(self.xyz[3 * i + 2])]), normals: self.normals == nil ? nil : self.normals.map(v => v.map(round_to)), title: self.title, units: self.units}
+}
+fn round_to(x: float) -> float = Math.round(x * 1e8) / 1e8
+pub fn from_json(o) {
+  let s = Structure(o.cell ?? [[20.0, 0.0, 0.0], [0.0, 20.0, 0.0], [0.0, 0.0, 20.0]], o.pbc ?? [false, false, false])
+  for a in o.atoms {
+    if a is list { s.el.push(a[0])
+      s.xyz.push(a[1], a[2], a[3]) } else {
+      let p = a.pos ?? frac_to_xyz(s.cell, a.frac)
+      s.el.push(a.el)
+      s.xyz.push(p[0], p[1], p[2])
+    }
+  }
+  s.normals = o.normals
+  s.title = o.title ?? ""
+  s.units = o.units
+  return s
+}
+pub fn frac_to_xyz(cell, f) = [0, 1, 2].map(a => f[0] * cell[0][a] + f[1] * cell[1][a] + f[2] * cell[2][a])
+pub fn xyz_to_frac(inv, p) = [dot3(inv[0], p), dot3(inv[1], p), dot3(inv[2], p)]
+# The cell with its free directions at right angles to the ones that repeat
+pub fn proper_cell(s) {
+  let c = s.cell.map(v => v.slice())
+  let on = [0, 1, 2].filter(i => s.pbc[i])
+  if on.length == 3 or on.length == 0 { return on.length == 0 ? [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]] : c }
+  if on.length == 2 {
+    let k = 3 - on[0] - on[1]
+    var n = unit3(cross3(c[(k + 1) % 3], c[(k + 2) % 3]))
+    c[k] = n.map(x => x * Math.max(1.0, norm3(s.cell[k])))
+    return c
+  }
+  let k = on[0]
+  let d = unit3(c[k])
+  let other = Math.abs(d[0]) < 0.9 ? [1.0, 0.0, 0.0] : [0.0, 1.0, 0.0]
+  let u = unit3(cross3(d, other))
+  c[(k + 1) % 3] = u
+  c[(k + 2) % 3] = unit3(cross3(d, u))
+  return c
+}
+
+# ---------- neighbours ----------
+# Every pair closer than `cutoff`, both ways: atom i, atom j, the cell R that j sits in, and the vector from i to j.
+pub class Neighbors {
+  n: int = 0
+  first = nil    # the pairs of atom i are first[i]..first[i + 1]
+  i = nil
+  j = nil
+  R = nil        # three whole numbers per pair
+  d = nil        # dx, dy, dz, r per pair
+  fn size() -> int = self.j.length
+}
+pub fn neighbors(s, cutoff: float) {
+  let n: int = s.count()
+  let cell = proper_cell(s)
+  let inv = inverse3(cell)
+  let pbc = s.pbc
+  let xyz: [float] = s.xyz
+  # wrap into the cell
+  let wrap: [int] = Int32Array(3 * n)
+  let px: [float] = []
+  let py: [float] = []
+  let pz: [float] = []
+  let owner: [int] = []
+  let gs: [int] = []
+  let margin = [0, 1, 2].map(a => cutoff * norm3(inv[a]) + 1e-9)
+  let fr: [float] = Float64Array(3 * n)
+  for i in 0..n {
+    let p = [xyz[3 * i], xyz[3 * i + 1], xyz[3 * i + 2]]
+    for a in 0..3 {
+      let f = dot3(inv[a], p)
+      let w = pbc[a] ? Math.floor(f + 1e-9) : 0
+      wrap[3 * i + a] = w
+      fr[3 * i + a] = f - w
+      p[a] = p[a]
+    }
+    px.push(p[0] - wrap[3 * i] * cell[0][0] - wrap[3 * i + 1] * cell[1][0] - wrap[3 * i + 2] * cell[2][0])
+    py.push(p[1] - wrap[3 * i] * cell[0][1] - wrap[3 * i + 1] * cell[1][1] - wrap[3 * i + 2] * cell[2][1])
+    pz.push(p[2] - wrap[3 * i] * cell[0][2] - wrap[3 * i + 1] * cell[1][2] - wrap[3 * i + 2] * cell[2][2])
+    owner.push(i)
+    gs.push(0, 0, 0)
+  }
+  # copies of the atoms in the cells around, as far as the cutoff reaches
+  let reach = [0, 1, 2].map(a => pbc[a] ? Math.ceil(margin[a]) : 0)
+  let total = (2 * reach[0] + 1) * (2 * reach[1] + 1) * (2 * reach[2] + 1)
+  if total * n > 60000000 { throw Error("the cutoff of {cutoff} angstrom reaches too many cells") }
+  for a in -reach[0]..=reach[0] { for b in -reach[1]..=reach[1] { for c in -reach[2]..=reach[2] {
+    if a == 0 and b == 0 and c == 0 { continue }
+    let sx = a * cell[0][0] + b * cell[1][0] + c * cell[2][0]
+    let sy = a * cell[0][1] + b * cell[1][1] + c * cell[2][1]
+    let sz = a * cell[0][2] + b * cell[1][2] + c * cell[2][2]
+    for i in 0..n {
+      let q = 3 * i
+      let fa = fr[q] + a
+      let fb = fr[q + 1] + b
+      let fc = fr[q + 2] + c
+      if (a != 0 and (fa < -margin[0] or fa > 1 + margin[0])) or (b != 0 and (fb < -margin[1] or fb > 1 + margin[1])) or (c != 0 and (fc < -margin[2] or fc > 1 + margin[2])) { continue }
+      px.push(px[i] + sx)
+      py.push(py[i] + sy)
+      pz.push(pz[i] + sz)
+      owner.push(i)
+      gs.push(a, b, c)
+    }
+  } } }
+  # boxes as wide as the cutoff: only 27 of them can hold neighbours of an atom
+  let total_atoms = px.length
+  var lo = [inf, inf, inf]
+  var hi = [-inf, -inf, -inf]
+  for i in 0..n {
+    let p = [px[i], py[i], pz[i]]
+    for a in 0..3 {
+      if p[a] < lo[a] { lo[a] = p[a] }
+      if p[a] > hi[a] { hi[a] = p[a] }
+    }
+  }
+  let width = Math.max(cutoff, 0.5)
+  let nb = [0, 1, 2].map(a => n == 0 ? 1 : Math.min(400, Math.max(1, Math.floor((hi[a] - lo[a]) / width) + 1)) + 2)
+  let size = [0, 1, 2].map(a => n == 0 ? 1.0 : Math.max(width, (hi[a] - lo[a]) / Math.max(1, nb[a] - 2) + 1e-9))
+  let boxes = Int32Array(nb[0] * nb[1] * nb[2]).fill(-1)
+  let link = Int32Array(total_atoms).fill(-1)
+  let box = (v, a) => Math.floor((v - lo[a]) / size[a]) + 1
+  for g in 0..total_atoms {
+    let u = box(px[g], 0)
+    let v = box(py[g], 1)
+    let w = box(pz[g], 2)
+    if u < 0 or v < 0 or w < 0 or u >= nb[0] or v >= nb[1] or w >= nb[2] { continue }
+    let at = (u * nb[1] + v) * nb[2] + w
+    link[g] = boxes[at]
+    boxes[at] = g
+  }
+  let oi: [int] = []
+  let oj: [int] = []
+  let oR: [int] = []
+  let od: [float] = []
+  let first = Int32Array(n + 1)
+  let rc2 = cutoff * cutoff
+  for i in 0..n {
+    let x = px[i]
+    let y = py[i]
+    let z = pz[i]
+    let u = box(x, 0)
+    let v = box(y, 1)
+    let w = box(z, 2)
+    let found = []
+    for bu in u - 1..=u + 1 { for bv in v - 1..=v + 1 { for bw in w - 1..=w + 1 {
+      if bu < 0 or bv < 0 or bw < 0 or bu >= nb[0] or bv >= nb[1] or bw >= nb[2] { continue }
+      let at = (bu * nb[1] + bv) * nb[2] + bw
+      var g = boxes[at]
+      while g >= 0 {
+        if g != i {
+          let dx = px[g] - x
+          let dy = py[g] - y
+          let dz = pz[g] - z
+          let r2 = dx * dx + dy * dy + dz * dz
+          if r2 <= rc2 {
+            if r2 < 1e-4 { throw Error("two atoms sit at the same place: atom {i + 1} ({s.el[i]}) and atom {owner[g] + 1} ({s.el[owner[g]]})") }
+            found.push([owner[g], g, dx, dy, dz, Math.sqrt(r2)])
+          }
+        }
+        g = link[g]
+      }
+    } } }
+    found.sort((a, b) => a[0] - b[0] || a[1] - b[1])
+    for f in found {
+      let j = f[0]
+      let g = f[1]
+      oi.push(i)
+      oj.push(j)
+      for a in 0..3 { oR.push(gs[3 * g + a] - wrap[3 * j + a] + wrap[3 * i + a]) }
+      od.push(f[2], f[3], f[4], f[5])
+    }
+    first[i + 1] = oj.length
+  }
+  return Neighbors(n, first, Int32Array.from(oi), Int32Array.from(oj), Int32Array.from(oR), Float64Array.from(od))
+}
+
+# ---------- which pairs are first, second, third neighbours ----------
+fn bond_limit(a, b, factor, extra) {
+  let ra = element(a, extra).radius
+  let rb = element(b, extra).radius
+  return ra == nil or rb == nil ? nil : factor * (ra + rb)
+}
+pub fn shortest(s, extra = nil) {
+  var r = 2.0
+  let n = s.count()
+  if n == 0 or (n == 1 and s.dims() == 0) { return nil }
+  while r < 80 {
+    let nl = neighbors(s, r)
+    if nl.size() > 0 {
+      var m = inf
+      for k in 0..nl.size() { m = Math.min(m, nl.d[4 * k + 3]) }
+      return m
+    }
+    r *= 1.6
+  }
+  return nil
+}
+# The distances of the neighbour shells. Atoms that touch (closer than `factor` times the sum of their radii) are
+# first neighbours, whatever they are; further shells are the groups that the other distances form, with a gap of at
+# least `gap` angstrom between them. Hydrogen caps are left out of the grouping, but still get the shell they fall in.
+pub fn shells_of(s, wanted: int, factor = 1.25, gap = 0.2, extra = nil) {
+  let near = shortest(s, extra)
+  if near == nil { return {centers: [], cutoff: 0.0} }
+  let heavy = s.el.some(e => e != "H")
+  var reach = 0.0
+  for a in Array.from(set(s.el)) { for b in Array.from(set(s.el)) {
+    let m = bond_limit(a, b, factor, extra) ?? near * 1.15
+    if m > reach { reach = m }
+  } }
+  reach = Math.max(reach, near * 1.02)
+  if wanted <= 1 { return {centers: [near], cutoff: reach, limits: [reach]} }
+  var r = Math.max(reach, near * 1.2) * 1.5
+  for _ in 0..8 {
+    let nl = neighbors(s, r)
+    let list = []
+    var bond = 0.0
+    var bonds = 0
+    for k in 0..nl.size() {
+      let a = s.el[nl.i[k]]
+      let b = s.el[nl.j[k]]
+      if heavy and (a == "H" or b == "H") { continue }
+      let d = nl.d[4 * k + 3]
+      if d <= (bond_limit(a, b, factor, extra) ?? near * 1.15) {
+        bond += d
+        bonds += 1
+      } else { list.push(d) }
+    }
+    list.sort((a, b) => a - b)
+    let groups = []
+    for d in list {
+      let last = groups.length == 0 ? nil : groups[groups.length - 1]
+      if last != nil and d - last.hi < gap { last.hi = d
+        last.sum += d
+        last.n += 1 } else { groups.push({lo: d, hi: d, sum: d, n: 1}) }
+    }
+    # the last group may be cut by the search radius
+    if groups.length >= wanted {
+      let centers = [bonds > 0 ? bond / bonds : near] + groups.slice(0, wanted - 1).map(g => g.sum / g.n)
+      let limits = []
+      for q in 1..centers.length { limits.push((centers[q - 1] + centers[q]) / 2) }
+      limits[0] = Math.max(limits[0], Math.min(reach, groups[0].lo - 0.01))
+      limits.push(groups[wanted - 2].hi + Math.min(gap, (groups[wanted - 1].lo - groups[wanted - 2].hi) / 2))
+      return {centers: centers, cutoff: limits[limits.length - 1], limits: limits}
+    }
+    r *= 1.4
+  }
+  # a small molecule may not have that many shells: take all there is
+  return {centers: [near], cutoff: r, limits: [reach]}
+}
+pub fn shell_index(limits, r: float) -> int {
+  for k in 0..limits.length { if r <= limits[k] { return k } }
+  return limits.length
+}
+
+# The bonds to draw: pairs closer than `factor` times the sum of their radii
+pub fn bonds(s, factor = 1.25, extra = nil) {
+  if s.count() == 0 { return neighbors(s, 1.0) }
+  let near = s.el.some(e => element(e, extra).radius == nil) ? shortest(s, extra) ?? 1.5 : 1.5
+  var reach = 0.0
+  let kinds = Array.from(set(s.el))
+  let limit = {}
+  for a in kinds { for b in kinds {
+    let m = bond_limit(a, b, factor, extra) ?? near * 1.15
+    limit[a + "-" + b] = m
+    if m > reach { reach = m }
+  } }
+  let nl = neighbors(s, reach)
+  let keep = Array.from({length: nl.size()}, (_, k) => k).filter(k => nl.d[4 * k + 3] <= limit[s.el[nl.i[k]] + "-" + s.el[nl.j[k]]])
+  return pick(nl, keep)
+}
+pub fn pick(nl, keep) {
+  let first = Int32Array(nl.n + 1)
+  for k in keep { first[nl.i[k] + 1] += 1 }
+  for i in 0..nl.n { first[i + 1] += first[i] }
+  let R = Int32Array(3 * keep.length)
+  let d = Float64Array(4 * keep.length)
+  for m, k in keep {
+    for a in 0..3 { R[3 * m + a] = nl.R[3 * k + a] }
+    for a in 0..4 { d[4 * m + a] = nl.d[4 * k + a] }
+  }
+  return Neighbors(nl.n, first, Int32Array.from(keep, k => nl.i[k]), Int32Array.from(keep, k => nl.j[k]), R, d)
+}
+
+# ---------- cells ----------
+# n1 x n2 x n3 copies. The atoms of one copy stay together, in their order.
+pub fn supercell(s, n1: int, n2: int = 1, n3: int = 1) {
+  let n = [n1, n2, n3]
+  for a in 0..3 { if n[a] < 1 { throw Error("a supercell needs at least 1 copy in each direction") } }
+  let out = Structure(s.cell.map((v, a) => v.map(x => x * n[a])), s.pbc.slice(), [], [], s.normals == nil ? nil : [], s.tags == nil ? nil : [], s.title)
+  # wires: the copies along the axis come one after the other, so the pieces next to the ends are easy to find
+  let order = s.pbc[0] ? [0, 1, 2] : s.pbc[1] ? [1, 0, 2] : [2, 0, 1]
+  for a in 0..n[order[0]] { for b in 0..n[order[1]] { for c in 0..n[order[2]] {
+    let m = [0, 0, 0]
+    m[order[0]] = a
+    m[order[1]] = b
+    m[order[2]] = c
+    let v = frac_to_xyz(s.cell, m)
+    for i in 0..s.count() {
+      out.el.push(s.el[i])
+      out.xyz.push(s.xyz[3 * i] + v[0], s.xyz[3 * i + 1] + v[1], s.xyz[3 * i + 2] + v[2])
+      if out.normals != nil { out.normals.push(s.normals[i].slice()) }
+      if out.tags != nil { out.tags.push(s.tags[i]) }
+    }
+  } } }
+  if s.dims() == 1 { out.units = (s.units ?? 1) * n[order[0]] }
+  return out
+}
+# A cell whose vectors are whole combinations of the old ones: rows of M
+pub fn recell(s, M) {
+  let cell = M.map(r => frac_to_xyz(s.cell, r))
+  let inv = inverse3(cell)
+  let det = Math.round(Math.abs(dot3(M[0], cross3(M[1], M[2]))))
+  if det < 1 { throw Error("the new cell vectors lie on one plane") }
+  let reach = [0, 1, 2].map(a => Math.abs(M[0][a]) + Math.abs(M[1][a]) + Math.abs(M[2][a]))
+  let out = Structure(cell, s.pbc.slice(), [], [], s.normals == nil ? nil : [], nil, s.title)
+  for i in 0..s.count() { for a in -reach[0]..=reach[0] { for b in -reach[1]..=reach[1] { for c in -reach[2]..=reach[2] {
+    let p = add3(s.at(i), frac_to_xyz(s.cell, [a, b, c]))
+    let f = xyz_to_frac(inv, p)
+    if f.every((x, k) => (not s.pbc[k] and M[k].filter(v => v != 0).length <= 1 and Math.abs(M[k][k]) == 1) ? [a, b, c][k] == 0 : x > -1e-7 and x < 1 - 1e-7) {
+      out.el.push(s.el[i])
+      out.xyz.push(p[0], p[1], p[2])
+      if out.normals != nil { out.normals.push(s.normals[i].slice()) }
+    }
+  } } } }
+  return out
+}
+# Strain in Voigt order (xx, yy, zz, yz, xz, xy), engineering shear, applied to cell and atoms alike
+pub fn strain(s, list) {
+  let e = [0, 1, 2, 3, 4, 5].map(i => i < list.length ? list[i] : 0.0)
+  let F = [[1 + e[0], e[5] / 2, e[4] / 2], [e[5] / 2, 1 + e[1], e[3] / 2], [e[4] / 2, e[3] / 2, 1 + e[2]]]
+  let out = s.copy()
+  out.cell = s.cell.map(v => F.map(r => dot3(r, v)))
+  for i in 0..s.count() { out.place(i, F.map(r => dot3(r, s.at(i)))) }
+  return out
+}
+# Turns everything so that the axis a points where b points
+pub fn rotation_between(a, b) {
+  let u = unit3(a)
+  let v = unit3(b)
+  let c = dot3(u, v)
+  if c > 1 - 1e-12 { return [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]] }
+  let w = c < -1 + 1e-12 ? unit3(cross3(u, Math.abs(u[0]) < 0.9 ? [1.0, 0.0, 0.0] : [0.0, 1.0, 0.0])) : unit3(cross3(u, v))
+  return rotation_about(w, Math.acos(clamp(c, -1.0, 1.0)))
+}
+pub fn rotation_about(w, t: float) {
+  let c = Math.cos(t)
+  let s = Math.sin(t)
+  let k = 1 - c
+  let [x, y, z] = w
+  return [[c + x * x * k, x * y * k - z * s, x * z * k + y * s], [y * x * k + z * s, c + y * y * k, y * z * k - x * s], [z * x * k - y * s, z * y * k + x * s, c + z * z * k]]
+}
+pub fn rotate(s, R) {
+  let out = s.copy()
+  out.cell = s.cell.map(v => R.map(r => dot3(r, v)))
+  for i in 0..s.count() { out.place(i, R.map(r => dot3(r, s.at(i)))) }
+  if s.normals != nil { out.normals = s.normals.map(v => R.map(r => dot3(r, v))) }
+  return out
+}
+# Two structures in one, keeping the cell of the first
+pub fn merge(a, b) {
+  let out = a.copy()
+  for i in 0..b.count() { out.add(b.el[i], b.at(i), a.normals == nil and b.normals == nil ? nil : (b.normals == nil ? [0.0, 0.0, 1.0] : b.normals[i])) }
+  return out
+}
+# The direction of the pi orbital of every atom, from its bonds: the vector that makes the same angle with all three
+# (Haddon's pi-orbital axis vector), or the normal of the plane of two bonds. Neighbours are made to agree.
+pub fn pi_normals(s) {
+  let nl = bonds(s)
+  let n = s.count()
+  let out = Array.from({length: n}, () => nil)
+  for i in 0..n {
+    let v = []
+    for k in nl.first[i]..nl.first[i + 1] { v.push(unit3([nl.d[4 * k], nl.d[4 * k + 1], nl.d[4 * k + 2]])) }
+    if v.length >= 3 {
+      let c = cross3(add3(v[1], v[0], -1.0), add3(v[2], v[0], -1.0))
+      if norm3(c) > 1e-3 { out[i] = unit3(c) }
+    } else if v.length == 2 {
+      let c = cross3(v[0], v[1])
+      if norm3(c) > 1e-2 { out[i] = unit3(c) }
+    }
+  }
+  # atoms at the end of a chain take the direction of their neighbours
+  for _ in 0..4 { for i in 0..n {
+    if out[i] == nil {
+      var sum = [0.0, 0.0, 0.0]
+      for k in nl.first[i]..nl.first[i + 1] {
+        let w = out[nl.j[k]]
+        if w != nil { sum = add3(sum, w, dot3(sum, w) < 0 ? -1.0 : 1.0) }
+      }
+      if norm3(sum) > 1e-6 { out[i] = unit3(sum) }
+    }
+  } }
+  let done = Uint8Array(n)
+  for root in 0..n {
+    if done[root] == 1 { continue }
+    if out[root] == nil { out[root] = [0.0, 0.0, 1.0] }
+    if s.normals == nil and out[root][2] < 0 { out[root] = out[root].map(x => -x) }
+    done[root] = 1
+    let queue = [root]
+    var head = 0
+    while head < queue.length {
+      let i = queue[head]
+      head += 1
+      for k in nl.first[i]..nl.first[i + 1] {
+        let j = nl.j[k]
+        if done[j] == 1 { continue }
+        if out[j] == nil { out[j] = out[i].slice() }
+        if dot3(out[i], out[j]) < 0 { out[j] = out[j].map(x => -x) }
+        done[j] = 1
+        queue.push(j)
+      }
+    }
+  }
+  return out
+}

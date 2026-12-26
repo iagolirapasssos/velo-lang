@@ -1,0 +1,248 @@
+# tb_export.velo - results as files: CSV tables, JSON and HDF5.
+#
+# The HDF5 writer makes the original file format (superblock 0, symbol-table groups, contiguous datasets), which every
+# HDF5 library reads. It writes numbers, texts and groups; nothing is compressed.
+use "./tb_io" { to_csv }
+
+# ---------- tables ----------
+# Every table a result has: [{name, title, columns}], ready for to_csv
+pub fn tables(R) {
+  let out = []
+  let put = (name, title, columns) => { out.push({name: name, title: title, columns: columns}) }
+  let list = x => Array.from(x)
+  if R.structure != nil { let a = R.structure.atoms
+    let c = {"atom": a.map((_, i) => i + 1), "element": a.map(x => x[0]), "x_A": a.map(x => x[1]), "y_A": a.map(x => x[2]), "z_A": a.map(x => x[3])}
+    if R.charge != nil { c["charge_e"] = list(R.charge) }
+    if R.moment != nil { c["moment_muB"] = list(R.moment) }
+    put("atoms", "Atoms", c) }
+  if R.bands != nil { let b = R.bands
+    let c = {"k_distance": list(b.x), "k1": b.k.map(k => k[0]), "k2": b.k.map(k => k[1]), "k3": b.k.map(k => k[2])}
+    for s, ch in b.channels { for i, e in ch.bands { c["{b.channels.length > 1 ? (s == 0 ? "up_" : "down_") : ""}band_{i + 1}_eV"] = list(e) } }
+    put("bands", "Bands", c)
+    if b.groups.length > 0 {
+      let f = {"k_distance": [], "band": [], "spin": [], "energy_eV": []}
+      for g in b.groups { f[g] = [] }
+      for s, ch in b.channels { if ch.shares != nil { for i, e in ch.bands { for q in 0..b.x.length {
+        f["k_distance"].push(b.x[q])
+        f["band"].push(i + 1)
+        f["spin"].push(b.channels.length == 1 ? 0 : s == 0 ? 1 : -1)
+        f["energy_eV"].push(e[q])
+        for g, name in b.groups { f[name].push(ch.shares[g][i][q]) }
+      } } } }
+      put("fat-bands", "Projected bands", f)
+    } }
+  if R.levels != nil { put("levels", "Levels", {"level": list(R.levels.e).map((_, i) => i + 1), "energy_eV": list(R.levels.e)}) }
+  if R.dos != nil { let d = R.dos
+    let c = {"energy_eV": list(d.energies), "total": list(d.total)}
+    if d.down != nil { c["total_down"] = list(d.down) }
+    for g, v in (d.parts ?? {}) { c[g] = list(v) }
+    for g, v in (d.parts_down ?? {}) { c[g + " down"] = list(v) }
+    put("dos", "Density of states (states/eV)", c) }
+  if R.optics != nil { for a in R.optics.axes { let c = {"photon_energy_eV": list(a.omegas), "conductivity": list(a.sigma)}
+    if a.absorption != nil { c["absorption"] = list(a.absorption) }
+    if a.epsilon2 != nil { c["epsilon_2"] = list(a.epsilon2) }
+    put("optics-{["x", "y", "z"][a.axis]}", "Optical conductivity ({a.unit})", c) } }
+  if R.transport != nil { let t = R.transport
+    let c = {"energy_eV": list(t.energies), "conductance_G0": list(t.total)}
+    for s, ch in t.channels { c["transmission_{s + 1}"] = list(ch.T) }
+    put("transport", "Transmission", c)
+    put("thermopower", "Thermopower at {t.thermo.temperature} K", {"mu_eV": t.thermo.points.map(p => p.mu), "G_G0": t.thermo.points.map(p => p.G), "S_V_per_K": t.thermo.points.map(p => p.S), "kappa_e_W_per_K": t.thermo.points.map(p => p.kappa)}) }
+  if R.eos != nil { put("equation-of-state", "Energy and size", {"size": R.eos.points.map(p => p.v), "energy_eV": R.eos.points.map(p => p.e)}) }
+  if R.elastic?.C != nil { let c = {"": R.elastic.names}
+    for i, n in R.elastic.names { c[n] = R.elastic.C.map(r => r[i]) }
+    put("elastic", "Elastic constants ({R.elastic.unit})", c) }
+  if R.phonons != nil { let p = R.phonons
+    let c = {"q_distance": list(p.x)}
+    for i, f in p.bands { c["mode_{i + 1}_THz"] = list(f) }
+    put("phonons", "Phonons", c)
+    if p.dos != nil { put("phonon-dos", "Density of vibrations", {"frequency_THz": list(p.dos.f), "density": list(p.dos.d)}) }
+    if p.thermal != nil { put("thermal", "Heat of the vibrations, per cell", {"temperature_K": p.thermal.map(x => x.T), "free_energy_eV": p.thermal.map(x => x.free), "entropy_kB": p.thermal.map(x => x.entropy), "heat_capacity_kB": p.thermal.map(x => x.heat)}) } }
+  if R.relax != nil { put("relaxation", "Relaxation", {"step": R.relax.track.map((_, i) => i), "energy_eV": R.relax.track.map(x => x.e), "largest_force_eV_per_A": R.relax.track.map(x => x.f)}) }
+  return out
+}
+pub fn csv_of(R, name) {
+  let t = tables(R).find(x => x.name == name)
+  if t == nil { throw Error("these results have no table called {name}") }
+  return to_csv(t.columns)
+}
+pub fn json_of(R) = JSON.stringify(plain(R), nil, 1)
+fn plain(x) {
+  if x is Float64Array or x is Int32Array { return Array.from(x).map(plain) }
+  if x is list { return x.map(plain) }
+  if x != nil and x is map { let out = {}
+    for k, v in x { if not (v is fn) { out[k] = plain(v) } }
+    return out }
+  if x is num { return Number.isFinite(x) ? Number(x.toPrecision(12)) : nil }
+  return x
+}
+
+# ---------- HDF5 ----------
+class Bytes {
+  parts = []
+  size: int = 0
+  fn add(b) { self.parts.push(b)
+    self.size += b.length
+    return self }
+  fn text(t) = self.add(TextEncoder().encode(t))
+  fn int(v, n: int) {
+    let b = Uint8Array(n)
+    if v < 0 { b.fill(255) } else { var x = v
+      for i in 0..n { b[i] = x % 256
+        x = Math.floor(x / 256) } }
+    return self.add(b)
+  }
+  fn pad(n: int) { let left = (n - self.size % n) % n
+    return left == 0 ? self : self.add(Uint8Array(left)) }
+  fn all() { let out = Uint8Array(self.size)
+    var at = 0
+    for p in self.parts { out.set(p, at)
+      at += p.length }
+    return out }
+}
+let NONE = -1        # an undefined address: all bits on
+fn type_message(kind, size) {
+  let b = Bytes()
+  if kind == "f" { b.int(0x11, 1).int(0x20, 1).int(0x3f, 1).int(0, 1).int(8, 4).int(0, 2).int(64, 2).int(52, 1).int(11, 1).int(0, 1).int(52, 1).int(1023, 4) }
+  else if kind == "i" { b.int(0x10, 1).int(0x08, 1).int(0, 2).int(4, 4).int(0, 2).int(32, 2) }
+  else { b.int(0x13, 1).int(0x10, 1).int(0, 2).int(size, 4) }
+  return b.pad(8).all()
+}
+fn space_message(shape) {
+  let b = Bytes().int(1, 1).int(shape.length, 1).int(0, 6)
+  for n in shape { b.int(n, 8) }
+  return b.all()
+}
+fn message(kind: int, data) = Bytes().int(kind, 2).int(data.length, 2).int(0, 4).add(data).all()
+fn attribute(name, value) {
+  let label = Bytes().text(name).int(0, 1)
+  let n = label.size
+  let is_text = value is str
+  let raw = is_text ? TextEncoder().encode(value == "" ? " " : value) : Uint8Array(Float64Array([value]).buffer)
+  let t = type_message(is_text ? "s" : "f", raw.length)
+  let s = space_message([])
+  return Bytes().int(1, 1).int(0, 1).int(n, 2).int(t.length, 2).int(s.length, 2).add(label.pad(8).all()).add(t).add(s).add(raw).pad(8).all()
+}
+fn header(messages) {
+  let body = Bytes()
+  for m in messages { body.add(m) }
+  return Bytes().int(1, 1).int(0, 1).int(messages.length, 2).int(1, 4).int(body.size, 4).int(0, 4).add(body.all()).all()
+}
+class File {
+  parts = []
+  at: int = 96
+  fn put(b) {
+    let here = self.at
+    let left = (8 - b.length % 8) % 8
+    self.parts.push(b)
+    if left > 0 { self.parts.push(Uint8Array(left)) }
+    self.at += b.length + left
+    return here
+  }
+}
+let LEAF = 128
+fn write_node(f, node) -> int {
+  let attrs = keys(node.attrs ?? {}).filter(k => node.attrs[k] != nil).map(k => message(0x0c, attribute(k, node.attrs[k])))
+  if node.children == nil {
+    let raw = node.raw
+    let where = raw.length == 0 ? NONE : f.put(raw)
+    let layout = Bytes().int(3, 1).int(1, 1).int(where, 8).int(raw.length, 8).pad(8).all()
+    return f.put(header([message(0x01, space_message(node.shape)), message(0x03, type_message(node.kind, node.size)), message(0x05, Bytes().int(2, 1).int(1, 1).int(0, 1).int(0, 1).int(0, 4).all()), message(0x08, layout)] + attrs))
+  }
+  let names = keys(node.children).sort((a, b) => a < b ? -1 : a > b ? 1 : 0)
+  if names.length > 2 * LEAF { throw Error("a group holds at most {2 * LEAF} names in this writer") }
+  let where = names.map(n => write_node(f, node.children[n]))
+  let heap = Bytes().int(0, 8)
+  let offset = names.map(n => { let here = heap.size
+    heap.text(n).int(0, 1).pad(8)
+    return here })
+  let data = f.put(heap.all())
+  let heap_at = f.put(Bytes().text("HEAP").int(0, 4).int(heap.size, 8).int(1, 8).int(data, 8).all())
+  let leaf = Bytes().text("SNOD").int(1, 1).int(0, 1).int(names.length, 2)
+  for i in 0..names.length { leaf.int(offset[i], 8).int(where[i], 8).int(0, 24) }
+  leaf.add(Uint8Array((2 * LEAF - names.length) * 40))
+  let leaf_at = f.put(leaf.all())
+  let tree = Bytes().text("TREE").int(0, 1).int(0, 1).int(names.length == 0 ? 0 : 1, 2).int(NONE, 8).int(NONE, 8).int(0, 8).int(leaf_at, 8).int(names.length == 0 ? 0 : offset[names.length - 1], 8)
+  tree.add(Uint8Array(24 + 32 * 16 + 8 - tree.size))
+  let tree_at = f.put(tree.all())
+  return f.put(header([message(0x11, Bytes().int(tree_at, 8).int(heap_at, 8).all())] + attrs))
+}
+# A tree of groups: maps are groups, lists of numbers are datasets (lists of lists too, when they are regular),
+# texts and single numbers are datasets with one value. {data, unit} adds the unit as an attribute.
+fn node_of(x, unit_ = nil) {
+  let attrs = unit_ == nil ? {} : {"unit": unit_}
+  if x == nil { return nil }
+  if x is bool { return node_of(x ? 1.0 : 0.0) }
+  if x is num { return {kind: "f", size: 8, shape: [], raw: Uint8Array(Float64Array([x]).buffer), attrs: attrs} }
+  if x is str { let b = TextEncoder().encode(x == "" ? " " : x)
+    return {kind: "s", size: b.length, shape: [], raw: b, attrs: attrs} }
+  if x is Float64Array or x is Int32Array or x is list {
+    if x.length == 0 { return nil }
+    if x is list and x.every(v => v is str) {
+      let t = x.map(v => TextEncoder().encode(v))
+      let w = Math.max(1, ...t.map(b => b.length))
+      let raw = Uint8Array(w * t.length)
+      for i, b in t { raw.set(b, i * w) }
+      return {kind: "s", size: w, shape: [t.length], raw: raw, attrs: attrs}
+    }
+    let shape = shape_of(x)
+    if shape == nil { return nil }
+    let flat = shape.length == 1 ? x : (Array.from(x) .flatMap(r => shape.length == 2 ? Array.from(r) : Array.from(r).flatMap(q => Array.from(q))))
+    let d = Float64Array.from(flat)
+    return {kind: "f", size: 8, shape: shape, raw: Uint8Array(d.buffer), attrs: attrs}
+  }
+  if x is map {
+    if "data" in x and "unit" in x { return node_of(x.data, x.unit) }
+    let children = {}
+    for k, v in x { let n = v is fn ? nil : node_of(v)
+      if n != nil { children[k.replaceAll("/", "_")] = n } }
+    return {children: children, attrs: {}}
+  }
+  return nil
+}
+fn shape_of(x) {
+  if x[0] is num { return x is list and not x.every(v => v is num) ? nil : [x.length] }
+  if x[0] is Float64Array or x[0] is list {
+    let one = x[0].length == 0 ? nil : shape_of(x[0])
+    if one == nil or not Array.from(x).every(r => r != nil and r.length == one[0]) { return nil }
+    return [x.length] + one
+  }
+  return nil
+}
+pub fn hdf5(tree) {
+  let f = File()
+  let root = write_node(f, node_of(tree))
+  let head = Bytes().add(Uint8Array([0x89, 0x48, 0x44, 0x46, 0x0d, 0x0a, 0x1a, 0x0a])).int(0, 5).int(8, 1).int(8, 1).int(0, 1).int(LEAF, 2).int(16, 2).int(0, 4).int(0, 8).int(NONE, 8).int(f.at, 8).int(NONE, 8).int(0, 8).int(root, 8).int(0, 24)
+  let out = Uint8Array(f.at)
+  out.set(head.all(), 0)
+  var at = 96
+  for p in f.parts { out.set(p, at)
+    at += p.length }
+  return out
+}
+# The results as a tree with units
+pub fn hdf5_of(R, extra = {}) {
+  let q = (data, unit_) => data == nil ? nil : {data: data, unit: unit_}
+  let tree = {
+    format: "vellotb-results", name: R.name ?? "", configuration: JSON.stringify(R.config),
+    structure: {elements: R.structure.atoms.map(a => a[0]), positions: q(R.structure.atoms.map(a => a.slice(1, 4)), "angstrom"), cell: q(R.structure.cell, "angstrom"), periodic: R.structure.pbc.map(p => p ? 1.0 : 0.0), charge: q(R.charge, "e"), moment: q(R.moment, "Bohr magneton")},
+    fermi_level: q(R.fermi, "eV"), notes: R.notes
+  }
+  if R.gap != nil { tree.gap = {value: q(R.gap.value, "eV"), top: q(fin(R.gap.top), "eV"), bottom: q(fin(R.gap.bottom), "eV"), direct: R.gap.direct, k_top: R.gap.k_top, k_bottom: R.gap.k_bottom} }
+  if R.bands != nil { let b = R.bands
+    tree.bands = {k: b.k, distance: q(b.x, "1/angstrom"), labels: b.marks.map(m => m.name), label_distance: b.marks.map(m => m.x), groups: b.groups}
+    for s, c in b.channels { tree.bands[b.channels.length == 1 ? "energies" : s == 0 ? "energies_up" : "energies_down"] = q(c.bands, "eV")
+      if c.shares != nil { let g = {}
+        for i, name in b.groups { g[name] = c.shares[i] }
+        tree.bands[b.channels.length == 1 ? "weights" : s == 0 ? "weights_up" : "weights_down"] = g } } }
+  if R.dos != nil { tree.dos = {energies: q(R.dos.energies, "eV"), total: q(R.dos.total, "states/eV"), total_down: q(R.dos.down, "states/eV"), projected: R.dos.parts, projected_down: R.dos.parts_down} }
+  if R.optics != nil { tree.optics = {}
+    for a in R.optics.axes { tree.optics[["x", "y", "z"][a.axis]] = {energy: q(a.omegas, "eV"), conductivity: q(a.sigma, a.unit), absorption: a.absorption, epsilon2: a.epsilon2} } }
+  if R.transport != nil { tree.transport = {energies: q(R.transport.energies, "eV"), conductance: q(R.transport.total, "2e^2/h")} }
+  if R.relax != nil { tree.relaxed = {cell: q(R.relax.structure.cell, "angstrom"), positions: q(R.relax.structure.atoms.map(a => a.slice(1, 4)), "angstrom"), energy: q(R.relax.energy.total, "eV")} }
+  if R.eos != nil { tree.equation_of_state = {size: R.eos.points.map(p => p.v), energy: q(R.eos.points.map(p => p.e), "eV")} 
+    if R.eos.fit != nil { tree.equation_of_state.bulk_modulus = q(R.eos.fit.bulk, R.eos.fit.unit) } }
+  if R.elastic?.C != nil { tree.elastic = {constants: q(R.elastic.C, R.elastic.unit), names: R.elastic.names} }
+  if R.phonons != nil { tree.phonons = {distance: R.phonons.x, frequencies: q(R.phonons.bands, "THz"), dos_frequency: q(R.phonons.dos?.f, "THz"), dos: R.phonons.dos?.d} }
+  return hdf5(tree + extra)
+}
+fn fin(x) = x == nil or not Number.isFinite(x) ? nil : x

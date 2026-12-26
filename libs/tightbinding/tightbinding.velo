@@ -1,0 +1,265 @@
+# tightbinding.velo - the tight-binding method: from atoms to bands, forces, currents and a written paper.
+#
+#   use tightbinding as tb
+#
+#   let sheet = tb.build({kind: "crystal", prototype: "honeycomb", a: 2.46, elements: ["C"]})
+#   let sys = tb.assemble(sheet, tb.MODELS["graphene-pz"])
+#   print(tb.levels_at(sys, [0, 0, 0]).e)          # -8.1, 8.1
+#
+#   let r = await tb.study({model: "silicon-spds", structure: tb.MODELS["silicon-spds"].structure}, tb.local_pool())
+#   print(r.gap)
+#
+# Everything is data: structures, models and studies are plain maps that can be written by hand, read from JSON or
+# YAML, and changed. The parts of the library, by file:
+#   tb_elements   the elements            tb_orbitals     bases, rotations, Slater-Koster rules up to f
+#   tb_lattice    cells, neighbours       tb_build        crystals, ribbons, tubes, tori, cones, twisted layers...
+#   tb_defects    doping, vacancies...    tb_hamiltonian  H and S, hopping laws, fields, spin-orbit coupling
+#   tb_linalg     eigenvalues, sparse     tb_kspace       meshes, paths, occupations
+#   tb_scf        SCC charges, Hubbard    tb_kpm          Chebyshev expansion for large systems
+#   tb_analysis   DOS, masses, optics     tb_transport    Landauer conductance
+#   tb_mechanics  forces, elasticity, phonons            tb_models  published parameters with their references
+#   tb_io         XYZ, CIF, POSCAR, Wannier90, SKF, DFT  tb_config  configuration files
+#   tb_jobs       whole studies on many cores            tb_export  CSV, JSON, HDF5
+#   tb_compare    errors against DFT      tb_article      papers in LaTeX, Markdown and HTML
+use "./tb_elements" as el
+use "./tb_orbitals" as orb
+use "./tb_lattice" as lat
+use "./tb_build" as bld
+use "./tb_defects" as def
+use "./tb_hamiltonian" as ham
+use "./tb_linalg" as lin
+use "./tb_kspace" as ks
+use "./tb_scf" as scf
+use "./tb_kpm" as kpm
+use "./tb_analysis" as ana
+use "./tb_transport" as tra
+use "./tb_mechanics" as mec
+use "./tb_models" as mod_
+use "./tb_io" as io
+use "./tb_config" as cfg
+use "./tb_jobs" as job
+use "./tb_export" as exp
+use "./tb_compare" as cmp
+use "./tb_article" as art
+
+pub let ELEMENTS = el.ELEMENTS
+pub let element = el.element
+pub let LETTERS = orb.LETTERS
+pub let NAMES = orb.NAMES
+pub let BASES = orb.BASES
+pub let l_of = orb.l_of
+pub let orbital_name = orb.orbital_name
+pub let make_orbitals = orb.make_orbitals
+pub let rotations = orb.rotations
+pub let frame_along = orb.frame_along
+pub let read_key = orb.read_key
+pub let key_of = orb.key_of
+pub let swap_sign = orb.swap_sign
+pub let sk_block = orb.sk_block
+pub let species_of = orb.species_of
+pub let angular_momentum = orb.angular_momentum
+pub let dot3 = lat.dot3
+pub let cross3 = lat.cross3
+pub let norm3 = lat.norm3
+pub let unit3 = lat.unit3
+pub let add3 = lat.add3
+pub let inverse3 = lat.inverse3
+pub let Structure = lat.Structure
+pub let from_json = lat.from_json
+pub let frac_to_xyz = lat.frac_to_xyz
+pub let xyz_to_frac = lat.xyz_to_frac
+pub let proper_cell = lat.proper_cell
+pub let Neighbors = lat.Neighbors
+pub let neighbors = lat.neighbors
+pub let shortest = lat.shortest
+pub let shells_of = lat.shells_of
+pub let shell_index = lat.shell_index
+pub let bonds = lat.bonds
+pub let pick = lat.pick
+pub let supercell = lat.supercell
+pub let recell = lat.recell
+pub let strain = lat.strain
+pub let rotation_between = lat.rotation_between
+pub let rotation_about = lat.rotation_about
+pub let rotate = lat.rotate
+pub let merge = lat.merge
+pub let pi_normals = lat.pi_normals
+pub let PROTOTYPES = bld.PROTOTYPES
+pub let crystal = bld.crystal
+pub let cap_bonds = bld.cap_bonds
+pub let boxed = bld.boxed
+pub let flake = bld.flake
+pub let ribbon = bld.ribbon
+pub let slab = bld.slab
+pub let gcd = bld.gcd
+pub let wire = bld.wire
+pub let nanotube = bld.nanotube
+pub let torus = bld.torus
+pub let bend = bld.bend
+pub let cone = bld.cone
+pub let scroll = bld.scroll
+pub let mobius = bld.mobius
+pub let ripple = bld.ripple
+pub let c60 = bld.c60
+pub let stack = bld.stack
+pub let twisted = bld.twisted
+pub let hetero = bld.hetero
+pub let build = bld.build
+pub let KINDS = bld.KINDS
+pub let random_from = def.random_from
+pub let chosen = def.chosen
+pub let two_colors = def.two_colors
+pub let passivate = def.passivate
+pub let OPS = def.OPS
+pub let apply = def.apply
+pub let apply_all = def.apply_all
+pub let MU_B = ham.MU_B
+pub let smooth_cut = ham.smooth_cut
+pub let ending = ham.ending
+pub let radial = ham.radial
+pub let System = ham.System
+pub let assemble = ham.assemble
+pub let valence = ham.valence
+pub let local_density = ham.local_density
+pub let onsite_shift = ham.onsite_shift
+pub let add_hoppings = ham.add_hoppings
+pub let edit_hoppings = ham.edit_hoppings
+pub let potential = ham.potential
+pub let phases = ham.phases
+pub let k_cartesian = ham.k_cartesian
+pub let at_k = ham.at_k
+pub let sparse_at = ham.sparse_at
+pub let slope_at = ham.slope_at
+pub let zeros = lin.zeros
+pub let Dense = lin.Dense
+pub let dense = lin.dense
+pub let cholesky = lin.cholesky
+pub let eigh = lin.eigh
+pub let eigh_with = lin.eigh_with
+pub let inverse = lin.inverse
+pub let matmul = lin.matmul
+pub let dagger = lin.dagger
+pub let Sparse = lin.Sparse
+pub let spmv = lin.spmv
+pub let to_dense = lin.to_dense
+pub let gershgorin = lin.gershgorin
+pub let eigs_near = lin.eigs_near
+pub let slicer = lin.slicer
+pub let KB = ks.KB
+pub let lattice_type = ks.lattice_type
+pub let special_points = ks.special_points
+pub let path = ks.path
+pub let mesh = ks.mesh
+pub let auto_mesh = ks.auto_mesh
+pub let occupation = ks.occupation
+pub let broad_delta = ks.broad_delta
+pub let entropy_term = ks.entropy_term
+pub let fermi_level = ks.fermi_level
+pub let levels_at = scf.levels_at
+pub let weights = scf.weights
+pub let Mixer = scf.Mixer
+pub let gamma_matrix = scf.gamma_matrix
+pub let ground = scf.ground
+pub let atom_charges = scf.atom_charges
+pub let gap_of = scf.gap_of
+pub let scaling = kpm.scaling
+pub let trace_moments = kpm.trace_moments
+pub let local_moments = kpm.local_moments
+pub let jackson = kpm.jackson
+pub let density = kpm.density
+pub let resolution = kpm.resolution
+pub let filling = kpm.filling
+pub let HBAR2_ME = ana.HBAR2_ME
+pub let HBAR = ana.HBAR
+pub let dos = ana.dos
+pub let groups_by = ana.groups_by
+pub let shares = ana.shares
+pub let mass_along = ana.mass_along
+pub let effective_mass = ana.effective_mass
+pub let fermi_velocity = ana.fermi_velocity
+pub let optical_at = ana.optical_at
+pub let optical_result = ana.optical_result
+pub let bond_orders = ana.bond_orders
+pub let chern = ana.chern
+pub let wire_blocks = tra.wire_blocks
+pub let lead_copies = tra.lead_copies
+pub let transmission = tra.transmission
+pub let device_of = tra.device_of
+pub let thermoelectric = tra.thermoelectric
+pub let GPA = mec.GPA
+pub let THZ = mec.THZ
+pub let CM1 = mec.CM1
+pub let repulsion = mec.repulsion
+pub let free_atoms = mec.free_atoms
+pub let energy = mec.energy
+pub let relax = mec.relax
+pub let deform = mec.deform
+pub let stress_of = mec.stress_of
+pub let elastic_plan = mec.elastic_plan
+pub let elastic_point = mec.elastic_point
+pub let elastic_result = mec.elastic_result
+pub let birch_fit = mec.birch_fit
+pub let phonon_plan = mec.phonon_plan
+pub let phonon_point = mec.phonon_point
+pub let phonon_matrix = mec.phonon_matrix
+pub let phonons_at = mec.phonons_at
+pub let thermal = mec.thermal
+pub let MODELS = mod_.MODELS
+pub let REFS = mod_.REFS
+pub let read_structure = io.read_structure
+pub let to_xyz = io.to_xyz
+pub let to_poscar = io.to_poscar
+pub let to_cif = io.to_cif
+pub let read_hr = io.read_hr
+pub let read_win = io.read_win
+pub let wannier_model = io.wannier_model
+pub let read_skf = io.read_skf
+pub let skf_model = io.skf_model
+pub let read_bands = io.read_bands
+pub let read_dos = io.read_dos
+pub let read_reference = io.read_reference
+pub let to_csv = io.to_csv
+pub let DEFAULTS = cfg.DEFAULTS
+pub let complete = cfg.complete
+pub let model_of = cfg.model_of
+pub let structure_of = cfg.structure_of
+pub let has_energy = cfg.has_energy
+pub let mechanics_model = cfg.mechanics_model
+pub let mesh_of = cfg.mesh_of
+pub let fine_factor = cfg.fine_factor
+pub let check = cfg.check
+pub let read_config = cfg.read_config
+pub let from_yaml = cfg.from_yaml
+pub let to_yaml = cfg.to_yaml
+pub let remember = job.remember
+pub let knows = job.knows
+pub let forget = job.forget
+pub let run_task = job.run_task
+pub let local_pool = job.local_pool
+pub let pack = job.pack
+pub let unpack = job.unpack
+pub let plan = job.plan
+pub let study = job.study
+pub let stages = job.stages
+pub let tables = exp.tables
+pub let csv_of = exp.csv_of
+pub let json_of = exp.json_of
+pub let hdf5 = exp.hdf5
+pub let hdf5_of = exp.hdf5_of
+pub let compare_bands = cmp.compare_bands
+pub let compare_dos = cmp.compare_dos
+pub let SECTIONS = art.SECTIONS
+pub let section_title = art.section_title
+pub let draft = art.draft
+pub let blocks = art.blocks
+pub let inline = art.inline
+pub let order_refs = art.order_refs
+pub let reference = art.reference
+pub let reference_text = art.reference_text
+pub let to_tex = art.to_tex
+pub let tex_figures = art.tex_figures
+pub let to_markdown = art.to_markdown
+pub let escape_html = art.escape_html
+pub let html_line = art.html_line
+pub let section_html = art.section_html
+pub let to_html = art.to_html

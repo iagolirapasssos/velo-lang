@@ -1,0 +1,232 @@
+# tb_orbitals.velo - atomic orbitals, their rotations, and the Slater-Koster rules for any pair of s, p, d and f.
+#
+# An orbital is {shell, l, m, e}: a label for its radial part ("s", "p", "s*", "d2"...), the angular numbers, and
+# its on-site energy in eV. The angular part is a real spherical harmonic, m from -l to l:
+#   l = 0  s            l = 1  y, z, x            l = 2  xy, yz, z2, xz, x2-y2
+#   l = 3  y(3x2-y2), xyz, yz2, z3, xz2, z(x2-y2), x(x2-3y2)
+#
+# Slater and Koster, Phys. Rev. 94, 1498 (1954), wrote their famous table for s, p and d by hand. Here each
+# element is worked out instead: both orbitals are turned into the frame whose z axis is the bond, where only
+# equal m couple, through V(l1 l2 sigma), V(l1 l2 pi), V(l1 l2 delta) and V(l1 l2 phi). The rotations of the
+# harmonics come from the recursion of Ivanic and Ruedenberg, J. Phys. Chem. 100, 6342 (1996); 102, 9099 (1998),
+# so f orbitals follow the same rules as s orbitals. The tests compare the result with the printed table.
+
+pub let LETTERS = ["s", "p", "d", "f"]
+pub let NAMES = [["s"], ["py", "pz", "px"], ["dxy", "dyz", "dz2", "dxz", "dx2-y2"], ["fy(3x2-y2)", "fxyz", "fyz2", "fz3", "fxz2", "fz(x2-y2)", "fx(x2-3y2)"]]
+let BONDS = ["sigma", "pi", "delta", "phi"]
+
+# The usual bases, as lists of shells with the m values they take. A configuration may add its own.
+pub let BASES = {
+  "s": [["s", 0, nil]],
+  "pz": [["p", 1, [0]]],
+  "p": [["p", 1, nil]],
+  "sp2": [["s", 0, nil], ["p", 1, [1, -1]]],
+  "sp3": [["s", 0, nil], ["p", 1, nil]],
+  "sp3s*": [["s", 0, nil], ["p", 1, nil], ["s*", 0, nil]],
+  "d5": [["d", 2, nil]],
+  "sp3d5": [["s", 0, nil], ["p", 1, nil], ["d", 2, nil]],
+  "sp3d5s*": [["s", 0, nil], ["p", 1, nil], ["d", 2, nil], ["s*", 0, nil]],
+  "sp3d5f7": [["s", 0, nil], ["p", 1, nil], ["d", 2, nil], ["f", 3, nil]]
+}
+pub fn l_of(shell: str) -> int {
+  let l = LETTERS.indexOf(shell[0])
+  if l < 0 { throw Error("the shell '{shell}' should start with s, p, d or f") }
+  return l
+}
+pub fn orbital_name(o) {
+  let base = NAMES[o.l][o.m + o.l]
+  return o.shell == LETTERS[o.l] ? base : o.shell + base.slice(1)
+}
+# The orbitals of one species: from a named basis with one energy per shell, or a list written by the user
+pub fn make_orbitals(spec, name: str) {
+  let list = []
+  if spec.orbitals != nil {
+    for o in spec.orbitals {
+      let l = o.l ?? l_of(o.shell ?? "s")
+      let m = o.m ?? 0
+      if l < 0 or l > 3 { throw Error("{name}: l should be 0, 1, 2 or 3 (s, p, d or f), not {l}") }
+      if Math.abs(m) > l { throw Error("{name}: m = {m} does not exist for l = {l}: it goes from {-l} to {l}") }
+      list.push({shell: o.shell ?? LETTERS[l], l: l, m: m, e: o.e ?? 0.0, e_up: o.e_up, e_down: o.e_down, u: o.u, occ: o.occ})
+    }
+  } else {
+    let base = spec.shells != nil ? spec.shells.map(x => [x, l_of(x), nil]) : BASES[spec.basis ?? "s"]
+    if base == nil { throw Error("{name}: there is no basis called '{spec.basis}'. The ready ones are {join(keys(BASES), ", ")}; or write the list `orbitals`") }
+    for row in base {
+      let [shell, l, ms] = row
+      let e = (spec.onsite ?? {})[shell] ?? 0.0
+      # onsite can also give one energy to one orbital: {"dz2": -1.0}
+      for m in (ms == nil ? Array.from({length: 2 * l + 1}, (_, i) => i - l) : ms) {
+        let own = l == 0 ? nil : (spec.onsite ?? {})[orbital_name({shell: shell, l: l, m: m})]
+        list.push({shell: shell, l: l, m: m, e: own ?? e, e_up: nil, e_down: nil, u: (spec.hubbard ?? {})[shell], occ: spec.occupations == nil ? nil : (spec.occupations[shell] ?? 0.0) / (ms == nil ? 2 * l + 1 : ms.length)})
+      }
+    }
+  }
+  if list.length == 0 { throw Error("{name} has no orbitals") }
+  for o in list { o.name = orbital_name(o) }
+  return list
+}
+
+# ---------- rotations ----------
+# The matrix M of the real harmonics of degree l for the rotation R (rows of three numbers):
+# Y_m(R r) = sum over n of M[m + l][n + l] Y_n(r)
+fn first(R) = [[R[1][1], R[1][2], R[1][0]], [R[2][1], R[2][2], R[2][0]], [R[0][1], R[0][2], R[0][0]]]
+fn next_degree(l: int, one, prev) {
+  let at = (a, b) => prev[a + l - 1][b + l - 1]
+  let P = (i, a, b) => {
+    let r = one[i + 1]
+    if b == l { return r[2] * at(a, l - 1) - r[0] * at(a, -l + 1) }
+    if b == -l { return r[2] * at(a, -l + 1) + r[0] * at(a, l - 1) }
+    return r[1] * at(a, b)
+  }
+  let out = []
+  for m in -l..=l {
+    let row = []
+    let am = Math.abs(m)
+    for n in -l..=l {
+      let den = Math.abs(n) == l ? 2 * l * (2 * l - 1) : (l + n) * (l - n)
+      let u = Math.sqrt((l + m) * (l - m) / den)
+      let v = 0.5 * Math.sqrt((m == 0 ? 2 : 1) * (l + am - 1) * (l + am) / den) * (m == 0 ? -1 : 1)
+      let w = m == 0 ? 0.0 : -0.5 * Math.sqrt((l - am - 1) * (l - am) / den)
+      var sum = 0.0
+      if u != 0 { sum += u * P(0, m, n) }
+      if v != 0 {
+        if m == 0 { sum += v * (P(1, 1, n) + P(-1, -1, n)) }
+        else if m > 0 { sum += v * (P(1, m - 1, n) * (m == 1 ? Math.SQRT2 : 1.0) - (m == 1 ? 0.0 : P(-1, -m + 1, n))) }
+        else { sum += v * ((m == -1 ? 0.0 : P(1, m + 1, n)) + P(-1, -m - 1, n) * (m == -1 ? Math.SQRT2 : 1.0)) }
+      }
+      if w != 0 {
+        if m > 0 { sum += w * (P(1, m + 1, n) + P(-1, -m - 1, n)) } else { sum += w * (P(1, m - 1, n) - P(-1, -m + 1, n)) }
+      }
+      row.push(sum)
+    }
+    out.push(row)
+  }
+  return out
+}
+pub fn rotations(R, lmax: int) {
+  let out = [[[1.0]]]
+  if lmax >= 1 { out.push(first(R)) }
+  for l in 2..=lmax { out.push(next_degree(l, out[1], out[l - 1])) }
+  return out
+}
+# A frame whose third axis is the unit vector d; its columns are the axes
+pub fn frame_along(x: float, y: float, z: float) {
+  # the axis least along d gives the second direction
+  let ax = Math.abs(x)
+  let ay = Math.abs(y)
+  let az = Math.abs(z)
+  var ux = 0.0
+  var uy = 0.0
+  var uz = 0.0
+  if ax <= ay and ax <= az { ux = 1.0 } else if ay <= az { uy = 1.0 } else { uz = 1.0 }
+  let p = ux * x + uy * y + uz * z
+  ux -= p * x
+  uy -= p * y
+  uz -= p * z
+  let n = Math.sqrt(ux * ux + uy * uy + uz * uz)
+  ux /= n
+  uy /= n
+  uz /= n
+  let vx = y * uz - z * uy
+  let vy = z * ux - x * uz
+  let vz = x * uy - y * ux
+  return [[ux, vx, x], [uy, vy, y], [uz, vz, z]]
+}
+fn times_transposed(F, R) {
+  # F^T R
+  let out = []
+  for i in 0..3 { out.push([0, 1, 2].map(j => F[0][i] * R[0][j] + F[1][i] * R[1][j] + F[2][i] * R[2][j])) }
+  return out
+}
+
+# ---------- Slater-Koster ----------
+# "sp_sigma" -> {a: "s", b: "p", m: 0}. Shell labels can carry a star or a number: "s*p_sigma", "p2d_pi"
+pub fn read_key(key: str) {
+  let m = RegExp(r"^([spdf][*0-9']*)([spdf][*0-9']*)_(sigma|pi|delta|phi)$").exec(key)
+  if m == nil { throw Error("'{key}' is not a two-center integral: write it like ss_sigma, sp_sigma, pp_pi, dd_delta or s*p_sigma") }
+  let k = BONDS.indexOf(m[3])
+  if k > Math.min(l_of(m[1]), l_of(m[2])) { throw Error("{key} does not exist: a {m[3]} bond needs two orbitals with l of at least {k}") }
+  return {a: m[1], b: m[2], m: k}
+}
+pub fn key_of(a: str, b: str, m: int) = "{a}{b}_{BONDS[m]}"
+# The sign that Slater and Koster give to an integral written with its orbitals in the other order
+pub fn swap_sign(la: int, lb: int) -> float = (la + lb) % 2 == 0 ? 1.0 : -1.0
+
+# The block <orbitals of i | H | orbitals of j> for the bond that goes from i to j along the unit vector (x, y, z).
+# value(a, b, m) gives the integral between shell a of i and shell b of j for |m| = 0, 1, 2, 3. Fi and Fj are the
+# axes of each atom's own orbitals (nil: the axes of the crystal). Writes into out from position `at`, by rows.
+pub fn sk_block(ai, aj, x: float, y: float, z: float, value, Fi, Fj, out: [float], at: int) {
+  let R = frame_along(x, y, z)
+  let Mi = rotations(Fi == nil ? R : times_transposed(Fi, R), ai.lmax)
+  let Mj = Fi == nil and Fj == nil and aj.lmax <= ai.lmax ? Mi : rotations(Fj == nil ? R : times_transposed(Fj, R), aj.lmax)
+  let nj: int = aj.orbs.length
+  for sa in ai.shells {
+    let la: int = sa.l
+    let A = Mi[la]
+    for sb in aj.shells {
+      let lb: int = sb.l
+      let B = Mj[lb]
+      let top = Math.min(la, lb)
+      let sign = la > lb ? swap_sign(la, lb) : 1.0
+      for k in 0..=top {
+        let v = value(sa.name, sb.name, k) * sign
+        if v == 0.0 { continue }
+        for u in sa.items {
+          let rowa = A[u[1] + la]
+          let line = at + u[0] * nj
+          for w in sb.items {
+            let rowb = B[w[1] + lb]
+            var s = rowa[la + k] * rowb[lb + k]
+            if k > 0 { s += rowa[la - k] * rowb[lb - k] }
+            let q = line + w[0]
+            out[q] += v * s
+          }
+        }
+      }
+    }
+  }
+}
+# Groups the orbitals of a species by shell
+pub fn species_of(orbs) {
+  let shells = []
+  var lmax = 0
+  for i, o in orbs {
+    var s = shells.find(x => x.name == o.shell and x.l == o.l)
+    if s == nil {
+      s = {name: o.shell, l: o.l, items: []}
+      shells.push(s)
+    }
+    s.items.push([i, o.m])
+    if o.l > lmax { lmax = o.l }
+  }
+  return {orbs: orbs, shells: shells, lmax: lmax}
+}
+
+# ---------- angular momentum ----------
+# The matrices of Lx, Ly and Lz (units of hbar) between the real harmonics of degree l. They are i times a real
+# antisymmetric matrix, and what comes back is that real matrix: <m|L|n> = i * out[axis][m + l][n + l]
+pub fn angular_momentum(l: int) {
+  let size = 2 * l + 1
+  let blank = () => Array.from({length: size}, () => Array.from({length: size}, () => 0.0))
+  # L is the generator of rotations: L_a = i dM/dt for a small turn t around the axis a
+  let t = 1e-3
+  let turns = [
+    s => [[1.0, 0.0, 0.0], [0.0, Math.cos(s), -Math.sin(s)], [0.0, Math.sin(s), Math.cos(s)]],
+    s => [[Math.cos(s), 0.0, Math.sin(s)], [0.0, 1.0, 0.0], [-Math.sin(s), 0.0, Math.cos(s)]],
+    s => [[Math.cos(s), -Math.sin(s), 0.0], [Math.sin(s), Math.cos(s), 0.0], [0.0, 0.0, 1.0]]
+  ]
+  return turns.map(f => {
+    let out = blank()
+    if l == 0 { return out }
+    # a five-point derivative; the exact values are 0 or square roots of small rational numbers
+    let g = s => rotations(f(s), l)[l]
+    let [a, b, c, d] = [g(-2 * t), g(-t), g(t), g(2 * t)]
+    for i in 0..size { for j in 0..size {
+      let v = (a[i][j] - 8 * b[i][j] + 8 * c[i][j] - d[i][j]) / (12 * t)
+      let sq = Math.round(v * v * 4) / 4
+      # the square of every element is a multiple of 1/4: this removes the last rounding error
+      out[i][j] = Math.abs(Math.sqrt(sq) - Math.abs(v)) < 1e-7 ? Math.sign(v) * Math.sqrt(sq) : v
+    } }
+    return out
+  })
+}

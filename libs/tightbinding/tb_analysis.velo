@@ -1,0 +1,304 @@
+# tb_analysis.velo - what can be read from the levels: densities of states, fat bands, masses, velocities, optics,
+# bond orders, Chern numbers.
+#
+# References
+#   Gusynin, Sharapov and Carbotte, Phys. Rev. Lett. 96, 256802 (2006): optical conductivity of graphene, e^2 / 4 hbar
+#   Pedersen, Pedersen and Kriestensen, Phys. Rev. B 63, 201101 (2001): optical matrix elements from dH/dk
+#   Mayer, Chem. Phys. Lett. 97, 270 (1983): bond orders
+#   Fukui, Hatsugai and Suzuki, J. Phys. Soc. Jpn. 74, 1674 (2005): Chern numbers on a mesh
+use "./tb_linalg" { eigh, zeros, dense }
+use "./tb_hamiltonian" { at_k, slope_at, k_cartesian }
+use "./tb_kspace" { broad_delta, occupation }
+use "./tb_lattice" { norm3, dot3, add3, inverse3, cross3, unit3 }
+use "./tb_scf" { levels_at }
+
+pub let HBAR2_ME = 7.619964231    # hbar^2 / m_e, eV angstrom^2
+pub let HBAR = 6.582119569e-16    # eV s
+
+# ---------- densities of states ----------
+# levels: from levels_at, each with `weight`. groups: {name: [orbitals]} for the projected densities
+pub fn dos(sys, levels, energies, width: float, groups = nil) {
+  let full = sys.weight()
+  let m = energies.length
+  let e0 = energies[0]
+  let de = energies[1] - energies[0]
+  let sm = {kind: "gaussian", width: width}
+  let make = () => zeros(m)
+  let total = {}
+  let parts = {}
+  for c in sys.channels() { total[c] = make()
+    parts[c] = {}
+    for g in keys(groups ?? {}) { parts[c][g] = make() } }
+  # each orbital belongs to the groups that name it
+  let n = sys.n
+  let masks = {}
+  for g, list in (groups ?? {}) { let v = zeros(n)
+    for a in list { v[a] = 1.0 }
+    masks[g] = v }
+  let names = keys(masks)
+  for r in levels {
+    let size = r.e.length
+    for q in 0..size {
+      let e = r.e[q]
+      let a = Math.max(0, Math.ceil((e - e0 - 7 * width) / de))
+      let b = Math.min(m - 1, Math.floor((e - e0 + 7 * width) / de))
+      if a > b { continue }
+      let share = names.map(g => { let v = masks[g]
+        var s = 0.0
+        for x in 0..size { s += v[x % n] * r.w[q * size + x] }
+        return s })
+      for i in a..=b {
+        let d = broad_delta(energies[i] - e, sm) * r.weight * full
+        total[r.channel][i] += d
+        for k in 0..names.length { parts[r.channel][names[k]][i] += d * share[k] }
+      }
+    }
+  }
+  return {energies: energies, total: total[0], down: total[1], parts: parts[0], parts_down: parts[1]}
+}
+# Orbitals grouped by element and shell: {"C p": [...]} , or by element, orbital, or atom
+pub fn groups_by(sys, how = "shell") {
+  let out = {}
+  for a, o in sys.orbs {
+    let i = sys.site[a]
+    let e = sys.s.el[i]
+    let key = how == "element" ? e : how == "orbital" ? "{e} {o.name}" : how == "atom" ? "{e}{i + 1}" : "{e} {o.shell}"
+    if out[key] == nil { out[key] = [] }
+    out[key].push(a)
+  }
+  return out
+}
+# The part of each level on each group: row = level
+pub fn shares(sys, r, groups) {
+  let size = r.e.length
+  let n = sys.n
+  return values(groups).map(list => { let out = zeros(size)
+    for q in 0..size { var s = 0.0
+      for a in list { s += r.w[q * size + a]
+        if size > n { s += r.w[q * size + a + n] } }
+      out[q] = s }
+    return out })
+}
+
+# ---------- masses and velocities ----------
+fn level(sys, k, index: int, channel) = levels_at(sys, k, channel, false).e[index]
+# Second derivatives of one band at a point: the effective mass tensor, and its values along its own axes.
+# Bands that touch at the point are ordered by energy, so each step looks at the same place in the list.
+pub fn effective_mass(sys, k, index: int, channel = 0, step = 0.004) {
+  let s = sys.s
+  let on = [0, 1, 2].filter(a => s.pbc[a])
+  # orthonormal axes in the space that repeats
+  let g = s.reciprocal()
+  let axes = []
+  for a in on { var v = g[a].slice()
+    for u in axes { v = add3(v, u, -dot3(v, u)) }
+    axes.push(unit3(v)) }
+  # cartesian step to fractions: k = q . cell / 2 pi
+  let frac = d => [0, 1, 2].map(a => s.pbc[a] ? dot3(d, s.cell[a]) / (2 * Math.PI) : 0.0)
+  let at = d => level(sys, add3(k, frac(d)), index, channel)
+  let e0 = at([0.0, 0.0, 0.0])
+  let m = axes.length
+  let T = dense(m)
+  for i in 0..m { for j in i..m {
+    let mv = (a, b) => axes[i].map((x, q) => a * step * x + b * step * axes[j][q])
+    let v = i == j ? (-at(mv(2, 0)) + 16 * at(mv(1, 0)) - 30 * e0 + 16 * at(mv(-1, 0)) - at(mv(-2, 0))) / (12 * step * step) : (at(mv(1, 1)) - at(mv(1, -1)) - at(mv(-1, 1)) + at(mv(-1, -1))) / (4 * step * step)
+    T.re[i * m + j] = v
+    T.re[j * m + i] = v
+  } }
+  let r = eigh(T)
+  return {k: k, energy: e0, masses: Array.from(r.values, x => HBAR2_ME / x), axes: Array.from({length: m}, (_, i) => [0, 1, 2].map(q => axes.reduce((t, u, j) => t + r.re[i * m + j] * u[q], 0)))}
+}
+# The mass along one direction of space. Where several bands meet, as at the top of the valence of silicon, each one
+# has a different curvature in each direction, and no tensor describes it.
+pub fn mass_along(sys, k, index: int, dir, channel = 0, step = 0.004) -> float {
+  let s = sys.s
+  let u = unit3(dir)
+  let at = x => level(sys, add3(k, [0, 1, 2].map(a => s.pbc[a] ? x * step * dot3(u, s.cell[a]) / (2 * Math.PI) : 0.0)), index, channel)
+  return HBAR2_ME * 12 * step * step / (-at(2) + 16 * at(1) - 30 * at(0) + 16 * at(-1) - at(-2))
+}
+# The largest slope of the bands next to an energy, as a velocity in m/s
+pub fn fermi_velocity(sys, k, index: int, channel = 0, step = 0.002) {
+  let s = sys.s
+  let e0 = level(sys, k, index, channel)
+  var best = 0.0
+  let g = s.reciprocal()
+  let on = [0, 1, 2].filter(a => s.pbc[a])
+  for t in 0..12 {
+    let d = [0.0, 0.0, 0.0]
+    let a = unit3(g[on[0]])
+    let b = on.length > 1 ? unit3(add3(g[on[1]], a, -dot3(g[on[1]], a))) : [0.0, 0.0, 0.0]
+    let f = 2 * Math.PI * t / 12
+    for q in 0..3 { d[q] = step * (Math.cos(f) * a[q] + Math.sin(f) * b[q]) }
+    if norm3(d) < step * 0.5 { continue }
+    let kf = add3(k, [0, 1, 2].map(x => s.pbc[x] ? dot3(d, s.cell[x]) / (2 * Math.PI) : 0.0))
+    best = Math.max(best, Math.abs(level(sys, kf, index, channel) - e0) / norm3(d))
+  }
+  return best / HBAR * 1e-10
+}
+
+# ---------- optics ----------
+# One k-point's part of the optical conductivity along `axis`, before the volume is divided out:
+#   sum (f_v - f_c) |<c|dH/dk|v>|^2 / (E_c - E_v) delta(E_c - E_v - w)
+pub fn optical_at(sys, k, weight: float, channel, axis: int, omegas, mu: float, sm, width: float) {
+  let m = at_k(sys, k, channel, true)
+  let r = eigh(m.H, m.S, true)
+  let D = slope_at(sys, k, axis, channel)
+  let n: int = r.n
+  let out = zeros(omegas.length)
+  let f = Float64Array.from(r.values, e => occupation(e - mu, sm))
+  let top = omegas[omegas.length - 1] + 7 * width
+  let im = r.im ?? zeros(n * n)
+  let full = sys.weight()
+  let line = {kind: "gaussian", width: width}
+  let hr = zeros(n)
+  let hi = zeros(n)
+  let sr = zeros(n)
+  let si = zeros(n)
+  for v in 0..n {
+    if f[v] < 1e-8 { continue }
+    apply(D.H, r.re, im, v, hr, hi, n)
+    if D.S != nil { apply(D.S, r.re, im, v, sr, si, n) }
+    for c in 0..n {
+      let de = r.values[c] - r.values[v]
+      let df = f[v] - f[c]
+      if de < 1e-4 or de > top or df < 1e-8 { continue }
+      var a = 0.0
+      var b = 0.0
+      let row = c * n
+      # in a basis that is not orthogonal the velocity is dH/dk - E dS/dk, with the mean energy
+      for x in 0..n { let p = row + x
+        let u = D.S == nil ? hr[x] : hr[x] - r.values[v] * sr[x]
+        let w = D.S == nil ? hi[x] : hi[x] - r.values[v] * si[x]
+        a += r.re[p] * u + im[p] * w
+        b += r.re[p] * w - im[p] * u }
+      let g = weight * full * df * (a * a + b * b) / de
+      for i in 0..omegas.length { let x = omegas[i] - de
+        if Math.abs(x) < 7 * width { out[i] += g * broad_delta(x, line) } }
+    }
+  }
+  return out
+}
+fn apply(M, a: [float], b: [float], v: int, outr: [float], outi: [float], n: int) {
+  let mr: [float] = M.re
+  let mi: [float] = M.im
+  let row = v * n
+  for i in 0..n {
+    let line = i * n
+    var x = 0.0
+    var y = 0.0
+    for j in 0..n {
+      let p = line + j
+      let q = row + j
+      x += mr[p] * a[q] - mi[p] * b[q]
+      y += mr[p] * b[q] + mi[p] * a[q]
+    }
+    outr[i] = x
+    outi[i] = y
+  }
+}
+# The sum over k in useful units. Sheets: conductivity over e^2 / (4 hbar), and the share of light absorbed.
+# Crystals: conductivity in S/m and the imaginary part of the dielectric function. Wires and molecules: relative.
+pub fn optical_result(s, omegas, sum) {
+  let m = s.measure()
+  if s.dims() == 2 {
+    let sigma = Float64Array.from(sum, x => 4 * Math.PI * x / m)
+    return {omegas: omegas, sigma: sigma, unit: "e²/4ħ", absorption: Float64Array.from(sigma, x => Math.PI / 137.035999 * x)}
+  }
+  if s.dims() == 3 {
+    # pi e^2 / hbar / volume: e^2 / hbar = 2.4341e-4 S
+    let sigma = Float64Array.from(sum, x => Math.PI * x / m * 2.434134807e-4 * 1e10)
+    return {omegas: omegas, sigma: sigma, unit: "S/m", epsilon2: Float64Array.from(sigma, (x, i) => omegas[i] > 0.02 ? x * 6.582119569e-16 / (8.8541878128e-12 * omegas[i]) : 0.0)}
+  }
+  return {omegas: omegas, sigma: Float64Array.from(sum), unit: "arb. units"}
+}
+
+# ---------- bonds ----------
+# Mayer bond orders between neighbours: B_ij = sum (P S)_ab (P S)_ba, for a molecule or one k-point per level list
+pub fn bond_orders(sys, levels_with_vectors, mu: float, sm, pairs) {
+  let n = sys.n
+  let out = zeros(pairs.length)
+  for r in levels_with_vectors {
+    let f = Float64Array.from(r.e, e => occupation(e - mu, sm) * sys.weight())
+    let total = r.e.length
+    let S = sys.o == nil ? nil : at_k(sys, r.k, r.channel).S
+    # P S for every pair of orbitals of the bond
+    let P = (a, b) => { var x = 0.0
+      for m in 0..total { if f[m] > 1e-9 { x += f[m] * (r.re[m * total + a] * r.re[m * total + b] + (r.im == nil ? 0.0 : r.im[m * total + a] * r.im[m * total + b])) } }
+      return x }
+    let PS = (a, b) => { if S == nil { return P(a, b) }
+      var x = 0.0
+      for c in 0..total { let s = S.re[c * total + b]
+        if Math.abs(s) > 1e-12 { x += P(a, c) * s } }
+      return x }
+    for q, p in pairs { var b = 0.0
+      for x in sys.offset[p[0]]..sys.offset[p[0] + 1] { for y in sys.offset[p[1]]..sys.offset[p[1] + 1] { b += PS(x, y) * PS(y, x) } }
+      out[q] += r.weight * b }
+  }
+  return out
+}
+
+# ---------- topology ----------
+# The Chern number of the lowest `filled` bands of a sheet, from the phases around each square of an m x m mesh
+pub fn chern(sys, filled: int, m = 16, channel = 0) {
+  let on = [0, 1, 2].filter(a => sys.s.pbc[a])
+  if on.length != 2 { throw Error("a Chern number belongs to a two-dimensional material") }
+  let total = sys.size()
+  let vecs = []
+  for i in 0..m { for j in 0..m { let k = [0.0, 0.0, 0.0]
+    k[on[0]] = i / m
+    k[on[1]] = j / m
+    let h = at_k(sys, k, channel)
+    let r = eigh(h.H, h.S)
+    vecs.push({re: r.re, im: r.im ?? zeros(total * total), S: h.S}) } }
+  if vecs[0].S != nil { throw Error("Chern numbers are ready for orthogonal models") }
+  let link = (a, b) => {
+    # the phase of det <u_m(a)|u_n(b)>
+    let A = []
+    for x in 0..filled { let row = []
+      for y in 0..filled { var p = 0.0
+        var q = 0.0
+        for o in 0..total { let c = a.re[x * total + o]
+          let d = a.im[x * total + o]
+          let e = b.re[y * total + o]
+          let g = b.im[y * total + o]
+          p += c * e + d * g
+          q += c * g - d * e }
+        row.push([p, q]) }
+      A.push(row) }
+    return det_phase(A)
+  }
+  var sum = 0.0
+  let field = []
+  for i in 0..m { for j in 0..m {
+    let at = (x, y) => vecs[(x % m) * m + y % m]
+    let f = link(at(i, j), at(i + 1, j)) + link(at(i + 1, j), at(i + 1, j + 1)) - link(at(i, j + 1), at(i + 1, j + 1)) - link(at(i, j), at(i, j + 1))
+    let w = Math.atan2(Math.sin(f), Math.cos(f))
+    field.push(w)
+    sum += w
+  } }
+  return {chern: sum / (2 * Math.PI), curvature: field, size: m}
+}
+fn det_phase(A) {
+  let n = A.length
+  var t = 0.0
+  for i in 0..n {
+    var p = i
+    for r in i..n { if Math.hypot(A[r][i][0], A[r][i][1]) > Math.hypot(A[p][i][0], A[p][i][1]) { p = r } }
+    if p != i { let x = A[i]
+      A[i] = A[p]
+      A[p] = x
+      t += Math.PI }
+    let [a, b] = A[i][i]
+    t += Math.atan2(b, a)
+    let g = a * a + b * b
+    if g < 1e-24 { return 0.0 }
+    for r in i + 1..n {
+      let [c, d] = A[r][i]
+      let u = (c * a + d * b) / g
+      let v = (d * a - c * b) / g
+      for q in i..n { let [x, y] = A[i][q]
+        A[r][q] = [A[r][q][0] - (u * x - v * y), A[r][q][1] - (u * y + v * x)] }
+    }
+  }
+  return t
+}

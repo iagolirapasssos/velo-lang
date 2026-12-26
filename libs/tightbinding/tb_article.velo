@@ -1,0 +1,639 @@
+# tb_article.velo - a paper about a calculation, written from its configuration and results.
+#
+# `draft` gives the sections as text in a small Markdown: paragraphs, ### subheadings, - lists, | tables |, $math$ and
+# $$math$$, **bold**, *italics*, [@key] for references and ![caption](fig:name) for figures. Every section can be
+# rewritten by hand. `to_tex`, `to_markdown` and `to_html` turn the sections into a paper.
+use "./tb_config" { complete, model_of, has_energy }
+use "./tb_models" { MODELS, REFS }
+use "./tb_orbitals" { LETTERS }
+
+pub let SECTIONS = ["abstract", "introduction", "methods", "details", "results", "approximations", "dft", "conclusion"]
+let TITLES = {
+  "abstract": ["Abstract", "Resumo", "Resumen"], "introduction": ["Introduction", "Introdução", "Introducción"], "methods": ["Methods", "Metodologia", "Metodología"],
+  "details": ["Computational details", "Detalhes computacionais", "Detalles computacionales"], "results": ["Results", "Resultados", "Resultados"],
+  "approximations": ["Approximations and limits", "Aproximações e limitações", "Aproximaciones y límites"], "dft": ["Comparison with DFT", "Comparação com DFT", "Comparación con DFT"],
+  "conclusion": ["Conclusion", "Conclusão", "Conclusión"], "references": ["References", "Referências", "Referencias"]
+}
+fn index_of(lang) = lang == "pt" ? 1 : lang == "es" ? 2 : 0
+pub fn section_title(id, lang = "en") = TITLES[id][index_of(lang)]
+fn num_(x, digits = 3) -> str {
+  if x == nil or not Number.isFinite(x) { return "-" }
+  if Math.abs(x) < 1e-12 { return "0" }
+  if Math.abs(x) < 1e-3 or Math.abs(x) >= 1e5 { let t = x.toExponential(2).split("e")
+    return "{t[0]} \\times 10^\{{Number(t[1])}\}" }
+  return str(Number(x.toFixed(digits)))
+}
+fn near0(x) = Math.abs(x) < 5e-4 ? 0.0 : x
+fn sub(e) = "\\mathrm\{{e}\}"
+# "pp_sigma" -> V_{pp\sigma}
+fn integral(key) = "V_\{{key.replace("_", "\\").replaceAll("*", "^*")}\}"
+fn cites(list) = list.length == 0 ? "" : " [" + list.map(x => "@" + x).join("; ") + "]"
+
+# Everything the text needs to know about what was switched on
+fn facts(config, R) {
+  let model = model_of(config.model)
+  let c = complete(config, model)
+  let on = t => t != nil and t != false and t.on != false
+  let kinds = R.structure == nil ? [] : Array.from(set(R.structure.atoms.map(a => a[0])))
+  let types = Array.from(set(values(model.pairs ?? {}).flatMap(p => values(p.values ?? {}).map(v => v is map ? v.type ?? p.radial?.type ?? p.type ?? "constant" : p.radial?.type ?? p.type ?? "constant"))))
+  return {c: c, model: model, kinds: kinds.filter(e => (model.species ?? {})[e] != nil), all_kinds: kinds, types: types, scc: on(c.terms.scc), soc: on(c.terms.soc), hubbard: on(c.terms.hubbard), overlap: model.orthogonal == false, wannier: model.wannier == true,
+    environment: model.environment != nil, electric: c.fields.electric.some(x => x != 0), magnetic: c.fields.magnetic != 0, doping: c.fields.doping != 0, kpm: R.system?.solver == "kpm" or R.system?.solver == "sparse",
+    dims: R.system?.dims ?? 0, steps: (config.structure?.steps ?? []).filter(o => o.off != true)}
+}
+
+pub fn draft(config, R, o = {}) {
+  let lang = o.lang ?? "en"
+  let k = index_of(lang)
+  let t = (en, pt, es) => k == 1 ? pt : k == 2 ? es : en
+  let f = facts(config, R)
+  let used = []
+  let cite = list => { for x in list { if REFS[x] != nil and not used.includes(x) { used.push(x) } }
+    return cites(list.filter(x => REFS[x] != nil)) }
+  let name = config.name == nil or config.name == "" ? (R.structure?.title ?? "") == "" ? R.plan.formula : R.structure.title : config.name
+  # a dollar sign in a name is not a formula
+  let shown = name.replaceAll("$", "\\$")
+  let out = {}
+  out.introduction = introduction(f, R, t, cite, shown)
+  out.methods = methods(f, R, t, cite)
+  out.details = details(f, R, t, cite)
+  out.results = results(f, R, t, cite, shown)
+  out.approximations = approximations(f, R, t, cite)
+  out.dft = with_dft(f, R, t, cite, o.comparison)
+  out.abstract = abstract(f, R, t, shown, o.comparison)
+  out.conclusion = conclusion(f, R, t, shown, o.comparison)
+  let title = t("Tight-binding study of {name}", "Estudo de {name} pelo método tight-binding", "Estudio de {name} con el método tight-binding")
+  return {title: title, lang: lang, authors: o.authors ?? "", affiliation: o.affiliation ?? "", sections: out, refs: used}
+}
+fn dims_word(d, t) = [t("a finite system", "um sistema finito", "un sistema finito"), t("a structure that is periodic in one direction", "uma estrutura periódica em uma direção", "una estructura periódica en una dirección"), t("a two-dimensional crystal", "um cristal bidimensional", "un cristal bidimensional"), t("a three-dimensional crystal", "um cristal tridimensional", "un cristal tridimensional")][d]
+fn gap_text(R, t) {
+  let g = R.gap
+  if g == nil { return "" }
+  if g.metal { return t("No gap opens at the Fermi level.", "Não há gap no nível de Fermi.", "No hay gap en el nivel de Fermi.") }
+  let what = R.system.dims == 0 ? t("The gap between the highest filled level and the lowest empty one is", "A diferença entre o último nível ocupado e o primeiro vazio é de", "La diferencia entre el último nivel ocupado y el primero vacío es de") : g.direct ? t("The gap is direct, of", "O gap é direto, de", "El gap es directo, de") : t("The gap is indirect, of", "O gap é indireto, de", "El gap es indirecto, de")
+  return "{what} ${num_(g.value, 3)}$ eV" + (g.direct or R.system.dims == 0 ? "." : t("; the smallest vertical gap is ${num_(g.direct_value, 3)}$ eV.", "; o menor gap vertical é de ${num_(g.direct_value, 3)}$ eV.", "; el menor gap vertical es de ${num_(g.direct_value, 3)}$ eV."))
+}
+fn abstract(f, R, t, name, cmp) {
+  let out = [t("We study {name}, {dims_word(f.dims, t)}, with a tight-binding Hamiltonian of {R.system.orbitals} orbitals on {R.system.atoms} atoms.", "Estudamos {name}, {dims_word(f.dims, t)}, com um hamiltoniano tight-binding de {R.system.orbitals} orbitais em {R.system.atoms} átomos.", "Estudiamos {name}, {dims_word(f.dims, t)}, con un hamiltoniano tight-binding de {R.system.orbitals} orbitales en {R.system.atoms} átomos.")]
+  let extra = [f.scc ? t("self-consistent charges", "autoconsistência de carga", "autoconsistencia de carga") : nil, f.soc ? t("spin-orbit coupling", "acoplamento spin-órbita", "acoplamiento espín-órbita") : nil, f.hubbard ? t("a mean-field Hubbard term", "um termo de Hubbard em campo médio", "un término de Hubbard en campo medio") : nil].filter(x => x != nil)
+  if extra.length > 0 { out.push(t("The model includes {join(extra, ", ")}.", "O modelo inclui {join(extra, ", ")}.", "El modelo incluye {join(extra, ", ")}.")) }
+  out.push(gap_text(R, t))
+  if R.elastic?.dims == 3 { out.push(t("The bulk modulus is ${num_(R.elastic.bulk, 0)}$ GPa.", "O módulo volumétrico é de ${num_(R.elastic.bulk, 0)}$ GPa.", "El módulo volumétrico es de ${num_(R.elastic.bulk, 0)}$ GPa.")) }
+  if R.elastic?.dims == 2 { out.push(t("The two-dimensional Young's modulus is ${num_(R.elastic.young_x, 0)}$ N/m.", "O módulo de Young bidimensional é de ${num_(R.elastic.young_x, 0)}$ N/m.", "El módulo de Young bidimensional es de ${num_(R.elastic.young_x, 0)}$ N/m.")) }
+  if cmp?.rmse != nil { out.push(t("Against the reference bands the root-mean-square error is ${num_(cmp.rmse, 3)}$ eV between ${cmp.window[0]}$ and ${cmp.window[1]}$ eV.", "Em relação às bandas de referência, o erro quadrático médio é de ${num_(cmp.rmse, 3)}$ eV entre ${cmp.window[0]}$ e ${cmp.window[1]}$ eV.", "Frente a las bandas de referencia, el error cuadrático medio es de ${num_(cmp.rmse, 3)}$ eV entre ${cmp.window[0]}$ y ${cmp.window[1]}$ eV.")) }
+  return out.filter(x => x != "").join(" ")
+}
+fn introduction(f, R, t, cite, name) = t(
+  "The electronic structure of a material sets how it conducts, absorbs light and responds to dopants. Density functional theory{cite(["hohenberg1964", "kohn1965"])} gives it from first principles, at a cost that grows quickly with the number of atoms. The tight-binding method{cite(["slater1954"])} keeps only the valence orbitals and writes the Hamiltonian with a few parameters, which opens the way to large cells, defects, and many configurations.\n\nHere we apply it to {name}. The configuration file that generated every number in this text can be run again to reproduce it.",
+  "A estrutura eletrônica de um material define como ele conduz, absorve luz e responde a dopantes. A teoria do funcional da densidade{cite(["hohenberg1964", "kohn1965"])} a obtém de primeiros princípios, com um custo que cresce rápido com o número de átomos. O método tight-binding{cite(["slater1954"])} mantém só os orbitais de valência e escreve o hamiltoniano com poucos parâmetros, o que abre caminho para células grandes, defeitos e muitas configurações.\n\nAqui o aplicamos a {name}. O arquivo de configuração que gerou todos os números deste texto pode ser rodado de novo para reproduzi-los.",
+  "La estructura electrónica de un material define cómo conduce, absorbe luz y responde a los dopantes. La teoría del funcional de la densidad{cite(["hohenberg1964", "kohn1965"])} la obtiene desde primeros principios, con un costo que crece rápido con el número de átomos. El método tight-binding{cite(["slater1954"])} conserva solo los orbitales de valencia y escribe el hamiltoniano con pocos parámetros, lo que abre el camino a celdas grandes, defectos y muchas configuraciones.\n\nAquí lo aplicamos a {name}. El archivo de configuración que generó todos los números de este texto se puede ejecutar de nuevo para reproducirlos.")
+
+fn step_text(o, t) {
+  let many = o.atoms != nil ? "{o.atoms.length}" : o.fraction != nil ? "{num_(o.fraction * 100, 2)}%" : o.count != nil ? "{o.count}" : t("the chosen", "os", "los")
+  return match o.op {
+    "supercell" => t("a ${o.n.join("\\times")}$ supercell", "uma supercélula ${o.n.join("\\times")}$", "una supercelda ${o.n.join("\\times")}$"),
+    "substitute" => t("substitution of {many} sites by {o.with}", "substituição de {many} sítios por {o.with}", "sustitución de {many} sitios por {o.with}"),
+    "vacancy" => t("removal of {many} atoms (vacancies)", "remoção de {many} átomos (vacâncias)", "remoción de {many} átomos (vacantes)"),
+    "adatom" => t("adsorption of {o.with ?? o.element ?? "H"}", "adsorção de {o.with ?? o.element ?? "H"}", "adsorción de {o.with ?? o.element ?? "H"}"),
+    "stone-wales" => t("a Stone-Wales rotation of a bond", "uma rotação de Stone-Wales de uma ligação", "una rotación de Stone-Wales de un enlace"),
+    "strain" => t("a homogeneous strain", "uma deformação homogênea", "una deformación homogénea"),
+    "passivate" => t("hydrogen on the cut bonds", "hidrogênio nas ligações cortadas", "hidrógeno en los enlaces cortados"),
+    "shake" => t("random displacements of the atoms", "deslocamentos aleatórios dos átomos", "desplazamientos aleatorios de los átomos"),
+    _ => o.op
+  }
+}
+fn basis_table(f, t) {
+  let rows = ["| {t("Element", "Elemento", "Elemento")} | {t("Orbitals", "Orbitais", "Orbitales")} | {t("On-site energies (eV)", "Energias on-site (eV)", "Energías on-site (eV)")} | {t("Electrons", "Elétrons", "Electrones")} |", "|---|---|---|---|"]
+  for e in f.kinds {
+    let s = f.model.species[e]
+    let orbitals = s.orbitals != nil ? s.orbitals.map(o => "$\\ell={o.l ?? LETTERS.indexOf((o.shell ?? "s")[0])}, m={o.m ?? 0}$").join("; ") : s.shells != nil ? s.shells.join(", ") : s.basis
+    let on = s.orbitals != nil ? s.orbitals.map(o => num_(o.e ?? 0, 3)).join("; ") : keys(s.onsite ?? {}).map(q => "{q}: ${num_(s.onsite[q], 3)}$").join(", ")
+    rows.push("| {e} | {orbitals} | {on} | {s.electrons ?? "-"} |")
+  }
+  return rows.join("\n")
+}
+fn hopping_table(f, t) {
+  let rows = []
+  for p, spec in (f.model.pairs ?? {}) {
+    let ends = p.split("-")
+    if p != "*" and not (f.kinds.includes(ends[0]) and f.kinds.includes(ends[1])) { continue }
+    for key, v in (spec.values ?? {}) {
+      let x = v is map ? (v.type == "nrl" or v.type == "table" ? t("function of distance", "função da distância", "función de la distancia") : "${num_(v.v ?? v.value, 4)}$") : v is list ? v.map(q => "${num_(q, 4)}$").join(", ") : "${num_(v, 4)}$"
+      let s = (spec.overlap ?? {})[key]
+      rows.push("| {p} | ${integral(key)}$ | {x} | {s == nil ? "-" : s is map ? t("function of distance", "função da distância", "función de la distancia") : (s is list ? s : [s]).map(q => "${num_(q, 4)}$").join(", ")} |")
+    }
+  }
+  if rows.length == 0 or rows.length > 40 { return "" }
+  return "| {t("Pair", "Par", "Par")} | {t("Integral", "Integral", "Integral")} | {t("Hopping (eV), shell by shell", "Hopping (eV), camada por camada", "Hopping (eV), capa por capa")} | {t("Overlap", "Overlap", "Overlap")} |\n|---|---|---|---|\n" + rows.join("\n")
+}
+fn radial_text(f, t, cite) {
+  let out = []
+  for kind in f.types { match kind {
+    "constant" => { out.push(t("Hoppings are constants for each shell of neighbours.", "Os hoppings são constantes em cada camada de vizinhos.", "Los hoppings son constantes en cada capa de vecinos.")) }
+    "harrison" => { out.push(t("Hoppings follow Harrison's power law{cite(["harrison1999"])},", "Os hoppings seguem a lei de potência de Harrison{cite(["harrison1999"])},", "Los hoppings siguen la ley de potencias de Harrison{cite(["harrison1999"])},") + "\n\n$$V_\{\\ell\\ell'm\}(r) = V_\{\\ell\\ell'm\}(r_0)\\left(\\frac\{r_0\}\{r\}\\right)^\{n\}.$$") }
+    "exponential" => { out.push(t("Hoppings decay exponentially with distance,", "Os hoppings decaem exponencialmente com a distância,", "Los hoppings decaen exponencialmente con la distancia,") + "\n\n$$V_\{\\ell\\ell'm\}(r) = V_\{\\ell\\ell'm\}(r_0)\\, e^\{-(r-r_0)/\\delta\}.$$") }
+    "gsp" => { out.push(t("Hoppings follow the form of Goodwin, Skinner and Pettifor{cite(["goodwin1989"])},", "Os hoppings seguem a forma de Goodwin, Skinner e Pettifor{cite(["goodwin1989"])},", "Los hoppings siguen la forma de Goodwin, Skinner y Pettifor{cite(["goodwin1989"])},") + "\n\n$$V_\{\\ell\\ell'm\}(r) = V_\{\\ell\\ell'm\}(r_0)\\left(\\frac\{r_0\}\{r\}\\right)^\{n\}\\exp\\left\\\{n\\left[-\\left(\\frac\{r\}\{r_c\}\\right)^\{n_c\}+\\left(\\frac\{r_0\}\{r_c\}\\right)^\{n_c\}\\right]\\right\\\}.$$") }
+    "polynomial" => { out.push(t("Hoppings are polynomials of the distance,", "Os hoppings são polinômios da distância,", "Los hoppings son polinomios de la distancia,") + "\n\n$$V_\{\\ell\\ell'm\}(r) = \\sum_n c_n r^n.$$") }
+    "nrl" => { out.push(t("Hoppings and overlaps have the form used by the Naval Research Laboratory{cite(["mehl1996"])},", "Hoppings e overlaps têm a forma usada pelo Naval Research Laboratory{cite(["mehl1996"])},", "Hoppings y overlaps tienen la forma usada por el Naval Research Laboratory{cite(["mehl1996"])},") + "\n\n$$V_\{\\ell\\ell'm\}(r) = (e + f r + g r^2)\\, e^\{-h^2 r\} F_c(r).$$") }
+    "table" => { out.push(t("Hoppings and overlaps are read from tables against distance.", "Hoppings e overlaps são lidos de tabelas em função da distância.", "Hoppings y overlaps se leen de tablas en función de la distancia.")) }
+    _ => {}
+  } }
+  return out.join("\n\n")
+}
+fn methods(f, R, t, cite) {
+  let out = []
+  let s = R.structure
+  # ---------- structure ----------
+  out.push("### " + t("Structure", "Estrutura", "Estructura"))
+  let made = f.steps.map(o => step_text(o, t))
+  out.push(t("The system is {dims_word(f.dims, t)} with formula {R.plan.formula} ({R.system.atoms} atoms).", "O sistema é {dims_word(f.dims, t)} de fórmula {R.plan.formula} ({R.system.atoms} átomos).", "El sistema es {dims_word(f.dims, t)} de fórmula {R.plan.formula} ({R.system.atoms} átomos).") + (made.length == 0 ? "" : " " + t("It was built with {join(made, ", ")}.", "Foi construído com {join(made, ", ")}.", "Se construyó con {join(made, ", ")}.")) + (f.doping ? " " + t("The cell holds ${num_(f.c.fields.doping, 4)}$ extra electrons, spread over a neutralizing background.", "A célula tem ${num_(f.c.fields.doping, 4)}$ elétrons a mais, com um fundo neutralizante.", "La celda tiene ${num_(f.c.fields.doping, 4)}$ electrones de más, con un fondo neutralizante.") : ""))
+  out.push("![" + t("The structure used in the calculation.", "A estrutura usada no cálculo.", "La estructura usada en el cálculo.") + "](fig:structure)")
+
+  # ---------- Hamiltonian ----------
+  out.push("### " + t("Hamiltonian", "Hamiltoniano", "Hamiltoniano"))
+  let terms = ["H_0"] + (f.scc ? ["H_\{\\mathrm\{SCC\}\}"] : []) + (f.hubbard ? ["H_U"] : []) + (f.soc ? ["H_\{\\mathrm\{SOC\}\}"] : []) + (f.electric ? ["H_E"] : [])
+  let refs = [f.model.ref].filter(x => x != nil) + (f.model.more_refs ?? [])
+  if f.wannier {
+    out.push(t("The Hamiltonian was read from maximally localized Wannier functions{cite(["marzari1997", "pizzi2020"])},", "O hamiltoniano foi lido de funções de Wannier maximamente localizadas{cite(["marzari1997", "pizzi2020"])},", "El hamiltoniano se leyó de funciones de Wannier máximamente localizadas{cite(["marzari1997", "pizzi2020"])},") + "\n\n$$H_\{mn\}(\\mathbf\{k\}) = \\sum_\{\\mathbf\{R\}\} \\frac\{e^\{i\\mathbf\{k\}\\cdot\\mathbf\{R\}\}\}\{\\omega_\{\\mathbf\{R\}\}\} \\langle m\\mathbf\{0\}|H|n\\mathbf\{R\}\\rangle.$$")
+  } else {
+    out.push(t("The valence electrons are described with the orbitals of the table below, one set for each element{cite(refs)}.", "Os elétrons de valência são descritos com os orbitais da tabela abaixo, um conjunto por elemento{cite(refs)}.", "Los electrones de valencia se describen con los orbitales de la tabla siguiente, un conjunto por elemento{cite(refs)}."))
+    out.push(basis_table(f, t))
+    out.push(t("In second quantization,", "Em segunda quantização,", "En segunda cuantización,") + "\n\n$$H = {terms.join(" + ")}, \\qquad H_0 = \\sum_\{i\\alpha\} \\epsilon_\{i\\alpha\}\\, c^\\dagger_\{i\\alpha\} c_\{i\\alpha\} + \\sum_\{i\\alpha \\ne j\\beta\} t_\{i\\alpha,j\\beta\}\\, c^\\dagger_\{i\\alpha\} c_\{j\\beta\}.$$")
+  }
+  if not f.wannier {
+    # ---------- Slater-Koster ----------
+    let shells = Array.from(set(f.kinds.flatMap(e => { let s = f.model.species[e]
+      return s.orbitals != nil ? s.orbitals.map(o => LETTERS[o.l ?? LETTERS.indexOf((o.shell ?? "s")[0])]) : (s.shells ?? {"s": ["s"], "pz": ["p"], "p": ["p"], "d5": ["d"], "sp2": ["s", "p"], "sp3": ["s", "p"], "sp3s*": ["s", "p"], "sp3d5": ["s", "p", "d"], "sp3d5s*": ["s", "p", "d"], "sp3d5f7": ["s", "p", "d", "f"]}[s.basis ?? "s"]).map(x => x[0]) })))
+    let eq = []
+    if shells.includes("s") { eq.push("t_\{ss\} &= V_\{ss\\sigma\}") }
+    if shells.includes("s") and shells.includes("p") { eq.push("t_\{s,x\} &= l\\, V_\{sp\\sigma\}") }
+    if shells.includes("p") { eq.push("t_\{x,x\} &= l^2 V_\{pp\\sigma\} + (1-l^2) V_\{pp\\pi\}", "t_\{x,y\} &= lm\\,(V_\{pp\\sigma\} - V_\{pp\\pi\})") }
+    if shells.includes("s") and shells.includes("d") { eq.push("t_\{s,xy\} &= \\sqrt\{3\}\\, lm\\, V_\{sd\\sigma\}") }
+    if shells.includes("p") and shells.includes("d") { eq.push("t_\{x,xy\} &= \\sqrt\{3\}\\, l^2 m V_\{pd\\sigma\} + m(1-2l^2) V_\{pd\\pi\}") }
+    if shells.includes("d") { eq.push("t_\{xy,xy\} &= 3l^2m^2 V_\{dd\\sigma\} + (l^2+m^2-4l^2m^2) V_\{dd\\pi\} \\\\ &\\quad + (n^2+l^2m^2) V_\{dd\\delta\}") }
+    out.push(t("The matrix elements between two atoms follow the two-center rules of Slater and Koster{cite(["slater1954"])}. With $(l,m,n)$ the direction cosines of the bond,", "Os elementos de matriz entre dois átomos seguem as regras de dois centros de Slater e Koster{cite(["slater1954"])}. Com $(l,m,n)$ os cossenos diretores da ligação,", "Los elementos de matriz entre dos átomos siguen las reglas de dos centros de Slater y Koster{cite(["slater1954"])}. Con $(l,m,n)$ los cosenos directores del enlace,") + "\n\n$$\\begin\{aligned\} {eq.join(" \\\\ ")} \\end\{aligned\}$$\n\n" + t("and the others by permutation of the axes. The program obtains all of them, up to $f$ orbitals, by rotating the bond onto the $z$ axis:", "e os demais por permutação dos eixos. O programa obtém todos, até orbitais $f$, girando a ligação para o eixo $z$:", "y los demás por permutación de los ejes. El programa los obtiene todos, hasta orbitales $f$, girando el enlace hacia el eje $z$:") + "\n\n$$t_\{\\ell m,\\ell' m'\} = \\sum_\{\\mu\} D^\{\\ell\}_\{m\\mu\}(\\hat\{\\mathbf\{r\}\})\\, V_\{\\ell\\ell'|\\mu|\}(r)\\, D^\{\\ell'\}_\{m'\\mu\}(\\hat\{\\mathbf\{r\}\}).$$")
+    let table = hopping_table(f, t)
+    if table != "" { out.push(table) }
+    # ---------- range ----------
+    out.push(radial_text(f, t, cite))
+    let r = f.model.range ?? {shells: 1}
+    if r.cutoff != nil { out.push(t("Interactions reach $r_c = {num_(r.cutoff, 3)}$ Å", "As interações chegam a $r_c = {num_(r.cutoff, 3)}$ Å", "Las interacciones llegan a $r_c = {num_(r.cutoff, 3)}$ Å") + ((r.smooth ?? 0) > 0 ? t(" and end smoothly over the last ${num_(r.smooth, 2)}$ Å, with", " e terminam suavemente nos últimos ${num_(r.smooth, 2)}$ Å, com", " y terminan suavemente en los últimos ${num_(r.smooth, 2)}$ Å, con") + "\n\n$$F_c(r) = 1 - x^3(10 - 15x + 6x^2), \\qquad x = \\frac\{r - r_c + w\}\{w\}.$$" : r.fermi != nil ? t(", with", ", com", ", con") + " $F_c(r) = [1+e^\{(r-r_c)/w\}]^\{-1\}$, $w = {num_(r.fermi, 3)}$ Å." : ".")) }
+    else if r.distances != nil { out.push(t("Hoppings are given for the distances {r.distances.map(x => "${num_(x, 3)}$").join(", ")} Å.", "Os hoppings são dados para as distâncias {r.distances.map(x => "${num_(x, 3)}$").join(", ")} Å.", "Los hoppings se dan para las distancias {r.distances.map(x => "${num_(x, 3)}$").join(", ")} Å.")) }
+    else { let n = r.shells ?? 1
+      out.push(t("Interactions are kept up to the {["first", "second", "third", "fourth", "fifth"][Math.min(n, 5) - 1]} neighbours.", "As interações são mantidas até os {["primeiros", "segundos", "terceiros", "quartos", "quintos"][Math.min(n, 5) - 1]} vizinhos.", "Las interacciones se mantienen hasta los {["primeros", "segundos", "terceros", "cuartos", "quintos"][Math.min(n, 5) - 1]} vecinos.")) }
+    if (f.model.hoppings ?? []).length > 0 { out.push(t("{f.model.hoppings.length} hoppings were added by hand.", "{f.model.hoppings.length} hoppings foram acrescentados à mão.", "{f.model.hoppings.length} hoppings se añadieron a mano.")) }
+  }
+  if f.c.script != nil and f.c.script.trim() != "" { out.push(t("A VelloScript program changed the model before the calculation; it is part of the configuration file.", "Um programa em VelloScript modificou o modelo antes do cálculo; ele faz parte do arquivo de configuração.", "Un programa en VelloScript modificó el modelo antes del cálculo; forma parte del archivo de configuración.")) }
+  if f.environment { let e = f.model.environment
+    if e.onsite != nil { out.push(t("On-site energies follow the surroundings of each atom, through the density of neighbours", "As energias on-site acompanham a vizinhança de cada átomo, pela densidade de vizinhos", "Las energías on-site siguen el entorno de cada átomo, a través de la densidad de vecinos") + "\n\n$$\\rho_i = \\sum_\{j\\ne i\} e^\{-\\lambda^2 r_\{ij\}\} F_c(r_\{ij\}), \\qquad \\epsilon_\{i\\ell\} = \\alpha_\\ell + \\beta_\\ell \\rho_i^\{2/3\} + \\gamma_\\ell \\rho_i^\{4/3\} + \\chi_\\ell \\rho_i^\{2\}.$$") }
+    if e.screening != nil { out.push(t("Atoms near a bond screen it, which brings in part of the three-center terms{cite(["tang1996"])}:", "Átomos perto de uma ligação a blindam, o que inclui parte dos termos de três centros{cite(["tang1996"])}:", "Los átomos cercanos a un enlace lo apantallan, lo que incluye parte de los términos de tres centros{cite(["tang1996"])}:") + "\n\n$$t_\{ij\} \\to t_\{ij\}\\,(1 - S_\{ij\}).$$") }
+    if e.crystal_field != nil { out.push(t("Crystal-field terms $\\langle i\\alpha | V_j | i\\beta\\rangle$ of the neighbours act on the orbitals of each atom.", "Termos de campo cristalino $\\langle i\\alpha | V_j | i\\beta\\rangle$ dos vizinhos atuam nos orbitais de cada átomo.", "Términos de campo cristalino $\\langle i\\alpha | V_j | i\\beta\\rangle$ de los vecinos actúan sobre los orbitales de cada átomo.")) } }
+
+  # ---------- eigenvalues ----------
+  if f.dims > 0 { out.push(t("For a crystal, Bloch sums give", "Em um cristal, somas de Bloch dão", "En un cristal, las sumas de Bloch dan") + "\n\n$$H_\{\\alpha\\beta\}(\\mathbf\{k\}) = \\sum_\{\\mathbf\{R\}\} e^\{i\\mathbf\{k\}\\cdot\\mathbf\{R\}\}\\, H_\{\\alpha\\beta\}(\\mathbf\{R\})" + (f.overlap ? ", \\qquad S_\{\\alpha\\beta\}(\\mathbf\{k\}) = \\sum_\{\\mathbf\{R\}\} e^\{i\\mathbf\{k\}\\cdot\\mathbf\{R\}\}\\, S_\{\\alpha\\beta\}(\\mathbf\{R\}).$$" : ".$$")) }
+  out.push(f.overlap ? t("The orbitals are not orthogonal, so the levels solve the generalized problem", "Os orbitais não são ortogonais, então os níveis resolvem o problema generalizado", "Los orbitales no son ortogonales, así que los niveles resuelven el problema generalizado") + "\n\n$$H\\mathbf\{c\} = E\\, S\\, \\mathbf\{c\}, \\qquad S = LL^\\dagger, \\quad (L^\{-1\} H L^\{-\\dagger\})\\,\\mathbf\{y\} = E\\,\\mathbf\{y\}.$$" : t("The orbitals are taken as orthogonal and the levels solve", "Os orbitais são tomados como ortogonais e os níveis resolvem", "Los orbitales se toman como ortogonales y los niveles resuelven") + "\n\n$$H\\mathbf\{c\} = E\\,\\mathbf\{c\}.$$")
+
+  # ---------- extra terms ----------
+  if f.scc { out.push("### " + t("Self-consistent charges", "Autoconsistência de carga", "Autoconsistencia de carga"))
+    out.push(t("Charges move until the potential they create is the one they feel{cite(["elstner1998"])}. With $\\Delta q_i$ the Mulliken charge{cite(["mulliken1955"])} of each atom,", "As cargas se movem até que o potencial que criam seja o que sentem{cite(["elstner1998"])}. Com $\\Delta q_i$ a carga de Mulliken{cite(["mulliken1955"])} de cada átomo,", "Las cargas se mueven hasta que el potencial que crean es el que sienten{cite(["elstner1998"])}. Con $\\Delta q_i$ la carga de Mulliken{cite(["mulliken1955"])} de cada átomo,") + "\n\n$$H^\{\\mathrm\{SCC\}\}_\{i\\alpha,j\\beta\} = \\tfrac\{1\}\{2\} S_\{i\\alpha,j\\beta\} \\sum_k (\\gamma_\{ik\} + \\gamma_\{jk\})\\, \\Delta q_k.$$\n\n" + (f.c.terms.scc.gamma == "ohno" ? t("The interaction is Ohno's, $\\gamma_\{ij\} = e^2 [r_\{ij\}^2 + (2e^2/(U_i+U_j))^2]^\{-1/2\}$.", "A interação é a de Ohno, $\\gamma_\{ij\} = e^2 [r_\{ij\}^2 + (2e^2/(U_i+U_j))^2]^\{-1/2\}$.", "La interacción es la de Ohno, $\\gamma_\{ij\} = e^2 [r_\{ij\}^2 + (2e^2/(U_i+U_j))^2]^\{-1/2\}$.") : t("The function $\\gamma_\{ij\}$ is the Coulomb energy of two exponential charge clouds: $U_i$ on one atom and $e^2/r$ far away.", "A função $\\gamma_\{ij\}$ é a energia de Coulomb de duas nuvens de carga exponenciais: $U_i$ no mesmo átomo e $e^2/r$ longe.", "La función $\\gamma_\{ij\}$ es la energía de Coulomb de dos nubes de carga exponenciales: $U_i$ en el mismo átomo y $e^2/r$ lejos.")) + (f.dims > 0 ? " " + t("Its sum over the crystal is Ewald's{cite(["ewald1921"])}.", "Sua soma sobre o cristal é a de Ewald{cite(["ewald1921"])}.", "Su suma sobre el cristal es la de Ewald{cite(["ewald1921"])}.") : "")) }
+  if f.hubbard { out.push("### " + t("Hubbard term", "Termo de Hubbard", "Término de Hubbard"))
+    out.push(t("Repulsion between electrons on the same orbital{cite(["hubbard1963", "fujita1996"])} enters in mean field,", "A repulsão entre elétrons no mesmo orbital{cite(["hubbard1963", "fujita1996"])} entra em campo médio,", "La repulsión entre electrones en el mismo orbital{cite(["hubbard1963", "fujita1996"])} entra en campo medio,") + "\n\n$$H_U = U \\sum_i \\left( \\langle n_\{i\\downarrow\}\\rangle n_\{i\\uparrow\} + \\langle n_\{i\\uparrow\}\\rangle n_\{i\\downarrow\} - \\langle n_\{i\\uparrow\}\\rangle\\langle n_\{i\\downarrow\}\\rangle \\right)$$\n\n" + (f.c.terms.hubbard.u != nil ? "$U = {num_(f.c.terms.hubbard.u, 3)}$ eV. " : f.kinds.filter(e => f.model.species[e].hubbard != nil).map(e => "$U_\{{sub(e)}\} = {values(f.model.species[e].hubbard).map(x => num_(x, 3)).join(", ")}$ eV").join(", ") + ". ") + t("The loop starts from {f.c.terms.hubbard.start == "ferro" ? "parallel" : "alternating"} moments.", "O ciclo parte de momentos {f.c.terms.hubbard.start == "ferro" ? "paralelos" : "alternados"}.", "El ciclo parte de momentos {f.c.terms.hubbard.start == "ferro" ? "paralelos" : "alternados"}.")) }
+  if f.soc { out.push("### " + t("Spin-orbit coupling", "Acoplamento spin-órbita", "Acoplamiento espín-órbita"))
+    out.push(t("Each orbital is doubled for spin up and down, and", "Cada orbital é duplicado para spin para cima e para baixo, e", "Cada orbital se duplica para espín arriba y abajo, y") + "\n\n$$H_\{\\mathrm\{SOC\}\} = \\sum_i \\lambda_i\\, \\mathbf\{L\}_i\\cdot\\mathbf\{S\}_i = \\sum_i \\frac\{\\lambda_i\}\{2\} \\begin\{pmatrix\} L_z & L_- \\\\ L_+ & -L_z \\end\{pmatrix\}_i.$$\n\n" + f.kinds.filter(e => f.model.species[e].soc != nil).map(e => { let l = f.model.species[e].soc
+      return l is num ? "$\\lambda_\{{sub(e)}\} = {num_(l, 4)}$ eV" : keys(l).map(q => "$\\lambda_\{{sub(e)},{q}\} = {num_(l[q], 4)}$ eV").join(", ") }).join(", ") + ".") }
+  if f.electric or f.magnetic { out.push("### " + t("External fields", "Campos externos", "Campos externos"))
+    if f.electric { out.push(t("A uniform electric field $\\mathbf\{E\} = ({f.c.fields.electric.map(x => num_(x, 4)).join(", ")})$ V/Å adds $e\\,\\mathbf\{E\}\\cdot\\mathbf\{r\}_i$ to the on-site energies.", "Um campo elétrico uniforme $\\mathbf\{E\} = ({f.c.fields.electric.map(x => num_(x, 4)).join(", ")})$ V/Å soma $e\\,\\mathbf\{E\}\\cdot\\mathbf\{r\}_i$ às energias on-site.", "Un campo eléctrico uniforme $\\mathbf\{E\} = ({f.c.fields.electric.map(x => num_(x, 4)).join(", ")})$ V/Å suma $e\\,\\mathbf\{E\}\\cdot\\mathbf\{r\}_i$ a las energías on-site.")) }
+    if f.magnetic { out.push(t("A magnetic field $B = {num_(f.c.fields.magnetic, 2)}$ T enters through Peierls phases{cite(["peierls1933"])},", "Um campo magnético $B = {num_(f.c.fields.magnetic, 2)}$ T entra pelas fases de Peierls{cite(["peierls1933"])},", "Un campo magnético $B = {num_(f.c.fields.magnetic, 2)}$ T entra por las fases de Peierls{cite(["peierls1933"])},") + "\n\n$$t_\{ij\} \\to t_\{ij\} \\exp\\left( \\frac\{ie\}\{\\hbar\} \\int_i^j \\mathbf\{A\}\\cdot d\\mathbf\{l\} \\right).$$") } }
+
+  # ---------- what is computed ----------
+  out.push("### " + t("Densities, occupations and energies", "Densidades, ocupações e energias", "Densidades, ocupaciones y energías"))
+  let sm = f.c.smearing
+  out.push(t("The total and projected densities of states are", "As densidades de estados total e projetada são", "Las densidades de estados total y proyectada son") + "\n\n$$\\rho(E) = \\sum_\{n\\mathbf\{k\}\} w_\{\\mathbf\{k\}\}\\, \\delta(E - E_\{n\\mathbf\{k\}\}), \\qquad \\rho_\\alpha(E) = \\sum_\{n\\mathbf\{k\}\} w_\{\\mathbf\{k\}\}\\, \\mathrm\{Re\}\\left[ c^*_\{\\alpha n\\mathbf\{k\}\} (S\\mathbf\{c\}_\{n\\mathbf\{k\}\})_\\alpha \\right] \\delta(E - E_\{n\\mathbf\{k\}\}),$$\n\n" + (sm.kind == "fermi" ? t("and levels are filled with the Fermi-Dirac function", "e os níveis são ocupados com a função de Fermi-Dirac", "y los niveles se ocupan con la función de Fermi-Dirac") + "\n\n$$f(E) = \\frac\{1\}\{e^\{(E-E_F)/k_BT\} + 1\}, \\qquad N_e = \\int \\rho(E) f(E)\\, dE.$$" : sm.kind == "mp" ? t("and levels are filled with the Methfessel-Paxton function of order {sm.order ?? 1}{cite(["methfessel1989"])},", "e os níveis são ocupados com a função de Methfessel-Paxton de ordem {sm.order ?? 1}{cite(["methfessel1989"])},", "y los niveles se ocupan con la función de Methfessel-Paxton de orden {sm.order ?? 1}{cite(["methfessel1989"])},") + "\n\n$$f(x) = \\tfrac\{1\}\{2\}\\,\\mathrm\{erfc\}(x) + \\sum_\{n=1\}^\{N\} A_n H_\{2n-1\}(x)\\, e^\{-x^2\}, \\qquad x = \\frac\{E-E_F\}\{\\sigma\}.$$" : t("and levels are filled with a Gaussian step, $f = \\tfrac\{1\}\{2\}\\mathrm\{erfc\}[(E-E_F)/\\sigma]$.", "e os níveis são ocupados com um degrau gaussiano, $f = \\tfrac\{1\}\{2\}\\mathrm\{erfc\}[(E-E_F)/\\sigma]$.", "y los niveles se ocupan con un escalón gaussiano, $f = \\tfrac\{1\}\{2\}\\mathrm\{erfc\}[(E-E_F)/\\sigma]$.")))
+  if f.kpm { out.push(t("With this many orbitals the levels are not computed one by one. The density is expanded in Chebyshev polynomials of the scaled Hamiltonian $\\tilde H = (H-b)/a$, with Jackson's kernel $g_n$ and random vectors{cite(["weisse2006"])}:", "Com tantos orbitais os níveis não são calculados um a um. A densidade é expandida em polinômios de Chebyshev do hamiltoniano reescalado $\\tilde H = (H-b)/a$, com o núcleo de Jackson $g_n$ e vetores aleatórios{cite(["weisse2006"])}:", "Con tantos orbitales los niveles no se calculan uno a uno. La densidad se expande en polinomios de Chebyshev del hamiltoniano reescalado $\\tilde H = (H-b)/a$, con el núcleo de Jackson $g_n$ y vectores aleatorios{cite(["weisse2006"])}:") + "\n\n$$\\rho(E) \\approx \\frac\{1\}\{\\pi a \\sqrt\{1-x^2\}\} \\left[ \\mu_0 g_0 + 2\\sum_\{n=1\}^\{M-1\} \\mu_n g_n T_n(x) \\right], \\qquad \\mu_n = \\frac\{1\}\{N\} \\mathrm\{Tr\}\\, T_n(\\tilde H).$$") }
+  if R.optics != nil { out.push(t("The real part of the optical conductivity comes from the Kubo formula in the dipole approximation{cite(["pedersen2001"])},", "A parte real da condutividade óptica vem da fórmula de Kubo na aproximação de dipolo{cite(["pedersen2001"])},", "La parte real de la conductividad óptica viene de la fórmula de Kubo en la aproximación de dipolo{cite(["pedersen2001"])},") + "\n\n$$\\sigma(\\omega) = \\frac\{\\pi e^2\}\{\\hbar \\Omega\} \\sum_\{\\mathbf\{k\},cv\} w_\{\\mathbf\{k\}\} (f_v - f_c) \\frac\{|\\langle c| \\partial H/\\partial k |v\\rangle|^2\}\{E_c - E_v\}\\, \\delta(E_c - E_v - \\hbar\\omega).$$") }
+  if R.transport != nil { out.push(t("Conductance follows Landauer{cite(["landauer1957", "fisher1981"])}, with the self-energies $\\Sigma$ of the two endless leads found by decimation{cite(["sancho1985"])}:", "A condutância segue Landauer{cite(["landauer1957", "fisher1981"])}, com as autoenergias $\\Sigma$ dos dois contatos semi-infinitos obtidas por decimação{cite(["sancho1985"])}:", "La conductancia sigue a Landauer{cite(["landauer1957", "fisher1981"])}, con las autoenergías $\\Sigma$ de los dos contactos semiinfinitos obtenidas por decimación{cite(["sancho1985"])}:") + "\n\n$$G = \\frac\{2e^2\}\{h\} T(E_F), \\quad T(E) = \\mathrm\{Tr\}[\\Gamma_L G^r \\Gamma_R G^a], \\quad G^r = [ES - H - \\Sigma_L - \\Sigma_R]^\{-1\}.$$") }
+  if R.topology != nil { out.push(t("The Chern number was obtained from link variables on a mesh{cite(["fukui2005"])}.", "O número de Chern foi obtido por variáveis de ligação em uma malha{cite(["fukui2005"])}.", "El número de Chern se obtuvo con variables de enlace en una malla{cite(["fukui2005"])}.")) }
+  if R.energy != nil or R.relax != nil {
+    let mech = f.c.mechanics_model
+    let own = has_energy(f.model)
+    let other = own ? nil : MODELS[R.plan.mechanics]
+    out.push("### " + t("Energies and mechanics", "Energias e mecânica", "Energías y mecánica"))
+    if other != nil { out.push(t("Energies and forces come from a second model, {other.title}{cite([other.ref])}, because the electronic one has no total energy.", "Energias e forças vêm de um segundo modelo, {other.title}{cite([other.ref])}, porque o eletrônico não tem energia total.", "Las energías y fuerzas vienen de un segundo modelo, {other.title}{cite([other.ref])}, porque el electrónico no tiene energía total.")) }
+    out.push(t("The total energy adds the filled levels and a repulsion between the atoms, and the forces are its exact derivatives (Hellmann-Feynman and Pulay terms):", "A energia total soma os níveis ocupados e uma repulsão entre os átomos, e as forças são suas derivadas exatas (termos de Hellmann-Feynman e de Pulay):", "La energía total suma los niveles ocupados y una repulsión entre los átomos, y las fuerzas son sus derivadas exactas (términos de Hellmann-Feynman y de Pulay):") + "\n\n$$E = \\sum_\{n\\mathbf\{k\}\} w_\{\\mathbf\{k\}\} f_\{n\\mathbf\{k\}\} E_\{n\\mathbf\{k\}\} + E_\{\\mathrm\{rep\}\}, \\qquad \\mathbf\{F\}_i = -\\sum_\{n\\mathbf\{k\}\} w_\{\\mathbf\{k\}\} f_\{n\\mathbf\{k\}\}\\, \\mathbf\{c\}^\\dagger\\left( \\frac\{\\partial H\}\{\\partial \\mathbf\{r\}_i\} - E\\frac\{\\partial S\}\{\\partial \\mathbf\{r\}_i\} \\right)\\mathbf\{c\} - \\frac\{\\partial E_\{\\mathrm\{rep\}\}\}\{\\partial \\mathbf\{r\}_i\}.$$")
+    if R.relax != nil { out.push(t("Atoms{f.dims > 0 ? " and cell" : ""} were relaxed with the FIRE method{cite(["bitzek2006"])}.", "Os átomos{f.dims > 0 ? " e a célula" : ""} foram relaxados com o método FIRE{cite(["bitzek2006"])}.", "Los átomos{f.dims > 0 ? " y la celda" : ""} se relajaron con el método FIRE{cite(["bitzek2006"])}.")) }
+    if R.eos?.fit != nil { out.push(t("Energies at several sizes were fitted with the Birch-Murnaghan equation{cite(["birch1947"])}.", "Energias em vários tamanhos foram ajustadas com a equação de Birch-Murnaghan{cite(["birch1947"])}.", "Las energías a varios tamaños se ajustaron con la ecuación de Birch-Murnaghan{cite(["birch1947"])}.")) }
+    if R.elastic != nil { out.push(t("Elastic constants are the change of stress with small strains, $C_\{ij\} = \\partial\\sigma_i/\\partial\\varepsilon_j$, with the atoms relaxed at each strain{R.elastic.dims == 3 ? "; the moduli of a polycrystal are Hill's averages" + cite(["hill1952"]) : ""}.", "As constantes elásticas são a variação da tensão com pequenas deformações, $C_\{ij\} = \\partial\\sigma_i/\\partial\\varepsilon_j$, com os átomos relaxados em cada deformação{R.elastic.dims == 3 ? "; os módulos de um policristal são as médias de Hill" + cite(["hill1952"]) : ""}.", "Las constantes elásticas son el cambio de la tensión con pequeñas deformaciones, $C_\{ij\} = \\partial\\sigma_i/\\partial\\varepsilon_j$, con los átomos relajados en cada deformación{R.elastic.dims == 3 ? "; los módulos de un policristal son los promedios de Hill" + cite(["hill1952"]) : ""}.")) }
+    if R.phonons != nil { out.push(t("Phonons come from the forces on a ${R.phonons.supercell.join("\\times")}$ supercell when one atom is moved{cite(["parlinski1997"])},", "Os fônons vêm das forças em uma supercélula ${R.phonons.supercell.join("\\times")}$ quando um átomo é deslocado{cite(["parlinski1997"])},", "Los fonones vienen de las fuerzas en una supercelda ${R.phonons.supercell.join("\\times")}$ al mover un átomo{cite(["parlinski1997"])},") + "\n\n$$D_\{i\\mu,j\\nu\}(\\mathbf\{q\}) = \\frac\{1\}\{\\sqrt\{M_iM_j\}\} \\sum_\{\\mathbf\{R\}\} \\Phi_\{i\\mu,j\\nu\}(\\mathbf\{R\})\\, e^\{i\\mathbf\{q\}\\cdot\\mathbf\{R\}\}, \\qquad D\\,\\mathbf\{e\} = \\omega^2 \\mathbf\{e\}.$$") }
+  }
+  return out.filter(x => x != "").join("\n\n")
+}
+fn details(f, R, t, cite) {
+  let c = f.c
+  let row = (a, b) => b == nil ? nil : "| {a} | {b} |"
+  let yes = x => "${x}$"
+  let sm = {"fermi": "Fermi-Dirac", "gaussian": "Gaussian", "mp": "Methfessel-Paxton ({c.smearing.order ?? 1})", "none": t("none", "nenhum", "ninguno")}[c.smearing.kind]
+  let solver = f.kpm ? t("Chebyshev expansion (KPM)", "expansão de Chebyshev (KPM)", "expansión de Chebyshev (KPM)") : f.overlap ? t("dense, Cholesky + Householder/QL", "denso, Cholesky + Householder/QL", "denso, Cholesky + Householder/QL") : t("dense, Householder/QL", "denso, Householder/QL", "denso, Householder/QL")
+  let rows = [
+    "| {t("Quantity", "Grandeza", "Magnitud")} | {t("Value", "Valor", "Valor")} |", "|---|---|",
+    row(t("Atoms / orbitals", "Átomos / orbitais", "Átomos / orbitales"), "{R.system.atoms} / {R.system.orbitals}"),
+    row(t("Size of the matrices", "Tamanho das matrizes", "Tamaño de las matrices"), "{R.system.size}"),
+    row(t("Electrons per cell", "Elétrons por célula", "Electrones por celda"), yes(num_(R.system.electrons, 4))),
+    row(t("Spin", "Spin", "Espín"), {"none": t("not polarized", "não polarizado", "no polarizado"), "polarized": t("polarized", "polarizado", "polarizado"), "spinor": t("spinors", "espinores", "espinores")}[R.system.spin]),
+    row(t("k mesh", "Malha de pontos k", "Malla de puntos k"), R.mesh == nil ? "$\\Gamma$" : "${R.mesh.size.join("\\times")}$ ({R.mesh.points} {t("points", "pontos", "puntos")})"),
+    row(t("k mesh of the density of states", "Malha da densidade de estados", "Malla de la densidad de estados"), R.dos?.mesh == nil ? nil : "${R.dos.mesh.join("\\times")}$"),
+    row(t("Path of the bands", "Caminho das bandas", "Camino de las bandas"), R.bands == nil or f.dims == 0 ? nil : R.bands.marks.map(m => m.name == "G" ? "$\\Gamma$" : m.name).join("-")),
+    row("Smearing", "{sm}, ${num_(c.smearing.width, 4)}$ eV"),
+    row(t("Width of the density of states", "Largura da densidade de estados", "Ancho de la densidad de estados"), R.dos == nil ? nil : "${num_(R.dos.width, 3)}$ eV"),
+    row(t("Solver", "Solver", "Solver"), solver),
+    row(t("Chebyshev moments / vectors", "Momentos de Chebyshev / vetores", "Momentos de Chebyshev / vectores"), R.dos?.kpm == nil ? nil : "{R.dos.kpm.moments} / {R.dos.kpm.vectors}"),
+    row(t("Mixing", "Mistura", "Mezcla"), R.scf == nil ? nil : "{f.scc ? c.terms.scc.mixing : c.terms.hubbard.mixing}, ${num_(f.scc ? c.terms.scc.alpha : c.terms.hubbard.alpha, 3)}$"),
+    row(t("Tolerance / steps", "Tolerância / passos", "Tolerancia / pasos"), R.scf == nil ? nil : "${num_(f.scc ? c.terms.scc.tolerance : c.terms.hubbard.tolerance)}$ e / {R.scf.steps}{R.scf.converged ? "" : t(" (not converged)", " (não convergiu)", " (no convergió)")}"),
+    row(t("Largest force after relaxing", "Maior força após relaxar", "Mayor fuerza tras relajar"), R.relax == nil ? nil : "${num_(R.relax.energy.fmax, 4)}$ eV/Å"),
+    row(t("Time on {R.cores} core{R.cores == 1 ? "" : "s"}", "Tempo em {R.cores} núcleo{R.cores == 1 ? "" : "s"}", "Tiempo en {R.cores} núcleo{R.cores == 1 ? "" : "s"}"), "{num_(R.times.total, 1)} s")
+  ].filter(x => x != nil)
+  let intro = f.dims > 0 ? t("The Brillouin zone was sampled with Monkhorst-Pack meshes{cite(["monkhorst1976"])}{R.bands != nil ? " and the bands follow the usual path of the lattice" + cite(["setyawan2010"]) : ""}.", "A zona de Brillouin foi amostrada com malhas de Monkhorst-Pack{cite(["monkhorst1976"])}{R.bands != nil ? " e as bandas seguem o caminho usual da rede" + cite(["setyawan2010"]) : ""}.", "La zona de Brillouin se muestreó con mallas de Monkhorst-Pack{cite(["monkhorst1976"])}{R.bands != nil ? " y las bandas siguen el camino habitual de la red" + cite(["setyawan2010"]) : ""}.") : ""
+  let scf = R.scf == nil or (f.scc ? c.terms.scc.mixing : c.terms.hubbard.mixing) != "broyden" ? "" : " " + t("Charges were mixed with the modified Broyden method{cite(["johnson1988"])}.", "As cargas foram misturadas com o método de Broyden modificado{cite(["johnson1988"])}.", "Las cargas se mezclaron con el método de Broyden modificado{cite(["johnson1988"])}.")
+  return (intro + scf + " " + t("The parameters are in the table below. The calculations were made with VelloTB, written in VelloScript.", "Os parâmetros estão na tabela abaixo. Os cálculos foram feitos com o VelloTB, escrito em VelloScript.", "Los parámetros están en la tabla siguiente. Los cálculos se hicieron con VelloTB, escrito en VelloScript.")).trim() + "\n\n" + rows.join("\n")
+}
+fn results(f, R, t, cite, name) {
+  let out = ["### " + t("Electronic structure", "Estrutura eletrônica", "Estructura electrónica")]
+  var first = t("The Fermi level is at ${num_(near0(R.fermi), 3)}$ eV.", "O nível de Fermi está em ${num_(near0(R.fermi), 3)}$ eV.", "El nivel de Fermi está en ${num_(near0(R.fermi), 3)}$ eV.") + " " + gap_text(R, t)
+  if R.velocity != nil { first += " " + t("The bands touch in a cone, with a Fermi velocity of ${num_(R.velocity.value)}$ m/s.", "As bandas se tocam em um cone, com velocidade de Fermi de ${num_(R.velocity.value)}$ m/s.", "Las bandas se tocan en un cono, con velocidad de Fermi de ${num_(R.velocity.value)}$ m/s.") }
+  out.push(first.trim())
+  if R.bands != nil { out.push("![" + t("Bands along the high-symmetry path, with the Fermi level at zero{R.bands.groups.length > 1 ? "; colors show the weight of each group of orbitals" : ""}.", "Bandas ao longo do caminho de alta simetria, com o nível de Fermi no zero{R.bands.groups.length > 1 ? "; as cores mostram o peso de cada grupo de orbitais" : ""}.", "Bandas a lo largo del camino de alta simetría, con el nivel de Fermi en cero{R.bands.groups.length > 1 ? "; los colores muestran el peso de cada grupo de orbitales" : ""}.") + "](fig:bands)") }
+  if R.dos != nil { out.push("![" + t("Total and projected density of states.", "Densidade de estados total e projetada.", "Densidad de estados total y proyectada.") + "](fig:dos)") }
+  if R.masses != nil {
+    let rows = ["| {t("Band edge", "Borda de banda", "Borde de banda")} | {t("Band", "Banda", "Banda")} | {t("Effective masses ($m_e$)", "Massas efetivas ($m_e$)", "Masas efectivas ($m_e$)")} |", "|---|---|---|"]
+    for x in R.masses.valence { rows.push("| {t("valence", "valência", "valencia")} | {x.index} | {x.masses.map((m, i) => "${num_(m, 3)}$" + (x.directions == nil ? "" : " [{x.directions[i]}]")).join(", ")} |") }
+    for x in R.masses.conduction { rows.push("| {t("conduction", "condução", "conducción")} | {x.index} | {x.masses.map((m, i) => "${num_(m, 3)}$" + (x.directions == nil ? "" : " [{x.directions[i]}]")).join(", ")} |") }
+    out.push(rows.join("\n"))
+  }
+  if R.charge != nil and Array.from(R.charge).some(q => Math.abs(q) > 5e-4) { let q = Array.from(R.charge)
+    out.push(t("Atomic charges go from ${num_(Math.min(...q), 3)}$ to ${num_(Math.max(...q), 3)}$ e.", "As cargas atômicas vão de ${num_(Math.min(...q), 3)}$ a ${num_(Math.max(...q), 3)}$ e.", "Las cargas atómicas van de ${num_(Math.min(...q), 3)}$ a ${num_(Math.max(...q), 3)}$ e.")) }
+  if R.moment != nil { let m = Array.from(R.moment)
+    out.push(t("The total magnetic moment is ${num_(m.reduce((a, b) => a + b, 0), 3)}\\,\\mu_B$ and the largest on one atom is ${num_(Math.max(...m.map(x => Math.abs(x))), 3)}\\,\\mu_B$.", "O momento magnético total é de ${num_(m.reduce((a, b) => a + b, 0), 3)}\\,\\mu_B$ e o maior em um átomo é de ${num_(Math.max(...m.map(x => Math.abs(x))), 3)}\\,\\mu_B$.", "El momento magnético total es de ${num_(m.reduce((a, b) => a + b, 0), 3)}\\,\\mu_B$ y el mayor en un átomo es de ${num_(Math.max(...m.map(x => Math.abs(x))), 3)}\\,\\mu_B$.")) }
+  if R.topology != nil { out.push(t("The {R.topology.bands} filled bands have Chern number ${num_(R.topology.chern, 2)}$.", "As {R.topology.bands} bandas ocupadas têm número de Chern ${num_(R.topology.chern, 2)}$.", "Las {R.topology.bands} bandas ocupadas tienen número de Chern ${num_(R.topology.chern, 2)}$.")) }
+  if R.optics != nil { out.push("### " + t("Optical response", "Resposta óptica", "Respuesta óptica"))
+    out.push("![" + t("Optical conductivity.", "Condutividade óptica.", "Conductividad óptica.") + "](fig:optics)") }
+  if R.transport != nil { out.push("### " + t("Transport", "Transporte", "Transporte"))
+    let i = R.transport.energies.findIndex(e => e >= R.fermi)
+    out.push(t("The conductance at the Fermi level is ${num_(R.transport.total[Math.max(0, i)], 3)}\\,G_0$, with $G_0 = 2e^2/h$.", "A condutância no nível de Fermi é de ${num_(R.transport.total[Math.max(0, i)], 3)}\\,G_0$, com $G_0 = 2e^2/h$.", "La conductancia en el nivel de Fermi es de ${num_(R.transport.total[Math.max(0, i)], 3)}\\,G_0$, con $G_0 = 2e^2/h$."))
+    out.push("![" + t("Conductance against energy.", "Condutância em função da energia.", "Conductancia en función de la energía.") + "](fig:transport)") }
+  if R.energy != nil or R.relax != nil or R.eos != nil or R.elastic != nil {
+    out.push("### " + t("Energy and mechanical properties", "Energia e propriedades mecânicas", "Energía y propiedades mecánicas"))
+    let e = R.energy ?? R.relax.energy
+    let first = [t("The cohesive energy is ${num_(-e.cohesive, 3)}$ eV per atom.", "A energia de coesão é de ${num_(-e.cohesive, 3)}$ eV por átomo.", "La energía de cohesión es de ${num_(-e.cohesive, 3)}$ eV por átomo.")]
+    if R.relax != nil and R.relax.measure[0] != nil { let c = R.relax.structure.cell
+      let p = R.relax.structure.pbc
+      first.push(t("After relaxing, the cell vectors measure {[0, 1, 2].filter(a => p[a]).map(a => "${num_(Math.hypot(...c[a]), 4)}$").join(", ")} Å.", "Após a relaxação, os vetores da célula medem {[0, 1, 2].filter(a => p[a]).map(a => "${num_(Math.hypot(...c[a]), 4)}$").join(", ")} Å.", "Tras la relajación, los vectores de la celda miden {[0, 1, 2].filter(a => p[a]).map(a => "${num_(Math.hypot(...c[a]), 4)}$").join(", ")} Å.")) }
+    out.push(first.join(" "))
+    if R.eos?.fit != nil { out.push("![" + t("Energy against size, with the Birch-Murnaghan fit.", "Energia em função do tamanho, com o ajuste de Birch-Murnaghan.", "Energía en función del tamaño, con el ajuste de Birch-Murnaghan.") + "](fig:eos)") }
+    let x = R.elastic
+    if x != nil {
+      let rows = ["| {t("Property", "Propriedade", "Propiedad")} | {t("Value", "Valor", "Valor")} |", "|---|---|"]
+      let put = (a, b) => { rows.push("| {a} | {b} |") }
+      if x.dims == 3 {
+        put("$C_\{11\}, C_\{12\}, C_\{44\}$", "${num_(x.C[0][0], 1)}, {num_(x.C[0][1], 1)}, {num_(x.C[3][3], 1)}$ GPa")
+        put(t("Bulk modulus", "Módulo volumétrico", "Módulo volumétrico"), "${num_(x.bulk, 1)}$ GPa")
+        put(t("Shear modulus", "Módulo de cisalhamento", "Módulo de cizalla"), "${num_(x.shear, 1)}$ GPa")
+        put(t("Young's modulus", "Módulo de Young", "Módulo de Young"), "${num_(x.young, 1)}$ GPa")
+        put(t("Poisson's ratio", "Coeficiente de Poisson", "Coeficiente de Poisson"), "${num_(x.poisson, 3)}$")
+        put(t("Zener anisotropy", "Anisotropia de Zener", "Anisotropía de Zener"), "${num_(x.anisotropy, 3)}$")
+      } else if x.dims == 2 {
+        put("$C_\{11\}, C_\{22\}, C_\{12\}, C_\{66\}$", "${num_(x.C[0][0], 1)}, {num_(x.C[1][1], 1)}, {num_(x.C[0][1], 1)}, {num_(x.C[2][2], 1)}$ N/m")
+        put(t("Young's modulus", "Módulo de Young", "Módulo de Young"), "${num_(x.young_x, 1)}$ N/m" + (x.young_3d == nil ? "" : " (${num_(x.young_3d, 0)}$ GPa {t("for a thickness of", "para uma espessura de", "para un espesor de")} ${num_(x.thickness, 2)}$ Å)"))
+        put(t("Poisson's ratio", "Coeficiente de Poisson", "Coeficiente de Poisson"), "${num_(x.poisson_x, 3)}$")
+      } else {
+        put(t("Stiffness", "Rigidez", "Rigidez"), "${num_(x.stiffness, 1)}$ nN")
+        if x.young != nil { put(t("Young's modulus", "Módulo de Young", "Módulo de Young"), "${num_(x.young, 0)}$ GPa") }
+      }
+      if R.eos?.fit != nil { put(t("Bulk modulus (energy curve)", "Módulo volumétrico (curva de energia)", "Módulo volumétrico (curva de energía)"), "${num_(R.eos.fit.bulk, 1)}$ {R.eos.fit.unit}") }
+      out.push(rows.join("\n"))
+      if x.stable != nil { out.push(x.stable ? t("The elastic constants satisfy the conditions of mechanical stability.", "As constantes elásticas satisfazem as condições de estabilidade mecânica.", "Las constantes elásticas satisfacen las condiciones de estabilidad mecánica.") : t("The elastic constants violate the conditions of mechanical stability.", "As constantes elásticas violam as condições de estabilidade mecânica.", "Las constantes elásticas violan las condiciones de estabilidad mecánica.")) }
+    }
+  }
+  if R.phonons != nil { let p = R.phonons
+    out.push("### " + t("Vibrations", "Vibrações", "Vibraciones"))
+    out.push(t("The highest frequency is ${num_(Math.max(...p.bands.map(b => Math.max(...b))), 2)}$ THz.", "A maior frequência é de ${num_(Math.max(...p.bands.map(b => Math.max(...b))), 2)}$ THz.", "La mayor frecuencia es de ${num_(Math.max(...p.bands.map(b => Math.max(...b))), 2)}$ THz.") + " " + (p.lowest < -0.3 and p.lowest > -1.5 ? t("Some acoustic branches come out slightly imaginary near $\\Gamma$ (down to ${num_(p.lowest, 2)}$ THz), an effect of the size of the supercell.", "Alguns ramos acústicos saem levemente imaginários perto de $\\Gamma$ (até ${num_(p.lowest, 2)}$ THz), efeito do tamanho da supercélula.", "Algunas ramas acústicas salen levemente imaginarias cerca de $\\Gamma$ (hasta ${num_(p.lowest, 2)}$ THz), efecto del tamaño de la supercelda.") : p.lowest <= -1.5 ? t("Imaginary frequencies (down to ${num_(p.lowest, 2)}$ THz) show that the structure is not stable in this model.", "Frequências imaginárias (até ${num_(p.lowest, 2)}$ THz) mostram que a estrutura não é estável neste modelo.", "Frecuencias imaginarias (hasta ${num_(p.lowest, 2)}$ THz) muestran que la estructura no es estable en este modelo.") : t("No imaginary frequencies appear.", "Não aparecem frequências imaginárias.", "No aparecen frecuencias imaginarias.")))
+    out.push("![" + t("Phonon bands.", "Bandas de fônons.", "Bandas de fonones.") + "](fig:phonons)") }
+  if (R.notes ?? []).length > 0 and R.notes.some(n => n.includes("not converged") or n.includes("stopped after")) { out.push(t("One of the iterative parts stopped before its tolerance, so these numbers are not fully converged.", "Uma das partes iterativas parou antes da tolerância, então estes números não estão totalmente convergidos.", "Una de las partes iterativas se detuvo antes de la tolerancia, así que estos números no están totalmente convergidos.")) }
+  return out.join("\n\n")
+}
+fn approximations(f, R, t, cite) {
+  let out = []
+  let item = (a, b) => { out.push("- **{a}** {b}") }
+  if f.wannier { item(t("Wannier basis.", "Base de Wannier.", "Base de Wannier."), t("The bands are as good as the DFT calculation and the window they were made from. Defects, strain and charge transfer are not described by the file.", "As bandas são tão boas quanto o cálculo DFT e a janela de onde vieram. Defeitos, deformações e transferência de carga não são descritos pelo arquivo.", "Las bandas son tan buenas como el cálculo DFT y la ventana de donde vinieron. Defectos, deformaciones y transferencia de carga no están descritos por el archivo.")) }
+  else {
+    item(t("Two centers.", "Dois centros.", "Dos centros."), t("Each hopping depends only on the two atoms of the bond. Integrals with the potential of a third atom are left out{f.environment ? ", except for the part that the environment terms bring back" : ""}. The error is largest at surfaces, edges and defects, where the surroundings differ from the material of the fit.", "Cada hopping depende só dos dois átomos da ligação. Integrais com o potencial de um terceiro átomo ficam de fora{f.environment ? ", exceto a parte que os termos de ambiente recuperam" : ""}. O erro é maior em superfícies, bordas e defeitos, onde a vizinhança difere do material do ajuste.", "Cada hopping depende solo de los dos átomos del enlace. Las integrales con el potencial de un tercer átomo quedan fuera{f.environment ? ", salvo la parte que recuperan los términos de entorno" : ""}. El error es mayor en superficies, bordes y defectos, donde el entorno difiere del material del ajuste."))
+    let r = f.model.range ?? {}
+    item(t("Range.", "Alcance.", "Alcance."), r.cutoff != nil ? t("Interactions beyond ${num_(r.cutoff, 2)}$ Å are zero, which removes weak long-range hoppings and slightly flattens the bands.", "Interações além de ${num_(r.cutoff, 2)}$ Å são nulas, o que remove hoppings fracos de longo alcance e achata um pouco as bandas.", "Las interacciones más allá de ${num_(r.cutoff, 2)}$ Å son nulas, lo que elimina hoppings débiles de largo alcance y aplana un poco las bandas.") : t("Only the chosen shells of neighbours interact. With first neighbours alone, bipartite lattices get an artificial symmetry between electrons and holes, and bands far from the gap can be off by 1 eV or more.", "Só as camadas escolhidas de vizinhos interagem. Com apenas primeiros vizinhos, redes bipartidas ganham uma simetria artificial entre elétrons e buracos, e bandas longe do gap podem errar por 1 eV ou mais.", "Solo interactúan las capas elegidas de vecinos. Con solo primeros vecinos, las redes bipartitas ganan una simetría artificial entre electrones y huecos, y las bandas lejos del gap pueden errar por 1 eV o más."))
+    item(t("Minimal basis.", "Base mínima.", "Base mínima."), t("{R.system.orbitals} localized orbitals stand for the whole electron density. High conduction bands and strong polarization need more functions than these.", "{R.system.orbitals} orbitais localizados representam toda a densidade eletrônica. Bandas de condução altas e polarização forte exigem mais funções que estas.", "{R.system.orbitals} orbitales localizados representan toda la densidad electrónica. Las bandas de conducción altas y la polarización fuerte requieren más funciones que estas."))
+    if not f.overlap { item(t("Orthogonal orbitals.", "Orbitais ortogonais.", "Orbitales ortogonales."), t("The overlap between neighbours is absorbed in the parameters. It works at the geometry of the fit and loses accuracy when distances change.", "O overlap entre vizinhos é absorvido nos parâmetros. Funciona na geometria do ajuste e perde precisão quando as distâncias mudam.", "El overlap entre vecinos se absorbe en los parámetros. Funciona en la geometría del ajuste y pierde precisión cuando cambian las distancias.")) }
+    if f.types.length == 1 and f.types[0] == "constant" { item(t("Constant hoppings.", "Hoppings constantes.", "Hoppings constantes."), t("The hoppings do not follow the bond lengths, so strain and relaxation change the bands only through the directions of the bonds.", "Os hoppings não acompanham o comprimento das ligações, então deformação e relaxação mudam as bandas só pelas direções das ligações.", "Los hoppings no siguen la longitud de los enlaces, así que la deformación y la relajación cambian las bandas solo por las direcciones de los enlaces.")) }
+  }
+  item(t("Electron correlation.", "Correlação eletrônica.", "Correlación electrónica."), f.hubbard ? t("The Hubbard term is solved in mean field: it finds ordered moments, and leaves out quantum fluctuations. It tends to give moments that are too stable.", "O termo de Hubbard é resolvido em campo médio: encontra momentos ordenados e ignora flutuações quânticas. Tende a dar momentos estáveis demais.", "El término de Hubbard se resuelve en campo medio: encuentra momentos ordenados e ignora las fluctuaciones cuánticas. Tiende a dar momentos demasiado estables.") : t("Electrons do not interact beyond what the fitted parameters contain. Magnetism, excitons and Mott insulators are outside this calculation.", "Os elétrons não interagem além do que os parâmetros ajustados contêm. Magnetismo, éxcitons e isolantes de Mott estão fora deste cálculo.", "Los electrones no interactúan más allá de lo que contienen los parámetros ajustados. Magnetismo, excitones y aislantes de Mott quedan fuera de este cálculo."))
+  if not f.scc and f.all_kinds.length > 1 { item(t("Charge transfer.", "Transferência de carga.", "Transferencia de carga."), t("The on-site energies stay fixed when charge moves between different elements. With polar bonds the self-consistent option gives a better potential.", "As energias on-site ficam fixas quando a carga se move entre elementos diferentes. Em ligações polares, a opção autoconsistente dá um potencial melhor.", "Las energías on-site quedan fijas cuando la carga se mueve entre elementos distintos. En enlaces polares, la opción autoconsistente da un mejor potencial.")) }
+  if f.scc { item(t("Point-like charge changes.", "Variações de carga por átomo.", "Cambios de carga por átomo."), t("The self-consistent term keeps one number per atom, the total charge. Dipoles inside an atom are left out.", "O termo autoconsistente guarda um número por átomo, a carga total. Dipolos dentro do átomo ficam de fora.", "El término autoconsistente guarda un número por átomo, la carga total. Los dipolos dentro del átomo quedan fuera.")) }
+  if f.steps.some(o => o.op == "substitute" or o.op == "adatom") { item(t("Transferability to dopants.", "Transferibilidade para dopantes.", "Transferibilidad a dopantes."), t("The parameters of the dopants were fitted in a given host. Trends are reliable; the exact position of the impurity levels should be checked against DFT.", "Os parâmetros dos dopantes foram ajustados em um hospedeiro específico. As tendências são confiáveis; a posição exata dos níveis de impureza deve ser conferida com DFT.", "Los parámetros de los dopantes se ajustaron en un anfitrión específico. Las tendencias son fiables; la posición exacta de los niveles de impureza debe comprobarse con DFT.")) }
+  if R.optics != nil { item(t("Independent particles in optics.", "Partículas independentes na óptica.", "Partículas independientes en la óptica."), t("Excitons are missing, and with them the shift and the extra weight at the absorption edge.", "Faltam os éxcitons e, com eles, o deslocamento e o peso extra na borda de absorção.", "Faltan los excitones y, con ellos, el corrimiento y el peso extra en el borde de absorción.")) }
+  if R.transport != nil { item(t("Coherent transport.", "Transporte coerente.", "Transporte coherente."), t("Electrons cross without meeting phonons or each other: this is the limit of low temperature and short devices.", "Os elétrons atravessam sem encontrar fônons nem uns aos outros: é o limite de baixa temperatura e dispositivos curtos.", "Los electrones cruzan sin encontrar fonones ni otros electrones: es el límite de baja temperatura y dispositivos cortos.")) }
+  if f.kpm { item(t("Resolution of the expansion.", "Resolução da expansão.", "Resolución de la expansión."), t("Features narrower than about ${num_(R.dos.width, 3)}$ eV are smoothed, and random vectors add a small noise that falls with $1/\\sqrt\{N\}$.", "Detalhes mais estreitos que cerca de ${num_(R.dos.width, 3)}$ eV são suavizados, e os vetores aleatórios somam um pequeno ruído que cai com $1/\\sqrt\{N\}$.", "Los detalles más estrechos que unos ${num_(R.dos.width, 3)}$ eV se suavizan, y los vectores aleatorios suman un pequeño ruido que cae con $1/\\sqrt\{N\}$.")) }
+  return out.join("\n")
+}
+fn with_dft(f, R, t, cite, cmp) {
+  let out = []
+  out.push(t("The table below sets this model beside a typical Kohn-Sham calculation{cite(["hohenberg1964", "kohn1965"])}.", "A tabela abaixo coloca este modelo ao lado de um cálculo Kohn-Sham típico{cite(["hohenberg1964", "kohn1965"])}.", "La tabla siguiente pone este modelo al lado de un cálculo Kohn-Sham típico{cite(["hohenberg1964", "kohn1965"])}."))
+  let own = f.wannier ? t("same as the DFT inside the Wannier window", "igual ao DFT dentro da janela de Wannier", "igual al DFT dentro de la ventana de Wannier") : t("fitted; best near the gap", "ajustadas; melhores perto do gap", "ajustadas; mejores cerca del gap")
+  let exp = f.kpm ? "O(N)" : "O(N^3)"
+  out.push([
+    "| | {t("This model", "Este modelo", "Este modelo")} | DFT |", "|---|---|---|",
+    "| {t("Input", "Entrada", "Entrada")} | {f.wannier ? "Wannier90" : t("parameters from the literature or the user", "parâmetros da literatura ou do usuário", "parámetros de la literatura o del usuario")} | {t("atomic numbers and a functional", "números atômicos e um funcional", "números atómicos y un funcional")} |",
+    "| {t("Valence bands", "Bandas de valência", "Bandas de valencia")} | {own} | {t("good for occupied states", "boas para estados ocupados", "buenas para estados ocupados")} |",
+    "| {t("Conduction bands", "Bandas de condução", "Bandas de conducción")} | {f.wannier ? own : t("worse as the energy grows (small basis)", "pioram com a energia (base pequena)", "empeoran con la energía (base pequeña)")} | {t("complete basis", "base completa", "base completa")} |",
+    "| {t("Band gap", "Gap", "Gap")} | {t("as good as the fit, often to experiment", "tão bom quanto o ajuste, muitas vezes ao experimento", "tan bueno como el ajuste, a menudo al experimento")} | {t("too small with local and semilocal functionals", "pequeno demais com funcionais locais e semilocais", "demasiado pequeño con funcionales locales y semilocales")} |",
+    "| {t("Distorted systems", "Sistemas distorcidos", "Sistemas distorsionados")} | {f.types.length == 1 and f.types[0] == "constant" ? t("poor: constant hoppings", "fraco: hoppings constantes", "débil: hoppings constantes") : t("moderate: distance-dependent hoppings", "moderado: hoppings com a distância", "moderado: hoppings con la distancia")} | {t("good", "bom", "bueno")} |",
+    "| {t("Orbitals for this system", "Orbitais neste sistema", "Orbitales en este sistema")} | {R.system.orbitals} | {t("thousands of plane waves", "milhares de ondas planas", "miles de ondas planas")} |",
+    "| {t("Scaling", "Escalabilidade", "Escalabilidad")} | ${exp}$, {t("small prefactor", "prefator pequeno", "prefactor pequeño")} | $O(N^3)$, {t("large prefactor", "prefator grande", "prefactor grande")} |",
+    "| {t("Time", "Tempo", "Tiempo")} | {num_(R.times.total, 1)} s ({t("whole study", "estudo inteiro", "estudio completo")}) | {t("minutes to days", "minutos a dias", "minutos a días")} |"
+  ].join("\n"))
+  if cmp != nil and cmp.rmse != nil {
+    let zero = {"valence": t("the top of the valence bands at zero", "o topo das bandas de valência no zero", "el tope de las bandas de valencia en cero"), "fermi": t("the Fermi levels at zero", "os níveis de Fermi no zero", "los niveles de Fermi en cero"), "none": t("the energies as they came", "as energias como vieram", "las energías como vinieron")}[cmp.align]
+    out.push(t("Reference bands ({cmp.source ?? "DFT"}) were compared with ours with {zero}, from ${cmp.window[0]}$ to ${cmp.window[1]}$ eV ({cmp.points} points). With $E_n$ the energies of the reference,", "Bandas de referência ({cmp.source ?? "DFT"}) foram comparadas com as nossas com {zero}, de ${cmp.window[0]}$ a ${cmp.window[1]}$ eV ({cmp.points} pontos). Com $E_n$ as energias de referência,", "Las bandas de referencia ({cmp.source ?? "DFT"}) se compararon con las nuestras con {zero}, de ${cmp.window[0]}$ a ${cmp.window[1]}$ eV ({cmp.points} puntos). Con $E_n$ las energías de referencia,") + "\n\n$$\\mathrm\{RMSE\} = \\sqrt\{\\frac\{1\}\{N\} \\sum_\{n\\mathbf\{k\}\} \\left[ E^\{\\mathrm\{TB\}\}_\{n\\mathbf\{k\}\} - E^\{\\mathrm\{ref\}\}_\{n\\mathbf\{k\}\} \\right]^2\}.$$")
+    let rows = ["| {t("Measure", "Medida", "Medida")} | {t("Value (eV)", "Valor (eV)", "Valor (eV)")} |", "|---|---|", "| RMSE | ${num_(cmp.rmse, 4)}$ |", "| {t("Mean absolute error", "Erro absoluto médio", "Error absoluto medio")} | ${num_(cmp.mae, 4)}$ |", "| {t("Largest error", "Maior erro", "Mayor error")} | ${num_(cmp.worst, 4)}$ |"]
+    if cmp.valence != nil { rows.push("| RMSE, {t("valence bands", "bandas de valência", "bandas de valencia")} | ${num_(cmp.valence, 4)}$ |") }
+    if cmp.conduction != nil { rows.push("| RMSE, {t("conduction bands", "bandas de condução", "bandas de conducción")} | ${num_(cmp.conduction, 4)}$ |") }
+    if cmp.gap != nil { rows.push("| {t("Gap: this model / reference", "Gap: este modelo / referência", "Gap: este modelo / referencia")} | ${num_(cmp.gap.ours, 3)}$ / ${num_(cmp.gap.theirs, 3)}$ |") }
+    out.push(rows.join("\n"))
+    out.push("![" + t("Bands of this model (lines) and of the reference (dots).", "Bandas deste modelo (linhas) e da referência (pontos).", "Bandas de este modelo (líneas) y de la referencia (puntos).") + "](fig:comparison)")
+  } else { out.push(t("No reference bands were imported, so the errors of this model against DFT were not measured here.", "Nenhuma banda de referência foi importada, então os erros deste modelo em relação ao DFT não foram medidos aqui.", "No se importaron bandas de referencia, así que los errores de este modelo frente al DFT no se midieron aquí.")) }
+  if cmp?.dos != nil { out.push(t("For the densities of states, scaled to the same number of states in the window, the root-mean-square difference is ${num_(cmp.dos.relative * 100, 1)}\\%$ of the mean and the correlation is ${num_(cmp.dos.correlation, 3)}$.", "Para as densidades de estados, escaladas para o mesmo número de estados na janela, a diferença quadrática média é de ${num_(cmp.dos.relative * 100, 1)}\\%$ da média e a correlação é de ${num_(cmp.dos.correlation, 3)}$.", "Para las densidades de estados, escaladas al mismo número de estados en la ventana, la diferencia cuadrática media es del ${num_(cmp.dos.relative * 100, 1)}\\%$ de la media y la correlación es de ${num_(cmp.dos.correlation, 3)}$.")) }
+  return out.join("\n\n")
+}
+fn conclusion(f, R, t, name, cmp) {
+  let out = [t("We computed {name} with a tight-binding model of {R.system.orbitals} orbitals.", "Calculamos {name} com um modelo tight-binding de {R.system.orbitals} orbitais.", "Calculamos {name} con un modelo tight-binding de {R.system.orbitals} orbitales."), gap_text(R, t)]
+  if cmp?.rmse != nil { out.push(t("The bands differ from the reference by ${num_(cmp.rmse, 3)}$ eV (root mean square) in the window of interest.", "As bandas diferem da referência em ${num_(cmp.rmse, 3)}$ eV (média quadrática) na janela de interesse.", "Las bandas difieren de la referencia en ${num_(cmp.rmse, 3)}$ eV (media cuadrática) en la ventana de interés.")) }
+  out.push(t("The limits listed above say where these numbers can be trusted and where a first-principles calculation is needed.", "As limitações listadas acima dizem onde estes números são confiáveis e onde é preciso um cálculo de primeiros princípios.", "Los límites enumerados arriba dicen dónde estos números son fiables y dónde hace falta un cálculo de primeros principios."))
+  return out.filter(x => x != "").join(" ")
+}
+
+# ---------- reading the small Markdown ----------
+# Blocks: {kind: "p" | "h" | "math" | "list" | "table" | "figure", ...}
+pub fn blocks(text: str) {
+  let out = []
+  let lines = text.replaceAll("\r", "").split("\n")
+  var i = 0
+  while i < lines.length {
+    let l = lines[i]
+    let s = l.trim()
+    if s == "" { i += 1
+      continue }
+    if s.startsWith("#") { out.push({kind: "h", text: s.replace(RegExp("^#+\\s*"), "")})
+      i += 1
+      continue }
+    if s.startsWith("$$") {
+      var body = s.slice(2)
+      while not body.trimEnd().endsWith("$$") and i + 1 < lines.length { i += 1
+        body += "\n" + lines[i] }
+      i += 1
+      out.push({kind: "math", tex: body.trimEnd().replace(RegExp("\\$\\$$"), "").trim()})
+      continue }
+    let fig = s.match(RegExp("^!\\[(.*)\\]\\(fig:([\\w-]+)\\)$"))
+    if fig != nil { out.push({kind: "figure", id: fig[2], caption: fig[1]})
+      i += 1
+      continue }
+    if s.startsWith("|") {
+      let rows = []
+      while i < lines.length and lines[i].trim().startsWith("|") { let r = lines[i].trim()
+        if not RegExp("^\\|[\\s:|-]+\\|?$").test(r) { rows.push(cells(r)) }
+        i += 1 }
+      out.push({kind: "table", rows: rows})
+      continue }
+    if s.startsWith("- ") {
+      let items = []
+      while i < lines.length and lines[i].trim() != "" { let r = lines[i].trim()
+        if r.startsWith("- ") { items.push(r.slice(2)) } else { items[items.length - 1] += " " + r }
+        i += 1 }
+      out.push({kind: "list", items: items})
+      continue }
+    let p = [s]
+    i += 1
+    while i < lines.length and lines[i].trim() != "" and not lines[i].trim().startsWith("$$") and not lines[i].trim().startsWith("|") and not lines[i].trim().startsWith("#") { p.push(lines[i].trim())
+      i += 1 }
+    out.push({kind: "p", text: p.join(" ")})
+  }
+  return out
+}
+# | a | b | with $|x|$ inside math left alone
+fn cells(r) {
+  let out = []
+  var now = ""
+  var math = false
+  let s = r.replace(RegExp("^\\|"), "").replace(RegExp("\\|$"), "")
+  for c in s { if c == "$" { math = not math }
+    if c == "|" and not math { out.push(now.trim())
+      now = "" } else { now += c } }
+  out.push(now.trim())
+  return out
+}
+# \$ is a plain dollar sign: it travels as this character until the end
+let DOLLAR = String.fromCharCode(57344)
+# Pieces of a line: {kind: "text" | "math" | "bold" | "italic" | "code" | "cite" | "link", ...}
+pub fn inline(source: str) {
+  let text = source.replaceAll("\\$", DOLLAR)
+  let out = []
+  let re = RegExp("(\\$[^$]+\\$)|(\\*\\*[^*]+\\*\\*)|(\\*[^*\\s][^*]*\\*)|(`[^`]+`)|(\\[@[^\\]]+\\])|(\\[[^\\]]+\\]\\(https?://[^)\\s]+\\))", "g")
+  var at = 0
+  for m in Array.from(text.matchAll(re)) {
+    if m.index > at { out.push({kind: "text", text: text.slice(at, m.index)}) }
+    let s = m[0]
+    if s.startsWith("$") { out.push({kind: "math", tex: s.slice(1, -1)}) }
+    else if s.startsWith("**") { out.push({kind: "bold", text: s.slice(2, -2)}) }
+    else if s.startsWith("*") { out.push({kind: "italic", text: s.slice(1, -1)}) }
+    else if s.startsWith("`") { out.push({kind: "code", text: s.slice(1, -1)}) }
+    else if s.startsWith("[@") { out.push({kind: "cite", keys: s.slice(1, -1).split(";").map(x => x.trim().replace("@", ""))}) }
+    else { let q = s.match(RegExp("^\\[([^\\]]+)\\]\\(([^)]+)\\)$"))
+      out.push({kind: "link", text: q[1], url: q[2]}) }
+    at = m.index + s.length
+  }
+  if at < text.length { out.push({kind: "text", text: text.slice(at)}) }
+  return out
+}
+# The references in the order the text cites them
+pub fn order_refs(article) {
+  let out = []
+  for id in SECTIONS { for m in Array.from((article.sections[id] ?? "").matchAll(RegExp("\\[@([^\\]]+)\\]", "g"))) { for x in m[1].split(";") { let k = x.trim().replace("@", "")
+    if not out.includes(k) { out.push(k) } } } }
+  return out
+}
+pub fn reference(key, own = {}) = (own ?? {})[key] ?? REFS[key] ?? {authors: [key], title: "", year: ""}
+fn listed(a) = a.length <= 1 ? a.join("") : a.slice(0, -1).join(", ") + " and " + a[a.length - 1]
+pub fn reference_text(r) {
+  let where = r.journal != nil ? "{r.journal} {r.volume}, {r.pages} ({r.year})" : "{r.publisher ?? ""} ({r.year})".trim()
+  return "{listed(r.authors)}, {r.title == "" ? "" : r.title + ", "}{where}."
+}
+
+# Formulas side by side go one under the other when they would leave a journal's column.
+fn narrow(tex: str) {
+  if tex.includes("aligned") { return tex }
+  let parts = tex.replaceAll(", \\quad ", ", \\qquad ").split(", \\qquad ")
+  if parts.length == 1 or drawn_width(tex) < 44 { return tex }
+  return "\\begin\{gathered\}\n" + parts.join(", \\\\\n") + "\n\\end\{gathered\}"
+}
+# About how many characters a formula shows: a command is one, braces and marks are none
+fn drawn_width(tex: str) {
+  var n = 0
+  var command = false
+  for c in Array.from(tex) {
+    let letter = c.toLowerCase() != c.toUpperCase()
+    if command and letter { continue }
+    command = c == "\\"
+    if command or not "\{\}_^ ,!;&".includes(c) { n += 1 }
+  }
+  return n
+}
+
+# ---------- LaTeX ----------
+let TEX = {"$": "\\$", [DOLLAR]: "\\$", "\\": "\\textbackslash\{\}", "&": "\\&", "%": "\\%", "#": "\\#", "_": "\\_", "\{": "\\\{", "\}": "\\\}", "~": "\\textasciitilde\{\}", "^": "\\textasciicircum\{\}", "Å": "\\AA\{\}", "Γ": "$\\Gamma$", "×": "$\\times$", "²": "$^2$", "ħ": "$\\hbar$", "–": "--"}
+fn tex(t) = Array.from(t).map(c => TEX[c] ?? c).join("")
+fn tex_line(text) = inline(text).map(x => match x.kind {
+  "math" => "$" + x.tex + "$", "bold" => "\\textbf\{" + tex_line(x.text) + "\}", "italic" => "\\emph\{" + tex(x.text) + "\}", "code" => "\\texttt\{" + tex(x.text) + "\}",
+  "cite" => "~\\cite\{" + x.keys.join(",") + "\}", "link" => "\\href\{" + x.url + "\}\{" + tex(x.text) + "\}", _ => tex(x.text)
+}).join("").replaceAll(" ~\\cite", "~\\cite")
+# figures: {id: LaTeX code}. The IDE and `tex_figures` give pgfplots code, so the paper needs no image files.
+pub fn to_tex(article, figures = {}, own_refs = nil) {
+  let lang = article.lang ?? "en"
+  let out = [
+    "% Written by VelloTB. Compile with pdflatex.",
+    "\\documentclass[aps,prb,reprint,superscriptaddress,showkeys]\{revtex4-2\}",
+    "\\usepackage[utf8]\{inputenc\}", "\\usepackage[T1]\{fontenc\}",
+    "\\usepackage[{lang == "pt" ? "brazil" : lang == "es" ? "spanish,es-noshorthands,es-nodecimaldot" : "english"}]\{babel\}",
+    "\\usepackage\{amsmath,amssymb,graphicx,pgfplots,hyperref\}", "\\pgfplotsset\{compat=1.17\}", "\\begin\{document\}",
+    "\\title\{{tex(article.title)}\}"
+  ]
+  let people = (article.authors ?? "").split("\n").flatMap(x => x.split(";")).map(x => x.trim()).filter(x => x != "")
+  for p in (people.length == 0 ? ["Author"] : people) { out.push("\\author\{{tex(p)}\}") }
+  if (article.affiliation ?? "") != "" { out.push("\\affiliation\{{tex(article.affiliation)}\}") }
+  out.push("\\date\{\\today\}", "\\begin\{abstract\}", tex_line(article.sections.abstract ?? ""), "\\end\{abstract\}", "\\maketitle", "")
+  for id in SECTIONS {
+    if id == "abstract" or (article.sections[id] ?? "").trim() == "" { continue }
+    out.push("\\section\{{tex(section_title(id, lang))}\}")
+    for b in blocks(article.sections[id]) { out.push(tex_block(b, figures), "") }
+  }
+  let refs = order_refs(article)
+  if refs.length > 0 {
+    out.push("\\begin\{thebibliography\}\{{refs.length}\}")
+    for k in refs { let r = reference(k, own_refs)
+      let where = r.journal != nil ? "{tex(r.journal)} \\textbf\{{r.volume}\}, {tex(r.pages)} ({r.year})" : "\\emph\{{tex(r.title)}\} ({tex(r.publisher ?? "")}, {r.year})"
+      let text = tex(listed(r.authors)) + ", " + (r.journal != nil and r.title != "" ? tex(r.title) + ", " : "") + where
+      out.push("\\bibitem\{{k}\} " + (r.doi != nil ? text + ", \\href\{https://doi.org/{r.doi}\}\{doi:{tex(r.doi)}\}" : text) + ".") }
+    out.push("\\end\{thebibliography\}")
+  }
+  out.push("\\end\{document\}")
+  return out.join("\n") + "\n"
+}
+fn tex_block(b, figures) = match b.kind {
+  "h" => "\\subsection\{" + tex_line(b.text) + "\}",
+  "math" => "\\begin\{equation\}\n" + narrow(b.tex) + "\n\\end\{equation\}",
+  "list" => "\\begin\{itemize\}\n" + b.items.map(x => "\\item " + tex_line(x)).join("\n") + "\n\\end\{itemize\}",
+  "table" => tex_table(b.rows),
+  "figure" => "\\begin\{figure\}\n\\centering\n" + (figures[b.id] ?? "\\fbox\{\\parbox\{0.8\\columnwidth\}\{\\centering " + b.id + "\}\}") + "\n\\caption\{" + tex_line(b.caption) + "\\label\{fig:" + b.id + "\}\}\n\\end\{figure\}",
+  _ => tex_line(b.text)
+}
+fn tex_table(rows) {
+  let n = Math.max(...rows.map(r => r.length))
+  let width = Math.max(...rows.map(r => r.reduce((a, c) => a + c.length, 0)))
+  # long cells wrap: a table of words takes the whole page
+  let wide = width > 60
+  let col = [0, 1].map(k => Math.max(...rows.map(r => (r[k] ?? "").length)))
+  let first = Math.min(0.6, Math.max(0.3, 0.94 * col[0] / (col[0] + col[1] + 1)))
+  let spec = n == 2 and col[0] + col[1] > 46 ? "p\{{first.toFixed(3)}\\linewidth\}p\{{(0.94 - first).toFixed(3)}\\linewidth\}" : wide ? "p\{{(0.92 / n).toFixed(3)}\\linewidth\}".repeat(n) : "l".repeat(n)
+  let body = rows.map((r, i) => r.map(tex_line).join(" & ") + " \\\\" + (i == 0 ? " \\hline" : "")).join("\n")
+  let env = wide and n > 2 ? "table*" : "table"
+  return "\\begin\{{env}\}\n\\begin\{ruledtabular\}\n\\begin\{tabular\}\{{spec}\}\n{body}\n\\end\{tabular\}\n\\end\{ruledtabular\}\n\\end\{{env}\}"
+}
+# The figures as pgfplots code, with the data inside
+pub fn tex_figures(R, comparison = nil) {
+  let out = {}
+  let thin = (x, y, most = 160) => { let step = Math.max(1, Math.ceil(x.length / most))
+    let p = []
+    for i in 0..x.length { if i % step == 0 or i == x.length - 1 { p.push("({Number(x[i].toFixed(5))},{Number(y[i].toFixed(5))})") } }
+    return p.join("") }
+  let plot = (options, body) => "\\begin\{tikzpicture\}\n\\begin\{axis\}[width=\\columnwidth,height=0.75\\columnwidth,{options}]\n{body}\n\\end\{axis\}\n\\end\{tikzpicture\}"
+  let path_axis = (b, extra) => { let xs = b.marks.map(m => Number(m.x.toFixed(5))).join(",")
+    let names = b.marks.map(m => "$" + m.name.replaceAll("G", "\\Gamma").replaceAll("|", "|") + "$").join(",")
+    return "xmin=0,xmax={Number(b.x[b.x.length - 1].toFixed(5))},xtick=\{{xs}\},xticklabels=\{{names}\},xmajorgrids,{extra}" }
+  if R.bands != nil and R.bands.x.length > 1 {
+    let b = R.bands
+    let body = []
+    for s, c in b.channels { for e in c.bands { let y = Array.from(e).map(x => x - R.fermi)
+      if Math.min(...y) < 12 and Math.max(...y) > -20 { body.push("\\addplot[{s == 0 ? "blue!70!black" : "red!80!black,dashed"},thin,no marks] coordinates \{{thin(b.x, y)}\};") } } }
+    out.bands = plot(path_axis(b, "ylabel=\{$E-E_F$ (eV)\},ymin=-12,ymax=12,restrict y to domain=-30:30"), body.join("\n"))
+  }
+  if comparison?.rmse != nil and R.bands != nil {
+    let b = R.bands
+    let c = comparison
+    let body = b.channels[0].bands.map(e => "\\addplot[blue!70!black,thin,no marks] coordinates \{{thin(b.x, Array.from(e).map(x => x - c.zero[0]))}\};")
+    for e in c.bands { if Math.min(...e) < c.window[1] and Math.max(...e) > c.window[0] { body.push("\\addplot[only marks,mark size=0.6pt,red!80!black] coordinates \{{thin(c.x, e, 70)}\};") } }
+    out.comparison = plot(path_axis(b, "ylabel=\{Energy (eV)\},ymin={c.window[0]},ymax={c.window[1]},restrict y to domain=-60:60"), body.join("\n"))
+  }
+  let line = (id, x, y, xl, yl, extra = "") => { out[id] = plot("xlabel=\{{xl}\},ylabel=\{{yl}\}{extra}", "\\addplot[blue!70!black,no marks] coordinates \{{thin(Array.from(x), Array.from(y), 300)}\};") }
+  if R.dos != nil { line("dos", Array.from(R.dos.energies).map(e => e - R.fermi), R.dos.total, "$E-E_F$ (eV)", "DOS (states/eV)", ",ymin=0") }
+  if R.optics != nil { let a = R.optics.axes[0]
+    line("optics", a.omegas, a.sigma, "Photon energy (eV)", a.unit == "S/m" ? "$\\sigma$ (S/m)" : a.unit == "arb. units" ? "$\\sigma$ (arb. units)" : "$\\sigma / (e^2/4\\hbar)$", ",ymin=0") }
+  if R.transport != nil { line("transport", Array.from(R.transport.energies).map(e => e - R.fermi), R.transport.total, "$E-E_F$ (eV)", "$G / G_0$", ",ymin=0") }
+  if R.eos != nil { let p = R.eos.points
+    let unit_ = R.eos.fit?.unit == "GPa" ? "Volume (\\AA$^3$)" : R.eos.fit?.unit == "N/m" ? "Area (\\AA$^2$)" : "Length (\\AA)"
+    out.eos = plot("xlabel=\{{unit_}\},ylabel=\{Energy (eV)\}", (R.eos.curve == nil ? "" : "\\addplot[blue!70!black,no marks] coordinates \{{thin(R.eos.curve.map(q => q[0]), R.eos.curve.map(q => q[1]))}\};\n") + "\\addplot[only marks,red!80!black] coordinates \{{thin(p.map(q => q.v), p.map(q => q.e))}\};") }
+  if R.phonons != nil { let p = R.phonons
+    out.phonons = plot(path_axis(p, "ylabel=\{Frequency (THz)\}"), p.bands.map(b => "\\addplot[blue!70!black,thin,no marks] coordinates \{{thin(p.x, Array.from(b))}\};").join("\n")) }
+  return out
+}
+
+# ---------- Markdown and HTML ----------
+pub fn to_markdown(article, own_refs = nil) {
+  let lang = article.lang ?? "en"
+  let refs = order_refs(article)
+  let out = ["# {article.title}", ""]
+  if (article.authors ?? "") != "" { out.push("**{article.authors.replaceAll("\n", ", ")}**", "") }
+  if (article.affiliation ?? "") != "" { out.push("*{article.affiliation}*", "") }
+  for id in SECTIONS { let s = (article.sections[id] ?? "").trim()
+    if s == "" { continue }
+    out.push("## {section_title(id, lang)}", "", s.replace(RegExp("\\[@([^\\]]+)\\]", "g"), (_, list) => "[" + list.split(";").map(x => refs.indexOf(x.trim().replace("@", "")) + 1).join(", ") + "]").replace(RegExp("\\(fig:([\\w-]+)\\)", "g"), "(figures/$1.svg)"), "") }
+  if refs.length > 0 { out.push("## {section_title("references", lang)}", "")
+    for i, k in refs { let r = reference(k, own_refs)
+      out.push("{i + 1}. {reference_text(r)}{r.doi == nil ? "" : " https://doi.org/" + r.doi}") } }
+  return out.join("\n") + "\n"
+}
+pub fn escape_html(t) = str(t).replaceAll(DOLLAR, "$").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll("\"", "&quot;")
+# math(tex, display) gives the HTML of a formula, and figures {id: svg or img}. Without them the TeX is left readable.
+pub fn html_line(text, refs, math) = inline(text).map(x => match x.kind {
+  "math" => math == nil ? "<i>" + escape_html(x.tex) + "</i>" : math(x.tex, false), "bold" => "<b>" + html_line(x.text, refs, math) + "</b>", "italic" => "<i>" + escape_html(x.text) + "</i>", "code" => "<code>" + escape_html(x.text) + "</code>",
+  "cite" => "<span class=\"cite\">[" + x.keys.map(k => "<a href=\"#ref-{escape_html(k)}\">{refs.indexOf(k) + 1}</a>").join(", ") + "]</span>", "link" => "<a href=\"" + escape_html(x.url) + "\">" + escape_html(x.text) + "</a>", _ => escape_html(x.text)
+}).join("")
+pub fn section_html(text, refs, math = nil, figures = {}, count = nil) {
+  let n = count ?? {eq: 0, fig: 0, table: 0}
+  let next = k => { n[k] += 1
+    return n[k] }
+  return blocks(text).map(b => match b.kind {
+    "h" => "<h3>" + html_line(b.text, refs, math) + "</h3>",
+    "math" => "<div class=\"eq\"><div class=\"tex\">{math == nil ? escape_html(b.tex) : math(b.tex, true)}</div><span class=\"num\">({next("eq")})</span></div>",
+    "list" => "<ul>" + b.items.map(x => "<li>" + html_line(x, refs, math) + "</li>").join("") + "</ul>",
+    "table" => "<table>" + b.rows.map((r, i) => "<tr>" + r.map(c => (i == 0 ? "<th>" : "<td>") + html_line(c, refs, math) + (i == 0 ? "</th>" : "</td>")).join("") + "</tr>").join("") + "</table>",
+    "figure" => figures[b.id] == nil ? "" : "<figure>{figures[b.id]}<figcaption><b>FIG. {next("fig")}.</b> {html_line(b.caption, refs, math)}</figcaption></figure>",
+    _ => "<p>" + html_line(b.text, refs, math) + "</p>"
+  }).join("\n")
+}
+let PAPER = "body\{font-family:'Times New Roman',Times,serif;font-size:10pt;line-height:1.25;color:#000;background:#fff;max-width:190mm;margin:12mm auto;padding:0 6mm\}h1\{font-size:15pt;text-align:center;margin:0 0 6pt\}.who\{text-align:center;margin:0 0 4pt\}.abstract\{max-width:150mm;margin:8pt auto 14pt;text-align:justify;font-size:9.5pt\}.cols\{column-count:2;column-gap:7mm;text-align:justify;hyphens:auto\}h2\{font-size:10pt;text-align:center;text-transform:uppercase;margin:12pt 0 6pt\}h3\{font-size:10pt;text-align:center;margin:9pt 0 5pt\}p\{margin:0 0 4pt;text-indent:1em\}.eq\{display:flex;align-items:center;gap:6pt;margin:6pt 0\}.eq .tex\{flex:1;min-width:0;overflow-x:auto;overflow-y:hidden;text-align:center;font-size:95%\}.eq .num\{flex:none\}figure\{break-inside:avoid;margin:8pt 0\}figure svg,figure img\{width:100%;height:auto\}figcaption\{font-size:8.5pt;margin-top:3pt\}table\{width:100%;border-collapse:collapse;font-size:8.5pt;margin:6pt 0;break-inside:avoid;border-top:3px double #000;border-bottom:3px double #000\}th\{border-bottom:1px solid #000;text-align:left\}td,th\{padding:1.5pt 3pt;vertical-align:top\}ul\{padding-left:14pt;margin:0 0 6pt\}li\{margin-bottom:3pt\}ol\{padding-left:18pt;font-size:8.5pt\}a\{color:#1a3a8a;text-decoration:none\}@media print\{body\{margin:0;max-width:none;padding:0\}@page\{size:A4;margin:16mm 14mm\}\}"
+pub fn to_html(article, math = nil, figures = {}, css = "", own_refs = nil) {
+  let lang = article.lang ?? "en"
+  let refs = order_refs(article)
+  let n = {eq: 0, fig: 0, table: 0}
+  let body = []
+  var number = 0
+  for id in SECTIONS { if id == "abstract" or (article.sections[id] ?? "").trim() == "" { continue }
+    number += 1
+    body.push("<h2>{["I", "II", "III", "IV", "V", "VI", "VII", "VIII"][number - 1]}. {escape_html(section_title(id, lang))}</h2>", section_html(article.sections[id], refs, math, figures, n)) }
+  if refs.length > 0 { body.push("<h2>{section_title("references", lang)}</h2><ol>" + refs.map(k => { let r = reference(k, own_refs)
+    return "<li id=\"ref-{escape_html(k)}\">{escape_html(reference_text(r))}{r.doi == nil ? "" : " <a href=\"https://doi.org/" + escape_html(r.doi) + "\">doi</a>"}</li>" }).join("") + "</ol>") }
+  let who = (article.authors ?? "").replaceAll("\n", ", ")
+  return "<!doctype html><html lang=\"{lang == "pt" ? "pt-BR" : lang}\"><head><meta charset=\"utf-8\"><title>{escape_html(article.title)}</title><style>{css}{PAPER}</style></head><body><h1>{escape_html(article.title)}</h1><p class=\"who\">{escape_html(who)}</p><p class=\"who\"><i>{escape_html(article.affiliation ?? "")}</i></p><div class=\"abstract\">{html_line(article.sections.abstract ?? "", refs, math)}</div><div class=\"cols\">{body.join("\n")}</div></body></html>"
+}

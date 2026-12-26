@@ -9,6 +9,7 @@ Besides the standard modules, VelloScript comes with libraries written in VelloS
 | `chemistry` | the 118 elements, formulas and molar masses, balancing reactions, thermodynamics, acids and bases, kinetics, enzymes | [chempy](https://github.com/bjodah/chempy) |
 | `biology` | sequences and the genetic code, melting temperature, protein analysis, alignment, phylogenetics, population genetics, differential expression, networks | [Biopython](https://biopython.org) |
 | `medicine` | survival analysis (Kaplan-Meier, Cox), dose-response, pharmacokinetics, epidemiology, diagnostic tests, trial design, meta-analysis, epidemics | [lifelines](https://lifelines.readthedocs.io) |
+| `tightbinding` | the tight-binding method for materials: bands, optics, transport, forces, phonons, doping, nanotubes, 23 published parameter sets | |
 | `qiskit` | quantum circuits, statevector simulation, Grover, QFT, teleportation | [Qiskit](https://github.com/Qiskit/qiskit) by IBM and the Qiskit community |
 | `pygame` | 2D games: surfaces, drawing, sprites, collisions, keyboard and mouse, game loop | [pygame](https://www.pygame.org) by Pete Shinners and the pygame community |
 | `capacitor` | mobile apps: native bridge, plugins and the `cap` command line | [Capacitor](https://github.com/ionic-team/capacitor) by the Ionic team (Drifty Co.) |
@@ -47,6 +48,26 @@ print(bio.melting_temp("GTAAAACGACGGCCAGT"))
 A function sent to [`parallel`](parallel.html) can use these libraries, so a parameter sweep runs on every core of the computer, and on every computer of a cluster.
 
 `qiskit`, `pygame` and `capacitor` follow the design and the API of the projects in the last column, and credit their authors in their folders. They are new implementations in VelloScript, and they are not made or endorsed by those authors.
+
+## Materials: `tightbinding`
+
+The electrons of crystals, sheets, ribbons, nanotubes, tori and molecules, with the parameters of published papers. The same library is the engine of [VelloTB](https://github.com/iagolirapasssos/vello-tb), a research IDE that runs in the browser.
+
+```velo
+use tightbinding as tb
+
+# a semiconducting nanotube and a metallic one
+for m in [0, 8] {
+  let r = await tb.study({
+    model: "graphene-pz",
+    structure: {build: {kind: "nanotube", n: 8, m: m, cells: 1}},
+    study: {optics: false, transport: false, energy: false}
+  }, tb.local_pool())
+  print("(8, {m}): {r.gap.value.toFixed(2)} eV")
+}
+```
+
+Everything it covers, its files and its tests: [libs/tightbinding](https://github.com/iagolirapasssos/velo-lang/tree/main/libs/tightbinding).
 
 ## AI without internet: `learn`, `neural`, `vision`, `hearing`, `language`, `agents`
 

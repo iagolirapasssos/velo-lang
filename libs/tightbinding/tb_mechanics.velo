@@ -1,0 +1,644 @@
+# tb_mechanics.velo - total energy, forces, relaxation, elastic constants, equation of state, phonons.
+#
+#   E = sum f_n e_n + E_rep(r) + corrections of the self-consistent loops
+#
+# Forces are the derivatives of that energy (Hellmann and Feynman, with Pulay's term when the basis is not orthogonal);
+# the derivative of each hopping block is taken numerically, so any law of distance and any orbital works.
+#
+# References
+#   Xu, Wang, Chan and Ho, J. Phys.: Condens. Matter 4, 6047 (1992): repulsion as a function of a sum of pairs
+#   Bitzek, Koskinen, Gaehler, Moseler and Gumbsch, Phys. Rev. Lett. 97, 170201 (2006): FIRE relaxation
+#   Birch, Phys. Rev. 71, 809 (1947): equation of state
+#   Parlinski, Li and Kawazoe, Phys. Rev. Lett. 78, 4063 (1997): phonons from forces in a supercell
+#   Hill, Proc. Phys. Soc. A 65, 349 (1952): averages of the elastic constants
+use "./tb_linalg" { eigh, zeros, dense }
+use "./tb_elements" { element }
+use "./tb_lattice" { Structure, neighbors, supercell, strain, norm3, dot3, cross3, unit3, add3, inverse3, proper_cell, frac_to_xyz }
+use "./tb_hamiltonian" { assemble, at_k, phases, radial, smooth_cut, ending, potential, local_density, onsite_shift }
+use "./tb_kspace" { mesh, occupation }
+use "./tb_scf" { ground, gamma_matrix, levels_at }
+
+pub let GPA = 160.21766208       # 1 eV / angstrom^3 in GPa
+let NM = 16.021766208            # 1 eV / angstrom^2 in N/m
+pub let THZ = 15.633302          # sqrt(eV / (angstrom^2 u)) / (2 pi) in THz
+pub let CM1 = 33.35640952        # 1 THz in 1/cm
+
+# ---------- repulsion ----------
+# model.repulsion: {pairs: {"C-C": {v, type, ...}}, embed: {C: [c0, c1, ...]}}. Without embed each pair counts once.
+fn rep_law(rep, a, b) = rep.pairs["{a}-{b}"] ?? rep.pairs["{b}-{a}"] ?? rep.pairs["*"]
+fn rep_value(p, r: float) -> float {
+  let rc = p.cutoff ?? 1e9
+  if r >= rc { return 0.0 }
+  if p.type == "spline" {
+    # as DFTB+ writes it: an exponential near the nucleus, then cubic pieces, the last one of fifth degree
+    let first = p.parts[0]
+    if r < first.from { return Math.exp(-p.exp[0] * r + p.exp[1]) * p.exp_scale + p.exp[2] }
+    let part = p.parts.find(q => r < q.to) ?? p.parts[p.parts.length - 1]
+    return poly(part.c, r - part.from)[0]
+  }
+  if p.type == "power" { var v = 0.0
+    for i, c in p.c { v += c * Math.pow(rc - r, i + 2) }
+    return v }
+  # a tail of the gsp law is already the value in eV, like the ones of polynomial, nrl and table
+  let own = p.type == "polynomial" or p.type == "nrl" or p.type == "table" or (p.tail != nil and r > p.tail.r1)
+  return (own ? 1.0 : p.v ?? 1.0) * radial(p, r) * smooth_cut(r, rc, p.smooth ?? 0.0)
+}
+fn poly(c, x: float) {
+  var v = 0.0
+  var d = 0.0
+  var i = c.length - 1
+  while i >= 0 { d = d * x + v
+    v = v * x + c[i]
+    i -= 1 }
+  return [v, d]
+}
+pub fn repulsion(s, model, forces = nil, virial = nil) -> float {
+  let rep = model.repulsion
+  if rep == nil { return 0.0 }
+  let reach = Math.max(...values(rep.pairs).map(p => p.cutoff ?? (p.tail != nil ? p.tail.rm : p.type == "table" ? p.from + p.step * p.values.length : 5.0)))
+  let nl = neighbors(s, reach)
+  let n = s.count()
+  let sum = zeros(n)
+  let laws = {}
+  let law = (i, j) => { let k = s.el[i] + "-" + s.el[j]
+    if not (k in laws) { laws[k] = rep_law(rep, s.el[i], s.el[j]) }
+    return laws[k] }
+  for q in 0..nl.size() {
+    let p = law(nl.i[q], nl.j[q])
+    if p != nil { sum[nl.i[q]] += rep_value(p, nl.d[4 * q + 3]) }
+  }
+  var e = 0.0
+  let slope = zeros(n)
+  for i in 0..n {
+    let c = (rep.embed ?? {})[s.el[i]]
+    if c == nil { e += 0.5 * sum[i]
+      slope[i] = 0.5 } else { let [v, d] = poly(c, sum[i])
+      e += v
+      slope[i] = d }
+  }
+  if forces != nil { for q in 0..nl.size() {
+    let i = nl.i[q]
+    let j = nl.j[q]
+    let p = law(i, j)
+    if p == nil { continue }
+    let r = nl.d[4 * q + 3]
+    let h = 1e-5
+    let f = slope[i] * (rep_value(p, r + h) - rep_value(p, r - h)) / (2 * h) / r
+    for a in 0..3 {
+      let g = f * nl.d[4 * q + a]
+      forces[3 * i + a] += g
+      forces[3 * j + a] -= g
+      if virial != nil { for b in 0..3 { virial[3 * a + b] += g * nl.d[4 * q + b] } }
+    }
+  } }
+  return e
+}
+# What the atoms have before they bind: occupied on-site energies, or model.atom_energy
+pub fn free_atoms(s, model, sys) {
+  var e = 0.0
+  for i in 0..s.count() {
+    let own = (model.atom_energy ?? {})[s.el[i]]
+    if own != nil { e += own
+      continue }
+    let k = sys.species[s.el[i]]
+    if k == nil { continue }
+    # a repulsion written as a function of a sum has a value even with no neighbours
+    let c = ((model.repulsion ?? {}).embed ?? {})[s.el[i]]
+    if c != nil { e += c[0] }
+    var left: float = k.spec.electrons ?? (k.orbs.length == 1 ? 1.0 : element(s.el[i], model.elements).valence)
+    for o in k.orbs.slice().sort((a, b) => a.e - b.e) { let t = Math.min(2, left)
+      e += t * o.e
+      left -= t }
+  }
+  return e
+}
+
+# ---------- energy and forces ----------
+# opt: {mesh: [n1, n2, n3], shift, smearing, terms, fields, forces: true, start: potentials of an earlier step}
+pub async fn energy(s, model, opt) {
+  let terms = opt.terms ?? {}
+  let sys = assemble(s, model, terms, opt.fields ?? {})
+  let time_reversal = sys.hi == nil
+  let mk = mesh(s, opt.mesh ?? [1, 1, 1], opt.shift, time_reversal)
+  let sm = opt.smearing ?? {kind: "fermi", width: 0.025}
+  let want = opt.forces != false
+  let self_consistent = (terms.scc != nil and terms.scc != false and terms.scc.on != false) or (terms.hubbard != nil and terms.hubbard != false and terms.hubbard.on != false)
+  var kept = nil
+  # without a loop the vectors of the only pass are kept; with one, the last pass is repeated with them
+  let g = await ground(sys, {mesh: mk, smearing: sm, terms: terms, weights: self_consistent, solve: self_consistent ? opt.solve : (async (sys, jobs, ww) => {
+    let r = jobs.map(j => levels_at(sys, j.k, j.channel, false, want))
+    kept = r
+    return r
+  })})
+  let rep_f = want ? zeros(3 * s.count()) : nil
+  let virial = want ? zeros(9) : nil
+  let e_rep = repulsion(s, model, rep_f, virial)
+  let out = {
+    total: g.energy.free + e_rep, band: g.energy.band, repulsion: e_rep, scf: g.energy.double_counting, entropy: g.energy.entropy,
+    mu: g.mu, gap: g.gap, converged: g.converged, notes: sys.notes, charge: g.charge, moment: g.moment, atoms: free_atoms(s, model, sys)
+  }
+  out.cohesive = (out.total - out.atoms) / s.count()
+  if want {
+    if self_consistent { kept = g.levels.map(r => levels_at(sys, r.k, r.channel, false, true))
+      for q, r in kept { r.weight = g.levels[q].weight } }
+    out.forces = rep_f
+    band_forces(sys, model, kept, g, sm, rep_f, virial)
+    if g.gamma != nil { coulomb_forces(s, sys, g, rep_f, virial, terms.scc) }
+    if opt.fields != nil and opt.fields.electric != nil {
+      let q = g.charge
+      for i in 0..s.count() { for a in 0..3 { rep_f[3 * i + a] -= (g.neutral[i] - q[i]) * opt.fields.electric[a] } }
+    }
+    out.virial = virial
+    # stress = virial / volume (or area, or length)
+    out.fmax = 0.0
+    for i in 0..s.count() { out.fmax = Math.max(out.fmax, Math.hypot(rep_f[3 * i], rep_f[3 * i + 1], rep_f[3 * i + 2])) }
+  }
+  return out
+}
+fn density_matrix(r, f: [float], n: int) {
+  # P[a, b] = sum f c_a* c_b, and the same with the energies: only levels with f != 0 count
+  let P = zeros(n * n)
+  let Q = r.im == nil ? nil : zeros(n * n)
+  add_levels(P, Q, r.re, r.im ?? r.re, r.im != nil, f, n, f.length)
+  return [P, Q]
+}
+fn add_levels(P: [float], Qx, re: [float], im: [float], two: bool, f: [float], n: int, count: int) {
+  let Q: [float] = Qx ?? P
+  for m in 0..count {
+    let w = f[m]
+    if w == 0.0 { continue }
+    let row = m * n
+    for a in 0..n {
+      let p = row + a
+      let x = w * re[p]
+      let line = a * n
+      if two {
+        let y = w * im[p]
+        for b in 0..n {
+          let q = row + b
+          let o = line + b
+          P[o] += x * re[q] + y * im[q]
+          Q[o] += x * im[q] - y * re[q]
+        }
+      } else if x != 0.0 { for b in 0..n {
+        let q = row + b
+        let o = line + b
+        P[o] += x * re[q]
+      } }
+    }
+  }
+}
+fn band_forces(sys, model, levels, g, sm, F, virial) {
+  let s = sys.s
+  let env = model.environment ?? {}
+  if env.screening != nil or env.crystal_field != nil { throw Error("forces are not ready for screened hoppings and crystal fields: turn those corrections off for this study") }
+  let h = 1e-4
+  # the blocks of slightly longer and shorter bonds, once for all k-points
+  let count = sys.count
+  let grads = []
+  for a in 0..3 { grads.push(moved_blocks(sys, model, a, h)) }
+  let full = sys.weight()
+  let total = sys.size()
+  let n = sys.n
+  let own = zeros(n)          # the diagonal of the density matrix, for on-site energies that follow the neighbours
+  for r in levels {
+    let f = Float64Array.from(r.e, e => occupation(e - g.mu, sm) * r.weight * full)
+    let [P, Q] = density_matrix(r, f, total)
+    for a in 0..total { own[a % n] += P[a * total + a] }
+    var W = nil
+    var WQ = nil
+    if sys.o != nil { let fe = Float64Array.from(r.e, (e, i) => f[i] * e)
+      let two = density_matrix(r, fe, total)
+      W = two[0]
+      WQ = two[1] }
+    let ph = phases(sys, r.k, false)
+    let parts = sys.spin == "spinor" ? [0, 1] : [r.channel]
+    for m, c in parts {
+      let shift = m * n
+      let v = sys.o == nil ? nil : potential(sys, c)
+      for q in 0..count {
+        let i = sys.bi[q]
+        let j = sys.bj[q]
+        if sys.bd[4 * q + 3] == 0.0 { continue }
+        let cs = ph.cs[q]
+        let sn = ph.sn[q]
+        let mi = sys.offset[i + 1] - sys.offset[i]
+        let mj = sys.offset[j + 1] - sys.offset[j]
+        for a in 0..3 {
+          let dh = grads[a].h
+          let ds = grads[a].o
+          var e = 0.0
+          var p = sys.at[q]
+          for x in 0..mi { for y in 0..mj {
+            let u = sys.offset[i] + x + shift
+            let w = sys.offset[j] + y + shift
+            let k = u * total + w
+            # Re(P_uw exp(i k R)) dH - the same with energies for dS
+            let d = dh[p]
+            let re = P[k] * cs - (Q == nil ? 0.0 : Q[k] * sn)
+            e += re * d
+            if ds != nil {
+              let we = W[k] * cs - (WQ == nil ? 0.0 : WQ[k] * sn)
+              e += ds[p] * ((v == nil ? 0.0 : re * 0.5 * (v[u - shift] + v[w - shift])) - we)
+            }
+            p += 1
+          } }
+          F[3 * i + a] += e
+          F[3 * j + a] -= e
+          for b in 0..3 { virial[3 * a + b] += e * sys.bd[4 * q + b] }
+        }
+      }
+    }
+  }
+  if env.onsite != nil { environment_forces(s, sys, env.onsite, own, F, virial) }
+}
+fn environment_forces(s, sys, o, own, F, virial) {
+  # e_a(x_i) with x_i = sum_j g(r_ij): dE = sum_a P_aa de_a/dx dg/dr
+  let rc: float = o.cutoff ?? 0.0
+  if rc == 0.0 { return nil }          # a plain count of neighbours has no slope
+  let nl = neighbors(s, rc)
+  let x = local_density(s, nl, o)
+  let g = r => (o.kind == "density" ? Math.exp(-(o.lambda ?? 1.0) ** 2 * r) : 1.0) * ending(r, rc, o.smooth ?? 0.3, o.fermi)
+  let slope = zeros(s.count())
+  for a in 0..sys.n {
+    let i = sys.site[a]
+    let h = 1e-5 * Math.max(1e-3, x[i])
+    slope[i] += own[a] * (onsite_shift(o, s.el[i], sys.orbs[a], x[i] + h) - onsite_shift(o, s.el[i], sys.orbs[a], x[i] - h)) / (2 * h)
+  }
+  for q in 0..nl.size() {
+    let i = nl.i[q]
+    let j = nl.j[q]
+    if slope[i] == 0.0 or (s.el[j] == "H" and o.hydrogen != true) { continue }
+    let r = nl.d[4 * q + 3]
+    let f = slope[i] * (g(r + 1e-5) - g(r - 1e-5)) / 2e-5 / r
+    for a in 0..3 { let e = f * nl.d[4 * q + a]
+      F[3 * i + a] += e
+      F[3 * j + a] -= e
+      for b in 0..3 { virial[3 * a + b] += e * nl.d[4 * q + b] } }
+  }
+}
+fn moved_blocks(sys, model, axis, h) {
+  let up = sys.redo(axis, h)
+  let down = sys.redo(axis, -h)
+  let d = (x, y) => { let o = zeros(x.length)
+    for i in 0..x.length { o[i] = (x[i] - y[i]) / (2 * h) }
+    return o }
+  return {h: d(up.h, down.h), o: up.o == nil ? nil : d(up.o, down.o)}
+}
+# The force between the charges: by differences of the interaction energy for fixed charges
+fn coulomb_forces(s, sys, g, F, virial, scc) {
+  let n = s.count()
+  let dq = g.charge.map(x => -x)
+  let U = sys.hard
+  let e_of = t => {
+    let G = gamma_matrix(t, U, scc.gamma ?? "dftb")
+    var e = 0.0
+    for i in 0..n { for j in 0..n { e += 0.5 * G[i * n + j] * dq[i] * dq[j] } }
+    return e
+  }
+  let h = 1e-3
+  for i in 0..n { for a in 0..3 {
+    let t = s.copy()
+    t.xyz[3 * i + a] += h
+    let up = e_of(t)
+    t.xyz[3 * i + a] -= 2 * h
+    F[3 * i + a] -= (up - e_of(t)) / (2 * h)
+  } }
+  if s.dims() > 0 { for a in 0..3 { for b in 0..3 {
+    if not (s.pbc[a] or s.pbc[b]) { continue }
+    let move = x => { let t = s.copy()
+      t.cell = s.cell.map(v => { let w = v.slice()
+        w[a] += x * v[b]
+        return w })
+      for i in 0..n { t.xyz[3 * i + a] += x * s.xyz[3 * i + b] }
+      return e_of(t) }
+    virial[3 * a + b] += (move(h) - move(-h)) / (2 * h)
+  } } }
+}
+
+# ---------- relaxation ----------
+# FIRE. opt adds {fmax, steps, cell: true to relax the cell too, fixed: atoms that stay (from 1), on_step}
+pub async fn relax(s, model, opt) {
+  var now = s.copy()
+  let n = s.count()
+  let fmax: float = opt.fmax ?? 0.01
+  let most: int = opt.steps ?? 300
+  let fixed = set((opt.fixed ?? []).map(i => i - 1))
+  var dt = 0.1
+  var alpha = 0.1
+  var since = 0
+  # the strain of the cell moves with the atoms, as extra coordinates
+  let on = [0, 1, 2].filter(a => s.pbc[a])
+  let with_cell = opt.cell == true and on.length > 0
+  let v = zeros(3 * n + 9)
+  let track = []
+  var e = await energy(now, model, opt)
+  let push = () => { let c = stress_of(now, e)
+    track.push({e: e.total, f: e.fmax, p: c.worst}) }
+  push()
+  var best = {s: now, e: e}
+  for step in 1..=most {
+    let c = stress_of(now, e)
+    if e.fmax < fmax and (not with_cell or c.worst < (opt.pressure_tolerance ?? 0.0005)) { return {structure: now, energy: e, steps: step - 1, track: track, converged: true} }
+    let F = zeros(3 * n + 9)
+    for i in 0..n { if not (i in fixed) { for a in 0..3 { F[3 * i + a] = e.forces[3 * i + a] } } }
+    let size = Math.max(1, Math.cbrt(n))
+    if with_cell { for a in 0..3 { for b in 0..3 { if free_strain(now, a, b) { F[3 * n + 3 * a + b] = -(e.virial[3 * a + b] + e.virial[3 * b + a]) / 2 / size } } } }
+    var P = 0.0
+    var vv = 0.0
+    var ff = 0.0
+    for i in 0..F.length { P += F[i] * v[i]
+      vv += v[i] * v[i]
+      ff += F[i] * F[i] }
+    if P > 0 {
+      let mix = alpha * Math.sqrt(vv / Math.max(ff, 1e-30))
+      for i in 0..F.length { v[i] = (1 - alpha) * v[i] + mix * F[i] }
+      since += 1
+      if since > 5 { dt = Math.min(dt * 1.1, 0.8)
+        alpha *= 0.99 }
+    } else {
+      for i in 0..F.length { v[i] = 0.0 }
+      dt *= 0.5
+      alpha = 0.1
+      since = 0
+    }
+    var far = 0.0
+    for i in 0..F.length { v[i] += dt * F[i]
+      far = Math.max(far, Math.abs(v[i] * dt)) }
+    let scale = far > 0.15 ? 0.15 / far : 1.0
+    let next = now.copy()
+    for i in 0..3 * n { next.xyz[i] += v[i] * dt * scale }
+    if with_cell {
+      let M = [[0, 0, 0], [0, 0, 0], [0, 0, 0]].map((r, a) => r.map((_, b) => (a == b ? 1.0 : 0.0) + v[3 * n + 3 * a + b] * dt * scale / size))
+      now = deform(next, M)
+    } else { now = next }
+    e = await energy(now, model, opt)
+    push()
+    if e.total < best.e.total { best = {s: now, e: e} }
+    if opt.on_step != nil { opt.on_step(step, e.total, e.fmax) }
+  }
+  return {structure: now, energy: e, steps: most, track: track, converged: false}
+}
+fn free_strain(s, a, b) {
+  # only strains inside the space that repeats change the cell
+  let on = [0, 1, 2].filter(k => s.pbc[k]).map(k => s.cell[k])
+  let inside = x => { let u = [0.0, 0.0, 0.0]
+    u[x] = 1.0
+    if on.length == 3 { return true }
+    if on.length == 2 { return Math.abs(dot3(unit3(cross3(on[0], on[1])), u)) < 1e-6 }
+    return norm3(cross3(unit3(on[0]), u)) < 1e-6 }
+  return inside(a) and inside(b)
+}
+pub fn deform(s, M) {
+  let out = s.copy()
+  out.cell = s.cell.map((v, k) => s.pbc[k] ? M.map(r => dot3(r, v)) : v)
+  for i in 0..s.count() { out.place(i, M.map(r => dot3(r, s.at(i)))) }
+  return out
+}
+# Stress in eV per angstrom^3, ^2 or ^1, as a 3 x 3 list, and its largest element
+pub fn stress_of(s, e) {
+  let m = s.measure()
+  if m == nil or e.virial == nil { return {tensor: nil, worst: 0.0} }
+  let t = [0, 1, 2].map(a => [0, 1, 2].map(b => (e.virial[3 * a + b] + e.virial[3 * b + a]) / 2 / m))
+  var worst = 0.0
+  for a in 0..3 { for b in 0..3 { if free_strain(s, a, b) { worst = Math.max(worst, Math.abs(t[a][b])) } } }
+  return {tensor: t, worst: worst}
+}
+
+# ---------- elastic constants ----------
+# The strains to try, as (Voigt index, sign). Each one is an independent job: elastic_point below.
+pub fn elastic_plan(s) {
+  let d = s.dims()
+  let on = d == 3 ? [0, 1, 2, 3, 4, 5] : d == 2 ? [0, 1, 5] : d == 1 ? [axis_of(s)] : []
+  let out = []
+  for v in on { out.push([v, 1], [v, -1]) }
+  return out
+}
+fn axis_of(s) {
+  let c = unit3(s.cell[s.pbc.indexOf(true)])
+  for a in 0..3 { if Math.abs(c[a]) > 0.999 { return a } }
+  throw Error("turn the wire so that it runs along x, y or z")
+}
+let VOIGT = [[0, 0], [1, 1], [2, 2], [1, 2], [0, 2], [0, 1]]
+pub async fn elastic_point(s, model, opt, v: int, sign: int) {
+  let size: float = opt.strain ?? 0.005
+  let e = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+  e[v] = sign * size
+  let r = await relax(flat_strain(s, e), model, opt + {cell: false, fmax: Math.min(opt.fmax ?? 0.002, 0.002), steps: opt.steps ?? 200})
+  let t = stress_of(r.structure, r.energy)
+  return {v: v, sign: sign, stress: VOIGT.map(p => t.tensor[p[0]][p[1]]), energy: r.energy.total, radius: s.dims() == 1 ? mean_radius(r.structure) : nil, converged: r.converged}
+}
+fn flat_strain(s, e) {
+  # directions that do not repeat keep their size: the atoms find it by themselves
+  let t = strain(s, e)
+  for a in 0..3 { if not s.pbc[a] { t.cell[a] = s.cell[a] } }
+  return t
+}
+fn mean_radius(s) {
+  let u = unit3(s.cell[s.pbc.indexOf(true)])
+  let c = s.center()
+  var r = 0.0
+  for i in 0..s.count() { let p = add3(s.at(i), c, -1.0)
+    r += norm3(add3(p, u, -dot3(p, u))) / s.count() }
+  return r
+}
+pub fn elastic_result(s, points, size = 0.005, thickness = nil) {
+  let d = s.dims()
+  let C = {}
+  let find = (v, sign) => points.find(p => p.v == v and p.sign == sign)
+  let vs = Array.from(set(points.map(p => p.v)))
+  let unit_ = d == 3 ? GPA : d == 2 ? NM : 1.602176634
+  let M = vs.map(i => vs.map(j => (find(j, 1).stress[i] - find(j, -1).stress[i]) / (2 * size) * unit_))
+  if d == 1 {
+    # a wire: stiffness in nN, and in TPa once it has a cross-section
+    let v = vs[0]
+    let r0 = mean_radius(s)
+    let out = {dims: 1, stiffness: M[0][0], radius: r0, unit: "nN"}
+    if r0 > 0.5 { out.poisson = -(find(v, 1).radius - find(v, -1).radius) / (2 * size) / r0
+      let t: float = thickness ?? 3.4
+      out.area = 2 * Math.PI * r0 * t
+      out.young = M[0][0] / out.area * 100
+      out.young_unit = "GPa"
+      out.thickness = t }
+    return out
+  }
+  let sym = vs.map((_, i) => vs.map((_, j) => (M[i][j] + M[j][i]) / 2))
+  if d == 2 {
+    let [c11, c22, c12, c66] = [sym[0][0], sym[1][1], sym[0][1], sym[2][2]]
+    let out = {dims: 2, unit: "N/m", names: ["xx", "yy", "xy"], C: sym, young_x: (c11 * c22 - c12 * c12) / c22, young_y: (c11 * c22 - c12 * c12) / c11, poisson_x: c12 / c22, poisson_y: c12 / c11, shear: c66, bulk: (c11 + c22 + 2 * c12) / 4, stable: c11 > 0 and c66 > 0 and c11 * c22 > c12 * c12}
+    if thickness != nil { out.young_3d = out.young_x / thickness * 10
+      out.thickness = thickness }
+    return out
+  }
+  let c = sym
+  let S = invert6(c)
+  let kv = (c[0][0] + c[1][1] + c[2][2] + 2 * (c[0][1] + c[1][2] + c[0][2])) / 9
+  let gv = (c[0][0] + c[1][1] + c[2][2] - c[0][1] - c[1][2] - c[0][2] + 3 * (c[3][3] + c[4][4] + c[5][5])) / 15
+  let kr = 1 / (S[0][0] + S[1][1] + S[2][2] + 2 * (S[0][1] + S[1][2] + S[0][2]))
+  let gr = 15 / (4 * (S[0][0] + S[1][1] + S[2][2]) - 4 * (S[0][1] + S[1][2] + S[0][2]) + 3 * (S[3][3] + S[4][4] + S[5][5]))
+  let k = (kv + kr) / 2
+  let g = (gv + gr) / 2
+  let A = dense(6)
+  for i in 0..6 { for j in 0..6 { A.re[6 * i + j] = c[i][j] } }
+  return {dims: 3, unit: "GPa", names: ["xx", "yy", "zz", "yz", "xz", "xy"], C: c, bulk: k, shear: g, bulk_voigt: kv, bulk_reuss: kr, shear_voigt: gv, shear_reuss: gr, young: 9 * k * g / (3 * k + g), poisson: (3 * k - 2 * g) / (2 * (3 * k + g)), anisotropy: 2 * c[3][3] / (c[0][0] - c[0][1]), stable: eigh(A).values[0] > 0}
+}
+fn invert6(m) {
+  let n = m.length
+  let a = m.map((r, i) => r.slice() + r.map((_, j) => i == j ? 1.0 : 0.0))
+  for i in 0..n {
+    var p = i
+    for r in i..n { if Math.abs(a[r][i]) > Math.abs(a[p][i]) { p = r } }
+    let t = a[i]
+    a[i] = a[p]
+    a[p] = t
+    let d = a[i][i]
+    a[i] = a[i].map(x => x / d)
+    for r in 0..n { if r != i { let f = a[r][i]
+      a[r] = a[r].map((x, k) => x - f * a[i][k]) } }
+  }
+  return a.map(r => r.slice(n))
+}
+# Third-order Birch-Murnaghan curve through energies at several volumes (any measure: volume, area, length)
+pub fn birch_fit(points, dims: int) {
+  # E is a cubic polynomial in x = V^(-2/3)
+  let x = points.map(p => Math.pow(p.v, -2 / 3))
+  let m = x.reduce((a, b) => a + b, 0) / x.length
+  let w = Math.max(...x.map(v => Math.abs(v - m)))
+  let t = x.map(v => (v - m) / w)
+  let A = Array.from({length: 4}, (_, i) => Array.from({length: 4}, (_, j) => t.reduce((s, v) => s + v ** (i + j), 0)))
+  let b = Array.from({length: 4}, (_, i) => t.reduce((s, v, k) => s + v ** i * points[k].e, 0))
+  let inv = invert6(A)
+  let c = inv.map(r => r.reduce((s, v, i) => s + v * b[i], 0))
+  # the minimum of the polynomial
+  let d1 = z => c[1] + 2 * c[2] * z + 3 * c[3] * z * z
+  let disc = c[2] * c[2] - 3 * c[3] * c[1]
+  if disc < 0 or c[2] <= 0 and Math.abs(c[3]) < 1e-12 { return nil }
+  let z = Math.abs(c[3]) < 1e-12 ? -c[1] / (2 * c[2]) : (-c[2] + Math.sqrt(disc)) / (3 * c[3])
+  let x0 = z * w + m
+  let v0 = Math.pow(x0, -1.5)
+  let e2 = (2 * c[2] + 6 * c[3] * z) / (w * w)      # d2E/dx2
+  let e3 = 6 * c[3] / (w * w * w)
+  # x = V^(-2/3): dx/dV = -2/3 V^(-5/3). At the minimum E' = 0.
+  let b0 = v0 * e2 * (4 / 9) * Math.pow(v0, -10 / 3)
+  let b1 = 4 + 2 / 3 * x0 * e3 / e2                 # B0' of the third-order form
+  let e0 = c[0] + c[1] * z + c[2] * z * z + c[3] * z * z * z
+  let unit_ = dims == 3 ? GPA : dims == 2 ? NM : 1.602176634
+  return {v0: v0, e0: e0, bulk: b0 * unit_, slope: b1, unit: dims == 3 ? "GPa" : dims == 2 ? "N/m" : "nN", curve: v => { let q = (Math.pow(v, -2 / 3) - m) / w
+    return c[0] + c[1] * q + c[2] * q * q + c[3] * q * q * q }}
+}
+
+# ---------- phonons ----------
+# Atom i of the cell is moved along each axis inside a supercell, and the forces on all the others are the force
+# constants. phonon_plan lists the moves, phonon_point makes one, phonon_matrix puts them together.
+pub fn phonon_plan(s) = Array.from({length: 6 * s.count()}, (_, k) => [k // 6, (k % 6) // 2, k % 2 == 0 ? 1 : -1])
+pub async fn phonon_point(s, model, opt, move) {
+  let size = opt.supercell
+  let big = supercell(s, size[0], size[1], size[2])
+  let [i, a, sign] = move
+  let h: float = opt.step ?? 0.01
+  big.xyz[3 * i + a] += sign * h
+  let e = await energy(big, model, opt + {mesh: (opt.mesh ?? [1, 1, 1]).map((m, k) => Math.max(1, Math.ceil(m / size[k]))), forces: true})
+  return {i: i, a: a, sign: sign, f: e.forces, h: h}
+}
+pub fn phonon_matrix(s, size, points, masses = nil) {
+  let big = supercell(s, size[0], size[1], size[2])
+  let n = s.count()
+  let N = big.count()
+  let phi = zeros(3 * n * 3 * N)
+  for p in points { for j in 0..3 * N { phi[(3 * p.i + p.a) * 3 * N + j] -= p.sign * p.f[j] / (2 * p.h) } }
+  # moving the whole crystal costs nothing: the sum over all atoms is made exactly zero
+  for a in 0..3 * n { for b in 0..3 {
+    var t = 0.0
+    for j in 0..N { t += phi[a * 3 * N + 3 * j + b] }
+    phi[a * 3 * N + 3 * (a // 3) + b] -= t
+  } }
+  # each atom of the supercell stands for its nearest copies, which share the force constant
+  let images = []
+  let c = big.cell
+  let reach = a => s.pbc[a] ? [-1, 0, 1] : [0]
+  for i in 0..n { let row = []
+    for j in 0..N {
+      var best = inf
+      let list = []
+      for x in reach(0) { for y in reach(1) { for z in reach(2) {
+        let d = add3(add3(big.at(j), s.at(i), -1.0), frac_to_xyz(c, [x, y, z]))
+        let r = norm3(d)
+        if r < best - 1e-4 { best = r
+          list.length = 0 }
+        if r < best + 1e-4 { list.push([x, y, z]) }
+      } } }
+      row.push(list)
+    }
+    images.push(row) }
+  # which cell of the supercell each atom is in
+  let inv = inverse3(proper_cell(s))
+  let cells = Array.from({length: N}, (_, j) => { let d = add3(big.at(j), s.at(j % n), -1.0)
+    return [0, 1, 2].map(a => Math.round(dot3(inv[a], d))) })
+  let m = s.el.map(e => (masses ?? {})[e] ?? element(e).mass)
+  return {n: n, N: N, phi: phi, images: images, cells: cells, size: size, mass: m}
+}
+# The frequencies at q (fractions of the reciprocal vectors), in THz; negative numbers stand for imaginary ones
+pub fn phonons_at(ph, q, vectors = false) {
+  let n = ph.n
+  let D = dense(3 * n, true)
+  for i in 0..n { for j in 0..ph.N {
+    let to = j % n
+    let list = ph.images[i][j]
+    var cs = 0.0
+    var sn = 0.0
+    for im in list {
+      let t = 2 * Math.PI * [0, 1, 2].reduce((s, a) => s + q[a] * (ph.cells[j][a] + im[a] * ph.size[a]), 0)
+      cs += Math.cos(t) / list.length
+      sn += Math.sin(t) / list.length
+    }
+    let w = 1 / Math.sqrt(ph.mass[i] * ph.mass[to])
+    for a in 0..3 { for b in 0..3 {
+      let f = ph.phi[(3 * i + a) * 3 * ph.N + 3 * j + b] * w
+      let k = (3 * i + a) * 3 * n + 3 * to + b
+      D.re[k] += f * cs
+      D.im[k] += f * sn
+    } }
+  } }
+  # forces from finite moves are not perfectly symmetric
+  let m = 3 * n
+  for a in 0..m { for b in 0..=a {
+    let x = (D.re[a * m + b] + D.re[b * m + a]) / 2
+    let y = (D.im[a * m + b] - D.im[b * m + a]) / 2
+    D.re[a * m + b] = x
+    D.re[b * m + a] = x
+    D.im[a * m + b] = y
+    D.im[b * m + a] = -y
+  } }
+  let r = eigh(D, nil, vectors)
+  let out = {q: q, f: r.values.map(x => x < 0 ? -Math.sqrt(-x) * THZ : Math.sqrt(x) * THZ)}
+  if vectors { out.re = r.re
+    out.im = r.im }
+  return out
+}
+# Zero-point energy, free energy (eV per cell), entropy and heat capacity (k_B per cell) from frequencies on a mesh
+pub fn thermal(list, weights, temperatures) {
+  let h = 4.135667696e-3       # eV per THz
+  let kb = 8.617333262e-5
+  return temperatures.map(T => {
+    var zero = 0.0
+    var F = 0.0
+    var S = 0.0
+    var C = 0.0
+    for q, f in list { for w in f {
+      if w < 0.05 { continue }
+      let e = h * w
+      zero += weights[q] * e / 2
+      F += weights[q] * e / 2
+      if T > 0 {
+        let x = e / (kb * T)
+        if x < 200 {
+          let b = Math.exp(-x)
+          F += weights[q] * kb * T * Math.log(1 - b)
+          S += weights[q] * (x * b / (1 - b) - Math.log(1 - b))
+          C += weights[q] * x * x * b / ((1 - b) * (1 - b))
+        }
+      }
+    } }
+    return {T: T, zero_point: zero, free: F, entropy: S, heat: C}
+  })
+}

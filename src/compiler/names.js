@@ -27,6 +27,8 @@ export const VELO_LIBS = {
   // science (libs/science): research tools transcribed from SciPy, Biopython, lifelines and chempy
   scipy: "science/scipy.velo", physics: "science/physics.velo", chemistry: "science/chemistry.velo",
   biology: "science/biology.velo", medicine: "science/medicine.velo",
+  // materials (libs/tightbinding): the tight-binding method, from the bands to phonons
+  tightbinding: "tightbinding/tightbinding.velo",
   learn: "offline-ai/learn.velo", neural: "offline-ai/neural.velo", vision: "offline-ai/vision.velo", hearing: "offline-ai/hearing.velo",
   language: "offline-ai/language.velo", agents: "offline-ai/agents.velo",
 };

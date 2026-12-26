@@ -1,0 +1,122 @@
+# tb_elements.velo - what the library knows about each element: mass, covalent radius, valence electrons, color.
+#
+# Masses: standard atomic weights, IUPAC 2021 (rounded). Radii: Cordero et al., Dalton Trans. 2832 (2008).
+# Colors: the CPK convention as extended by Jmol. Nothing here is fixed: a configuration can bring its own
+# elements with `elements: {X: {mass, radius, color, valence}}`, real or invented.
+
+# symbol, mass (u), covalent radius (angstrom), valence electrons, color
+let TABLE = """H 1.008 0.31 1 ffffff
+He 4.0026 0.28 2 d9ffff
+Li 6.94 1.28 1 cc80ff
+Be 9.0122 0.96 2 c2ff00
+B 10.81 0.84 3 ffb5b5
+C 12.011 0.73 4 5b6472
+N 14.007 0.71 5 3050f8
+O 15.999 0.66 6 ff0d0d
+F 18.998 0.57 7 90e050
+Ne 20.180 0.58 8 b3e3f5
+Na 22.990 1.66 1 ab5cf2
+Mg 24.305 1.41 2 8aff00
+Al 26.982 1.21 3 bfa6a6
+Si 28.085 1.11 4 e0b080
+P 30.974 1.07 5 ff8000
+S 32.06 1.05 6 ffd92f
+Cl 35.45 1.02 7 1ff01f
+Ar 39.95 1.06 8 80d1e3
+K 39.098 2.03 1 8f40d4
+Ca 40.078 1.76 2 3dff00
+Sc 44.956 1.70 3 e6e6e6
+Ti 47.867 1.60 4 bfc2c7
+V 50.942 1.53 5 a6a6ab
+Cr 51.996 1.39 6 8a99c7
+Mn 54.938 1.39 7 9c7ac7
+Fe 55.845 1.32 8 e06633
+Co 58.933 1.26 9 f090a0
+Ni 58.693 1.24 10 50d050
+Cu 63.546 1.32 11 c88033
+Zn 65.38 1.22 2 7d80b0
+Ga 69.723 1.22 3 c28f8f
+Ge 72.630 1.20 4 668f8f
+As 74.922 1.19 5 bd80e3
+Se 78.971 1.20 6 ffa100
+Br 79.904 1.20 7 a62929
+Kr 83.798 1.16 8 5cb8d1
+Rb 85.468 2.20 1 702eb0
+Sr 87.62 1.95 2 00ff00
+Y 88.906 1.90 3 94ffff
+Zr 91.224 1.75 4 94e0e0
+Nb 92.906 1.64 5 73c2c9
+Mo 95.95 1.54 6 54b5b5
+Tc 98 1.47 7 3b9e9e
+Ru 101.07 1.46 8 248f8f
+Rh 102.91 1.42 9 0a7d8c
+Pd 106.42 1.39 10 006985
+Ag 107.87 1.45 11 c0c0c0
+Cd 112.41 1.44 2 ffd98f
+In 114.82 1.42 3 a67573
+Sn 118.71 1.39 4 668080
+Sb 121.76 1.39 5 9e63b5
+Te 127.60 1.38 6 d47a00
+I 126.90 1.39 7 940094
+Xe 131.29 1.40 8 429eb0
+Cs 132.91 2.44 1 57178f
+Ba 137.33 2.15 2 00c900
+La 138.91 2.07 3 70d4ff
+Ce 140.12 2.04 4 ffffc7
+Pr 140.91 2.03 5 d9ffc7
+Nd 144.24 2.01 6 c7ffc7
+Pm 145 1.99 7 a3ffc7
+Sm 150.36 1.98 8 8fffc7
+Eu 151.96 1.98 9 61ffc7
+Gd 157.25 1.96 10 45ffc7
+Tb 158.93 1.94 11 30ffc7
+Dy 162.50 1.92 12 1fffc7
+Ho 164.93 1.92 13 00ff9c
+Er 167.26 1.89 14 00e675
+Tm 168.93 1.90 15 00d452
+Yb 173.05 1.87 16 00bf38
+Lu 174.97 1.87 3 00ab24
+Hf 178.49 1.75 4 4dc2ff
+Ta 180.95 1.70 5 4da6ff
+W 183.84 1.62 6 2194d6
+Re 186.21 1.51 7 267dab
+Os 190.23 1.44 8 266696
+Ir 192.22 1.41 9 175487
+Pt 195.08 1.36 10 d0d0e0
+Au 196.97 1.36 11 ffd123
+Hg 200.59 1.32 2 b8b8d0
+Tl 204.38 1.45 3 a6544d
+Pb 207.2 1.46 4 575961
+Bi 208.98 1.48 5 9e4fb5
+Po 209 1.40 6 ab5c00
+At 210 1.50 7 754f45
+Rn 222 1.50 8 428296
+Fr 223 2.60 1 420066
+Ra 226 2.21 2 007d00
+Ac 227 2.15 3 70abfa
+Th 232.04 2.06 4 00baff
+Pa 231.04 2.00 5 00a1ff
+U 238.03 1.96 6 008fff
+Np 237 1.90 7 0080ff
+Pu 244 1.87 8 006bff
+Am 243 1.80 9 545cf2
+Cm 247 1.69 10 785ce3"""
+
+fn read_table() {
+  let out = {}
+  for z, line in TABLE.split("\n") {
+    let [symbol, mass, radius, valence, color] = line.trim().split(" ")
+    out[symbol] = {z: z + 1, mass: float(mass), radius: float(radius), valence: int(valence), color: "#" + color}
+  }
+  return out
+}
+pub let ELEMENTS = read_table()
+
+# An element by name. `extra` holds the elements that a configuration defines, which win over the table.
+pub fn element(name: str, extra = nil) {
+  let own = extra == nil ? nil : extra[name]
+  let base = ELEMENTS[name.replace(RegExp(r"[^A-Za-z].*$"), "")]
+  if own == nil and base == nil { return {z: 0, mass: 12.0, radius: nil, valence: 1, color: "#8a8fa3"} }
+  if own == nil { return base }
+  return (base == nil ? {z: 0, mass: 12.0, radius: nil, valence: 1, color: "#8a8fa3"} : base) + own
+}

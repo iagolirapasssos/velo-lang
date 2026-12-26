@@ -1,0 +1,185 @@
+# tb_models.velo - published parameter sets, as data. Each one says where its numbers come from and what it is for.
+#
+# A set is an ordinary model: a configuration can take one and change any part of it, or bring its own.
+# energies in eV, distances in angstrom.
+
+let RY = 13.605693123
+let BOHR = 0.529177210544
+let K3 = Math.sqrt(3) / 4
+
+# ---------- helpers that turn other conventions into this one ----------
+# Vogl's tables give sums over the four neighbours: V(s,s) = 4 ssS, V(x,x) = 4/3 (ppS + 2 ppP), V(x,y) = 4/3 (ppS - ppP)
+fn vogl(name, a, els, t) {
+  let [esa, epa, esc, epc, eta, etc_, vss, vxx, vxy, vsapc, vscpa, vtapc, vpatc] = t
+  let one = els.length == 1
+  let species = {}
+  species[els[0]] = {basis: "sp3s*", onsite: {"s": esa, "p": epa, "s*": eta}, electrons: one ? 4 : {As: 5, P: 5, Sb: 5, Se: 6}[els[0]]}
+  if not one { species[els[1]] = {basis: "sp3s*", onsite: {"s": esc, "p": epc, "s*": etc_}, electrons: {Ga: 3, Al: 3, In: 3, Zn: 2}[els[1]]} }
+  let v = {"ss_sigma": vss / 4, "sp_sigma": vsapc * K3, "s*p_sigma": vtapc * K3, "pp_sigma": (vxx + 2 * vxy) / 4, "pp_pi": (vxx - vxy) / 4}
+  if not one { v["ps_sigma"] = vscpa * K3
+    v["ps*_sigma"] = vpatc * K3 }
+  let pairs = {}
+  pairs[els[0] + "-" + (one ? els[0] : els[1])] = {type: "constant", values: v}
+  return {
+    title: "{name} sp3s* (Vogl)", about: "Bands of {name} near the gap, first neighbours, no spin-orbit coupling",
+    ref: "vogl1983", good_for: ["bands"], structure: {kind: "crystal", prototype: one ? "diamond" : "zincblende", a: a, elements: els},
+    species: species, pairs: pairs, range: {shells: 1}
+  }
+}
+fn boykin(name, el, a, e, v, lambda) {
+  let pairs = {}
+  pairs["{el}-{el}"] = {type: "constant", values: {"ss_sigma": v[0], "s*s*_sigma": v[1], "ss*_sigma": v[2], "sp_sigma": v[3], "s*p_sigma": v[4], "sd_sigma": v[5], "s*d_sigma": v[6], "pp_sigma": v[7], "pp_pi": v[8], "pd_sigma": v[9], "pd_pi": v[10], "dd_sigma": v[11], "dd_pi": v[12], "dd_delta": v[13]}}
+  let species = {}
+  # the paper's lambda is <x up|H|y up> / i, half of the strength of L.S used here
+  species[el] = {basis: "sp3d5s*", onsite: {"s": e[0], "p": e[1], "s*": e[2], "d": e[3]}, electrons: 4, soc: {"p": 2 * lambda}}
+  return {title: "{name} sp3d5s* (Boykin)", about: "Bands, gap and masses of {name} close to experiment at room temperature, with spin-orbit coupling", ref: "boykin2004", good_for: ["bands", "masses", "soc"], structure: {kind: "crystal", prototype: "diamond", a: a, elements: [el]}, species: species, pairs: pairs, range: {shells: 1}, terms: {soc: {on: true}}}
+}
+# NRL form in rydberg and bohr: H = (a + b r + c r^2) exp(-d^2 r), S = (1 or 0 + a r + b r^2 + c r^3) exp(-d^2 r)
+fn nrl_h(a, b, c, d) = {type: "nrl", v: 1.0, e: a * RY, f: b * RY / BOHR, g: c * RY / BOHR ** 2, h: d / Math.sqrt(BOHR)}
+fn nrl_s(one, a, b, c, d) = {type: "nrl", v: 1.0, e: one, f: a / BOHR, g: b / BOHR ** 2, d: c / BOHR ** 3, h: d / Math.sqrt(BOHR)}
+# Harrison's universal hoppings: eta hbar^2 / (m d^2), with hbar^2 / m = 7.61996 eV angstrom^2
+let ATOMS_HF = {H: [-13.61, nil], B: [-13.46, -8.43], C: [-19.38, -11.07], N: [-26.22, -13.84], O: [-34.02, -16.77], F: [-42.79, -19.87], Al: [-10.71, -5.71], Si: [-14.79, -7.59], P: [-19.22, -9.54], S: [-24.02, -11.60], Cl: [-29.20, -13.78], Ga: [-11.55, -5.67], Ge: [-15.16, -7.33], As: [-18.92, -8.98], Se: [-22.86, -10.68], Br: [-27.01, -12.44]}
+fn harrison() {
+  let species = {}
+  for el, e in ATOMS_HF { species[el] = e[1] == nil ? {basis: "s", onsite: {"s": e[0]}, electrons: 1} : {basis: "sp3", onsite: {"s": e[0], "p": e[1]}} }
+  let k = 7.619964231
+  return {
+    title: "Any s-p element (Harrison)", about: "Rough hoppings for any pair of common elements: trends and first tries, not precise gaps", ref: "harrison1999", good_for: ["bands", "doping"],
+    structure: {kind: "crystal", prototype: "diamond", a: 3.567, elements: ["C"]}, species: species, ignore: [],
+    pairs: {"*": {radial: {type: "harrison", r0: 1.0, n: 2.0}, values: {"ss_sigma": -1.32 * k, "sp_sigma": 1.42 * k, "ps_sigma": 1.42 * k, "pp_sigma": 2.22 * k, "pp_pi": -0.63 * k}}},
+    range: {shells: 1}
+  }
+}
+let CC = {type: "constant", values: {"pp_pi": [-2.7]}}
+let SHEET = {kind: "crystal", prototype: "honeycomb", a: 2.46, elements: ["C"], title: "graphene"}
+
+pub let MODELS = {
+  "graphene-pz": {
+    title: "Graphene pz, first neighbours", about: "The pi bands of graphene, ribbons, tubes and flakes. Nitrogen and boron as dopants", ref: "castroneto2009", more_refs: ["brun2016"], good_for: ["bands", "transport", "optics", "doping", "magnetism"], structure: SHEET,
+    species: {C: {basis: "pz", onsite: {"p": 0.0}, electrons: 1, hubbard: {"p": 2.7}, gamma_u: 9.92}, N: {basis: "pz", onsite: {"p": -0.88}, electrons: 2, hubbard: {"p": 2.7}, gamma_u: 11.72}, B: {basis: "pz", onsite: {"p": 3.22}, electrons: 0, hubbard: {"p": 2.7}, gamma_u: 8.0}},
+    pairs: {"C-C": CC, "C-N": CC, "C-B": CC, "B-N": CC, "N-N": CC, "B-B": CC}, range: {shells: 1}
+  },
+  "graphene-pz-3nn": {
+    title: "Graphene pz, third neighbours and overlap", about: "Pi bands fitted to DFT over the whole zone, in a basis that is not orthogonal", ref: "kundu2011", good_for: ["bands"], structure: SHEET,
+    species: {C: {basis: "pz", onsite: {"p": -0.45}, electrons: 1, hubbard: {"p": 2.7}, gamma_u: 9.92}},
+    pairs: {"C-C": {type: "constant", values: {"pp_pi": [-2.78, -0.15, -0.095]}, overlap: {"pp_pi": [0.117, 0.004, 0.002]}}}, range: {shells: 3}, orthogonal: false
+  },
+  "graphene-layers": {
+    title: "Graphene layers, distance dependent", about: "Stacked and twisted layers: hoppings within and between layers fall off with distance", ref: "moon2013", good_for: ["bands", "twist"],
+    structure: {kind: "stack", stacking: "AB", gap: 3.35, sheet: SHEET},
+    species: {C: {basis: "pz", onsite: {"p": 0.0}, electrons: 1, hubbard: {"p": 2.7}}},
+    pairs: {"C-C": {radial: {type: "exponential", delta: 0.45264}, values: {"pp_pi": {v: -2.7, r0: 1.42028}, "pp_sigma": {v: 0.48, r0: 3.35}}}}, range: {cutoff: 5.7, smooth: 0.4}, frames: "global"
+  },
+  "bn-pz": {
+    title: "Boron nitride pz", about: "The pi bands of a sheet of boron nitride, fitted to its valence band", ref: "ribeiro2011", good_for: ["bands"],
+    structure: {kind: "crystal", prototype: "honeycomb", a: 2.51, elements: ["B", "N"], title: "boron nitride"},
+    species: {B: {basis: "pz", onsite: {"p": 1.96}, electrons: 0}, N: {basis: "pz", onsite: {"p": -1.96}, electrons: 2}, C: {basis: "pz", onsite: {"p": 0.0}, electrons: 1}},
+    pairs: {"B-N": {type: "constant", values: {"pp_pi": [-2.33]}}, "C-C": CC, "C-N": {type: "constant", values: {"pp_pi": [-2.5]}}, "C-B": {type: "constant", values: {"pp_pi": [-2.5]}}}, range: {shells: 1}
+  },
+  "carbon-sp3": {
+    title: "Carbon sp3 with total energy (Xu)", about: "Energies, forces, relaxation, elastic constants and phonons of diamond, graphene, tubes and fullerenes", ref: "xu1992", good_for: ["bands", "energy", "relax", "elastic", "phonons"],
+    structure: {kind: "crystal", prototype: "diamond", a: 3.555, elements: ["C"], title: "diamond"},
+    species: {C: {basis: "sp3", onsite: {"s": -2.99, "p": 3.71}, electrons: 4}},
+    pairs: {"C-C": {radial: {type: "gsp", r0: 1.536329, n: 2.0, rc: 2.18, nc: 6.5, tail: {r1: 2.45, rm: 2.6, c: [6.7392620074314e-3, -8.1885359517898e-2, 0.1932365259144, 0.3542874332380]}}, values: {"ss_sigma": -5.0, "sp_sigma": 4.7, "pp_sigma": 5.5, "pp_pi": -1.55}}},
+    range: {cutoff: 2.6},
+    repulsion: {pairs: {"C-C": {type: "gsp", v: 8.18555, r0: 1.64, n: 3.30304, rc: 2.1052, nc: 8.6655, cutoff: 2.6, tail: {r1: 2.57, rm: 2.6, c: [2.2504290109e-8, -1.4408640561e-6, 2.1043303374e-5, 6.6024390226e-5]}}}, embed: {C: [-2.5909765118191, 0.5721151498619, -1.7896349902996e-3, 2.3539221516757e-5, -1.24251169551587e-7]}}
+  },
+  "silicon-nrl": {
+    title: "Silicon sp3 with total energy (NRL)", about: "Energies, forces, elastic constants and phonons of silicon, in a basis that is not orthogonal, with on-site energies that follow the density around each atom", ref: "bernstein2000", good_for: ["bands", "energy", "relax", "elastic", "phonons"],
+    structure: {kind: "crystal", prototype: "diamond", a: 5.427, elements: ["Si"], title: "silicon"},
+    species: {Si: {basis: "sp3", onsite: {"s": -0.0532 * RY, "p": 0.3579 * RY}, electrons: 4}},
+    environment: {onsite: {kind: "density", lambda: 1.1036 / Math.sqrt(BOHR), cutoff: 12.5 * BOHR, fermi: 0.5 * BOHR, shift: {Si: {"s": [-0.9076 * RY, -8.8308 * RY, 56.5661 * RY], "p": [0.3036 * RY, 7.0922 * RY, -77.4786 * RY]}}}},
+    pairs: {"Si-Si": {values: {"ss_sigma": nrl_h(219.5608, -16.2132, -15.5049, 1.2644), "sp_sigma": nrl_h(10.1279, -4.4039, 0.2267, 0.9227), "pp_sigma": nrl_h(-22.9590, 1.7208, 1.4191, 1.0314), "pp_pi": nrl_h(10.2654, 4.6718, -2.2162, 1.1113)}, overlap: {"ss_sigma": nrl_s(1, 5.1576, 0.6600, -0.0815, 1.1081), "sp_sigma": nrl_s(0, 8.8736, -16.2408, 5.1823, 1.2407), "pp_sigma": nrl_s(1, 11.2505, -1.1701, -1.0591, 1.1376), "pp_pi": nrl_s(1, -692.1842, 396.1532, -13.8172, 1.5725)}}},
+    range: {cutoff: 12.5 * BOHR, fermi: 0.5 * BOHR}, orthogonal: false
+  },
+  "silicon-spds": boykin("silicon", "Si", 5.431, [-2.15168, 4.22925, 19.11650, 13.78950], [-1.95933, -4.24135, -1.52230, 3.02562, 3.15565, -2.28485, -0.80993, 4.10364, -1.51801, -1.35554, 2.38479, -1.68136, 2.58880, -1.81400], 0.01989),
+  "germanium-spds": boykin("germanium", "Ge", 5.6563, [-1.95617, 5.30970, 19.29600, 13.58060], [-1.39456, -3.56680, -2.01830, 2.73135, 2.68638, -2.64779, -1.12312, 4.28921, -1.73707, -2.00115, 2.10953, -1.32941, 2.56261, -1.95120], 0.10132),
+  "diamond-sp3s": vogl("diamond", 3.567, ["C"], [-4.5450, 3.8400, -4.5450, 3.8400, 11.3700, 11.3700, -22.7250, 3.8400, 11.6700, 15.2206, 15.2206, 8.2109, 8.2109]),
+  "silicon-sp3s": vogl("silicon", 5.431, ["Si"], [-4.2, 1.715, -4.2, 1.715, 6.685, 6.685, -8.3, 1.715, 4.575, 5.7292, 5.7292, 5.3749, 5.3749]),
+  "germanium-sp3s": vogl("germanium", 5.658, ["Ge"], [-5.88, 1.61, -5.88, 1.61, 6.39, 6.39, -6.78, 1.61, 4.9, 5.4649, 5.4649, 5.2191, 5.2191]),
+  "gaas-sp3s": vogl("gallium arsenide", 5.6533, ["As", "Ga"], [-8.3431, 1.0414, -2.6569, 3.6686, 8.5914, 6.7386, -6.4513, 1.9546, 5.0779, 4.48, 5.7839, 4.8422, 4.8077]),
+  "gap-sp3s": vogl("gallium phosphide", 5.4505, ["P", "Ga"], [-8.1124, 1.1250, -2.1976, 4.1150, 8.5150, 7.1850, -7.4709, 2.1516, 5.1369, 4.2771, 6.3190, 4.6541, 5.0950]),
+  "alas-sp3s": vogl("aluminium arsenide", 5.6611, ["As", "Al"], [-7.5273, 0.9833, -1.1627, 3.5867, 7.4033, 6.7267, -6.6642, 1.8780, 4.2919, 5.1106, 5.4965, 4.5216, 4.9950]),
+  "inas-sp3s": vogl("indium arsenide", 6.0583, ["As", "In"], [-9.5381, 0.9099, -2.7219, 3.7201, 7.4099, 6.7401, -5.6052, 1.8398, 4.4693, 3.0354, 5.4389, 3.3744, 3.9097]),
+  "inp-sp3s": vogl("indium phosphide", 5.8697, ["P", "In"], [-8.5274, 0.8735, -1.4826, 4.0465, 8.2635, 7.0665, -5.3614, 1.8801, 4.2324, 2.2265, 5.5825, 3.4623, 4.4814]),
+  "znse-sp3s": vogl("zinc selenide", 5.6676, ["Se", "Zn"], [-11.8383, 1.5072, 0.0183, 5.9928, 7.5872, 8.9928, -6.2163, 3.0054, 5.9942, 3.4980, 6.3191, 2.5891, 3.9533]),
+  "phosphorene": {
+    title: "Phosphorene, five hoppings", about: "One orbital per atom; the gap and the very different masses of one layer of black phosphorus", ref: "rudenko2014", more_refs: ["yuan2015"], good_for: ["bands", "transport"],
+    structure: {kind: "crystal", prototype: "phosphorene", a: 4.4287, b: 3.3136, u: 0.08250, height: 1.0655, elements: ["P"], title: "phosphorene"},
+    species: {P: {basis: "s", onsite: {"s": 0.0}, electrons: 1}},
+    pairs: {"P-P": {type: "constant", values: {"ss_sigma": [-1.220, 3.665, -0.205, -0.105, -0.055]}}},
+    range: {distances: [2.2240, 2.2528, 3.3791, 3.4913, 4.2680], tolerance: 0.03}
+  },
+  "mos2": {
+    title: "MoS2, d and p orbitals", about: "One layer of molybdenum disulphide: direct gap at K and the spin splitting of its valence band", ref: "roldan2014", more_refs: ["cappelluti2013"], good_for: ["bands", "soc"],
+    structure: {kind: "crystal", prototype: "mx2", a: 3.16, height: 1.586, elements: ["Mo", "S"], title: "MoS2"},
+    species: {Mo: {basis: "d5", onsite: {"dz2": -1.512, "dxz": 0.419, "dyz": 0.419, "dxy": -3.025, "dx2-y2": -3.025}, electrons: 6, soc: {"d": 0.075}}, S: {basis: "p", onsite: {"px": -1.276, "py": -1.276, "pz": -8.236}, electrons: 4, soc: {"p": 0.052}}},
+    pairs: {"S-Mo": {type: "constant", values: {"pd_sigma": [-2.619], "pd_pi": [-1.396]}}, "Mo-Mo": {type: "constant", values: {"dd_sigma": [0.0, -0.933], "dd_pi": [0.0, -0.478], "dd_delta": [0.0, -0.442]}}, "S-S": {type: "constant", values: {"pp_sigma": [0.0, 0.696], "pp_pi": [0.0, 0.278]}}},
+    range: {shells: 2}
+  },
+  "harrison": harrison(),
+  "one-orbital": {
+    title: "One orbital per site", about: "The simplest model, for any lattice: chains, squares, kagome, Lieb, your own. Any element name works", ref: "ashcroft1976", good_for: ["bands", "transport", "magnetism"],
+    structure: {kind: "crystal", prototype: "square", a: 1.0, elements: ["X"], title: "square lattice"},
+    species: {X: {basis: "s", onsite: {"s": 0.0}, electrons: 1, hubbard: {"s": 4.0}}, Z: {basis: "s", onsite: {"s": 0.0}, electrons: 1, hubbard: {"s": 4.0}}},
+    pairs: {"X-X": {type: "constant", values: {"ss_sigma": [-1.0]}}, "X-Z": {type: "constant", values: {"ss_sigma": [-1.0]}}, "Z-Z": {type: "constant", values: {"ss_sigma": [-1.0]}}}, range: {shells: 1}
+  },
+  "haldane": {
+    title: "Haldane's model", about: "A honeycomb with complex second-neighbour hoppings: a Chern insulator without a magnetic field", ref: "haldane1988", good_for: ["bands", "topology"],
+    structure: {kind: "crystal", prototype: "honeycomb", a: 1.0, elements: ["X", "Z"], title: "Haldane"},
+    species: {X: {basis: "s", onsite: {"s": 0.0}, electrons: 1}, Z: {basis: "s", onsite: {"s": 0.0}, electrons: 1}},
+    pairs: {"X-Z": {type: "constant", values: {"ss_sigma": [-1.0]}}}, range: {shells: 1}, missing: "none",
+    hoppings: [{i: 1, j: 1, R: [1, 0, 0], ti: 0.1}, {i: 1, j: 1, R: [-1, 1, 0], ti: 0.1}, {i: 1, j: 1, R: [0, -1, 0], ti: 0.1}, {i: 2, j: 2, R: [1, 0, 0], ti: -0.1}, {i: 2, j: 2, R: [-1, 1, 0], ti: -0.1}, {i: 2, j: 2, R: [0, -1, 0], ti: -0.1}]
+  }
+}
+
+# ---------- references ----------
+# key: {type, authors, title, journal, volume, pages, year, doi}. The article page and its .bib come from here.
+pub let REFS = {
+  "slater1954": {authors: ["J. C. Slater", "G. F. Koster"], title: "Simplified LCAO Method for the Periodic Potential Problem", journal: "Phys. Rev.", volume: "94", pages: "1498", year: 1954, doi: "10.1103/PhysRev.94.1498"},
+  "vogl1983": {authors: ["P. Vogl", "H. P. Hjalmarson", "J. D. Dow"], title: "A Semi-empirical tight-binding theory of the electronic structure of semiconductors", journal: "J. Phys. Chem. Solids", volume: "44", pages: "365", year: 1983, doi: "10.1016/0022-3697(83)90064-1"},
+  "boykin2004": {authors: ["T. B. Boykin", "G. Klimeck", "F. Oyafuso"], title: "Valence band effective-mass expressions in the sp3d5s* empirical tight-binding model applied to a Si and Ge parametrization", journal: "Phys. Rev. B", volume: "69", pages: "115201", year: 2004, doi: "10.1103/PhysRevB.69.115201"},
+  "xu1992": {authors: ["C. H. Xu", "C. Z. Wang", "C. T. Chan", "K. M. Ho"], title: "A transferable tight-binding potential for carbon", journal: "J. Phys.: Condens. Matter", volume: "4", pages: "6047", year: 1992, doi: "10.1088/0953-8984/4/28/006"},
+  "bernstein2000": {authors: ["N. Bernstein", "M. J. Mehl", "D. A. Papaconstantopoulos", "N. I. Papanicolaou", "M. Z. Bazant", "E. Kaxiras"], title: "Energetic, vibrational, and electronic properties of silicon using a nonorthogonal tight-binding model", journal: "Phys. Rev. B", volume: "62", pages: "4477", year: 2000, doi: "10.1103/PhysRevB.62.4477"},
+  "castroneto2009": {authors: ["A. H. Castro Neto", "F. Guinea", "N. M. R. Peres", "K. S. Novoselov", "A. K. Geim"], title: "The electronic properties of graphene", journal: "Rev. Mod. Phys.", volume: "81", pages: "109", year: 2009, doi: "10.1103/RevModPhys.81.109"},
+  "brun2016": {authors: ["S. J. Brun", "V. M. Pereira", "T. G. Pedersen"], title: "Boron and nitrogen doping in graphene antidot lattices", journal: "Phys. Rev. B", volume: "93", pages: "245420", year: 2016, doi: "10.1103/PhysRevB.93.245420", arxiv: "1607.08056"},
+  "kundu2011": {authors: ["R. Kundu"], title: "Tight-binding parameters for graphene", journal: "Mod. Phys. Lett. B", volume: "25", pages: "163", year: 2011, doi: "10.1142/S0217984911025663", arxiv: "0907.4264"},
+  "moon2013": {authors: ["P. Moon", "M. Koshino"], title: "Optical absorption in twisted bilayer graphene", journal: "Phys. Rev. B", volume: "87", pages: "205404", year: 2013, doi: "10.1103/PhysRevB.87.205404", arxiv: "1302.5218"},
+  "ribeiro2011": {authors: ["R. M. Ribeiro", "N. M. R. Peres"], title: "Stability of boron nitride bilayers: Ground-state energies, interlayer distances, and tight-binding description", journal: "Phys. Rev. B", volume: "83", pages: "235312", year: 2011, doi: "10.1103/PhysRevB.83.235312", arxiv: "1101.3950"},
+  "rudenko2014": {authors: ["A. N. Rudenko", "M. I. Katsnelson"], title: "Quasiparticle band structure and tight-binding model for single- and bilayer black phosphorus", journal: "Phys. Rev. B", volume: "89", pages: "201408", year: 2014, doi: "10.1103/PhysRevB.89.201408", arxiv: "1404.0618"},
+  "yuan2015": {authors: ["S. Yuan", "A. N. Rudenko", "M. I. Katsnelson"], title: "Transport and optical properties of single- and bilayer black phosphorus with defects", journal: "Phys. Rev. B", volume: "91", pages: "115436", year: 2015, doi: "10.1103/PhysRevB.91.115436", arxiv: "1411.1681"},
+  "roldan2014": {authors: ["R. Roldan", "M. P. Lopez-Sancho", "F. Guinea", "E. Cappelluti", "J. A. Silva-Guillen", "P. Ordejon"], title: "Momentum dependence of spin-orbit interaction effects in single-layer and multi-layer transition metal dichalcogenides", journal: "2D Mater.", volume: "1", pages: "034003", year: 2014, doi: "10.1088/2053-1583/1/3/034003", arxiv: "1401.5009"},
+  "cappelluti2013": {authors: ["E. Cappelluti", "R. Roldan", "J. A. Silva-Guillen", "P. Ordejon", "F. Guinea"], title: "Tight-binding model and direct-gap/indirect-gap transition in single-layer and multilayer MoS2", journal: "Phys. Rev. B", volume: "88", pages: "075409", year: 2013, doi: "10.1103/PhysRevB.88.075409", arxiv: "1304.4831"},
+  "harrison1999": {authors: ["W. A. Harrison"], title: "Elementary Electronic Structure", publisher: "World Scientific, Singapore", year: 1999},
+  "ashcroft1976": {authors: ["N. W. Ashcroft", "N. D. Mermin"], title: "Solid State Physics", publisher: "Saunders, Philadelphia", year: 1976},
+  "haldane1988": {authors: ["F. D. M. Haldane"], title: "Model for a Quantum Hall Effect without Landau Levels: Condensed-Matter Realization of the \"Parity Anomaly\"", journal: "Phys. Rev. Lett.", volume: "61", pages: "2015", year: 1988, doi: "10.1103/PhysRevLett.61.2015"},
+  "goodwin1989": {authors: ["L. Goodwin", "A. J. Skinner", "D. G. Pettifor"], title: "Generating Transferable Tight-Binding Parameters: Application to Silicon", journal: "Europhys. Lett.", volume: "9", pages: "701", year: 1989, doi: "10.1209/0295-5075/9/7/015"},
+  "mehl1996": {authors: ["M. J. Mehl", "D. A. Papaconstantopoulos"], title: "Applications of a tight-binding total-energy method for transition and noble metals", journal: "Phys. Rev. B", volume: "54", pages: "4519", year: 1996, doi: "10.1103/PhysRevB.54.4519"},
+  "tang1996": {authors: ["M. S. Tang", "C. Z. Wang", "C. T. Chan", "K. M. Ho"], title: "Environment-dependent tight-binding potential model", journal: "Phys. Rev. B", volume: "53", pages: "979", year: 1996, doi: "10.1103/PhysRevB.53.979"},
+  "monkhorst1976": {authors: ["H. J. Monkhorst", "J. D. Pack"], title: "Special points for Brillouin-zone integrations", journal: "Phys. Rev. B", volume: "13", pages: "5188", year: 1976, doi: "10.1103/PhysRevB.13.5188"},
+  "methfessel1989": {authors: ["M. Methfessel", "A. T. Paxton"], title: "High-precision sampling for Brillouin-zone integration in metals", journal: "Phys. Rev. B", volume: "40", pages: "3616", year: 1989, doi: "10.1103/PhysRevB.40.3616"},
+  "setyawan2010": {authors: ["W. Setyawan", "S. Curtarolo"], title: "High-throughput electronic band structure calculations: Challenges and tools", journal: "Comput. Mater. Sci.", volume: "49", pages: "299", year: 2010, doi: "10.1016/j.commatsci.2010.05.010"},
+  "elstner1998": {authors: ["M. Elstner", "D. Porezag", "G. Jungnickel", "J. Elsner", "M. Haugk", "T. Frauenheim", "S. Suhai", "G. Seifert"], title: "Self-consistent-charge density-functional tight-binding method for simulations of complex materials properties", journal: "Phys. Rev. B", volume: "58", pages: "7260", year: 1998, doi: "10.1103/PhysRevB.58.7260"},
+  "mulliken1955": {authors: ["R. S. Mulliken"], title: "Electronic Population Analysis on LCAO-MO Molecular Wave Functions. I", journal: "J. Chem. Phys.", volume: "23", pages: "1833", year: 1955, doi: "10.1063/1.1740588"},
+  "johnson1988": {authors: ["D. D. Johnson"], title: "Modified Broyden's method for accelerating convergence in self-consistent calculations", journal: "Phys. Rev. B", volume: "38", pages: "12807", year: 1988, doi: "10.1103/PhysRevB.38.12807"},
+  "hubbard1963": {authors: ["J. Hubbard"], title: "Electron correlations in narrow energy bands", journal: "Proc. R. Soc. Lond. A", volume: "276", pages: "238", year: 1963, doi: "10.1098/rspa.1963.0204"},
+  "fujita1996": {authors: ["M. Fujita", "K. Wakabayashi", "K. Nakada", "K. Kusakabe"], title: "Peculiar Localized State at Zigzag Graphite Edge", journal: "J. Phys. Soc. Jpn.", volume: "65", pages: "1920", year: 1996, doi: "10.1143/JPSJ.65.1920"},
+  "peierls1933": {authors: ["R. Peierls"], title: "Zur Theorie des Diamagnetismus von Leitungselektronen", journal: "Z. Phys.", volume: "80", pages: "763", year: 1933, doi: "10.1007/BF01342591"},
+  "weisse2006": {authors: ["A. Weisse", "G. Wellein", "A. Alvermann", "H. Fehske"], title: "The kernel polynomial method", journal: "Rev. Mod. Phys.", volume: "78", pages: "275", year: 2006, doi: "10.1103/RevModPhys.78.275"},
+  "marzari1997": {authors: ["N. Marzari", "D. Vanderbilt"], title: "Maximally localized generalized Wannier functions for composite energy bands", journal: "Phys. Rev. B", volume: "56", pages: "12847", year: 1997, doi: "10.1103/PhysRevB.56.12847"},
+  "pizzi2020": {authors: ["G. Pizzi et al."], title: "Wannier90 as a community code: new features and applications", journal: "J. Phys.: Condens. Matter", volume: "32", pages: "165902", year: 2020, doi: "10.1088/1361-648X/ab51ff"},
+  "bitzek2006": {authors: ["E. Bitzek", "P. Koskinen", "F. Gahler", "M. Moseler", "P. Gumbsch"], title: "Structural Relaxation Made Simple", journal: "Phys. Rev. Lett.", volume: "97", pages: "170201", year: 2006, doi: "10.1103/PhysRevLett.97.170201"},
+  "birch1947": {authors: ["F. Birch"], title: "Finite Elastic Strain of Cubic Crystals", journal: "Phys. Rev.", volume: "71", pages: "809", year: 1947, doi: "10.1103/PhysRev.71.809"},
+  "hill1952": {authors: ["R. Hill"], title: "The Elastic Behaviour of a Crystalline Aggregate", journal: "Proc. Phys. Soc. A", volume: "65", pages: "349", year: 1952, doi: "10.1088/0370-1298/65/5/307"},
+  "parlinski1997": {authors: ["K. Parlinski", "Z. Q. Li", "Y. Kawazoe"], title: "First-Principles Determination of the Soft Mode in Cubic ZrO2", journal: "Phys. Rev. Lett.", volume: "78", pages: "4063", year: 1997, doi: "10.1103/PhysRevLett.78.4063"},
+  "landauer1957": {authors: ["R. Landauer"], title: "Spatial Variation of Currents and Fields Due to Localized Scatterers in Metallic Conduction", journal: "IBM J. Res. Dev.", volume: "1", pages: "223", year: 1957, doi: "10.1147/rd.13.0223"},
+  "fisher1981": {authors: ["D. S. Fisher", "P. A. Lee"], title: "Relation between conductivity and transmission matrix", journal: "Phys. Rev. B", volume: "23", pages: "6851", year: 1981, doi: "10.1103/PhysRevB.23.6851"},
+  "sancho1985": {authors: ["M. P. Lopez Sancho", "J. M. Lopez Sancho", "J. Rubio"], title: "Highly convergent schemes for the calculation of bulk and surface Green functions", journal: "J. Phys. F", volume: "15", pages: "851", year: 1985, doi: "10.1088/0305-4608/15/4/009"},
+  "gusynin2006": {authors: ["V. P. Gusynin", "S. G. Sharapov", "J. P. Carbotte"], title: "Unusual Microwave Response of Dirac Quasiparticles in Graphene", journal: "Phys. Rev. Lett.", volume: "96", pages: "256802", year: 2006, doi: "10.1103/PhysRevLett.96.256802"},
+  "pedersen2001": {authors: ["T. G. Pedersen", "K. Pedersen", "T. B. Kriestensen"], title: "Optical matrix elements in tight-binding calculations", journal: "Phys. Rev. B", volume: "63", pages: "201101", year: 2001, doi: "10.1103/PhysRevB.63.201101"},
+  "fukui2005": {authors: ["T. Fukui", "Y. Hatsugai", "H. Suzuki"], title: "Chern Numbers in Discretized Brillouin Zone: Efficient Method of Computing (Spin) Hall Conductances", journal: "J. Phys. Soc. Jpn.", volume: "74", pages: "1674", year: 2005, doi: "10.1143/JPSJ.74.1674"},
+  "hohenberg1964": {authors: ["P. Hohenberg", "W. Kohn"], title: "Inhomogeneous Electron Gas", journal: "Phys. Rev.", volume: "136", pages: "B864", year: 1964, doi: "10.1103/PhysRev.136.B864"},
+  "kohn1965": {authors: ["W. Kohn", "L. J. Sham"], title: "Self-Consistent Equations Including Exchange and Correlation Effects", journal: "Phys. Rev.", volume: "140", pages: "A1133", year: 1965, doi: "10.1103/PhysRev.140.A1133"},
+  "stonewales1986": {authors: ["A. J. Stone", "D. J. Wales"], title: "Theoretical studies of icosahedral C60 and some related species", journal: "Chem. Phys. Lett.", volume: "128", pages: "501", year: 1986, doi: "10.1016/0009-2614(86)80661-3"},
+  "ewald1921": {authors: ["P. P. Ewald"], title: "Die Berechnung optischer und elektrostatischer Gitterpotentiale", journal: "Ann. Phys.", volume: "369", pages: "253", year: 1921, doi: "10.1002/andp.19213690304"}
+}

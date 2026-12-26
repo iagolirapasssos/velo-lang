@@ -1,0 +1,1287 @@
+# tb_linalg.velo - the numerical core of the tight-binding library.
+#
+# Dense Hermitian eigenproblems (standard and generalized), complex linear systems, sparse matrices,
+# and a shift-and-invert Lanczos solver for the levels around one energy.
+#
+#   eigh(H, vectors: true)          H c = E c      Householder tridiagonalization + implicit QL
+#   eigh(H, S)                      H c = E S c    Cholesky S = L L^H, then the standard problem
+#   eigs_near(H, sigma, count, S)   the levels nearest to sigma, for large sparse systems
+#
+# References
+#   Golub and Van Loan, Matrix Computations (Householder reduction, chapter 8.3; Lanczos, chapter 10)
+#   Martin, Reinsch and Wilkinson, Numer. Math. 11, 181 (1968) and Bowdler et al., Numer. Math. 11, 293 (1968):
+#   the tred2 and tql2 procedures of EISPACK, in the row-by-row form used here
+#   Ericsson and Ruhe, Math. Comp. 35, 1251 (1980): spectral transformation Lanczos
+#   Cuthill and McKee, Proc. 24th ACM National Conference, 157 (1969): band reduction
+#
+# A matrix is written row by row in one block of numbers. Inside the loops every index is a plain
+# variable, because that is what the compiler turns into the fastest code.
+
+let EPS = 2.220446049250313e-16
+
+pub fn zeros(n: int) = Float64Array(n)
+
+# A dense square matrix; `im` is nil when the matrix is real.
+pub class Dense {
+  n: int = 0
+  re = nil
+  im = nil
+  fn is_complex() = self.im != nil
+  fn copy() = Dense(self.n, self.re.slice(), self.im == nil ? nil : self.im.slice())
+}
+pub fn dense(n: int, is_complex = false) = Dense(n, zeros(n * n), is_complex ? zeros(n * n) : nil)
+
+fn largest(a: [float]) -> float {
+  var m = 0.0
+  let size = a.length
+  for i in 0..size {
+    let v = Math.abs(a[i])
+    if v > m { m = v }
+  }
+  return m
+}
+# A matrix whose imaginary part is only rounding noise is treated as real: four times less work.
+fn really_complex(H) {
+  if H.im == nil { return false }
+  return largest(H.im) > 1e-13 * Math.max(1e-300, largest(H.re))
+}
+
+# ---------- tridiagonal eigenproblem ----------
+# d: diagonal, e: the element below d[i] in e[i] (e[n-1] unused). z holds one vector per ROW, or is nil.
+fn tql(d: [float], e: [float], n: int, z, m: int) {
+  var f = 0.0
+  var tst = 0.0
+  for l in 0..n {
+    let small = Math.abs(d[l]) + Math.abs(e[l])
+    if small > tst { tst = small }
+    var k = l
+    while k < n - 1 and Math.abs(e[k]) > EPS * tst { k += 1 }
+    if k > l {
+      var rounds = 0
+      loop {
+        rounds += 1
+        if rounds > 120 { throw Error("the eigenvalue solver did not converge: the matrix may hold nan or infinite numbers") }
+        var g = d[l]
+        var p = (d[l + 1] - g) / (2.0 * e[l])
+        var r = Math.sqrt(p * p + 1.0)
+        if p < 0 { r = -r }
+        let l1 = l + 1
+        d[l] = e[l] / (p + r)
+        d[l1] = e[l] * (p + r)
+        let dl1 = d[l1]
+        var h = g - d[l]
+        for i in l + 2..n { d[i] += -h }
+        f += h
+        p = d[k]
+        var c = 1.0
+        var c2 = 1.0
+        var c3 = 1.0
+        let el1 = e[l1]
+        var s = 0.0
+        var s2 = 0.0
+        var i = k - 1
+        while i >= l {
+          let j = i + 1
+          c3 = c2
+          c2 = c
+          s2 = s
+          g = c * e[i]
+          h = c * p
+          r = Math.sqrt(p * p + e[i] * e[i])
+          e[j] = s * r
+          s = e[i] / r
+          c = p / r
+          p = c * d[i] - s * g
+          d[j] = h + s * (c * g + s * d[i])
+          if z != nil { turn(z, i * m, j * m, m, c, s) }
+          i -= 1
+        }
+        p = -s * s2 * c3 * el1 * e[l] / dl1
+        e[l] = s * p
+        d[l] = c * p
+        if not (Math.abs(e[l]) > EPS * tst) { break }
+      }
+    }
+    d[l] = d[l] + f
+    e[l] = 0.0
+  }
+}
+fn turn(z: [float], a: int, b: int, m: int, c: float, s: float) {
+  for t in 0..m {
+    let p = a + t
+    let q = b + t
+    let h = z[q]
+    let w = z[p]
+    z[q] = s * w + c * h
+    z[p] = c * w - s * h
+  }
+}
+fn order(d: [float], n: int) {
+  let idx = Array.from({length: n}, (_, i) => i)
+  idx.sort((a, b) => d[a] - d[b])
+  return idx
+}
+
+# ---------- real symmetric ----------
+# Householder on the lower triangle, row by row. Keeps the reflectors in the rows of `a`.
+fn tridiag_real(a: [float], n: int, d: [float], e: [float], tau: [float]) {
+  let v: [float] = zeros(n)
+  let p: [float] = zeros(n)
+  for i in 0..n - 1 {
+    # the column below the diagonal
+    var alpha = a[(i + 1) * n + i]
+    var norm = 0.0
+    for r in i + 2..n {
+      let q = r * n + i
+      let x = a[q]
+      v[r] = x
+      norm += x * x
+    }
+    let i1 = i + 1
+    if norm == 0.0 {
+      tau[i] = 0.0
+      e[i] = alpha
+      continue
+    }
+    var beta = Math.sqrt(alpha * alpha + norm)
+    if alpha > 0 { beta = -beta }
+    let t = (beta - alpha) / beta
+    let scale = 1.0 / (alpha - beta)
+    for r in i + 2..n {
+      let w = v[r] * scale
+      v[r] = w
+      let q = r * n + i
+      a[q] = w
+    }
+    v[i1] = 1.0
+    e[i] = beta
+    tau[i] = t
+    # p = t A v with the lower triangle
+    for r in i1..n { p[r] = 0.0 }
+    for r in i1..n {
+      let row = r * n
+      let vr = v[r]
+      var s = 0.0
+      for c in i1..r {
+        let q = row + c
+        let x = a[q]
+        s += x * v[c]
+        p[c] += x * vr
+      }
+      let q = row + r
+      p[r] += s + a[q] * vr
+    }
+    var pv = 0.0
+    for r in i1..n { pv += p[r] * v[r] }
+    let half = -0.5 * t * t * pv
+    for r in i1..n { p[r] = t * p[r] + half * v[r] }
+    for r in i1..n {
+      let row = r * n
+      let vr = v[r]
+      let pr = p[r]
+      for c in i1..=r {
+        let q = row + c
+        a[q] += -(vr * p[c] + pr * v[c])
+      }
+    }
+  }
+  for i in 0..n {
+    let q = i * n + i
+    d[i] = a[q]
+  }
+}
+fn back_real(a: [float], n: int, tau: [float], z: [float], count: int) {
+  let v: [float] = zeros(n)
+  var i = n - 2
+  while i >= 0 {
+    let t = tau[i]
+    if t != 0.0 {
+      let i1 = i + 1
+      v[i1] = 1.0
+      for r in i + 2..n {
+        let q = r * n + i
+        v[r] = a[q]
+      }
+      for k in 0..count {
+        let row = k * n
+        var s = 0.0
+        for r in i1..n {
+          let q = row + r
+          s += v[r] * z[q]
+        }
+        s *= -t
+        for r in i1..n {
+          let q = row + r
+          z[q] += s * v[r]
+        }
+      }
+    }
+    i -= 1
+  }
+}
+fn eigh_real(H, vectors) {
+  let n: int = H.n
+  let a = H.re.slice()
+  let d = zeros(n)
+  let e = zeros(n)
+  let tau = zeros(n)
+  tridiag_real(a, n, d, e, tau)
+  if not vectors {
+    tql(d, e, n, nil, 0)
+    d.sort()
+    return {values: d, re: nil, im: nil, n: n}
+  }
+  let z: [float] = zeros(n * n)
+  for i in 0..n {
+    let q = i * n + i
+    z[q] = 1.0
+  }
+  tql(d, e, n, z, n)
+  let idx = order(d, n)
+  back_real(a, n, tau, z, n)
+  return {values: Float64Array.from(idx, i => d[i]), re: rows_in(z, n, idx), im: nil, n: n}
+}
+fn rows_in(z, n, idx) {
+  let out = zeros(idx.length * n)
+  for k, i in idx { out.set(z.subarray(i * n, (i + 1) * n), k * n) }
+  return out
+}
+
+# ---------- complex Hermitian ----------
+# The same reduction with complex reflectors (LAPACK's zhetd2): the tridiagonal matrix that comes out is real.
+fn tridiag_complex(ar: [float], ai: [float], n: int, d: [float], e: [float], tr: [float], ti: [float]) {
+  let vr: [float] = zeros(n)
+  let vi: [float] = zeros(n)
+  let pr: [float] = zeros(n)
+  let pi_: [float] = zeros(n)
+  for i in 0..n - 1 {
+    let i1 = i + 1
+    let head = i1 * n + i
+    let ar0 = ar[head]
+    let ai0 = ai[head]
+    var norm = 0.0
+    for r in i + 2..n {
+      let q = r * n + i
+      let x = ar[q]
+      let y = ai[q]
+      vr[r] = x
+      vi[r] = y
+      norm += x * x + y * y
+    }
+    if norm == 0.0 and ai0 == 0.0 {
+      tr[i] = 0.0
+      ti[i] = 0.0
+      e[i] = ar0
+      continue
+    }
+    var beta = Math.sqrt(ar0 * ar0 + ai0 * ai0 + norm)
+    if ar0 > 0 { beta = -beta }
+    let taur = (beta - ar0) / beta
+    let taui = -ai0 / beta
+    # 1 / (alpha - beta)
+    let gr = ar0 - beta
+    let gg = gr * gr + ai0 * ai0
+    let sr = gr / gg
+    let si = -ai0 / gg
+    for r in i + 2..n {
+      let x = vr[r]
+      let y = vi[r]
+      let q = r * n + i
+      let wr = x * sr - y * si
+      let wi = x * si + y * sr
+      vr[r] = wr
+      vi[r] = wi
+      ar[q] = wr
+      ai[q] = wi
+    }
+    vr[i1] = 1.0
+    vi[i1] = 0.0
+    e[i] = beta
+    tr[i] = taur
+    ti[i] = taui
+    # p = A v
+    for r in i1..n {
+      pr[r] = 0.0
+      pi_[r] = 0.0
+    }
+    for r in i1..n {
+      let row = r * n
+      let xr = vr[r]
+      let xi = vi[r]
+      var sr2 = 0.0
+      var si2 = 0.0
+      for c in i1..r {
+        let q = row + c
+        let x = ar[q]
+        let y = ai[q]
+        let wr = vr[c]
+        let wi = vi[c]
+        sr2 += x * wr - y * wi
+        si2 += x * wi + y * wr
+        pr[c] += x * xr + y * xi
+        pi_[c] += x * xi - y * xr
+      }
+      let q = row + r
+      let x = ar[q]
+      pr[r] += sr2 + x * xr
+      pi_[r] += si2 + x * xi
+    }
+    # x = tau p; w = x - tau/2 (x^H v) v
+    for r in i1..n {
+      let x = pr[r]
+      let y = pi_[r]
+      pr[r] = taur * x - taui * y
+      pi_[r] = taur * y + taui * x
+    }
+    var hr = 0.0
+    var hi = 0.0
+    for r in i1..n {
+      hr += pr[r] * vr[r] + pi_[r] * vi[r]
+      hi += pr[r] * vi[r] - pi_[r] * vr[r]
+    }
+    let kr = -0.5 * (taur * hr - taui * hi)
+    let ki = -0.5 * (taur * hi + taui * hr)
+    for r in i1..n {
+      let x = vr[r]
+      let y = vi[r]
+      pr[r] += kr * x - ki * y
+      pi_[r] += kr * y + ki * x
+    }
+    # A = A - v w^H - w v^H
+    for r in i1..n {
+      let row = r * n
+      let xr = vr[r]
+      let xi = vi[r]
+      let yr = pr[r]
+      let yi = pi_[r]
+      for c in i1..=r {
+        let q = row + c
+        let wr = pr[c]
+        let wi = pi_[c]
+        let ur = vr[c]
+        let ui = vi[c]
+        ar[q] += -(xr * wr + xi * wi + yr * ur + yi * ui)
+        ai[q] += -(xi * wr - xr * wi + yi * ur - yr * ui)
+      }
+    }
+  }
+  for i in 0..n {
+    let q = i * n + i
+    d[i] = ar[q]
+  }
+}
+fn back_complex(ar: [float], ai: [float], n: int, tr: [float], ti: [float], zr: [float], zi: [float], count: int) {
+  let vr: [float] = zeros(n)
+  let vi: [float] = zeros(n)
+  var i = n - 2
+  while i >= 0 {
+    let t1 = tr[i]
+    let t2 = ti[i]
+    if t1 != 0.0 or t2 != 0.0 {
+      let i1 = i + 1
+      vr[i1] = 1.0
+      vi[i1] = 0.0
+      for r in i + 2..n {
+        let q = r * n + i
+        vr[r] = ar[q]
+        vi[r] = ai[q]
+      }
+      for k in 0..count {
+        let row = k * n
+        var sr = 0.0
+        var si = 0.0
+        for r in i1..n {
+          let q = row + r
+          let x = zr[q]
+          let y = zi[q]
+          sr += vr[r] * x + vi[r] * y
+          si += vr[r] * y - vi[r] * x
+        }
+        let ur = -(t1 * sr - t2 * si)
+        let ui = -(t1 * si + t2 * sr)
+        for r in i1..n {
+          let q = row + r
+          zr[q] += ur * vr[r] - ui * vi[r]
+          zi[q] += ur * vi[r] + ui * vr[r]
+        }
+      }
+    }
+    i -= 1
+  }
+}
+fn eigh_complex(H, vectors) {
+  let n: int = H.n
+  let ar = H.re.slice()
+  let ai = H.im.slice()
+  let d = zeros(n)
+  let e = zeros(n)
+  let tr = zeros(n)
+  let ti = zeros(n)
+  tridiag_complex(ar, ai, n, d, e, tr, ti)
+  if not vectors {
+    tql(d, e, n, nil, 0)
+    d.sort()
+    return {values: d, re: nil, im: nil, n: n}
+  }
+  let zr: [float] = zeros(n * n)
+  let zi = zeros(n * n)
+  for i in 0..n {
+    let q = i * n + i
+    zr[q] = 1.0
+  }
+  tql(d, e, n, zr, n)
+  let idx = order(d, n)
+  back_complex(ar, ai, n, tr, ti, zr, zi, n)
+  return {values: Float64Array.from(idx, i => d[i]), re: rows_in(zr, n, idx), im: rows_in(zi, n, idx), n: n}
+}
+
+# ---------- generalized problem ----------
+# S = L L^H, in place, lower triangle. An overlap matrix that is not positive means a basis that is
+# too close to linear dependence, and the message says so.
+pub fn cholesky(S) {
+  let n: int = S.n
+  let L = S.copy()
+  if L.im == nil { chol_real(L.re, n) } else { chol_complex(L.re, L.im, n) }
+  return L
+}
+fn not_positive(i) { throw Error("the overlap matrix S is not positive definite (orbital {i + 1}): the overlaps are too large for these distances. Lower them, or shorten the cutoff") }
+fn chol_real(a: [float], n: int) {
+  for i in 0..n {
+    let ri = i * n
+    for j in 0..=i {
+      let rj = j * n
+      let q = ri + j
+      var s = a[q]
+      for k in 0..j {
+        let u = ri + k
+        let w = rj + k
+        s -= a[u] * a[w]
+      }
+      if i == j {
+        if not (s > 0) { not_positive(i) }
+        a[q] = Math.sqrt(s)
+      } else {
+        let w = rj + j
+        a[q] = s / a[w]
+      }
+    }
+  }
+}
+fn chol_complex(a: [float], b: [float], n: int) {
+  for i in 0..n {
+    let ri = i * n
+    for j in 0..=i {
+      let rj = j * n
+      let q = ri + j
+      var s = a[q]
+      var t = b[q]
+      for k in 0..j {
+        let u = ri + k
+        let w = rj + k
+        s -= a[u] * a[w] + b[u] * b[w]
+        t -= b[u] * a[w] - a[u] * b[w]
+      }
+      if i == j {
+        if not (s > 0) { not_positive(i) }
+        a[q] = Math.sqrt(s)
+        b[q] = 0.0
+      } else {
+        let w = rj + j
+        a[q] = s / a[w]
+        b[q] = t / a[w]
+      }
+    }
+  }
+}
+# C = L^-1 H L^-H
+fn reduce(H, L) {
+  let n: int = H.n
+  let is_complex = H.im != nil or L.im != nil
+  let C = Dense(n, H.re.slice(), is_complex ? (H.im == nil ? zeros(n * n) : H.im.slice()) : nil)
+  if not is_complex {
+    solve_rows_real(L.re, C.re, n)
+    flip_real(C.re, n)
+    solve_rows_real(L.re, C.re, n)
+  } else {
+    let li = L.im == nil ? zeros(n * n) : L.im
+    solve_rows_complex(L.re, li, C.re, C.im, n)
+    flip_complex(C.re, C.im, n)
+    solve_rows_complex(L.re, li, C.re, C.im, n)
+  }
+  return C
+}
+# X = L^-1 X, working on whole rows of X
+fn solve_rows_real(l: [float], x: [float], n: int) {
+  for i in 0..n {
+    let ri = i * n
+    for k in 0..i {
+      let q = ri + k
+      let f = l[q]
+      if f != 0.0 {
+        let rk = k * n
+        for c in 0..n {
+          let u = ri + c
+          let w = rk + c
+          x[u] += -(f * x[w])
+        }
+      }
+    }
+    let q = ri + i
+    let inv = 1.0 / l[q]
+    for c in 0..n {
+      let u = ri + c
+      x[u] *= inv
+    }
+  }
+}
+fn solve_rows_complex(lr: [float], li: [float], x: [float], y: [float], n: int) {
+  for i in 0..n {
+    let ri = i * n
+    for k in 0..i {
+      let q = ri + k
+      let f = lr[q]
+      let g = li[q]
+      if f != 0.0 or g != 0.0 {
+        let rk = k * n
+        for c in 0..n {
+          let u = ri + c
+          let w = rk + c
+          let a = x[w]
+          let b = y[w]
+          x[u] += g * b - f * a
+          y[u] += -(f * b + g * a)
+        }
+      }
+    }
+    let q = ri + i
+    let inv = 1.0 / lr[q]
+    for c in 0..n {
+      let u = ri + c
+      x[u] *= inv
+      y[u] *= inv
+    }
+  }
+}
+fn flip_real(a: [float], n: int) {
+  for i in 0..n { for j in 0..i {
+    let p = i * n + j
+    let q = j * n + i
+    let t = a[p]
+    a[p] = a[q]
+    a[q] = t
+  } }
+}
+fn flip_complex(a: [float], b: [float], n: int) {
+  for i in 0..n {
+    for j in 0..i {
+      let p = i * n + j
+      let q = j * n + i
+      let t = a[p]
+      a[p] = a[q]
+      a[q] = t
+      let u = b[p]
+      b[p] = -b[q]
+      b[q] = -u
+    }
+    let p = i * n + i
+    b[p] = -b[p]
+  }
+}
+# x = L^-H x for every row vector of z
+fn back_substitute(L, z, count) {
+  let n: int = L.n
+  if L.im == nil and z.im == nil { back_sub_real(L.re, z.re, n, count) }
+  else {
+    if z.im == nil { z.im = zeros(count * n) }
+    back_sub_complex(L.re, L.im == nil ? zeros(n * n) : L.im, z.re, z.im, n, count)
+  }
+}
+fn back_sub_real(l: [float], z: [float], n: int, count: int) {
+  for k in 0..count {
+    let row = k * n
+    var i = n - 1
+    while i >= 0 {
+      let li = i * n
+      let u = row + i
+      let q = li + i
+      let x = z[u] / l[q]
+      z[u] = x
+      for j in 0..i {
+        let w = row + j
+        let p = li + j
+        z[w] += -(l[p] * x)
+      }
+      i -= 1
+    }
+  }
+}
+fn back_sub_complex(lr: [float], lm: [float], z: [float], y: [float], n: int, count: int) {
+  for k in 0..count {
+    let row = k * n
+    var i = n - 1
+    while i >= 0 {
+      let li = i * n
+      let u = row + i
+      let q = li + i
+      let a = z[u] / lr[q]
+      let b = y[u] / lr[q]
+      z[u] = a
+      y[u] = b
+      for j in 0..i {
+        let w = row + j
+        let p = li + j
+        # conj(L[i][j]) x
+        z[w] += -(lr[p] * a + lm[p] * b)
+        y[w] += lm[p] * a - lr[p] * b
+      }
+      i -= 1
+    }
+  }
+}
+
+# Eigenvalues (rising) and, unless vectors is false, eigenvectors: row k of `re` and `im` is the vector of
+# values[k], normalized so that c^H c = 1, or c^H S c = 1 when there is an overlap matrix.
+pub fn eigh(H, S = nil, vectors = true) {
+  if S == nil { return really_complex(H) ? eigh_complex(H, vectors) : eigh_real(H, vectors) }
+  return eigh_with(H, cholesky(S), vectors)
+}
+# The same with the Cholesky factor already at hand, for a Hamiltonian that changes while S does not
+pub fn eigh_with(H, L, vectors = true) {
+  let C = reduce(H, L)
+  let r = really_complex(C) ? eigh_complex(C, vectors) : eigh_real(C, vectors)
+  if vectors { back_substitute(L, r, r.n) }
+  return r
+}
+
+# ---------- complex inverse (Gauss-Jordan with row pivots) ----------
+pub fn inverse(A) {
+  let n: int = A.n
+  let a = A.re.slice()
+  let b = A.im == nil ? zeros(n * n) : A.im.slice()
+  let x: [float] = zeros(n * n)
+  let y = zeros(n * n)
+  for i in 0..n {
+    let q = i * n + i
+    x[q] = 1.0
+  }
+  invert_into(a, b, x, y, n)
+  return Dense(n, x, y)
+}
+fn swap_rows(a: [float], p: int, q: int, n: int) {
+  for c in 0..n {
+    let u = p + c
+    let w = q + c
+    let t = a[u]
+    a[u] = a[w]
+    a[w] = t
+  }
+}
+fn scale_row(a: [float], b: [float], p: int, n: int, fr: float, fi: float) {
+  for c in 0..n {
+    let u = p + c
+    let x = a[u]
+    let y = b[u]
+    a[u] = x * fr - y * fi
+    b[u] = x * fi + y * fr
+  }
+}
+fn minus_row(a: [float], b: [float], p: int, q: int, n: int, fr: float, fi: float) {
+  for c in 0..n {
+    let u = p + c
+    let w = q + c
+    let x = a[w]
+    let y = b[w]
+    a[u] += fi * y - fr * x
+    b[u] += -(fr * y + fi * x)
+  }
+}
+fn invert_into(a: [float], b: [float], x: [float], y: [float], n: int) {
+  for i in 0..n {
+    var best = -1.0
+    var at = i
+    for r in i..n {
+      let q = r * n + i
+      let v = a[q] * a[q] + b[q] * b[q]
+      if v > best {
+        best = v
+        at = r
+      }
+    }
+    if not (best > 0) { throw Error("a matrix that has to be inverted is singular") }
+    if at != i {
+      swap_rows(a, i * n, at * n, n)
+      swap_rows(b, i * n, at * n, n)
+      swap_rows(x, i * n, at * n, n)
+      swap_rows(y, i * n, at * n, n)
+    }
+    let q = i * n + i
+    let g = a[q] * a[q] + b[q] * b[q]
+    let fr = a[q] / g
+    let fi = -b[q] / g
+    scale_row(a, b, i * n, n, fr, fi)
+    scale_row(x, y, i * n, n, fr, fi)
+    for r in 0..n {
+      if r != i {
+        let w = r * n + i
+        let cr = a[w]
+        let ci = b[w]
+        if cr != 0.0 or ci != 0.0 {
+          minus_row(a, b, r * n, i * n, n, cr, ci)
+          minus_row(x, y, r * n, i * n, n, cr, ci)
+        }
+      }
+    }
+  }
+}
+# C = A B
+pub fn matmul(A, B) {
+  let n: int = A.n
+  let C = dense(n, true)
+  mul_into(A.re, A.im == nil ? zeros(n * n) : A.im, B.re, B.im == nil ? zeros(n * n) : B.im, C.re, C.im, n)
+  return C
+}
+fn mul_into(ar: [float], ai: [float], br: [float], bi: [float], cr: [float], ci: [float], n: int) {
+  for i in 0..n {
+    let ri = i * n
+    for k in 0..n {
+      let q = ri + k
+      let x = ar[q]
+      let y = ai[q]
+      if x != 0.0 or y != 0.0 {
+        let rk = k * n
+        for j in 0..n {
+          let u = ri + j
+          let w = rk + j
+          cr[u] += x * br[w] - y * bi[w]
+          ci[u] += x * bi[w] + y * br[w]
+        }
+      }
+    }
+  }
+}
+pub fn dagger(A) {
+  let n: int = A.n
+  let C = dense(n, true)
+  let ar: [float] = A.re
+  let cr: [float] = C.re
+  let ci: [float] = C.im
+  let ai: [float] = A.im == nil ? zeros(n * n) : A.im
+  for i in 0..n { for j in 0..n {
+    let p = i * n + j
+    let q = j * n + i
+    cr[p] = ar[q]
+    ci[p] = -ai[q]
+  } }
+  return C
+}
+
+# ---------- sparse matrices (compressed rows) ----------
+pub class Sparse {
+  n: int = 0
+  ptr = nil      # Int32Array, n + 1
+  col = nil      # Int32Array
+  re = nil
+  im = nil       # nil when real
+  fn nnz() = self.ptr[self.n]
+}
+# out = A x (complex vectors; the imaginary parts may be nil for a real matrix and a real vector)
+pub fn spmv(A, xr, xi, yr, yi) {
+  if A.im == nil {
+    spmv_real(A.ptr, A.col, A.re, xr, yr, A.n)
+    if xi != nil { spmv_real(A.ptr, A.col, A.re, xi, yi, A.n) }
+  } else { spmv_complex(A.ptr, A.col, A.re, A.im, xr, xi, yr, yi, A.n) }
+}
+fn spmv_real(ptr: [int], col: [int], a: [float], x: [float], y: [float], n: int) {
+  var from = 0
+  for i in 0..n {
+    let next = i + 1
+    let to = ptr[next]
+    var s = 0.0
+    for k in from..to {
+      let j = col[k]
+      s += a[k] * x[j]
+    }
+    y[i] = s
+    from = to
+  }
+}
+fn spmv_complex(ptr: [int], col: [int], a: [float], b: [float], x: [float], w: [float], y: [float], z: [float], n: int) {
+  var from = 0
+  for i in 0..n {
+    let next = i + 1
+    let to = ptr[next]
+    var s = 0.0
+    var t = 0.0
+    for k in from..to {
+      let j = col[k]
+      let xr = x[j]
+      let xi = w[j]
+      s += a[k] * xr - b[k] * xi
+      t += a[k] * xi + b[k] * xr
+    }
+    y[i] = s
+    z[i] = t
+    from = to
+  }
+}
+pub fn to_dense(A) {
+  let n: int = A.n
+  let D = dense(n, A.im != nil)
+  for i in 0..n { for k in A.ptr[i]..A.ptr[i + 1] {
+    let q = i * n + A.col[k]
+    D.re[q] += A.re[k]
+    if A.im != nil { D.im[q] += A.im[k] }
+  } }
+  return D
+}
+# Bounds of the spectrum from the Gershgorin circles
+pub fn gershgorin(A) {
+  var lo = inf
+  var hi = -inf
+  let n: int = A.n
+  let ptr: [int] = A.ptr
+  let col: [int] = A.col
+  let a: [float] = A.re
+  let b = A.im
+  for i in 0..n {
+    var mid = 0.0
+    var r = 0.0
+    for k in ptr[i]..ptr[i + 1] {
+      let im = b == nil ? 0.0 : b[k]
+      if col[k] == i { mid += a[k] } else { r += Math.sqrt(a[k] * a[k] + im * im) }
+    }
+    if mid - r < lo { lo = mid - r }
+    if mid + r > hi { hi = mid + r }
+  }
+  return [lo, hi]
+}
+
+# An ordering of the orbitals that keeps neighbours close together (reverse Cuthill-McKee)
+fn rcm(A) {
+  let n: int = A.n
+  let degree = Array.from({length: n}, (_, i) => A.ptr[i + 1] - A.ptr[i])
+  let seen = Uint8Array(n)
+  let out = []
+  let start_from = Array.from({length: n}, (_, i) => i).sort((a, b) => degree[a] - degree[b])
+  let sweep = (root, mark) => {
+    # breadth first; gives the last vertex, a good place to start again
+    let level = [root]
+    let visited = mark ? seen : Uint8Array(n)
+    visited[root] = 1
+    var head = 0
+    while head < level.length {
+      let i = level[head]
+      head += 1
+      let near = []
+      for k in A.ptr[i]..A.ptr[i + 1] {
+        let j = A.col[k]
+        if visited[j] == 0 {
+          visited[j] = 1
+          near.push(j)
+        }
+      }
+      near.sort((a, b) => degree[a] - degree[b])
+      for j in near { level.push(j) }
+    }
+    return level
+  }
+  for s in start_from {
+    if seen[s] == 1 { continue }
+    var root = s
+    for _ in 0..2 {
+      let level = sweep(root, false)
+      root = level[level.length - 1]
+    }
+    for i in sweep(root, true) { out.push(i) }
+  }
+  return out.reverse()
+}
+
+# LU factors of a banded complex matrix, with partial pivoting inside the band
+class Band {
+  n: int = 0
+  kl: int = 0
+  width: int = 0
+  re = nil
+  im = nil
+  piv = nil
+}
+fn band_lu(n: int, kl: int, ku: int, width: int, a: [float], b: [float], piv: [int]) {
+  for i in 0..n {
+    let last = Math.min(n - 1, i + kl)
+    var best = -1.0
+    var at = i
+    for r in i..=last {
+      let q = r * width + (i - r + kl)
+      let v = a[q] * a[q] + b[q] * b[q]
+      if v > best {
+        best = v
+        at = r
+      }
+    }
+    piv[i] = at
+    let end = Math.min(n - 1, i + ku + kl)
+    if at != i {
+      for c in i..=end {
+        let p = i * width + (c - i + kl)
+        let q = at * width + (c - at + kl)
+        let t = a[p]
+        a[p] = a[q]
+        a[q] = t
+        let u = b[p]
+        b[p] = b[q]
+        b[q] = u
+      }
+    }
+    if best <= 0.0 {
+      # sigma sits exactly on a level: a tiny pivot is the usual remedy
+      let q = i * width + kl
+      a[q] = 1e-14
+      b[q] = 0.0
+    }
+    let d = i * width + kl
+    let g = a[d] * a[d] + b[d] * b[d]
+    let ir = a[d] / g
+    let ii = -b[d] / g
+    for r in i + 1..=last {
+      let base = r * width + (kl - r)
+      let q = base + i
+      let x = a[q]
+      let y = b[q]
+      if x != 0.0 or y != 0.0 {
+        let fr = x * ir - y * ii
+        let fi = x * ii + y * ir
+        a[q] = fr
+        b[q] = fi
+        let from = i * width + (kl - i)
+        for c in i + 1..=end {
+          let u = base + c
+          let w = from + c
+          let s = a[w]
+          let t = b[w]
+          a[u] += fi * t - fr * s
+          b[u] += -(fr * t + fi * s)
+        }
+      }
+    }
+  }
+}
+fn band_solve(n: int, kl: int, ku: int, width: int, a: [float], b: [float], piv: [int], x: [float], y: [float]) {
+  for i in 0..n {
+    let at = piv[i]
+    if at != i {
+      let t = x[i]
+      x[i] = x[at]
+      x[at] = t
+      let u = y[i]
+      y[i] = y[at]
+      y[at] = u
+    }
+    let xr = x[i]
+    let xi = y[i]
+    if xr != 0.0 or xi != 0.0 {
+      let last = Math.min(n - 1, i + kl)
+      for r in i + 1..=last {
+        let q = r * width + (i - r + kl)
+        x[r] += b[q] * xi - a[q] * xr
+        y[r] += -(a[q] * xi + b[q] * xr)
+      }
+    }
+  }
+  var i = n - 1
+  while i >= 0 {
+    let end = Math.min(n - 1, i + ku + kl)
+    let base = i * width + (kl - i)
+    var s = x[i]
+    var t = y[i]
+    for c in i + 1..=end {
+      let q = base + c
+      s -= a[q] * x[c] - b[q] * y[c]
+      t -= a[q] * y[c] + b[q] * x[c]
+    }
+    let d = base + i
+    let g = a[d] * a[d] + b[d] * b[d]
+    x[i] = (s * a[d] + t * b[d]) / g
+    y[i] = (t * a[d] - s * b[d]) / g
+    i -= 1
+  }
+}
+
+fn dot(a: [float], b: [float], n: int) -> float {
+  var s = 0.0
+  for i in 0..n { s += a[i] * b[i] }
+  return s
+}
+fn axpy(f: float, x: [float], y: [float], n: int) { for i in 0..n { y[i] += f * x[i] } }
+
+# ---------- counting levels ----------
+# How many eigenvalues lie below each of the given energies, exactly, for a large sparse Hermitian matrix. By
+# Sylvester's law of inertia they are as many as the negative pivots of L D L^H = H - sigma (B. N. Parlett, The
+# Symmetric Eigenvalue Problem, chapter 3).
+pub class Slicer {
+  n: int = 0
+  kl: int = 0
+  re = nil
+  im = nil
+  work = nil
+  worki = nil
+  fn below(sigma: float) -> int {
+    self.work.set(self.re)
+    if self.im != nil { self.worki.set(self.im) }
+    let w = self.kl + 1
+    for i in 0..self.n { self.work[i * w] -= sigma }
+    return self.im == nil ? inertia_real(self.work, self.n, self.kl) : inertia_complex(self.work, self.worki, self.n, self.kl)
+  }
+}
+# The lower half band, column by column, in an order that keeps it narrow. nil when it would be too much work.
+pub fn slicer(H, most = 4e9) {
+  let n: int = H.n
+  let perm = rcm(H)
+  let place = Int32Array(n)
+  for k, i in perm { place[i] = k }
+  var kl = 0
+  for i in 0..n { for k in H.ptr[i]..H.ptr[i + 1] {
+    let far = Math.abs(place[i] - place[H.col[k]])
+    if far > kl { kl = far }
+  } }
+  if n * kl * kl > most or n * (kl + 1) > 120000000 { return nil }
+  let s = Slicer(n, kl, zeros(n * (kl + 1)), H.im == nil ? nil : zeros(n * (kl + 1)), zeros(n * (kl + 1)), H.im == nil ? nil : zeros(n * (kl + 1)))
+  for i in 0..n { for k in H.ptr[i]..H.ptr[i + 1] {
+    let r = place[i]
+    let c = place[H.col[k]]
+    if r >= c { let q = c * (kl + 1) + r - c
+      s.re[q] += H.re[k]
+      if H.im != nil { s.im[q] += H.im[k] } }
+  } }
+  return s
+}
+fn inertia_real(a: [float], n: int, kl: int) -> int {
+  let w = kl + 1
+  var count = 0
+  for j in 0..n {
+    let p = j * w
+    var d = a[p]
+    if d < 0 { count += 1 }
+    if Math.abs(d) < 1e-13 { d = 1e-13 }
+    let last = Math.min(kl, n - 1 - j)
+    for r in 1..=last {
+      let x = a[p + r]
+      if x == 0 { continue }
+      let f = x / d
+      let q = (j + r) * w - r
+      for t in r..=last { let z = q + t
+        let v = a[z] - f * a[p + t]
+        a[z] = v }
+    }
+  }
+  return count
+}
+fn inertia_complex(a: [float], b: [float], n: int, kl: int) -> int {
+  let w = kl + 1
+  var count = 0
+  for j in 0..n {
+    let p = j * w
+    var d = a[p]
+    if d < 0 { count += 1 }
+    if Math.abs(d) < 1e-13 { d = 1e-13 }
+    let last = Math.min(kl, n - 1 - j)
+    for r in 1..=last {
+      let x = a[p + r]
+      let y = b[p + r]
+      if x == 0 and y == 0 { continue }
+      let f = x / d
+      let g = -y / d
+      let q = (j + r) * w - r
+      for t in r..=last { let z = q + t
+        let s = p + t
+        let u = a[s]
+        let v = b[s]
+        let na = a[z] - (u * f - v * g)
+        let nb = b[z] - (u * g + v * f)
+        a[z] = na
+        b[z] = nb }
+    }
+  }
+  return count
+}
+
+# The `count` levels nearest to sigma of a sparse Hermitian matrix, with their vectors.
+# Lanczos on (H - sigma S)^-1 S, whose largest eigenvalues are the levels next to sigma: it converges in a few
+# dozen steps where plain Lanczos would need thousands. Every new vector is made orthogonal to all the others.
+pub fn eigs_near(H, sigma: float, count: int, S = nil, tol = 1e-9, on_step = nil) {
+  let n: int = H.n
+  if count < 1 { return {values: zeros(0), re: zeros(0), im: nil, n: n} }
+  if n <= 60 or count > n / 3 {
+    let all = eigh(to_dense(H), S == nil ? nil : to_dense(S))
+    let idx = Array.from({length: n}, (_, i) => i).sort((a, b) => Math.abs(all.values[a] - sigma) - Math.abs(all.values[b] - sigma)).slice(0, count).sort((a, b) => a - b)
+    return {values: Float64Array.from(idx, i => all.values[i]), re: rows_in(all.re, n, idx), im: all.im == nil ? nil : rows_in(all.im, n, idx), n: n}
+  }
+  let perm = rcm(H)
+  let place = Int32Array(n)
+  for k, i in perm { place[i] = k }
+  var kl = 0
+  for M in (S == nil ? [H] : [H, S]) {
+    for i in 0..n { for k in M.ptr[i]..M.ptr[i + 1] {
+      let far = Math.abs(place[i] - place[M.col[k]])
+      if far > kl { kl = far }
+    } }
+  }
+  let width = 3 * kl + 1
+  if n * width > 180000000 { throw Error("this system is too wide for the solver of levels near one energy ({n} orbitals, band {kl}). Use the Chebyshev solver (kpm)") }
+  let a = zeros(n * width)
+  let b = zeros(n * width)
+  let put = (M, f) => {
+    for i in 0..n { for k in M.ptr[i]..M.ptr[i + 1] {
+      let r = place[i]
+      let q = r * width + (place[M.col[k]] - r + kl)
+      a[q] += f * M.re[k]
+      if M.im != nil { b[q] += f * M.im[k] }
+    } }
+  }
+  put(H, 1.0)
+  # a hair away from sigma, so that a level exactly at sigma (zero modes) does not stop the solver
+  let sig = sigma + 1.234567e-7
+  if S == nil { for i in 0..n {
+    let q = i * width + kl
+    a[q] -= sig
+  } } else { put(S, -sig) }
+  let piv = Int32Array(n)
+  band_lu(n, kl, kl, width, a, b, piv)
+  let xr = zeros(n)
+  let xi = zeros(n)
+  let apply = (ur, ui, wr, wi) => {
+    # w = (H - sigma S)^-1 S u, in the original order of the orbitals
+    var sr = ur
+    var si = ui
+    if S != nil {
+      sr = zeros(n)
+      si = zeros(n)
+      spmv(S.im == nil ? S : S, ur, ui, sr, si)
+    }
+    for i in 0..n {
+      xr[place[i]] = sr[i]
+      xi[place[i]] = si[i]
+    }
+    band_solve(n, kl, kl, width, a, b, piv, xr, xi)
+    for i in 0..n {
+      wr[i] = xr[place[i]]
+      wi[i] = xi[place[i]]
+    }
+  }
+  var seed = 12345
+  let random_vector = () => {
+    let r = zeros(n)
+    let m = zeros(n)
+    for i in 0..n {
+      seed = (seed * 16807) % 2147483647
+      r[i] = seed / 2147483647 - 0.5
+      if H.im != nil {
+        seed = (seed * 16807) % 2147483647
+        m[i] = seed / 2147483647 - 0.5
+      }
+    }
+    return [r, m]
+  }
+  let with_s = v => {
+    if S == nil { return v }
+    let r = zeros(n)
+    let m = zeros(n)
+    spmv(S, v[0], v[1], r, m)
+    return [r, m]
+  }
+  var good = true
+  # One run finds each repeated level once: Lanczos cannot see that a level has twins. The runs after it stay at right
+  # angles to what is already known, until they bring nothing nearer.
+  let pass = (known, count) => {
+    let limit = Math.min(n - known.length, Math.max(4 * count + 40, 120))
+    let V = []
+    let SV = []
+    let alpha = []
+    let beta = []
+    let remove = (w, v, sv) => {
+      let pr = dot(sv[0], w[0], n) + dot(sv[1], w[1], n)
+      let pi_ = dot(sv[0], w[1], n) - dot(sv[1], w[0], n)
+      axpy(-pr, v[0], w[0], n)
+      axpy(pi_, v[1], w[0], n)
+      axpy(-pr, v[1], w[1], n)
+      axpy(-pi_, v[0], w[1], n)
+    }
+    let clean = w => {
+      # twice is enough (Kahan and Parlett)
+      for _ in 0..2 {
+        for x in known { remove(w, x.v, x.sv) }
+        for j in 0..V.length { remove(w, V[j], SV[j]) }
+      }
+    }
+    let push = w => {
+      let sw = with_s(w)
+      let norm = Math.sqrt(Math.max(0, dot(w[0], sw[0], n) + dot(w[1], sw[1], n)))
+      if not (norm > 1e-13) { return 0.0 }
+      let f = 1.0 / norm
+      for part in (S == nil ? [w[0], w[1]] : [w[0], w[1], sw[0], sw[1]]) { for i in 0..n { part[i] *= f } }
+      V.push(w)
+      SV.push(sw)
+      return norm
+    }
+    let first = random_vector()
+    clean(first)
+    push(first)
+    loop {
+      let j = V.length - 1
+      let w = [zeros(n), zeros(n)]
+      apply(V[j][0], V[j][1], w[0], w[1])
+      alpha.push(dot(SV[j][0], w[0], n) + dot(SV[j][1], w[1], n))
+      clean(w)
+      var size = V.length >= limit ? -1.0 : push(w)
+      if size == 0.0 {
+        # an invariant subspace: go on with a fresh vector
+        let r = random_vector()
+        clean(r)
+        if push(r) == 0.0 { size = -1.0 }
+      }
+      beta.push(Math.max(0, size))
+      let k = alpha.length
+      if on_step != nil { on_step(k, limit) }
+      if (k >= count + 10 and k % 10 == 0) or k >= limit or size < 0 {
+        let T = dense(k)
+        for i in 0..k {
+          T.re[i * k + i] = alpha[i]
+          if i + 1 < k {
+            T.re[i * k + i + 1] = beta[i]
+            T.re[(i + 1) * k + i] = beta[i]
+          }
+        }
+        let ritz = eigh(T)
+        let best = Array.from({length: k}, (_, i) => i).sort((p, q) => Math.abs(ritz.values[q]) - Math.abs(ritz.values[p])).slice(0, count)
+        let left = best.some(i => Math.abs(beta[k - 1] * ritz.re[i * k + k - 1]) > tol * Math.abs(ritz.values[i]))
+        if not left or k >= limit or size < 0 {
+          if left { good = false }
+          return best.map(i => {
+            let v = [zeros(n), zeros(n)]
+            for q in 0..k {
+              let c = ritz.re[i * k + q]
+              axpy(c, V[q][0], v[0], n)
+              if H.im != nil { axpy(c, V[q][1], v[1], n) }
+            }
+            return {e: sig + 1.0 / ritz.values[i], v: v, sv: with_s(v)}
+          })
+        }
+      }
+    }
+  }
+  let near = (p, q) => Math.abs(p.e - sigma) - Math.abs(q.e - sigma)
+  var known = pass([], count).sort(near)
+  for _ in 0..12 {
+    let more = pass(known, Math.max(2, Math.min(6, count // 3)))
+    let far = Math.abs(known[Math.min(count, known.length) - 1].e - sigma)
+    let useful = more.filter(x => Math.abs(x.e - sigma) < far - 1e-9)
+    known = (known + more).sort(near)
+    if useful.length == 0 { break }
+  }
+  let found = known.slice(0, count).sort((p, q) => p.e - q.e)
+  let re = zeros(count * n)
+  let im = H.im == nil ? nil : zeros(count * n)
+  for m, f in found { re.set(f.v[0], m * n)
+    if im != nil { im.set(f.v[1], m * n) } }
+  return {values: Float64Array.from(found, f => f.e), re: re, im: im, n: n, converged: good}
+}

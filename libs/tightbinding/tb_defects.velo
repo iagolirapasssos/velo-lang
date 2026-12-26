@@ -1,0 +1,232 @@
+# tb_defects.velo - changes to a structure: doping, vacancies, extra atoms, Stone-Wales turns, strain, caps.
+#
+# Each change is a small map, {op: "substitute", with: "N", fraction: 0.02, seed: 1}, and a configuration holds a list
+# of them, applied in order. Anything picked at random comes from the seed, so the same file gives the same material.
+use "./tb_elements" { element }
+use "./tb_lattice" { Structure, supercell, recell, strain, rotate, rotation_about, add3, unit3, norm3, cross3, dot3, bonds, neighbors, pi_normals, frac_to_xyz, inverse3, xyz_to_frac }
+use "./tb_build" { boxed }
+
+# Numbers that repeat for the same seed (mulberry32): each call gives the next one, from 0 to 1
+pub fn random_from(seed: int) {
+  var a = seed | 0
+  return () => {
+    a = (a + 0x6d2b79f5) | 0
+    var t = Math.imul(a ^ ((a >> 15) & 0x1ffff), 1 | a)
+    t = (t + Math.imul(t ^ ((t >> 7) & 0x1ffffff), 61 | t)) ^ t
+    let u = t ^ ((t >> 14) & 0x3ffff)
+    return (u < 0 ? u + 4294967296 : u) / 4294967296
+  }
+}
+# Which atoms an operation touches: `atoms` (numbers from 1), or a share of them, a number of them, or a region
+pub fn chosen(s, o) {
+  let n = s.count()
+  if o.atoms != nil {
+    let list = o.atoms.map(x => x - 1)
+    for i in list { if i < 0 or i >= n { throw Error("atom {i + 1} does not exist: this structure has {n} atoms") } }
+    return list
+  }
+  # `among`: the atoms that a random choice may take
+  var pool = o.among != nil ? o.among.map(x => x - 1).filter(i => i >= 0 and i < n) : Array.from({length: n}, (_, i) => i)
+  if o.element != nil { pool = pool.filter(i => s.el[i] == o.element) }
+  if o.sublattice != nil {
+    let side = two_colors(s)
+    pool = pool.filter(i => side[i] == (o.sublattice == "A" ? 0 : 1))
+  }
+  if o.within != nil {
+    # {center: [x, y, z] or an atom, radius}
+    let c = o.within.atom != nil ? s.at(o.within.atom - 1) : o.within.center
+    pool = pool.filter(i => norm3(add3(s.at(i), c, -1.0)) <= o.within.radius)
+  }
+  if o.layer != nil { pool = pool.filter(i => s.tags != nil and s.tags[i] == o.layer) }
+  if o.edge == true {
+    let nl = bonds(s)
+    let most = pool.reduce((m, i) => Math.max(m, heavy_count(s, nl, i)), 0)
+    pool = pool.filter(i => heavy_count(s, nl, i) < most)
+  }
+  let many = o.count ?? (o.fraction != nil ? Math.round(o.fraction * pool.length) : (o.all == true or o.sublattice != nil or o.within != nil or o.layer != nil or o.edge == true or (o.element != nil and o.with != nil) ? pool.length : 1))
+  if many >= pool.length { return pool }
+  # shuffle with the seed; keep a distance between the chosen atoms when asked to
+  let next = random_from(o.seed ?? 1)
+  for k in 0..pool.length {
+    let j = k + Math.floor(next() * (pool.length - k))
+    let t = pool[k]
+    pool[k] = pool[j]
+    pool[j] = t
+  }
+  if o.apart == nil { return pool.slice(0, many).sort((a, b) => a - b) }
+  let nl = neighbors(s, o.apart)
+  let out = []
+  let taken = set([])
+  for i in pool {
+    if out.length >= many { break }
+    if i in taken { continue }
+    out.push(i)
+    for k in nl.first[i]..nl.first[i + 1] { taken.add(nl.j[k]) }
+  }
+  return out.sort((a, b) => a - b)
+}
+fn heavy_count(s, nl, i) {
+  var c = 0
+  for k in nl.first[i]..nl.first[i + 1] { if s.el[nl.j[k]] != "H" { c += 1 } }
+  return c
+}
+# The two sublattices of a structure whose atoms can be painted in two colors, neighbours always different
+pub fn two_colors(s) {
+  let nl = bonds(s)
+  let side = Int32Array(s.count()).fill(-1)
+  for root in 0..s.count() {
+    if side[root] >= 0 { continue }
+    side[root] = 0
+    let queue = [root]
+    var head = 0
+    while head < queue.length {
+      let i = queue[head]
+      head += 1
+      for k in nl.first[i]..nl.first[i + 1] {
+        let j = nl.j[k]
+        if side[j] < 0 { side[j] = 1 - side[i]
+          queue.push(j) }
+      }
+    }
+  }
+  return side
+}
+
+fn substitute(s, o) {
+  let out = s.copy()
+  for i in chosen(s, o) { out.el[i] = o.with }
+  return out
+}
+fn vacancy(s, o) {
+  let gone = set(chosen(s, o))
+  return s.only(i => not (i in gone))
+}
+# An atom on the surface: on top of an atom, on the middle of a bond, or over the hollow next to an atom
+fn adatom(s, o) {
+  let out = s.copy()
+  if o.pos != nil { return out.add(o.with, o.pos, s.normals == nil ? nil : [0.0, 0.0, 1.0]) }
+  let nl = bonds(s)
+  let normal = s.normals ?? pi_normals(s)
+  let h: float = o.height ?? 1.8
+  for i in chosen(s, o) {
+    var p = s.at(i)
+    let site = o.site ?? "top"
+    if site == "bridge" and nl.first[i + 1] > nl.first[i] {
+      let k = nl.first[i]
+      p = add3(p, [nl.d[4 * k], nl.d[4 * k + 1], nl.d[4 * k + 2]], 0.5)
+    }
+    if site == "hollow" and nl.first[i + 1] > nl.first[i] {
+      # opposite to a bond: the middle of the ring
+      let k = nl.first[i]
+      p = add3(p, [nl.d[4 * k], nl.d[4 * k + 1], nl.d[4 * k + 2]], -1.0)
+    }
+    out.add(o.with, add3(p, normal[i], o.side == "below" ? -h : h), s.normals == nil ? nil : normal[i])
+  }
+  return out
+}
+# Stone and Wales, Chem. Phys. Lett. 128, 501 (1986): a bond turned by 90 degrees in the plane makes 5-7-7-5 rings
+fn stone_wales(s, o) {
+  let nl = bonds(s)
+  let out = s.copy()
+  let normal = s.normals ?? pi_normals(s)
+  for i in chosen(s, o) {
+    var at = -1
+    for k in nl.first[i]..nl.first[i + 1] { if (o.toward == nil or nl.j[k] == o.toward - 1) and at < 0 { at = k } }
+    if at < 0 { continue }
+    let j = nl.j[at]
+    let half = [nl.d[4 * at] / 2, nl.d[4 * at + 1] / 2, nl.d[4 * at + 2] / 2]
+    let n = unit3(add3(normal[i], normal[j]))
+    let turned = cross3(n, half)
+    let mid = add3(s.at(i), half)
+    let shift = add3(s.at(j), add3(s.at(i), half, 2.0), -1.0)
+    out.place(i, add3(mid, turned, -0.93))
+    out.place(j, add3(add3(mid, turned, 0.93), shift))
+  }
+  return out
+}
+# Hydrogen (or another element) on every atom with fewer bonds than it should have
+pub fn passivate(s, o = {}) {
+  let cap = o.with ?? "H"
+  let want = o.bonds ?? nil
+  let nl = bonds(s)
+  let out = s.copy()
+  let most = {}
+  for i in 0..s.count() { most[s.el[i]] = Math.max(most[s.el[i]] ?? 0, nl.first[i + 1] - nl.first[i]) }
+  for i in 0..s.count() {
+    if s.el[i] == cap { continue }
+    let have = nl.first[i + 1] - nl.first[i]
+    let need = (want ?? most[s.el[i]]) - have
+    if need <= 0 { continue }
+    let r = element(cap).radius + element(s.el[i]).radius
+    let v = Array.from({length: have}, (_, k) => unit3([nl.d[4 * (nl.first[i] + k)], nl.d[4 * (nl.first[i] + k) + 1], nl.d[4 * (nl.first[i] + k) + 2]]))
+    let sum = v.reduce((a, b) => add3(a, b), [0.0, 0.0, 0.0])
+    let away = norm3(sum) > 0.2 ? unit3(sum).map(x => -x) : (v.length > 1 ? unit3(cross3(v[0], v[1])) : [0.0, 0.0, 1.0])
+    let normal = s.normals == nil ? nil : s.normals[i]
+    if need == 1 { out.add(cap, add3(s.at(i), away, r), normal) }
+    else if need == 2 and have > 0 {
+      # two caps: in the plane for a flat atom with one bond, across it for a tetrahedral one with two
+      let side = have >= 2 ? unit3(cross3(v[0], v[1])) : unit3(cross3(normal ?? [0.0, 0.0, 1.0], away))
+      let t = have >= 2 ? 0.9553 : Math.PI / 3
+      out.add(cap, add3(s.at(i), add3(away.map(x => x * Math.cos(t)), side, Math.sin(t)), r), normal)
+      out.add(cap, add3(s.at(i), add3(away.map(x => x * Math.cos(t)), side, -Math.sin(t)), r), normal)
+    } else if need == 3 and have == 1 {
+      let u = unit3(cross3(v[0], Math.abs(v[0][0]) < 0.9 ? [1.0, 0.0, 0.0] : [0.0, 1.0, 0.0]))
+      let w = cross3(v[0], u)
+      for k in 0..3 {
+        let t = 2 * Math.PI * k / 3
+        out.add(cap, add3(s.at(i), add3(add3(v[0].map(x => -x / 3), u, 0.9428 * Math.cos(t)), w, 0.9428 * Math.sin(t)), r), normal)
+      }
+    }
+  }
+  return out
+}
+# Small random moves of every atom, to break a symmetry before a relaxation
+fn shake(s, o) {
+  let next = random_from(o.seed ?? 1)
+  let out = s.copy()
+  for i in 0..out.xyz.length { out.xyz[i] += (next() - 0.5) * 2 * (o.by ?? 0.05) }
+  return out
+}
+
+pub let OPS = ["supercell", "recell", "substitute", "vacancy", "adatom", "stone-wales", "passivate", "strain", "rotate", "shake", "move", "periodic", "box", "normals"]
+# One change
+pub fn apply(s, o) {
+  if s.count() == 0 and o.op != "adatom" { return s }
+  let out = match o.op {
+    "supercell" => supercell(s, o.n[0], o.n.length > 1 ? o.n[1] : 1, o.n.length > 2 ? o.n[2] : 1),
+    "recell" => recell(s, o.matrix),
+    "substitute" => substitute(s, o),
+    "vacancy" => vacancy(s, o),
+    "adatom" => adatom(s, o),
+    "stone-wales" => stone_wales(s, o),
+    "passivate" => passivate(s, o),
+    "strain" => strain(s, o.e),
+    "rotate" => rotate(s, rotation_about(unit3(o.axis ?? [0.0, 0.0, 1.0]), o.angle * Math.PI / 180)),
+    "shake" => shake(s, o),
+    "move" => moved(s, o),
+    "periodic" => with_pbc(s, o.pbc),
+    "box" => boxed(s.copy(), o.pad ?? 10.0),
+    "normals" => with_normals(s),
+    _ => nil
+  }
+  if out == nil { throw Error("there is no change called '{o.op}'. The ready ones are {join(OPS, ", ")}") }
+  if out.title == "" { out.title = s.title }
+  return out
+}
+fn moved(s, o) {
+  let out = s.copy()
+  for i in chosen(s, o) { out.place(i, add3(s.at(i), o.by)) }
+  return out
+}
+fn with_pbc(s, pbc) {
+  let out = s.copy()
+  out.pbc = pbc.slice()
+  return out
+}
+fn with_normals(s) {
+  let out = s.copy()
+  out.normals = pi_normals(s)
+  return out
+}
+# All of them, in order
+pub fn apply_all(s, list) = (list ?? []).filter(o => o.off != true).reduce((a, o) => apply(a, o), s)

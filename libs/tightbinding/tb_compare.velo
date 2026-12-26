@@ -1,0 +1,145 @@
+# tb_compare.velo - how close a tight-binding calculation is to reference data, usually from DFT.
+#
+# Both sets of bands are put on the same scale (their own Fermi level or their own valence band top at zero, or a
+# shift chosen by the user), the path is stretched to the same length, and each reference band is paired with the
+# tight-binding band of the same order. Errors are measured inside an energy window.
+fn at_x(xs, ys, x: float) -> float {
+  let n = xs.length
+  if x <= xs[0] { return ys[0] }
+  if x >= xs[n - 1] { return ys[n - 1] }
+  var a = 0
+  var b = n - 1
+  while b - a > 1 { let m = (a + b) // 2
+    if xs[m] <= x { a = m } else { b = m } }
+  let d = xs[b] - xs[a]
+  return d < 1e-12 ? ys[a] : ys[a] + (ys[b] - ys[a]) * (x - xs[a]) / d
+}
+fn top_below(bands, level: float) -> float {
+  var top = -inf
+  for b in bands { for e in b { if e <= level { top = Math.max(top, e) } } }
+  return top
+}
+# The zero of a set of bands. align: "fermi", "valence" (the highest level at or below the Fermi level) or "none"
+fn zero_of(bands, fermi, align, filled) -> float {
+  if align == "none" { return 0.0 }
+  if align == "valence" {
+    if filled != nil { return Math.max(...bands.slice(0, filled).map(b => Math.max(...b))) }
+    return top_below(bands, (fermi ?? 0.0) + 1e-6)
+  }
+  return fermi ?? 0.0
+}
+fn gap_at(bands, level: float) -> float {
+  # bands that cross the level leave no gap
+  let filled = q => bands.filter(b => b[q] <= level).length
+  for q in 1..bands[0].length { if filled(q) != filled(0) { return 0.0 } }
+  var v = -inf
+  var c = inf
+  for b in bands { for e in b { if e <= level { v = Math.max(v, e) } else { c = Math.min(c, e) } } }
+  return Math.max(0, c - v)
+}
+# Where each k-point of the reference falls on our path. When both have the same number of legs, leg goes to leg:
+# corners are seen in the k-points, whatever units they are in. Otherwise the whole path is stretched to the same length.
+fn matched(ours, ref) {
+  let n = ref.x.length
+  let mx = ours.x
+  let stretch = (to, a, b) => v => to[0] + (b - a == 0 ? 0.0 : (v - a) / (b - a)) * (to[1] - to[0])
+  if ref.k != nil and ours.marks != nil and ours.marks.length > 1 {
+    let cut = [0]
+    let step = i => [0, 1, 2].map(a => ref.k[i][a] - ref.k[i - 1][a])
+    let size = v => Math.hypot(v[0], v[1], v[2])
+    for i in 1..n - 1 {
+      let a = step(i)
+      let b = step(i + 1)
+      if size(a) < 1e-7 { continue }
+      if size(b) < 1e-7 { cut.push(i)
+        continue }
+      let dot = (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) / size(a) / size(b)
+      if dot < 0.9999 { cut.push(i) }
+    }
+    cut.push(n - 1)
+    if cut.length == ours.marks.length {
+      let out = ref.x.slice()
+      for leg in 0..cut.length - 1 {
+        let f = stretch([ours.marks[leg].x, ours.marks[leg + 1].x], ref.x[cut[leg]], ref.x[cut[leg + 1]])
+        for i in cut[leg]..=cut[leg + 1] { out[i] = f(ref.x[i]) }
+      }
+      return out
+    }
+  }
+  return ref.x.map(stretch([mx[0], mx[mx.length - 1]], ref.x[0], ref.x[n - 1]))
+}
+# o: {window: [from, to] around zero, align, shift, fermi (of the reference), filled (bands of the reference below the gap)}
+pub fn compare_bands(ours, our_fermi: float, ref, o = {}) {
+  let window = o.window ?? [-5.0, 5.0]
+  let align = o.align ?? "valence"
+  let mine = ours.channels[0].bands
+  let theirs = ref.bands[0]
+  let a0 = zero_of(mine, our_fermi, align, nil)
+  let b0 = zero_of(theirs, o.fermi ?? ref.fermi, align, o.filled) - (o.shift ?? 0.0)
+  let nx = ref.x.length
+  let mx = ours.x
+  let x = matched(ours, ref)
+  # our bands at the k-points of the reference
+  let here = mine.map(b => x.map(v => at_x(mx, b, v) - a0))
+  let there = theirs.map(b => Array.from(b).map(e => e - b0))
+  let width = (window[1] - window[0]) / 4
+  var best = nil
+  for offset in -(there.length - 1)..here.length {
+    var s2 = 0.0
+    var s1 = 0.0
+    var worst = 0.0
+    var n = 0
+    var lost = 0
+    let low = [0.0, 0]
+    let high = [0.0, 0]
+    for b in 0..there.length {
+      let m = b + offset
+      for q in 0..nx { let e = there[b][q]
+        if e < window[0] or e > window[1] { continue }
+        if m < 0 or m >= here.length { lost += 1
+          continue }
+        let d = here[m][q] - e
+        s2 += d * d
+        s1 += Math.abs(d)
+        worst = Math.max(worst, Math.abs(d))
+        n += 1
+        let part = e <= 1e-6 ? low : high
+        part[0] += d * d
+        part[1] += 1 }
+    }
+    if n == 0 { continue }
+    let score = (s2 + lost * width * width) / (n + lost)
+    if best == nil or score < best.score { best = {score: score, offset: offset, rmse: Math.sqrt(s2 / n), mae: s1 / n, worst: worst, points: n, missing: lost, valence: low[1] == 0 ? nil : Math.sqrt(low[0] / low[1]), conduction: high[1] == 0 ? nil : Math.sqrt(high[0] / high[1])} }
+  }
+  if best == nil { return nil }
+  best.window = window
+  best.align = align
+  best.zero = [a0, b0]
+  best.x = x
+  best.bands = there
+  if align != "none" { best.gap = {ours: gap_at(mine.map(b => Array.from(b).map(e => e - a0)), 1e-5), theirs: gap_at(there, 1e-5)} }
+  return best
+}
+# Densities of states: the reference is scaled to the same number of states inside the window
+pub fn compare_dos(ours, our_fermi: float, ref, o = {}) {
+  let window = o.window ?? [-5.0, 5.0]
+  let sum = d => d.down == nil ? Array.from(d.total) : Array.from(d.total).map((x, i) => x + Math.abs(d.down[i]))
+  let mine = sum(ours)
+  let theirs = sum(ref)
+  let f = (o.fermi ?? ref.fermi ?? 0.0) - (o.shift ?? 0.0)
+  let n = 400
+  let E = Array.from({length: n}, (_, i) => window[0] + (window[1] - window[0]) * i / (n - 1))
+  let a = E.map(e => at_x(ours.energies, mine, e + our_fermi))
+  let b = E.map(e => at_x(ref.e, theirs, e + f))
+  let total = v => v.reduce((x, y) => x + y, 0)
+  let sb = total(b)
+  let k = sb > 0 ? total(a) / sb : 1.0
+  let scaled = b.map(x => x * k)
+  let rmse = Math.sqrt(total(a.map((y, i) => (y - scaled[i]) ** 2)) / n)
+  let mean = total(a) / n
+  let mb = total(scaled) / n
+  let cov = total(a.map((y, i) => (y - mean) * (scaled[i] - mb)))
+  let va = total(a.map(y => (y - mean) ** 2))
+  let vb = total(scaled.map(y => (y - mb) ** 2))
+  return {window: window, rmse: rmse, relative: mean > 0 ? rmse / mean : nil, correlation: va > 0 and vb > 0 ? cov / Math.sqrt(va * vb) : nil, e: E, ours: a, theirs: scaled}
+}

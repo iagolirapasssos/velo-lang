@@ -1,0 +1,326 @@
+# tb_config.velo - one file that describes a whole study: structure, model, terms, fields, numerics, what to compute.
+#
+# A configuration is a plain map, read from JSON or YAML, and everything it leaves out has a default. `complete` fills
+# the defaults, `check` finds mistakes, and `resolve` builds the structure and the model it asks for.
+use "./tb_models" { MODELS }
+use "./tb_build" { build }
+use "./tb_defects" { apply_all }
+use "./tb_lattice" { from_json, Structure }
+use "./tb_kspace" { auto_mesh, special_points }
+use "./tb_orbitals" { make_orbitals }
+use "./tb_elements" { ELEMENTS }
+
+pub let DEFAULTS = {
+  format: "vellotb", version: 1, name: "",
+  structure: {build: {kind: "crystal", prototype: "honeycomb", a: 2.46, elements: ["C"]}, steps: []},
+  model: "graphene-pz",
+  mechanics_model: "auto",          # the model for energies and forces, when the first one has no energies
+  terms: {
+    scc: {on: false, gamma: "dftb", mixing: "broyden", alpha: 0.3, tolerance: 1e-6, steps: 200},
+    soc: {on: false},
+    hubbard: {on: false, u: nil, start: "antiferro", moment: 0.3, mixing: "broyden", alpha: 0.3, tolerance: 1e-6, steps: 300}
+  },
+  fields: {electric: [0.0, 0.0, 0.0], magnetic: 0.0, zeeman: true, doping: 0.0},
+  kspace: {mesh: "auto", spacing: "auto", shift: [0, 0, 0], path: "auto", points_per_segment: 50, points: {}},
+  smearing: {kind: "fermi", width: 0.025, order: 1},
+  solver: {kind: "auto", dense_up_to: 700, levels: 24, near: "fermi", moments: 512, vectors: 8, seed: 1},
+  study: {
+    bands: {on: true, fat: "shell"},
+    dos: {on: true, width: 0.08, points: 900, range: "auto", groups: "shell", mesh_factor: "auto"},
+    masses: {on: "auto"},
+    charges: {on: true},
+    optics: {on: "auto", max: 8.0, points: 240, width: 0.08, mesh_factor: "auto", axes: [0]},
+    topology: {on: false, mesh: 18},
+    transport: {on: "auto", range: "auto", points: 161, temperature: 300, device: nil},
+    energy: {on: "auto"},
+    relax: {on: false, cell: true, fmax: 0.01, steps: 300, use: true},
+    eos: {on: "auto", span: 0.04, points: 9},
+    elastic: {on: "auto", strain: 0.005, thickness: 3.35},
+    phonons: {on: "auto", supercell: "auto", step: 0.01, dos: true, temperatures: [0, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000]}
+  },
+  elements: {}, script: ""
+}
+
+fn is_map(x) = x != nil and x is map and not (x is list)
+# Maps are merged key by key; lists and values are replaced
+pub fn merge(base, over) {
+  if not is_map(base) or not is_map(over) { return over }
+  let out = base + {}
+  for k, v in over { out[k] = k in base ? merge(base[k], v) : v }
+  return out
+}
+# These hold names chosen by the user, or belong together: they are taken whole from the configuration
+let WHOLE = ["structure", "model"]
+# Terms that a model needs, such as the spin-orbit coupling it was fitted with, are on unless the configuration says no.
+pub fn complete(config, model = nil) {
+  let own = model == nil or model.terms == nil ? DEFAULTS : merge(DEFAULTS, {terms: model.terms})
+  let out = merge(own, config)
+  for k in WHOLE { if k in config { out[k] = config[k] } }
+  # {on} can be written short: scc: true
+  for group in ["terms", "study"] { for k, v in out[group] {
+    if v == true or v == false { out[group][k] = DEFAULTS[group][k] + {on: v} }
+  } }
+  return out
+}
+# The model a configuration asks for: a name, a whole model, or {use: name, and the parts that change}
+pub fn model_of(m) {
+  if m == nil { return MODELS["graphene-pz"] + {name: "graphene-pz"} }
+  if m is str {
+    if MODELS[m] == nil { throw Error("there is no model called '{m}'. The ready ones are {join(keys(MODELS), ", ")}") }
+    return MODELS[m] + {name: m}
+  }
+  if m.use == nil { return m }
+  let base = model_of(m.use)
+  let changes = m + {}
+  delete_key(changes, "use")
+  let out = merge(base, changes)
+  # a new basis for a species replaces the old one: half of each would mix them
+  for e, spec in (changes.species ?? {}) { let old = (base.species ?? {})[e]
+    if old != nil and (spec.basis != nil and spec.basis != old.basis or spec.orbitals != nil or spec.shells != nil) { out.species[e] = spec } }
+  for p, spec in (changes.pairs ?? {}) { if spec.replace == true or spec.radial != nil or spec.type != nil { out.pairs[p] = spec } }
+  out.name = m.use
+  return out
+}
+fn delete_key(m, k) { Reflect.deleteProperty(m, k) }
+
+pub fn structure_of(o, model = nil) {
+  var s = nil
+  if o == nil { s = build(DEFAULTS.structure.build) }
+  else if o.atoms != nil { s = from_json(o) }
+  else { s = build(o.build ?? o) }
+  if o != nil and o.elements != nil { s.extra = o.elements }
+  return apply_all(s, o == nil ? [] : o.steps)
+}
+pub fn has_energy(model) = model.repulsion != nil or (model.good_for ?? []).includes("energy")
+# A model with energies for these elements, when the electronic one has none
+pub fn mechanics_model(config, model, s) {
+  let want = config.mechanics_model ?? "auto"
+  if want != "auto" and want != "none" { return model_of(want) }
+  if has_energy(model) { return model }
+  if want == "none" { return nil }
+  let kinds = Array.from(set(s.el)).filter(e => e != "H")
+  for name in ["carbon-sp3", "silicon-nrl"] { if kinds.every(e => MODELS[name].species[e] != nil) { return MODELS[name] + {name: name} } }
+  return nil
+}
+pub fn mesh_of(config, s, factor = 1) {
+  let k = config.kspace
+  let step = k.spacing == nil or k.spacing == "auto" ? (s.dims() == 3 ? 0.25 : s.dims() == 2 ? 0.12 : 0.08) : k.spacing
+  let m = k.mesh == nil or k.mesh == "auto" ? auto_mesh(s, step) : k.mesh
+  return [0, 1, 2].map(a => s.pbc[a] ? Math.max(1, Math.round(m[a] * factor)) : 1)
+}
+
+# How much finer than the main mesh a spectrum should be: a peak of a given width needs k-points whose energies are
+# closer than that. Small cells reach it in a moment; larger ones stop where the time would grow too much.
+pub fn fine_factor(config, s, want, width: float, size: float, cost = 1.0) -> float {
+  if want is num { return want }
+  let d = s.dims()
+  if d == 0 { return 1.0 }
+  let base = mesh_of(config, s)
+  let step = 0.17 * width                       # 1/angstrom: a band that rises 6 eV per 1/angstrom
+  let g = s.reciprocal()
+  var need = 1.0
+  for a in 0..3 { if s.pbc[a] { need = Math.max(need, Math.hypot(...g[a]) / step / base[a]) } }
+  let each = (4e-9 * size ** 3 + 2e-8 * size * size + 6e-5) * cost
+  let points = base.reduce((x, y) => x * y, 1) / 2
+  let able = Math.pow(3.0 / each / points, 1 / d)
+  return Math.max(3.0, Math.min(need, able))
+}
+
+# ---------- mistakes ----------
+# Problems in words, each {where, text}. An empty list means that the study can run.
+pub fn check(config) {
+  let out = []
+  let bad = (where, text) => { out.push({where: where, text: text}) }
+  for k in keys(config) { if not (k in DEFAULTS) and not ["notes", "article", "created", "view"].includes(k) { bad(k, "'{k}' is not a part of a configuration. The parts are {join(keys(DEFAULTS), ", ")}") } }
+  for group in ["terms", "fields", "kspace", "smearing", "solver", "study"] { for k in keys(config[group] ?? {}) { if not (k in DEFAULTS[group]) and k != "flux" { bad("{group}.{k}", "'{k}' does not exist in {group}. It has {join(keys(DEFAULTS[group]), ", ")}") } } }
+  let c = complete(config)
+  if not ["fermi", "gaussian", "mp", "none"].includes(c.smearing.kind) { bad("smearing.kind", "use fermi, gaussian, mp (Methfessel-Paxton) or none") }
+  if not (c.smearing.width is num) or c.smearing.width < 0 { bad("smearing.width", "the width is a number of eV, zero or more") }
+  if not ["auto", "dense", "sparse", "kpm"].includes(c.solver.kind) { bad("solver.kind", "use auto, dense, sparse or kpm") }
+  var model = nil
+  try { model = model_of(c.model) } catch e { bad("model", e.message) }
+  var s = nil
+  try { s = structure_of(c.structure) } catch e { bad("structure", e.message) }
+  if model != nil {
+    for e, spec in (model.species ?? {}) { try { make_orbitals(spec, e) } catch x { bad("model.species.{e}", x.message) } }
+    if s != nil {
+      for e in Array.from(set(s.el)) { if (model.species ?? {})[e] == nil and not (model.ignore ?? ["H"]).includes(e) { bad("model.species.{e}", "the structure has {e}, and the model has no orbitals for it. Give it a basis and on-site energies, or choose a model that knows it") } }
+      if s.count() == 0 { bad("structure", "there are no atoms") }
+    }
+  }
+  if s != nil and c.kspace.path != "auto" and c.kspace.path != nil and s.dims() > 0 {
+    let sp = special_points(s, c.kspace.points)
+    for t in c.kspace.path.split(RegExp("[-|]")) { if t.trim() != "" and sp.points[t.trim()] == nil { bad("kspace.path", "this lattice has no point called '{t.trim()}'. It has {join(keys(sp.points), ", ")}") } }
+  }
+  return out
+}
+
+# ---------- YAML ----------
+# The part of YAML that configurations need: maps and lists by indentation, {a: 1} and [1, 2] on one line, strings,
+# numbers, true, false, null, comments. Anchors, tags and several documents are not read.
+pub fn read_config(text: str) {
+  let t = text.trim()
+  return t.startsWith("\{") ? JSON.parse(t) : from_yaml(text)
+}
+pub fn from_yaml(text: str) {
+  let rows = []
+  for n, raw in text.replaceAll("\r", "").split("\n") {
+    if raw.includes("\t") and raw.trim() != "" and raw.startsWith("\t") { throw Error("line {n + 1}: YAML is indented with spaces, not tabs") }
+    let line = strip_comment(raw)
+    if line.trim() == "" or line.trim() == "---" { continue }
+    rows.push({n: n + 1, indent: line.length - line.trimStart().length, text: line.trim()})
+  }
+  if rows.length == 0 { return {} }
+  let state = {at: 0}
+  let v = yaml_block(rows, state, rows[0].indent)
+  if state.at < rows.length { throw Error("line {rows[state.at].n}: this line has an indentation that does not match the ones above") }
+  return v
+}
+fn strip_comment(line) {
+  var quote = ""
+  for i in 0..line.length { let c = line[i]
+    if quote != "" { if c == quote { quote = "" }
+      continue }
+    if c == "\"" or c == "'" { quote = c }
+    if c == "#" and (i == 0 or line[i - 1] == " ") { return line.slice(0, i) } }
+  return line
+}
+fn yaml_block(rows, state, indent) {
+  if rows[state.at].text == "-" or rows[state.at].text.startsWith("- ") {
+    let out = []
+    while state.at < rows.length and rows[state.at].indent == indent and (rows[state.at].text == "-" or rows[state.at].text.startsWith("- ")) {
+      let r = rows[state.at]
+      let rest = r.text.slice(1).trim()
+      if rest == "" {
+        state.at += 1
+        out.push(state.at < rows.length and rows[state.at].indent > indent ? yaml_block(rows, state, rows[state.at].indent) : nil)
+      } else if key_end(rest) >= 0 and not rest.startsWith("\{") {
+        # "- op: vacancy" opens a map that goes on below, two spaces in
+        let inner = indent + r.text.length - rest.length
+        rows[state.at] = {n: r.n, indent: inner, text: rest}
+        out.push(yaml_block(rows, state, inner))
+      } else { state.at += 1
+        out.push(yaml_value(rest, r.n)) }
+    }
+    return out
+  }
+  let out = {}
+  while state.at < rows.length and rows[state.at].indent == indent {
+    let r = rows[state.at]
+    let k = key_end(r.text)
+    if k < 0 { throw Error("line {r.n}: '{r.text}' should be `name: value`") }
+    let name = unquote(r.text.slice(0, k).trim())
+    let rest = r.text.slice(k + 1).trim()
+    state.at += 1
+    if rest == "|" {
+      let lines = []
+      while state.at < rows.length and rows[state.at].indent > indent { lines.push(" ".repeat(rows[state.at].indent - indent - 2) + rows[state.at].text)
+        state.at += 1 }
+      out[name] = lines.join("\n")
+    } else if rest != "" { out[name] = yaml_value(rest, r.n) }
+    else if state.at < rows.length and (rows[state.at].indent > indent or (rows[state.at].indent == indent and rows[state.at].text.startsWith("- "))) { out[name] = yaml_block(rows, state, rows[state.at].indent) }
+    else { out[name] = nil }
+  }
+  return out
+}
+# Where the colon after a key is, or -1
+fn key_end(t) {
+  var quote = ""
+  for i in 0..t.length { let c = t[i]
+    if quote != "" { if c == quote { quote = "" }
+      continue }
+    if c == "\"" or c == "'" { quote = c
+      continue }
+    if c == "\{" or c == "[" { return -1 }
+    if c == ":" and (i == t.length - 1 or t[i + 1] == " ") { return i } }
+  return -1
+}
+fn unquote(t) = t.length > 1 and ((t.startsWith("\"") and t.endsWith("\"")) or (t.startsWith("'") and t.endsWith("'"))) ? (t.startsWith("\"") ? JSON.parse(t) : t.slice(1, -1).replaceAll("''", "'")) : t
+fn yaml_value(t, n) {
+  let p = {t: t, at: 0, n: n}
+  let v = flow(p)
+  skip(p)
+  if p.at < t.length { throw Error("line {n}: '{t.slice(p.at)}' is left over") }
+  return v
+}
+fn skip(p) { while p.at < p.t.length and p.t[p.at] == " " { p.at += 1 } }
+fn flow(p) {
+  skip(p)
+  let c = p.at < p.t.length ? p.t[p.at] : ""
+  if c == "[" or c == "\{" {
+    let is_list = c == "["
+    let close = is_list ? "]" : "\}"
+    let list = []
+    let map_ = {}
+    p.at += 1
+    skip(p)
+    while true {
+      if p.at >= p.t.length { throw Error("line {p.n}: a {c} is never closed") }
+      if p.t[p.at] == close { p.at += 1
+        return is_list ? list : map_ }
+      if is_list { list.push(flow(p)) } else {
+        let k = scalar(p, ":")
+        skip(p)
+        if p.at >= p.t.length or p.t[p.at] != ":" { throw Error("line {p.n}: `name: value` is missing its colon") }
+        p.at += 1
+        map_[str(k)] = flow(p)
+      }
+      skip(p)
+      if p.at < p.t.length and p.t[p.at] == "," { p.at += 1
+        skip(p) }
+    }
+  }
+  return scalar(p, "")
+}
+fn scalar(p, stop) {
+  let c = p.t[p.at]
+  if c == "\"" or c == "'" {
+    var i = p.at + 1
+    while i < p.t.length and p.t[i] != c { i += p.t[i] == "\\" and c == "\"" ? 2 : 1 }
+    let v = unquote(p.t.slice(p.at, i + 1))
+    p.at = i + 1
+    return v
+  }
+  let from = p.at
+  let whole = from == 0 and stop == ""
+  while p.at < p.t.length and (whole or not [",", "]", "\}"].includes(p.t[p.at])) and (stop == "" or p.t[p.at] != stop) { p.at += 1 }
+  let t = p.t.slice(from, p.at).trim()
+  if t == "true" { return true }
+  if t == "false" { return false }
+  if t == "null" or t == "~" or t == "" { return nil }
+  return RegExp("^[-+]?(\\d+\\.?\\d*|\\.\\d+)([eE][-+]?\\d+)?$").test(t) ? Number(t) : t
+}
+pub fn to_yaml(v, indent = 0) -> str {
+  let pad = " ".repeat(indent)
+  if is_map(v) {
+    if keys(v).length == 0 { return "\{\}" }
+    let short = one_line(v)
+    if indent > 0 and short.length + indent < 100 { return short }
+    return keys(v).filter(k => v[k] != nil or true).map(k => {
+      let x = v[k]
+      let t = to_yaml(x, indent + 2)
+      let below = (is_map(x) or x is list) and not t.startsWith("\{") and not t.startsWith("[")
+      return "{pad}{yaml_key(k)}:{below ? "\n" + t : " " + t}"
+    }).join("\n")
+  }
+  if v is list {
+    let short = one_line(v)
+    if short.length + indent < 110 and v.every(x => not is_map(x)) { return short }
+    return v.map(x => {
+      let s = one_line(x)
+      if s.length + indent < 150 { return "{pad}- {s}" }
+      let t = to_yaml(x, indent + 2)
+      return "{pad}- {t.trimStart()}"
+    }).join("\n")
+  }
+  if v is str and v.includes("\n") { return "|\n" + v.split("\n").map(l => "{pad}{l}").join("\n") }
+  return one_line(v)
+}
+fn yaml_key(k) = RegExp("^[A-Za-z_][\\w*+-]*$").test(k) ? k : JSON.stringify(k)
+fn one_line(v) -> str {
+  if v == nil { return "null" }
+  if v is list { return "[" + v.map(one_line).join(", ") + "]" }
+  if is_map(v) { return "\{" + keys(v).map(k => "{yaml_key(k)}: {one_line(v[k])}").join(", ") + "\}" }
+  if v is str { return RegExp("^[A-Za-z_][\\w /.*+-]*$").test(v) and not ["true", "false", "null"].includes(v) ? v : JSON.stringify(v) }
+  return str(v)
+}

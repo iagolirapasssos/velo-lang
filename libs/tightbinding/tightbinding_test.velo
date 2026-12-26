@@ -1,0 +1,301 @@
+# tightbinding_test.velo - the library against closed formulas and against the numbers of the papers its models come from
+use test
+use "./tightbinding" as tb
+
+fn close(name, got, want, tol) {
+  test.ok(Math.abs(got - want) <= tol, "{name}: {got} instead of {want} (within {tol})")
+}
+async fn timed(name, work) { let t = Date.now()
+  await test.run(name, work)
+  if Date.now() - t > 1500 { print("       {((Date.now() - t) / 1000).toFixed(1)} s") } }
+let SHEET = {kind: "crystal", prototype: "honeycomb", a: 2.46, elements: ["C"]}
+let PZ = tb.MODELS["graphene-pz"]
+let sheet = tb.build(SHEET)
+fn band(sys, k, i, c = 0) = tb.levels_at(sys, k, c, false).e[i]
+
+await timed("eigenvalues: standard and generalized, real and complex", fn() {
+  let n = 24
+  let next = tb.random_from(5)
+  for kind in [0, 1] {
+    let H = tb.dense(n, kind == 1)
+    let S = tb.dense(n, kind == 1)
+    for i in 0..n { for j in 0..=i {
+      let x = next() - 0.5
+      let y = kind == 1 and i != j ? next() - 0.5 : 0.0
+      H.re[i * n + j] = x
+      H.re[j * n + i] = x
+      S.re[i * n + j] = i == j ? 1.0 : 0.02 * x
+      S.re[j * n + i] = i == j ? 1.0 : 0.02 * x
+      if kind == 1 { H.im[i * n + j] = y
+        H.im[j * n + i] = -y
+        S.im[i * n + j] = 0.0
+        S.im[j * n + i] = 0.0 }
+    } }
+    let r = tb.eigh(H, S)
+    var worst = 0.0
+    for q in 0..n { for i in 0..n {
+      var a = 0.0
+      var b = 0.0
+      for j in 0..n { let p = i * n + j
+        let u = r.re[q * n + j]
+        let v = r.im == nil ? 0.0 : r.im[q * n + j]
+        let hi = kind == 1 ? H.im[p] : 0.0
+        a += (H.re[p] - r.values[q] * S.re[p]) * u - hi * v
+        b += (H.re[p] - r.values[q] * S.re[p]) * v + hi * u }
+      worst = Math.max(worst, Math.abs(a), Math.abs(b)) } }
+    test.ok(worst < 1e-12, "residual {worst}")
+  }
+})
+await timed("Slater-Koster rules: the table of 1954", fn() {
+  let V = {"ss_sigma": 0.31, "sp_sigma": 0.52, "sd_sigma": 0.73, "pp_sigma": 1.1, "pp_pi": -0.4, "pd_sigma": 0.9, "pd_pi": 0.35, "dd_sigma": -0.8, "dd_pi": 0.45, "dd_delta": -0.15}
+  let k = tb.species_of(tb.make_orbitals({basis: "sp3d5"}, "X"))
+  let [l, m, n] = [0.48, 0.6, 0.64]
+  let out = Float64Array(81)
+  tb.sk_block(k, k, l, m, n, (a, b, mu) => V["{a}{b}_{["sigma", "pi", "delta"][mu]}"] ?? V["{b}{a}_{["sigma", "pi", "delta"][mu]}"], nil, nil, out, 0)
+  let at = (a, b) => out[k.orbs.findIndex(o => o.name == a) * 9 + k.orbs.findIndex(o => o.name == b)]
+  let q = Math.sqrt(3)
+  close("s,x", at("s", "px"), l * 0.52, 1e-12)
+  close("x,s", at("px", "s"), -l * 0.52, 1e-12)
+  close("x,x", at("px", "px"), l * l * 1.1 + (1 - l * l) * -0.4, 1e-12)
+  close("x,y", at("px", "py"), l * m * 1.5, 1e-12)
+  close("s,xy", at("s", "dxy"), q * l * m * 0.73, 1e-12)
+  close("s,3z2-r2", at("s", "dz2"), (n * n - 0.5 * (l * l + m * m)) * 0.73, 1e-12)
+  close("x,xy", at("px", "dxy"), q * l * l * m * 0.9 + m * (1 - 2 * l * l) * 0.35, 1e-12)
+  close("z,x2-y2", at("pz", "dx2-y2"), q / 2 * n * (l * l - m * m) * 0.9 - n * (l * l - m * m) * 0.35, 1e-12)
+  close("xy,xy", at("dxy", "dxy"), 3 * l * l * m * m * -0.8 + (l * l + m * m - 4 * l * l * m * m) * 0.45 + (n * n + l * l * m * m) * -0.15, 1e-12)
+  close("z2,z2", at("dz2", "dz2"), (n * n - (l * l + m * m) / 2) ** 2 * -0.8 + 3 * n * n * (l * l + m * m) * 0.45 + 0.75 * (l * l + m * m) ** 2 * -0.15, 1e-12)
+})
+await timed("graphene: levels at G, K and M, and the Fermi velocity", fn() {
+  let sys = tb.assemble(sheet, PZ)
+  close("G", band(sys, [0, 0, 0], 0), -8.1, 1e-10)
+  close("K", band(sys, [1 / 3, 2 / 3, 0], 1), 0.0, 1e-10)
+  close("M", band(sys, [0.5, 0, 0], 1), 2.7, 1e-10)
+  # v = 3 t a / 2 hbar
+  close("velocity", tb.fermi_velocity(sys, [1 / 3, 2 / 3, 0], 1), 1.5 * 2.7 * 2.46 / Math.sqrt(3) / 6.582119569e-16 * 1e-10, 2e3)
+})
+await timed("silicon and germanium: Boykin, Klimeck and Oyafuso (2004)", fn() {
+  let m = tb.MODELS["silicon-spds"]
+  let sys = tb.assemble(tb.build(m.structure), m, m.terms)
+  let G = tb.levels_at(sys, [0, 0, 0], 0, false).e
+  close("spin-orbit splitting", G[7] - G[2], 0.0472, 2e-4)
+  close("direct gap", G[8] - G[7], 3.399, 2e-3)
+  close("L", band(sys, [0.5, 0.5, 0.5], 8) - G[7], 2.383, 2e-3)
+  var low = inf
+  var where = 0.0
+  for i in 0..=100 { let x = i / 100
+    let e = band(sys, [x / 2, x / 2, 0], 8)
+    if e < low { low = e
+      where = x } }
+  close("gap", low - G[7], 1.131, 1e-3)
+  close("place of the valley", where, 0.813, 0.006)
+  let g = tb.MODELS["germanium-spds"]
+  let ge = tb.assemble(tb.build(g.structure), g, g.terms)
+  let e = tb.levels_at(ge, [0, 0, 0], 0, false).e
+  close("Ge gap at L", band(ge, [0.5, 0.5, 0.5], 8) - e[7], 1.448 - 0.770, 3e-3)
+  close("Ge gap at G", e[8] - e[7], 1.584 - 0.770, 3e-3)
+})
+await timed("Vogl's semiconductors: gaps", fn() {
+  for x in [["gaas-sp3s", 1.55], ["inas-sp3s", 0.43], ["inp-sp3s", 1.41]] {
+    let m = tb.MODELS[x[0]]
+    let e = tb.levels_at(tb.assemble(tb.build(m.structure), m), [0, 0, 0], 0, false).e
+    close(x[0], e[4] - e[3], x[1], 0.01)
+  }
+})
+await timed("boron nitride, phosphorene, MoS2: gaps of the papers", fn() {
+  let gap = (name, k, n) => { let m = tb.MODELS[name]
+    let e = tb.levels_at(tb.assemble(tb.build(m.structure), m), k, 0, false).e
+    return e[n] - e[n - 1] }
+  close("boron nitride", gap("bn-pz", [1 / 3, 2 / 3, 0], 1), 3.92, 1e-6)
+  close("phosphorene", gap("phosphorene", [0, 0, 0], 2), 1.52, 0.01)
+  let m = tb.MODELS["mos2"]
+  let soc = tb.assemble(tb.build(m.structure), m, {soc: {on: true}})
+  let e = tb.levels_at(soc, [1 / 3, 2 / 3, 0], 0, false).e
+  close("spin splitting of the valence band of MoS2", e[13] - e[12], 0.150, 0.01)
+})
+await timed("carbon: energy, bulk modulus and forces (Xu, Wang, Chan and Ho, 1992)", async fn() {
+  let m = tb.MODELS["carbon-sp3"]
+  let o = {mesh: [6, 6, 6], shift: [1, 1, 1], smearing: {kind: "fermi", width: 0.05}}
+  let points = []
+  for a in [3.45, 3.5, 3.55, 3.6, 3.65] { let s = tb.build({kind: "crystal", prototype: "diamond", a: a, elements: ["C"]})
+    points.push({v: s.measure(), e: (await tb.energy(s, m, o + {forces: false})).total}) }
+  let f = tb.birch_fit(points, 3)
+  close("lattice constant", Math.cbrt(4 * f.v0), 3.555, 0.005)
+  close("bulk modulus", f.bulk, 456.0, 20.0)
+  let s = tb.build(m.structure)
+  s.xyz[3] += 0.07
+  s.xyz[5] -= 0.04
+  let F = (await tb.energy(s, m, o)).forces[3]
+  let h = 1e-3
+  s.xyz[3] += h
+  let up = (await tb.energy(s, m, o + {forces: false})).total
+  s.xyz[3] -= 2 * h
+  let down = (await tb.energy(s, m, o + {forces: false})).total
+  close("force", F, -(up - down) / (2 * h), 1e-3)
+})
+await timed("silicon with total energy (Bernstein et al., 2000), and forces in a basis that is not orthogonal", async fn() {
+  let m = tb.MODELS["silicon-nrl"]
+  let o = {mesh: [4, 4, 4], shift: [1, 1, 1], smearing: {kind: "fermi", width: 0.05}}
+  let points = []
+  for a in [5.3, 5.38, 5.46, 5.54] { let s = tb.build(m.structure + {a: a})
+    points.push({v: s.measure(), e: (await tb.energy(s, m, o + {forces: false})).total}) }
+  let f = tb.birch_fit(points, 3)
+  close("volume per atom", f.v0 / 2, 19.97, 0.3)
+  close("bulk modulus", f.bulk, 108.3, 8.0)
+  let s = tb.build(m.structure)
+  s.xyz[3] += 0.1
+  let F = (await tb.energy(s, m, o)).forces[3]
+  s.xyz[3] += 1e-3
+  let up = (await tb.energy(s, m, o + {forces: false})).total
+  s.xyz[3] -= 2e-3
+  let down = (await tb.energy(s, m, o + {forces: false})).total
+  close("force", F, -(up - down) / 2e-3, 1e-3)
+})
+await timed("nanotubes: metals and semiconductors, and the bond lengths", fn() {
+  for x in [[5, 5, true], [9, 0, true], [10, 0, false], [6, 4, false]] {
+    let s = tb.build({kind: "nanotube", n: x[0], m: x[1], sheet: SHEET})
+    let sys = tb.assemble(s, PZ + {frames: "scalar"})
+    var gap = inf
+    let half = sys.n // 2
+    for i in 0..=60 { let e = tb.levels_at(sys, [0, 0, i / 120], 0, false).e
+      gap = Math.min(gap, e[half] - e[half - 1]) }
+    test.ok(x[2] ? gap < 0.03 : gap > 0.5, "({x[0]},{x[1]}) has a gap of {gap}")
+  }
+  test.equal(tb.build({kind: "c60"}).count(), 60)
+})
+await timed("conductance: whole numbers in perfect wires, less with a hole", fn() {
+  let s = tb.build({kind: "ribbon", edge: "zigzag", width: 6, sheet: SHEET})
+  let sys = tb.assemble(s, PZ)
+  let lead = tb.wire_blocks(sys)
+  close("one channel", tb.transmission(lead, 0.1).T, 1.0, 1e-4)
+  let a = s.pbc.indexOf(true)
+  let n = [1, 1, 1]
+  n[a] = 5
+  let long = tb.supercell(s, ...n)
+  close("pristine device", tb.transmission(lead, 0.1, tb.device_of(long, s, PZ, {}, {}, 0)).T, 1.0, 1e-3)
+  let c = long.center()
+  var mid = 0
+  for i in 0..long.count() { if long.el[i] == "C" and tb.norm3(tb.add3(long.at(i), c, -1.0)) < tb.norm3(tb.add3(long.at(mid), c, -1.0)) { mid = i } }
+  let T = tb.transmission(lead, 0.7, tb.device_of(long.only(i => i != mid), s, PZ, {}, {}, 0)).T
+  test.ok(T < tb.transmission(lead, 0.7).T - 0.05, "a vacancy should scatter: {T}")
+})
+await timed("magnetic field: Landau levels of graphene", fn() {
+  # E_n = t sqrt(2 sqrt(3) pi n f), with f the flux through one cell in units of h / e
+  let N = 80
+  let sys = tb.assemble(tb.supercell(sheet, N, 1, 1), PZ, {}, {flux: 1})
+  let e = Array.from(tb.levels_at(sys, [0.0, 0.13, 0.0], 0, false).e).filter(x => x > 0.05).sort((a, b) => a - b)
+  close("first level", e[0], 2.7 * Math.sqrt(2 * Math.sqrt(3) * Math.PI / N), 0.03)
+  close("second over first", e.find(x => x > e[0] * 1.1) / e[0], Math.sqrt(2), 0.03)
+})
+await timed("a Chern insulator: Haldane's model", fn() {
+  let m = tb.MODELS["haldane"]
+  close("Chern number", Math.abs(tb.chern(tb.assemble(tb.build(m.structure), m), 1, 12).chern), 1.0, 1e-6)
+})
+await timed("electrostatics: Madelung constant of rock salt", fn() {
+  let s = tb.build({kind: "crystal", prototype: "rocksalt", a: 5.64, elements: ["Na", "Cl"]})
+  let G = tb.gamma_matrix(s, [400.0, 400.0])
+  let V = G[0] - 400.0 - G[1]
+  close("Madelung", -V * 2.82 / 14.399645478, 1.747565, 1e-4)
+})
+await timed("self-consistent charges: neutral, and with exact forces", async fn() {
+  let m = tb.MODELS["carbon-sp3"]
+  let s = tb.apply_all(sheet, [{op: "supercell", n: [3, 2, 1]}, {op: "periodic", pbc: [false, false, false]}])
+  let o = {mesh: [1, 1, 1], smearing: {kind: "fermi", width: 0.1}, terms: {scc: {on: true, tolerance: 1e-9}}}
+  let e = await tb.energy(s, m, o)
+  close("total charge", Array.from(e.charge).reduce((a, b) => a + b, 0), 0.0, 1e-8)
+  test.ok(Math.max(...e.charge) > 0.01, "the edge should be charged")
+  let F = e.forces[0]
+  s.xyz[0] += 1e-3
+  let up = (await tb.energy(s, m, o + {forces: false})).total
+  s.xyz[0] -= 2e-3
+  let down = (await tb.energy(s, m, o + {forces: false})).total
+  close("force", F, -(up - down) / 2e-3, 2e-3)
+})
+await timed("Hubbard term: magnetic edges of a zigzag ribbon", async fn() {
+  let s = tb.build({kind: "ribbon", edge: "zigzag", width: 8, sheet: SHEET})
+  let sys = tb.assemble(s, PZ, {hubbard: {on: true}})
+  let g = await tb.ground(sys, {mesh: tb.mesh(s, s.pbc.map(p => p ? 24 : 1)), smearing: {kind: "fermi", width: 0.01}, terms: {hubbard: {on: true}}})
+  test.ok(g.converged, "not converged")
+  close("moments cancel", Array.from(g.moment).reduce((a, b) => a + b, 0), 0.0, 1e-5)
+  close("edge moment", Math.max(...g.moment), 0.26, 0.03)
+  test.ok(g.gap.value > 0.2, "gap {g.gap.value}")
+})
+await timed("large systems: Chebyshev and shift-invert against exact levels", fn() {
+  let big = tb.apply(sheet, {op: "supercell", n: [12, 12, 1]})
+  let sys = tb.assemble(big, PZ)
+  let H = tb.sparse_at(sys, [0, 0, 0], 0).H
+  let exact = Array.from(tb.levels_at(sys, [0, 0, 0], 0, false).e)
+  let near = Array.from(tb.eigs_near(H, 1.0, 8).values)
+  let want = exact.slice().sort((a, b) => Math.abs(a - 1.0) - Math.abs(b - 1.0)).slice(0, 8).sort((a, b) => a - b)
+  for i in 0..near.length { close("level {i}", near[i], want[i], 1e-8) }
+  let slices = tb.slicer(H)
+  for e in [-5.03, -1.21, 0.31, 2.93] { close("levels below {e}", slices.below(e), exact.filter(x => x < e).length, 0.1) }
+  let sc = tb.scaling(H)
+  test.ok(sc.lo < -8.09 and sc.hi > 8.09, "the spectrum must fit")
+  let mu = tb.trace_moments(H, sc, 64, Array.from({length: 24}, (_, i) => i))
+  let t2 = exact.reduce((a, e) => a + 2 * ((e - sc.b) / sc.a) ** 2 - 1, 0) / exact.length
+  close("moment 0", mu[0] / 24, 1.0, 1e-12)
+  close("moment 2", mu[2] / 24, t2, 0.02)
+  let local = tb.local_moments(H, sc, 8, [5])
+  close("local moment 2", local[2], t2, 1e-9)
+})
+await timed("occupations: Methfessel-Paxton and the count of electrons", fn() {
+  let sm = {kind: "mp", width: 0.2, order: 2}
+  close("far below", tb.occupation(-3.0, sm), 1.0, 1e-9)
+  close("middle", tb.occupation(0.0, sm), 0.5, 1e-12)
+  for k in ["fermi", "gaussian", "mp"] { let s = {kind: k, width: 0.1, order: 1}
+    var sum = 0.0
+    for i in -4000..4000 { sum += tb.broad_delta(i * 0.001, s) * 0.001 }
+    close("{k}: area", sum, 1.0, 1e-6)
+    let h = 1e-4
+    close("{k}: slope", -(tb.occupation(0.07 + h, s) - tb.occupation(0.07 - h, s)) / (2 * h), tb.broad_delta(0.07, s), 1e-4) }
+})
+await timed("light: graphene absorbs pi alpha", async fn() {
+  let r = await tb.study({structure: {build: SHEET}, study: {bands: false, eos: false, elastic: false, phonons: false, energy: false, dos: false, masses: false, optics: {on: true, max: 2.0, points: 21, mesh_factor: 5, width: 0.1}}}, tb.local_pool())
+  close("conductivity at 1 eV", r.optics.axes[0].sigma[10], 1.03, 0.08)
+})
+await timed("structures: doping, vacancies, strain, twisted layers", fn() {
+  let s = tb.apply_all(sheet, [{op: "supercell", n: [5, 5, 1]}, {op: "substitute", with: "N", fraction: 0.04, seed: 3}, {op: "vacancy", atoms: [1]}])
+  test.equal(s.count(), 49)
+  test.equal(s.el.filter(e => e == "N").length, 2)
+  close("strain", tb.strain(sheet, [0.02, 0, 0, 0, 0, 0]).cell[0][0], 2.46 * 1.02, 1e-9)
+  test.ok(tb.build({kind: "twisted", m: 6, r: 1, sheet: SHEET, gap: 3.35}).count() > 200)
+})
+await timed("files: XYZ, POSCAR, CIF, Wannier90, DFT bands, YAML", fn() {
+  let m = tb.MODELS["gaas-sp3s"]
+  let s = tb.build(m.structure)
+  for f in [[tb.to_xyz(s), "a.xyz"], [tb.to_poscar(s), "POSCAR"], [tb.to_cif(s), "a.cif"]] { let q = tb.read_structure(f[0], f[1])
+    test.equal(q.formula(), s.formula())
+    close(f[1], tb.shortest(q), tb.shortest(s), 1e-5) }
+  let hr = " two sites\n 2\n 3\n 1 1 1\n" + [-1, 0, 1].flatMap(R => [1, 2].flatMap(n => [1, 2].map(m => "{R} 0 0 {m} {n} {R == 0 and m != n ? -1.0 : (R == 1 and m == 2 and n == 1) or (R == -1 and m == 1 and n == 2) ? -0.5 : 0.0} 0.0"))).join("\n")
+  let w = tb.wannier_model(tb.read_hr(hr), {cell: [[1, 0, 0], [0, 10, 0], [0, 0, 10]], electrons: 2})
+  let sys = tb.assemble(w.structure, w.model)
+  close("SSH chain at G", band(sys, [0, 0, 0], 1), 1.5, 1e-12)
+  close("SSH chain at X", band(sys, [0.5, 0, 0], 1), 0.5, 1e-12)
+  let qe = tb.read_bands(" &plot nbnd=   2, nks=   3 /\n  0.0 0.0 0.0\n  -5.000  -1.000\n  0.1 0.0 0.0\n  -4.000  -2.000\n  0.2 0.0 0.0\n  -3.000  -2.500\n", "bands.dat")
+  test.equal(qe.bands[0][1], [-1, -2, -2.5])
+  let ev = tb.read_bands("  2  2  1  1\n 0.1 0.1 0.1 0.1 0.1\n 0.0\n CAR\n x\n   8   2   2\n\n 0.0 0.0 0.0 0.5\n 1 -3.0 1.0\n 2 1.0 0.0\n\n 0.5 0.0 0.0 0.5\n 1 -2.0 1.0\n 2 2.0 0.0\n", "EIGENVAL")
+  test.equal(ev.bands[0], [[-3, -2], [1, 2]])
+  let c = tb.complete({name: "x: y # z", terms: {soc: true}})
+  test.equal(JSON.stringify(tb.from_yaml(tb.to_yaml(c))), JSON.stringify(c))
+})
+await timed("a whole study, its files and its paper", async fn() {
+  let config = {name: "doped sheet", structure: {build: SHEET, steps: [{op: "supercell", n: [3, 3, 1]}, {op: "substitute", with: "N", atoms: [4]}]}, terms: {scc: true}, study: {optics: false}}
+  let r = tb.unpack(JSON.parse(JSON.stringify(tb.pack(await tb.study(config, tb.local_pool())))))
+  test.ok(r.scf.converged, "charges did not converge")
+  close("charges", Array.from(r.charge).reduce((a, b) => a + b, 0), 0.0, 1e-5)
+  # all states below a high energy: 18 orbitals, 2 spins
+  let de = r.dos.energies[1] - r.dos.energies[0]
+  close("states", r.dos.total.reduce((a, b) => a + b, 0) * de, 36.0, 0.02)
+  let h5 = tb.hdf5_of(r)
+  test.equal(Array.from(h5.slice(0, 4)), [0x89, 0x48, 0x44, 0x46])
+  test.ok(tb.csv_of(r, "bands").split("\n").length > 50)
+  let a = tb.draft(config, r, {lang: "en"})
+  test.ok(a.sections.methods.includes("H_\{\\mathrm\{SCC\}\}"), "the paper should show the charge term")
+  test.ok(not a.sections.methods.includes("SOC"), "and not the terms that are off")
+  let t = tb.to_tex(a, tb.tex_figures(r))
+  test.ok(t.includes("\\begin\{thebibliography\}") and t.includes("\\bibitem\{elstner1998\}"))
+  let own = r.bands
+  let same = tb.compare_bands(own, r.fermi, {bands: [own.channels[0].bands.map(b => Array.from(b).map(e => e + 2.0))], x: own.x, k: own.k, fermi: r.fermi + 2.0}, {align: "fermi"})
+  close("a set of bands against itself", same.rmse, 0.0, 1e-9)
+})
+test.summary()
