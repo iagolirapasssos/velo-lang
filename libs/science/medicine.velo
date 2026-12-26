@@ -1,0 +1,748 @@
+# medicine.velo — survival analysis, dose-response, pharmacokinetics and clinical statistics
+#
+# Transcribed from lifelines (https://lifelines.readthedocs.io), MIT License, Copyright (c) 2017
+# Cameron Davidson-Pilon: the Kaplan-Meier estimator, the log-rank test and the Cox model with
+# Efron's method for ties. The curve fitting, the distributions and the differential equations come
+# from scipy.velo in this folder. Each function names the paper it follows.
+#
+# These are research tools. They describe data; they do not diagnose anybody and they do not decide
+# treatment. A result here means something only with the study design, the data and a clinician behind it.
+use math
+use "./scipy" as sp
+
+fn need(ok, message: str) { if not ok { throw Error("medicine: " + message) } }
+fn mean_of(a) -> float = sum(a) / len(a)
+
+# ============================================================================
+# 1. Survival: how long until the event happens
+# ============================================================================
+pub class SurvivalCurve {
+  times = []            # the times when something happened
+  survival = []         # the share still free of the event
+  lower = []            # 95% confidence band
+  upper = []
+  at_risk = []
+  events = []
+  censored = []
+  fn at(t: float) -> float {
+    var s = 1.0
+    for i in 0..len(self.times) { if self.times[i] <= t { s = self.survival[i] } }
+    return s
+  }
+  # the time when half the group has had the event (nil when the curve never gets there)
+  fn median() {
+    for i in 0..len(self.times) { if self.survival[i] <= 0.5 { return self.times[i] } }
+    return nil
+  }
+  # the area under the curve up to t: the mean survival time within that window (RMST)
+  fn rmst(t: float) -> float {
+    var area = 0.0
+    var prev = 0.0
+    var s = 1.0
+    for i in 0..len(self.times) {
+      if self.times[i] > t { break }
+      area += s * (self.times[i] - prev)
+      prev = self.times[i]
+      s = self.survival[i]
+    }
+    return area + s * (t - prev)
+  }
+  fn to_str() {
+    let m = self.median()
+    return "SurvivalCurve({len(self.times)} times, median {m == nil ? "not reached" : m})"
+  }
+}
+fn check_survival(durations, observed, who: str) {
+  need(len(durations) == len(observed), who + " needs one event flag for each duration")
+  need(len(durations) > 0, who + " needs at least one subject")
+  need(durations.every(t => t >= 0), who + ": a duration cannot be negative")
+}
+# Kaplan-Meier (1958): the survival curve, with the subjects whose follow-up ended early (censored)
+#   durations: time until the event or until follow-up ended; observed: true when the event happened
+pub fn kaplan_meier(durations, observed) {
+  check_survival(durations, observed, "kaplan_meier")
+  let n = len(durations)
+  let ord = sorted([i for i in 0..n], i => durations[i])
+  let curve = SurvivalCurve([], [], [], [], [], [], [])
+  var s = 1.0
+  var variance = 0.0      # Greenwood's formula, summed up
+  # the curve starts at time 0 with everybody alive, as lifelines' timeline does
+  curve.times.append(0.0)
+  curve.survival.append(1.0)
+  curve.lower.append(1.0)
+  curve.upper.append(1.0)
+  curve.at_risk.append(n)
+  curve.events.append(0)
+  curve.censored.append(0)
+  var i = 0
+  var remaining = n
+  while i < n {
+    let t = float(durations[ord[i]])
+    var d = 0
+    var c = 0
+    var j = i
+    while j < n and durations[ord[j]] == t {
+      if observed[ord[j]] { d += 1 } else { c += 1 }
+      j += 1
+    }
+    if d > 0 {
+      s *= 1.0 - d / remaining
+      if remaining > d { variance += d / (remaining * (remaining - d)) }
+      else { variance = inf }
+    }
+    curve.times.append(t)
+    curve.survival.append(s)
+    curve.at_risk.append(remaining)
+    curve.events.append(d)
+    curve.censored.append(c)
+    # the band is worked out on log(-log(S)), so it stays between 0 and 1 (as lifelines does)
+    if s >= 1.0 or s <= 0.0 or variance == inf or variance <= 0 {
+      curve.lower.append(s)
+      curve.upper.append(s)
+    } else {
+      let se = Math.sqrt(variance) / Math.abs(Math.log(s))
+      let z = 1.959963984540054 * se
+      curve.lower.append(Math.pow(s, Math.exp(z)))
+      curve.upper.append(Math.pow(s, Math.exp(-z)))
+    }
+    remaining -= d + c
+    i = j
+  }
+  return curve
+}
+# Nelson-Aalen: the cumulative hazard, which adds up the risk at each moment
+pub fn nelson_aalen(durations, observed) {
+  check_survival(durations, observed, "nelson_aalen")
+  let km = kaplan_meier(durations, observed)
+  let out = {times: km.times, hazard: [], variance: []}
+  var h = 0.0
+  var v = 0.0
+  for i in 0..len(km.times) {
+    let d = km.events[i]
+    let n = km.at_risk[i]
+    if d > 0 { h += d / n
+      v += d / (n * n) }
+    out["hazard"].append(h)
+    out["variance"].append(v)
+  }
+  return out
+}
+# the log-rank test: do two or more groups have the same survival? (Mantel, 1966)
+#   groups: a list of {durations, observed} maps, or two pairs of lists
+pub fn logrank_test(durations_a, observed_a, durations_b, observed_b) {
+  check_survival(durations_a, observed_a, "logrank_test")
+  check_survival(durations_b, observed_b, "logrank_test")
+  let all_times = sorted(set(durations_a.concat(durations_b)))
+  var observed_sum = 0.0
+  var expected_sum = 0.0
+  var variance = 0.0
+  for t in all_times {
+    let n1 = len([x for x in durations_a if x >= t])
+    let n2 = len([x for x in durations_b if x >= t])
+    let d1 = len([i for i in 0..len(durations_a) if durations_a[i] == t and observed_a[i]])
+    let d2 = len([i for i in 0..len(durations_b) if durations_b[i] == t and observed_b[i]])
+    let n = n1 + n2
+    let d = d1 + d2
+    if d == 0 or n < 2 { continue }
+    observed_sum += d1
+    expected_sum += d * n1 / n
+    variance += d * (n1 / n) * (1 - n1 / n) * (n - d) / (n - 1)
+  }
+  let stat = variance <= 0 ? 0.0 : Math.pow(observed_sum - expected_sum, 2) / variance
+  return {statistic: stat, pvalue: sp.chi2(1.0).sf(stat), df: 1,
+    observed_a: observed_sum, expected_a: expected_sum}
+}
+pub class CoxModel {
+  names = []
+  coefficients = []       # log hazard ratios
+  errors = []
+  covariance = nil
+  log_likelihood: float = 0.0
+  iterations: int = 0
+  converged: bool = false
+  # exp(coefficient): how many times the risk changes for each unit of the variable
+  fn hazard_ratios() = self.coefficients.map(b => Math.exp(b))
+  fn confidence_intervals(level: float = 0.95) {
+    let z = sp.norm().ppf(1 - (1 - level) / 2)
+    return [[Math.exp(self.coefficients[i] - z * self.errors[i]), Math.exp(self.coefficients[i] + z * self.errors[i])] for i in 0..len(self.coefficients)]
+  }
+  # Wald test: is this variable linked to the risk at all?
+  fn pvalues() = [sp.norm().sf(Math.abs(self.coefficients[i] / self.errors[i])) * 2 for i in 0..len(self.coefficients)]
+  # the risk of one patient compared with the average patient of the data
+  fn risk_score(x) -> float {
+    need(len(x) == len(self.coefficients), "risk_score needs {len(self.coefficients)} values")
+    return Math.exp(sum([self.coefficients[i] * x[i] for i in 0..len(x)]))
+  }
+  fn summary() {
+    let hr = self.hazard_ratios()
+    let ci = self.confidence_intervals()
+    let p = self.pvalues()
+    return [{name: self.names[i], coefficient: self.coefficients[i], hazard_ratio: hr[i],
+      lower: ci[i][0], upper: ci[i][1], pvalue: p[i], error: self.errors[i]} for i in 0..len(hr)]
+  }
+  fn to_str() {
+    var out = "CoxModel\n  variable        HR     95% CI              p\n"
+    for r in self.summary() { out += "  {r.name}  {r.hazard_ratio:.4f}  [{r.lower:.4f}, {r.upper:.4f}]  {r.pvalue:.4g}\n" }
+    return out + "  log-likelihood {self.log_likelihood:.6f}"
+  }
+}
+# Cox's proportional hazards model (1972): which variables change the risk, and by how much.
+#   covariates: one list of values per subject; names: what each column is
+# Ties are handled by Efron's method, as in lifelines' CoxPHFitter; the maximum is found by Newton-Raphson.
+pub fn cox_ph(durations, observed, covariates, names = nil, penalizer: float = 0.0, max_iter: int = 50, tol: float = 1e-9) {
+  check_survival(durations, observed, "cox_ph")
+  let n = len(durations)
+  need(len(covariates) == n, "cox_ph needs one row of covariates per subject")
+  let d = len(covariates[0])
+  need(d > 0 and covariates.every(r => len(r) == d), "cox_ph needs the same number of covariates in every row")
+  need(observed.some(e => e), "cox_ph needs at least one event")
+  let labels = names ?? [("x{i}") for i in 0..d]
+  # sort by time, so the risk set can be built by walking backwards
+  let ord = sorted([i for i in 0..n], i => durations[i])
+  let T = ord.map(i => float(durations[i]))
+  let E = ord.map(i => observed[i] ? 1 : 0)
+  let X = ord.map(i => covariates[i].map(v => float(v)))
+  var beta: [float] = [0.0 for _ in 0..d]
+  let model = CoxModel(labels, beta, [], nil, 0.0, 0, false)
+  for step in 0..max_iter {
+    # the log-likelihood with its gradient and its second derivatives (Efron, 1977)
+    var loglik = 0.0
+    let grad: [float] = [0.0 for _ in 0..d]
+    let hess = [[0.0 for _ in 0..d] for _ in 0..d]
+    var risk_phi = 0.0
+    let risk_x: [float] = [0.0 for _ in 0..d]
+    let risk_xx = [[0.0 for _ in 0..d] for _ in 0..d]
+    var tie_phi = 0.0
+    let tie_x: [float] = [0.0 for _ in 0..d]
+    let tie_xx = [[0.0 for _ in 0..d] for _ in 0..d]
+    let death_x: [float] = [0.0 for _ in 0..d]
+    var ties = 0
+    for i in n - 1..=0 step -1 {
+      let xi: [float] = X[i]
+      var dot = 0.0
+      for k in 0..d { dot += beta[k] * xi[k] }
+      let phi = Math.exp(dot)
+      risk_phi += phi
+      for a in 0..d {
+        risk_x[a] += phi * xi[a]
+        for b in 0..d { risk_xx[a][b] += phi * xi[a] * xi[b] }
+      }
+      if E[i] == 1 {
+        ties += 1
+        tie_phi += phi
+        for a in 0..d {
+          death_x[a] += xi[a]
+          tie_x[a] += phi * xi[a]
+          for b in 0..d { tie_xx[a][b] += phi * xi[a] * xi[b] }
+        }
+      }
+      if i > 0 and T[i - 1] == T[i] { continue }
+      if ties == 0 { continue }
+      for q in 0..ties {
+        let share = q / ties
+        let denom = risk_phi - share * tie_phi
+        let numer: [float] = [risk_x[a] - share * tie_x[a] for a in 0..d]
+        loglik -= Math.log(denom)
+        for a in 0..d {
+          let za = numer[a] / denom
+          grad[a] -= za
+          for b in 0..d {
+            hess[a][b] -= (risk_xx[a][b] - share * tie_xx[a][b]) / denom - za * numer[b] / denom
+          }
+        }
+      }
+      for a in 0..d {
+        loglik += beta[a] * death_x[a]
+        grad[a] += death_x[a]
+        death_x[a] = 0.0
+        tie_x[a] = 0.0
+        for b in 0..d { tie_xx[a][b] = 0.0 }
+      }
+      tie_phi = 0.0
+      ties = 0
+    }
+    if penalizer > 0 {
+      for a in 0..d {
+        loglik -= penalizer * beta[a] * beta[a] / 2
+        grad[a] -= penalizer * beta[a]
+        hess[a][a] -= penalizer
+      }
+    }
+    model.log_likelihood = loglik
+    model.iterations = step + 1
+    # Newton-Raphson: beta <- beta - H^-1 g
+    let delta = sp.solve(hess.map(row => row.map(v => -v)), grad)
+    var biggest = 0.0
+    for a in 0..d { biggest = Math.max(biggest, Math.abs(delta[a])) }
+    let scale = biggest > 10.0 ? 10.0 / biggest : 1.0   # a long step would overshoot
+    for a in 0..d { beta[a] += scale * delta[a] }
+    model.coefficients = beta.copy()
+    if biggest < tol {
+      model.converged = true
+      model.covariance = sp.inv(hess.map(row => row.map(v => -v)))
+      model.errors = [Math.sqrt(Math.abs(model.covariance[a][a])) for a in 0..d]
+      return model
+    }
+  }
+  need(false, "cox_ph did not converge in {max_iter} steps; try penalizer > 0 or fewer variables")
+}
+# Harrell's c-index: how often the model ranks two patients in the right order (0.5 is luck)
+pub fn concordance_index(durations, predicted_risk, observed = nil) {
+  let n = len(durations)
+  need(n == len(predicted_risk), "concordance_index needs one risk per subject")
+  let ev = observed ?? [true for _ in 0..n]
+  var good = 0.0
+  var pairs = 0.0
+  for i in 0..n { for j in i + 1..n {
+    var first = -1
+    if durations[i] < durations[j] and ev[i] { first = i }
+    else if durations[j] < durations[i] and ev[j] { first = j }
+    else if durations[i] == durations[j] and (ev[i] or ev[j]) { continue }
+    if first < 0 { continue }
+    let other = first == i ? j : i
+    pairs += 1
+    if predicted_risk[first] > predicted_risk[other] { good += 1 }
+    else if predicted_risk[first] == predicted_risk[other] { good += 0.5 }
+  } }
+  return pairs == 0 ? nan : good / pairs
+}
+
+# ============================================================================
+# 2. Dose and response: how much of a drug is needed
+# ============================================================================
+pub class DoseResponse {
+  bottom: float = 0.0
+  top: float = 0.0
+  ic50: float = 0.0        # the dose that gives half the effect (EC50 when the effect goes up)
+  hill: float = 1.0        # how steep the curve is
+  errors = nil
+  r_squared: float = 0.0
+  success: bool = false
+  fn at(dose: float) -> float = self.bottom + (self.top - self.bottom) / (1.0 + Math.pow(dose / self.ic50, self.hill))
+  # the dose that gives a chosen share of the effect (IC90 is fraction 0.9)
+  fn dose_for(fraction: float) -> float {
+    need(fraction > 0 and fraction < 1, "dose_for needs a fraction between 0 and 1")
+    return self.ic50 * Math.pow(fraction / (1 - fraction), 1 / self.hill)
+  }
+  fn to_str() = "DoseResponse(IC50 {self.ic50:.4g}, Hill {self.hill:.3f}, R2 {self.r_squared:.4f})"
+}
+# the four-parameter logistic curve that pharmacology uses for a drug's effect
+#   doses: the concentrations (0 is allowed), response: what was measured
+pub fn dose_response(doses, response, bottom = nil, top = nil) {
+  let n = len(doses)
+  need(n == len(response) and n >= 4, "dose_response needs at least 4 points, with one response per dose")
+  need(doses.every(x => x >= 0), "dose_response: a dose cannot be negative")
+  let ys = response.map(v => float(v))
+  let lo = bottom ?? min(ys)
+  let hi = top ?? max(ys)
+  let positive = [doses[i] for i in 0..n if doses[i] > 0]
+  need(len(positive) > 0, "dose_response needs at least one dose above zero")
+  # a first guess: the middle dose, with the curve going down
+  let guess = Math.exp(mean_of(positive.map(x => Math.log(float(x)))))
+  let falling = mean_of([ys[i] for i in 0..n if doses[i] > guess]) < mean_of([ys[i] for i in 0..n if doses[i] <= guess])
+  fn curve(x, b, t, ic, h) = b + (t - b) / (1.0 + Math.pow(Math.max(float(x), 1e-300) / ic, h))
+  let start = [falling ? lo : hi, falling ? hi : lo, guess, falling ? 1.0 : -1.0]
+  let fit = sp.curve_fit(curve, doses.map(x => float(x)), ys, start)
+  let p = fit.params
+  let mean_y = mean_of(ys)
+  let ss_tot = sum(ys.map(v => (v - mean_y) * (v - mean_y)))
+  let ss_res = sum([Math.pow(ys[i] - curve(doses[i], p[0], p[1], p[2], p[3]), 2) for i in 0..n])
+  return DoseResponse(p[0], p[1], Math.abs(p[2]), p[3], fit.errors, ss_tot == 0 ? 1.0 : 1 - ss_res / ss_tot, fit.success)
+}
+# Loewe additivity: is a pair of drugs stronger together than apart?
+#   below 1 the pair helps each other (synergy), above 1 it works against itself
+pub fn combination_index(dose_a: float, ic50_a: float, dose_b: float, ic50_b: float) -> float {
+  need(ic50_a > 0 and ic50_b > 0, "combination_index needs IC50 values above zero")
+  return dose_a / ic50_a + dose_b / ic50_b
+}
+# how much of a tumour (or of a cell culture) is left after treatment, as a share of the control
+pub fn percent_inhibition(treated, control_mean: float, blank: float = 0.0) {
+  need(control_mean != blank, "percent_inhibition: the control and the blank are the same")
+  return treated.map(v => 100.0 * (1.0 - (float(v) - blank) / (control_mean - blank)))
+}
+
+# ============================================================================
+# 3. Pharmacokinetics: what the body does to the drug
+# ============================================================================
+pub class PkResult {
+  times = []
+  concentration = []
+  auc: float = 0.0            # how much drug the body saw in all
+  cmax: float = 0.0
+  tmax: float = 0.0
+  half_life: float = 0.0
+  clearance: float = 0.0
+  volume: float = 0.0
+  fn at(t: float) -> float {
+    for i in 1..len(self.times) {
+      if self.times[i] >= t {
+        let w = (t - self.times[i - 1]) / (self.times[i] - self.times[i - 1])
+        return self.concentration[i - 1] + w * (self.concentration[i] - self.concentration[i - 1])
+      }
+    }
+    return self.concentration[len(self.concentration) - 1]
+  }
+  fn to_str() = "PkResult(Cmax {self.cmax:.4g} at {self.tmax:.3g}, t1/2 {self.half_life:.3g}, AUC {self.auc:.4g})"
+}
+# one-compartment model with first-order absorption: the usual model of a pill
+#   dose, bioavailability F, absorption rate ka, elimination rate ke, volume V
+pub fn pk_one_compartment(dose: float, ka: float, ke: float, volume: float, times, F: float = 1.0, infusion: bool = false) {
+  need(dose > 0 and ke > 0 and volume > 0, "pk_one_compartment needs dose, ke and volume above zero")
+  need(infusion or ka > 0, "pk_one_compartment needs ka above zero for an oral dose")
+  need(infusion or Math.abs(ka - ke) > 1e-12, "pk_one_compartment: ka and ke cannot be equal (the formula divides by ka - ke)")
+  let ts = times.map(t => float(t))
+  let conc = ts.map(fn(t) {
+    if infusion { return dose * F / volume * Math.exp(-ke * t) }
+    return dose * F * ka / (volume * (ka - ke)) * (Math.exp(-ke * t) - Math.exp(-ka * t))
+  })
+  var cmax = 0.0
+  var tmax = 0.0
+  for i in 0..len(ts) { if conc[i] > cmax { cmax = conc[i]
+    tmax = ts[i] } }
+  if not infusion { tmax = Math.log(ka / ke) / (ka - ke)
+    cmax = dose * F * ka / (volume * (ka - ke)) * (Math.exp(-ke * tmax) - Math.exp(-ka * tmax)) }
+  return PkResult(ts, conc, dose * F / (volume * ke), cmax, tmax, Math.LN2 / ke, ke * volume, volume)
+}
+# two compartments (blood and tissue), solved as differential equations:
+#   k12 and k21 move the drug between them, ke removes it
+pub fn pk_two_compartment(dose: float, ke: float, k12: float, k21: float, volume: float, t_end: float, points: int = 100) {
+  need(dose > 0 and ke > 0 and volume > 0 and t_end > 0, "pk_two_compartment needs positive dose, ke, volume and t_end")
+  let ts = [t_end * i / (points - 1) for i in 0..points]
+  fn system(t, y) = [-(ke + k12) * y[0] + k21 * y[1], k12 * y[0] - k21 * y[1]]
+  let s = sp.solve_ivp(system, [0.0, t_end], [dose / volume, 0.0], "RK45", ts, 1e-9, 1e-12)
+  need(s.success, "pk_two_compartment: " + s.message)
+  let conc = s.y.map(v => v[0])
+  var cmax = conc[0]
+  var tmax = 0.0
+  for i in 0..len(ts) { if conc[i] > cmax { cmax = conc[i]
+    tmax = ts[i] } }
+  # the slow phase at the end gives the half-life that matters for dosing
+  let k = len(ts) - 1
+  let slope = (Math.log(conc[k]) - Math.log(conc[k - 5])) / (ts[k] - ts[k - 5])
+  return PkResult(ts, conc, sp.trapezoid(conc, ts), cmax, tmax, slope < 0 ? -Math.LN2 / slope : inf, ke * volume, volume)
+}
+# the steady state of a drug taken every `interval` hours
+pub fn steady_state(dose: float, interval: float, ke: float, volume: float, F: float = 1.0) {
+  need(interval > 0 and ke > 0 and volume > 0, "steady_state needs interval, ke and volume above zero")
+  let ratio = 1.0 / (1.0 - Math.exp(-ke * interval))
+  let cmax = dose * F / volume * ratio
+  return {cmax: cmax, cmin: cmax * Math.exp(-ke * interval), average: dose * F / (volume * ke * interval),
+    accumulation: ratio, time_to_90_percent: -Math.log(0.1) / ke, half_life: Math.LN2 / ke}
+}
+# non-compartmental analysis of measured concentrations: what regulators ask for
+pub fn pk_from_data(times, concentration, dose = nil) {
+  let n = len(times)
+  need(n >= 3 and n == len(concentration), "pk_from_data needs at least 3 measurements")
+  let ts = times.map(t => float(t))
+  let cs = concentration.map(v => float(v))
+  var cmax = cs[0]
+  var tmax = ts[0]
+  for i in 0..n { if cs[i] > cmax { cmax = cs[i]
+    tmax = ts[i] } }
+  # the last points, on a log scale, give the elimination rate
+  var from = n - 3
+  var best = -inf
+  var slope = 0.0
+  var intercept = 0.0
+  for start in 0..n - 2 {
+    let xs = ts[start:]
+    let ys = cs[start:]
+    if ys.some(v => v <= 0) { continue }
+    let r = sp.linregress(xs, ys.map(v => Math.log(v)))
+    if r.slope < 0 and r.rvalue * r.rvalue > best { best = r.rvalue * r.rvalue
+      slope = r.slope
+      intercept = r.intercept
+      from = start }
+  }
+  let auc_t = sp.trapezoid(cs, ts)
+  let ke = -slope
+  let tail = ke > 0 ? cs[n - 1] / ke : inf
+  let auc = auc_t + tail
+  return {cmax: cmax, tmax: tmax, auc_last: auc_t, auc: auc, half_life: ke > 0 ? Math.LN2 / ke : inf,
+    ke: ke, r_squared: best, points_used: n - from,
+    clearance: dose == nil ? nil : dose / auc, volume: dose == nil or ke <= 0 ? nil : dose / (auc * ke),
+    mrt: auc <= 0 ? nan : (sp.trapezoid([cs[i] * ts[i] for i in 0..n], ts) + ts[n - 1] * tail + (ke > 0 ? cs[n - 1] / (ke * ke) : 0.0)) / auc}
+}
+
+# ============================================================================
+# 4. Epidemiology and diagnostic tests
+# ============================================================================
+# a 2x2 table: [[exposed with disease, exposed without], [not exposed with, not exposed without]]
+pub fn risk_ratio(table, level: float = 0.95) {
+  let a = float(table[0][0])
+  let b = float(table[0][1])
+  let c = float(table[1][0])
+  let d = float(table[1][1])
+  need(a + b > 0 and c + d > 0, "risk_ratio needs people in both rows")
+  let r1 = a / (a + b)
+  let r0 = c / (c + d)
+  let z = sp.norm().ppf(1 - (1 - level) / 2)
+  let se = a == 0 or c == 0 ? inf : Math.sqrt(1 / a - 1 / (a + b) + 1 / c - 1 / (c + d))
+  let rr = r0 == 0 ? inf : r1 / r0
+  return {risk_exposed: r1, risk_unexposed: r0, risk_ratio: rr,
+    lower: se == inf ? 0.0 : rr * Math.exp(-z * se), upper: se == inf ? inf : rr * Math.exp(z * se),
+    risk_difference: r1 - r0, attributable_fraction: rr <= 0 ? nan : 1 - 1 / rr,
+    number_needed_to_treat: r1 == r0 ? inf : 1 / Math.abs(r1 - r0)}
+}
+pub fn odds_ratio(table, level: float = 0.95, correction: bool = true) {
+  var a = float(table[0][0])
+  var b = float(table[0][1])
+  var c = float(table[1][0])
+  var d = float(table[1][1])
+  if correction and (a == 0 or b == 0 or c == 0 or d == 0) { a += 0.5
+    b += 0.5
+    c += 0.5
+    d += 0.5 }
+  let or_ = b * c == 0 ? inf : a * d / (b * c)
+  let se = Math.sqrt(1 / a + 1 / b + 1 / c + 1 / d)
+  let z = sp.norm().ppf(1 - (1 - level) / 2)
+  return {odds_ratio: or_, lower: or_ * Math.exp(-z * se), upper: or_ * Math.exp(z * se),
+    log_se: se, pvalue: sp.fisher_exact(table).pvalue}
+}
+# how good a test is: [[true positive, false positive], [false negative, true negative]]
+pub fn diagnostic_test(table, prevalence = nil, level: float = 0.95) {
+  let tp = float(table[0][0])
+  let fp = float(table[0][1])
+  let fn_ = float(table[1][0])
+  let tn = float(table[1][1])
+  need(tp + fn_ > 0 and fp + tn > 0, "diagnostic_test needs sick and healthy people")
+  let sens = tp / (tp + fn_)
+  let spec = tn / (tn + fp)
+  let z = sp.norm().ppf(1 - (1 - level) / 2)
+  # Wilson's interval, which stays between 0 and 1 even with few people
+  fn wilson(k: float, n: float) {
+    let p = k / n
+    let w = z * z / n
+    let centre = (p + w / 2) / (1 + w)
+    let half = z / (1 + w) * Math.sqrt(p * (1 - p) / n + w / (4 * n))
+    return [Math.max(0.0, centre - half), Math.min(1.0, centre + half)]
+  }
+  let prev = prevalence ?? (tp + fn_) / (tp + fp + fn_ + tn)
+  let ppv = prev * sens / (prev * sens + (1 - prev) * (1 - spec))
+  let npv = (1 - prev) * spec / ((1 - prev) * spec + prev * (1 - sens))
+  return {sensitivity: sens, specificity: spec, sensitivity_ci: wilson(tp, tp + fn_), specificity_ci: wilson(tn, tn + fp),
+    ppv: ppv, npv: npv, prevalence: prev, accuracy: (tp + tn) / (tp + fp + fn_ + tn),
+    likelihood_ratio_positive: spec == 1 ? inf : sens / (1 - spec), likelihood_ratio_negative: spec == 0 ? inf : (1 - sens) / spec,
+    youden: sens + spec - 1, f1: 2 * tp / (2 * tp + fp + fn_)}
+}
+# the ROC curve and the area under it: how well a number separates sick from healthy
+#   scores: the measurement; labels: true for the sick
+pub fn roc_curve(scores, labels) {
+  let n = len(scores)
+  need(n == len(labels) and n > 1, "roc_curve needs one label per score")
+  let positives = len([x for x in labels if x])
+  let negatives = n - positives
+  need(positives > 0 and negatives > 0, "roc_curve needs both sick and healthy people")
+  let ord = sorted([i for i in 0..n], i => -scores[i])
+  let fpr = [0.0]
+  let tpr = [0.0]
+  let thresholds = [inf]
+  var tp = 0.0
+  var fp = 0.0
+  var i = 0
+  while i < n {
+    let t = scores[ord[i]]
+    while i < n and scores[ord[i]] == t {
+      if labels[ord[i]] { tp += 1 } else { fp += 1 }
+      i += 1
+    }
+    thresholds.append(float(t))
+    tpr.append(tp / positives)
+    fpr.append(fp / negatives)
+  }
+  # the area is the chance that a sick person scores higher than a healthy one (Mann-Whitney)
+  let ranks = sp.rankdata(scores)
+  let rank_sum = sum([ranks[i] for i in 0..n if labels[i]])
+  let auc = (rank_sum - positives * (positives + 1) / 2) / (positives * negatives)
+  # Hanley and McNeil's standard error (1982)
+  let q1 = auc / (2 - auc)
+  let q2 = 2 * auc * auc / (1 + auc)
+  let se = Math.sqrt((auc * (1 - auc) + (positives - 1) * (q1 - auc * auc) + (negatives - 1) * (q2 - auc * auc)) / (positives * negatives))
+  let z = 1.959963984540054
+  var best = 0
+  for k in 0..len(tpr) { if tpr[k] - fpr[k] > tpr[best] - fpr[best] { best = k } }
+  return {fpr: fpr, tpr: tpr, thresholds: thresholds, auc: auc, se: se,
+    lower: Math.max(0.0, auc - z * se), upper: Math.min(1.0, auc + z * se),
+    pvalue: se == 0 ? 0.0 : 2 * sp.norm().sf(Math.abs(auc - 0.5) / se),
+    best_threshold: thresholds[best], youden: tpr[best] - fpr[best]}
+}
+# logistic regression: the chance of an outcome from several variables (iteratively reweighted least squares)
+pub fn logistic_regression(x, y, names = nil, max_iter: int = 50, tol: float = 1e-10, penalizer: float = 0.0) {
+  let n = len(y)
+  need(n > 0 and len(x) == n, "logistic_regression needs one row of x per outcome")
+  let d = len(x[0]) + 1
+  need(n > d, "logistic_regression needs more subjects than variables")
+  let labels = ["intercept"].concat(names ?? [("x{i}") for i in 0..len(x[0])])
+  let X = x.map(r => [1.0].concat(r.map(v => float(v))))
+  let Y = y.map(v => v == true or v == 1 ? 1.0 : 0.0)
+  var beta: [float] = [0.0 for _ in 0..d]
+  var loglik = 0.0
+  var converged = false
+  var cov = nil
+  for _ in 0..max_iter {
+    let p: [float] = X.map(fn(row) {
+      var z = 0.0
+      for k in 0..d { z += beta[k] * row[k] }
+      return 1.0 / (1.0 + Math.exp(-z))
+    })
+    let grad: [float] = [0.0 for _ in 0..d]
+    let info = [[0.0 for _ in 0..d] for _ in 0..d]
+    loglik = 0.0
+    for i in 0..n {
+      let row: [float] = X[i]
+      let w = Math.max(p[i] * (1 - p[i]), 1e-12)
+      loglik += Y[i] * Math.log(Math.max(p[i], 1e-300)) + (1 - Y[i]) * Math.log(Math.max(1 - p[i], 1e-300))
+      for a in 0..d {
+        grad[a] += (Y[i] - p[i]) * row[a]
+        for b in 0..d { info[a][b] += w * row[a] * row[b] }
+      }
+    }
+    if penalizer > 0 { for a in 1..d { grad[a] -= penalizer * beta[a]
+      info[a][a] += penalizer
+      loglik -= penalizer * beta[a] * beta[a] / 2 } }
+    let step = sp.solve(info, grad)
+    var biggest = 0.0
+    for a in 0..d { beta[a] += step[a]
+      biggest = Math.max(biggest, Math.abs(step[a])) }
+    if biggest < tol { converged = true
+      cov = sp.inv(info)
+      break }
+  }
+  need(converged, "logistic_regression did not converge; the groups may be perfectly separated")
+  let errors = [Math.sqrt(Math.abs(cov[a][a])) for a in 0..d]
+  return {names: labels, coefficients: beta, errors: errors, converged: converged,
+    odds_ratios: beta.map(b => Math.exp(b)),
+    pvalues: [2 * sp.norm().sf(Math.abs(beta[a] / errors[a])) for a in 0..d],
+    log_likelihood: loglik, covariance: cov,
+    predict: fn(row) {
+      let full = [1.0].concat(row.map(v => float(v)))
+      var z = 0.0
+      for k in 0..d { z += beta[k] * full[k] }
+      return 1.0 / (1.0 + Math.exp(-z))
+    }}
+}
+
+# ============================================================================
+# 5. Planning and reading a clinical trial
+# ============================================================================
+# how many people each arm needs to see a difference between two shares
+pub fn sample_size_proportions(p1: float, p2: float, power: float = 0.8, alpha: float = 0.05, ratio: float = 1.0) {
+  need(p1 > 0 and p1 < 1 and p2 > 0 and p2 < 1 and p1 != p2, "sample_size_proportions needs two different shares between 0 and 1")
+  let za = sp.norm().ppf(1 - alpha / 2)
+  let zb = sp.norm().ppf(power)
+  let pbar = (p1 + ratio * p2) / (1 + ratio)
+  let n1 = Math.pow(za * Math.sqrt((1 + 1 / ratio) * pbar * (1 - pbar)) + zb * Math.sqrt(p1 * (1 - p1) + p2 * (1 - p2) / ratio), 2) / Math.pow(p1 - p2, 2)
+  return {n_group1: Math.ceil(n1), n_group2: Math.ceil(n1 * ratio), total: Math.ceil(n1) + Math.ceil(n1 * ratio)}
+}
+# how many people each arm needs to see a difference between two means
+pub fn sample_size_means(difference: float, sd: float, power: float = 0.8, alpha: float = 0.05, ratio: float = 1.0) {
+  need(sd > 0 and difference != 0, "sample_size_means needs a difference and an sd above zero")
+  let za = sp.norm().ppf(1 - alpha / 2)
+  let zb = sp.norm().ppf(power)
+  let n1 = (1 + 1 / ratio) * Math.pow((za + zb) * sd / difference, 2)
+  return {n_group1: Math.ceil(n1), n_group2: Math.ceil(n1 * ratio), total: Math.ceil(n1) + Math.ceil(n1 * ratio),
+    effect_size: Math.abs(difference) / sd}
+}
+# how many events a survival trial needs for a hazard ratio (Schoenfeld, 1983)
+pub fn sample_size_survival(hazard_ratio: float, power: float = 0.8, alpha: float = 0.05, event_rate: float = 1.0, allocation: float = 0.5) {
+  need(hazard_ratio > 0 and hazard_ratio != 1, "sample_size_survival needs a hazard ratio above zero and different from 1")
+  need(event_rate > 0 and event_rate <= 1, "sample_size_survival: event_rate is a share between 0 and 1")
+  let za = sp.norm().ppf(1 - alpha / 2)
+  let zb = sp.norm().ppf(power)
+  let events = Math.pow(za + zb, 2) / (allocation * (1 - allocation) * Math.pow(Math.log(hazard_ratio), 2))
+  return {events: Math.ceil(events), total: Math.ceil(events / event_rate)}
+}
+# the chance that a trial of this size finds the difference
+pub fn power_means(difference: float, sd: float, n_per_group: int, alpha: float = 0.05) -> float {
+  need(sd > 0 and n_per_group > 1, "power_means needs sd above zero and 2 or more per group")
+  let za = sp.norm().ppf(1 - alpha / 2)
+  let ncp = Math.abs(difference) / (sd * Math.sqrt(2.0 / n_per_group))
+  return sp.norm().sf(za - ncp) + sp.norm().cdf(-za - ncp)
+}
+# meta-analysis: one estimate from several studies. method: "fixed" or "random" (DerSimonian and Laird, 1986)
+#   effects: the estimate of each study (a log hazard or risk ratio, or a difference of means)
+pub fn meta_analysis(effects, errors, method: str = "random", level: float = 0.95) {
+  let k = len(effects)
+  need(k > 1 and len(errors) == k, "meta_analysis needs two or more studies with their standard errors")
+  need(errors.every(s => s > 0), "meta_analysis: every standard error must be above zero")
+  let w = errors.map(s => 1.0 / (s * s))
+  let fixed = sum([effects[i] * w[i] for i in 0..k]) / sum(w)
+  let q = sum([w[i] * Math.pow(effects[i] - fixed, 2) for i in 0..k])
+  let c = sum(w) - sum(w.map(v => v * v)) / sum(w)
+  let tau2 = Math.max(0.0, (q - (k - 1)) / c)
+  let wr = method == "random" ? [1.0 / (errors[i] * errors[i] + tau2) for i in 0..k] : w
+  let estimate = sum([effects[i] * wr[i] for i in 0..k]) / sum(wr)
+  let se = Math.sqrt(1.0 / sum(wr))
+  let z = sp.norm().ppf(1 - (1 - level) / 2)
+  return {estimate: estimate, se: se, lower: estimate - z * se, upper: estimate + z * se,
+    pvalue: 2 * sp.norm().sf(Math.abs(estimate / se)), method: method,
+    Q: q, Q_pvalue: sp.chi2(k - 1.0).sf(q), I2: Math.max(0.0, 100.0 * (q - (k - 1)) / Math.max(q, 1e-300)),
+    tau2: tau2, studies: k, weights: wr.map(v => v / sum(wr))}
+}
+# Bland and Altman (1986): do two ways of measuring agree?
+pub fn bland_altman(method_a, method_b, level: float = 0.95) {
+  let n = len(method_a)
+  need(n > 1 and n == len(method_b), "bland_altman needs two measurements of the same subjects")
+  let diff = [float(method_a[i]) - float(method_b[i]) for i in 0..n]
+  let avg = [(float(method_a[i]) + float(method_b[i])) / 2 for i in 0..n]
+  let bias = mean_of(diff)
+  let sd = Math.sqrt(sum(diff.map(v => (v - bias) * (v - bias))) / (n - 1))
+  let z = sp.norm().ppf(1 - (1 - level) / 2)
+  let se_bias = sd / Math.sqrt(n)
+  return {bias: bias, sd: sd, lower_limit: bias - z * sd, upper_limit: bias + z * sd,
+    bias_ci: [bias - 1.959963984540054 * se_bias, bias + 1.959963984540054 * se_bias],
+    differences: diff, averages: avg,
+    # whether the difference grows with the size of the measurement; a line needs 3 points
+    proportional_bias: n >= 3 ? sp.linregress(avg, diff).pvalue : nil}
+}
+
+# ============================================================================
+# 6. How a disease spreads
+# ============================================================================
+# the SIR model (Kermack and McKendrick, 1927): susceptible, infected, recovered
+#   beta: how fast it spreads, gamma: how fast people recover (1/gamma is the infectious time)
+pub fn sir_model(beta: float, gamma: float, population: float, infected: float, days: float, recovered: float = 0.0, points: int = 200) {
+  need(beta >= 0 and gamma > 0 and population > 0 and infected > 0, "sir_model needs beta >= 0 and gamma, population and infected above zero")
+  let ts = [days * i / (points - 1) for i in 0..points]
+  fn system(t, y) {
+    let infection = beta * y[0] * y[1] / population
+    return [-infection, infection - gamma * y[1], gamma * y[1]]
+  }
+  let s = sp.solve_ivp(system, [0.0, days], [population - infected - recovered, infected, recovered], "RK45", ts, 1e-8, 1e-10)
+  need(s.success, "sir_model: " + s.message)
+  let I = s.y.map(v => v[1])
+  var peak = 0
+  for i in 0..len(I) { if I[i] > I[peak] { peak = i } }
+  let r0 = beta / gamma
+  return {t: ts, susceptible: s.y.map(v => v[0]), infected: I, recovered: s.y.map(v => v[2]),
+    R0: r0, peak_day: ts[peak], peak_infected: I[peak],
+    final_size: 1.0 - s.y[len(s.y) - 1][0] / population,
+    herd_immunity_threshold: r0 > 1 ? 1 - 1 / r0 : 0.0}
+}
+# SEIR: with a period between catching the disease and passing it on (sigma: 1/sigma is that period)
+pub fn seir_model(beta: float, sigma: float, gamma: float, population: float, infected: float, days: float, points: int = 200) {
+  need(sigma > 0, "seir_model needs sigma above zero")
+  let ts = [days * i / (points - 1) for i in 0..points]
+  fn system(t, y) {
+    let infection = beta * y[0] * y[2] / population
+    return [-infection, infection - sigma * y[1], sigma * y[1] - gamma * y[2], gamma * y[2]]
+  }
+  let s = sp.solve_ivp(system, [0.0, days], [population - infected, 0.0, infected, 0.0], "RK45", ts, 1e-8, 1e-10)
+  need(s.success, "seir_model: " + s.message)
+  let I = s.y.map(v => v[2])
+  var peak = 0
+  for i in 0..len(I) { if I[i] > I[peak] { peak = i } }
+  return {t: ts, susceptible: s.y.map(v => v[0]), exposed: s.y.map(v => v[1]), infected: I, recovered: s.y.map(v => v[3]),
+    R0: beta / gamma, peak_day: ts[peak], peak_infected: I[peak]}
+}
+# the reproduction number from new cases each day, by the ratio of two generations
+pub fn effective_r(cases, generation_time: float = 5.0) {
+  need(len(cases) > 2, "effective_r needs at least 3 days of cases")
+  let step = int(Math.max(1.0, Math.round(generation_time)))
+  let out = []
+  for i in step..len(cases) {
+    let before = float(cases[i - step])
+    out.append({day: i, R: before > 0 ? float(cases[i]) / before : nan})
+  }
+  return out
+}

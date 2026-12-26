@@ -6,6 +6,7 @@ export const LANGS = ["en", "pt", "es"];
 const M = {
   // type checker (velo check, and warnings before a program runs)
   tcType: ["'{0}' should be {1}, but this is {2}", "'{0}' deveria ser {1}, mas isto é {2}", "'{0}' debería ser {1}, pero esto es {2}"],
+  tcDead: ["this line works something out and then throws it away. A line that starts with an operator does not continue the line above: put the whole expression on one line, or in brackets", "esta linha calcula algo e joga fora. Uma linha que começa com um operador não continua a linha de cima: ponha a expressão toda numa linha só, ou entre parênteses", "esta línea calcula algo y lo tira. Una línea que empieza con un operador no continúa la línea de arriba: pon toda la expresión en una sola línea, o entre paréntesis"],
   tcReturn: ["'{0}' should return {1}, but this is {2}", "'{0}' deveria devolver {1}, mas isto é {2}", "'{0}' debería devolver {1}, pero esto es {2}"],
   tcArg: ["Argument '{0}' of {1} should be {2}, but this is {3}", "O argumento '{0}' de {1} deveria ser {2}, mas isto é {3}", "El argumento '{0}' de {1} debería ser {2}, pero esto es {3}"],
   tcTooMany: ["{0} takes {1} argument(s), but gets {2}", "{0} recebe {1} argumento(s), mas recebeu {2}", "{0} recibe {1} argumento(s), pero recibió {2}"],

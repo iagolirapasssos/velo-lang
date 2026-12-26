@@ -8,7 +8,7 @@ Pool(2 workers)
 1000
 error in worker
 []
-'outside' is not known inside the worker: a function sent to parallel can use only its parameters and standard modules, so pass 'outside' as an argument
+'outside' is not known inside the worker: a function sent to parallel can use its parameters, the standard modules and the modules the file brings in with use, so pass 'outside' as an argument
 ["Hearts", "Spades"]
 true true
 true true
@@ -18,3 +18,5 @@ W.A false
 [[true, 1]]
 [1, 2, 3]
 true [true, false]
+[1, 1, 2, 6]
+[0.842700792949715, 1.99530017452195]

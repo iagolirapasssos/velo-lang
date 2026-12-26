@@ -4,6 +4,11 @@ Besides the standard modules, VelloScript comes with libraries written in VelloS
 
 | Library | What it does | Based on |
 |---|---|---|
+| `scipy` | special functions, linear algebra, integration, ODEs (RK45, BDF), curve fitting, splines, FFT, distributions, statistical tests | [SciPy](https://scipy.org) and [Cephes](https://www.netlib.org/cephes/) (Stephen L. Moshier) |
+| `physics` | constants (CODATA 2022), mechanics, orbits, relativity, quantum mechanics, statistical mechanics, electromagnetism, waves, uncertainty | `scipy.constants` |
+| `chemistry` | the 118 elements, formulas and molar masses, balancing reactions, thermodynamics, acids and bases, kinetics, enzymes | [chempy](https://github.com/bjodah/chempy) |
+| `biology` | sequences and the genetic code, melting temperature, protein analysis, alignment, phylogenetics, population genetics, differential expression, networks | [Biopython](https://biopython.org) |
+| `medicine` | survival analysis (Kaplan-Meier, Cox), dose-response, pharmacokinetics, epidemiology, diagnostic tests, trial design, meta-analysis, epidemics | [lifelines](https://lifelines.readthedocs.io) |
 | `qiskit` | quantum circuits, statevector simulation, Grover, QFT, teleportation | [Qiskit](https://github.com/Qiskit/qiskit) by IBM and the Qiskit community |
 | `pygame` | 2D games: surfaces, drawing, sprites, collisions, keyboard and mouse, game loop | [pygame](https://www.pygame.org) by Pete Shinners and the pygame community |
 | `capacitor` | mobile apps: native bridge, plugins and the `cap` command line | [Capacitor](https://github.com/ionic-team/capacitor) by the Ionic team (Drifty Co.) |
@@ -21,6 +26,25 @@ Besides the standard modules, VelloScript comes with libraries written in VelloS
 | `cli` | command line arguments and `--help` | |
 | `physics` | SI constants and physics formulas | |
 | `trie` | prefix tree, autocomplete, fuzzy search | |
+
+## Science: `scipy`, `physics`, `chemistry`, `biology`, `medicine`
+
+These five are research tools: the arithmetic under a real study, transcribed from libraries that scientists already trust, and checked against them with about 700 comparisons. They describe data; they do not diagnose anybody and they do not decide treatment. [libs/science/README.md](https://github.com/iagolirapasssos/velo-lang/tree/main/libs/science) names every source, paper and licence, and `libs/science/tools/` has the scripts that make the reference values again.
+
+```velo
+use medicine as med
+use biology as bio
+
+let km = med.kaplan_meier([5.0, 6.0, 6.0, 2.5, 4.0], [true, false, true, true, true])
+print("median survival: {km.median()}")
+
+let doses = [1.0, 3.0, 10.0, 30.0, 100.0, 300.0, 1000.0]
+let viability = doses.map(d => 5.0 + 95.0 / (1.0 + d / 50.0))
+print("IC50 = {med.dose_response(doses, viability).ic50} nM")
+print(bio.melting_temp("GTAAAACGACGGCCAGT"))
+```
+
+A function sent to [`parallel`](parallel.html) can use these libraries, so a parameter sweep runs on every core of the computer, and on every computer of a cluster.
 
 `qiskit`, `pygame` and `capacitor` follow the design and the API of the projects in the last column, and credit their authors in their folders. They are new implementations in VelloScript, and they are not made or endorsed by those authors.
 

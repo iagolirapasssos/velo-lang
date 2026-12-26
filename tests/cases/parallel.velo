@@ -1,4 +1,5 @@
 use parallel
+use scipy as sp
 use math
 use "./lib/geometry" as geo
 print(parallel.cpus() >= 1)
@@ -73,3 +74,11 @@ fn made() { enum L { X }
 let l1 = made()
 let l2 = made()
 print(await parallel.map(fn(x) => x, [l1, l2]) == [l1, l2], await parallel.map(fn(p) => p[0] == p[1], [[l1, l1], [l1, l2]]))
+
+# a function sent to a worker can use the libraries the file brings in with `use`
+print(await parallel.map(fn(x) = sp.gamma(x), [1.0, 2.0, 3.0, 4.0]))
+print(await parallel.ranges(0, 4, fn(a, b) {
+  var t = 0.0
+  for i in a..b { t += sp.erf(i) }
+  return t
+}))

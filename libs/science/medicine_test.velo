@@ -1,0 +1,237 @@
+use test
+use math
+use "./medicine" as med
+
+fn near(got: float, want: float, rtol: float, what: str, atol: float = 0.0) {
+  let ok = got == want or (got != got and want != want) or Math.abs(got - want) <= rtol * Math.abs(want) + atol
+  test.ok(ok, ok ? what : "{what}: got {got}, lifelines says {want}")
+}
+
+test.run('Kaplan-Meier and Nelson-Aalen against lifelines', fn() {
+  let T = [5.0, 6.0, 6.0, 2.5, 4.0, 4.0, 8.0, 9.0, 10.0, 11.0, 3.0, 7.0, 12.0, 13.0, 4.5]
+  let E = [true, false, true, true, true, false, true, true, false, true, true, true, false, true, true]
+  let km = med.kaplan_meier(T, E)
+  test.equal(len(km.times), 14)
+  near(km.times[0], 0.0, 1e-12, "time 0")
+  near(km.survival[0], 1.0, 1e-11, "survival at t=0.0")
+  near(km.lower[0], 1.0, 1e-9, "lower band at t=0.0")
+  near(km.upper[0], 1.0, 1e-9, "upper band at t=0.0")
+  near(km.times[1], 2.5, 1e-12, "time 1")
+  near(km.survival[1], 0.9333333333333331, 1e-11, "survival at t=2.5")
+  near(km.lower[1], 0.6126412437748727, 1e-9, "lower band at t=2.5")
+  near(km.upper[1], 0.9903322366500168, 1e-9, "upper band at t=2.5")
+  near(km.times[2], 3.0, 1e-12, "time 2")
+  near(km.survival[2], 0.8666666666666667, 1e-11, "survival at t=3.0")
+  near(km.lower[2], 0.5639120057089515, 1e-9, "lower band at t=3.0")
+  near(km.upper[2], 0.9648844959164715, 1e-9, "upper band at t=3.0")
+  near(km.times[3], 4.0, 1e-12, "time 3")
+  near(km.survival[3], 0.8, 1e-11, "survival at t=4.0")
+  near(km.lower[3], 0.4998239816557543, 1e-9, "lower band at t=4.0")
+  near(km.upper[3], 0.9307172940541175, 1e-9, "upper band at t=4.0")
+  near(km.times[4], 4.5, 1e-12, "time 4")
+  near(km.survival[4], 0.7272727272727274, 1e-11, "survival at t=4.5")
+  near(km.lower[4], 0.42523151727322506, 1e-9, "lower band at t=4.5")
+  near(km.upper[4], 0.8881678063671771, 1e-9, "upper band at t=4.5")
+  near(km.times[5], 5.0, 1e-12, "time 5")
+  near(km.survival[5], 0.6545454545454547, 1e-11, "survival at t=5.0")
+  near(km.lower[5], 0.35702259592547136, 1e-9, "lower band at t=5.0")
+  near(km.upper[5], 0.8399656140730429, 1e-9, "upper band at t=5.0")
+  near(km.times[6], 6.0, 1e-12, "time 6")
+  near(km.survival[6], 0.5818181818181817, 1e-11, "survival at t=6.0")
+  near(km.lower[6], 0.2940689202793407, 1e-9, "lower band at t=6.0")
+  near(km.upper[6], 0.7868967176122038, 1e-9, "upper band at t=6.0")
+  near(km.times[7], 7.0, 1e-12, "time 7")
+  near(km.survival[7], 0.4987012987012986, 1e-11, "survival at t=7.0")
+  near(km.lower[7], 0.22278848933523623, 1e-9, "lower band at t=7.0")
+  near(km.upper[7], 0.7244222782457364, 1e-9, "upper band at t=7.0")
+  near(km.times[8], 8.0, 1e-12, "time 8")
+  near(km.survival[8], 0.41558441558441545, 1e-11, "survival at t=8.0")
+  near(km.lower[8], 0.16074585929817864, 1e-9, "lower band at t=8.0")
+  near(km.upper[8], 0.6558706094834084, 1e-9, "upper band at t=8.0")
+  near(km.times[9], 9.0, 1e-12, "time 9")
+  near(km.survival[9], 0.3324675324675324, 1e-11, "survival at t=9.0")
+  near(km.lower[9], 0.10713237960687033, 1e-9, "lower band at t=9.0")
+  near(km.upper[9], 0.5810607522984692, 1e-9, "upper band at t=9.0")
+  near(km.times[10], 10.0, 1e-12, "time 10")
+  near(km.survival[10], 0.3324675324675324, 1e-11, "survival at t=10.0")
+  near(km.lower[10], 0.10713237960687033, 1e-9, "lower band at t=10.0")
+  near(km.upper[10], 0.5810607522984692, 1e-9, "upper band at t=10.0")
+  near(km.times[11], 11.0, 1e-12, "time 11")
+  near(km.survival[11], 0.22164502164502153, 1e-11, "survival at t=11.0")
+  near(km.lower[11], 0.04236671566459179, 1e-9, "lower band at t=11.0")
+  near(km.upper[11], 0.4876959559671532, 1e-9, "upper band at t=11.0")
+  near(km.times[12], 12.0, 1e-12, "time 12")
+  near(km.survival[12], 0.22164502164502153, 1e-11, "survival at t=12.0")
+  near(km.lower[12], 0.04236671566459179, 1e-9, "lower band at t=12.0")
+  near(km.upper[12], 0.4876959559671532, 1e-9, "upper band at t=12.0")
+  near(km.times[13], 13.0, 1e-12, "time 13")
+  near(km.survival[13], 0.0, 1e-11, "survival at t=13.0")
+  near(km.lower[13], 0.0, 1e-9, "lower band at t=13.0")
+  near(km.upper[13], 0.0, 1e-9, "upper band at t=13.0")
+  near(km.median(), 7.0, 1e-12, "median survival")
+  let na = med.nelson_aalen(T, E)
+  near(na["hazard"][0], 0.0, 1e-11, "cumulative hazard 0")
+  near(na["hazard"][1], 0.06666666666666687, 1e-11, "cumulative hazard 1")
+  near(na["hazard"][2], 0.1380952380952385, 1e-11, "cumulative hazard 2")
+  near(na["hazard"][3], 0.2150183150183156, 1e-11, "cumulative hazard 3")
+  near(na["hazard"][4], 0.3059274059274064, 1e-11, "cumulative hazard 4")
+  near(na["hazard"][5], 0.4059274059274065, 1e-11, "cumulative hazard 5")
+  near(na["hazard"][6], 0.5170385170385177, 1e-11, "cumulative hazard 6")
+  near(na["hazard"][7], 0.6598956598956605, 1e-11, "cumulative hazard 7")
+  near(na["hazard"][8], 0.826562326562327, 1e-11, "cumulative hazard 8")
+  near(na["hazard"][9], 1.0265623265623272, 1e-11, "cumulative hazard 9")
+  near(na["hazard"][10], 1.0265623265623272, 1e-11, "cumulative hazard 10")
+  near(na["hazard"][11], 1.3598956598956604, 1e-11, "cumulative hazard 11")
+  near(na["hazard"][12], 1.3598956598956604, 1e-11, "cumulative hazard 12")
+  near(na["hazard"][13], 2.3598956598956606, 1e-11, "cumulative hazard 13")
+  near(km.rmst(13.0) > 0 ? 1.0 : 0.0, 1.0, 0.0, "RMST is positive")
+  test.ok(km.rmst(13.0) < 13.0, "the mean survival time is inside the window")
+})
+
+test.run('the log-rank test', fn() {
+  let T2 = [4.0, 5.0, 7.0, 9.0, 10.0, 12.0, 15.0, 16.0]
+  let E2 = [true, true, true, false, true, true, false, true]
+  let T = [5.0, 6.0, 6.0, 2.5, 4.0, 4.0, 8.0, 9.0, 10.0, 11.0, 3.0, 7.0, 12.0, 13.0, 4.5]
+  let E = [true, false, true, true, true, false, true, true, false, true, true, true, false, true, true]
+  let lr = med.logrank_test(T, E, T2, E2)
+  near(lr.statistic, 1.3248159082721815, 1e-9, "log-rank statistic")
+  near(lr.pvalue, 0.24972957124625308, 1e-9, "log-rank p-value")
+})
+
+test.run('Cox proportional hazards against lifelines', fn() {
+  let X = [[60.01230153357483, 2.0, 1.0], [62.9874553750847, 2.0, 1.0], [57.25862144637782, 2.0, 1.0], [51.09408161242726, 3.0, 0.0], [55.45329214828278, 3.0, 1.0], [50.08353445003537, 1.0, 1.0], [60.60143602597439, 2.0, 0.0], [73.40215245554533, 2.0, 0.0], [55.0779348144867, 2.0, 0.0], [53.795251001800594, 1.0, 1.0], [64.89842050185199, 1.0, 0.0], [63.56887008160061, 2.0, 0.0], [61.054142489978986, 3.0, 1.0], [50.69531955291795, 1.0, 0.0], [59.70748177536726, 2.0, 1.0], [66.95303194458288, 3.0, 0.0], [46.55785452714918, 3.0, 1.0], [55.423842389597816, 1.0, 0.0], [40.98777260199156, 1.0, 0.0], [47.10462260215024, 3.0, 1.0], [41.58264962208268, 1.0, 0.0], [57.64908868925319, 1.0, 1.0], [47.32553518556297, 2.0, 1.0], [62.71264358821701, 3.0, 0.0], [61.56751086624225, 1.0, 0.0], [58.130690553700454, 2.0, 1.0], [34.83240289179487, 2.0, 0.0], [54.61307104153364, 1.0, 1.0], [59.51499054598928, 3.0, 1.0], [61.133089860033074, 3.0, 0.0], [44.698642344946066, 2.0, 0.0], [55.222467239660695, 3.0, 1.0], [50.214809219433604, 2.0, 0.0], [51.91162760574401, 3.0, 1.0], [70.60898623386079, 3.0, 1.0], [51.92465324668103, 2.0, 0.0], [59.674782950544795, 1.0, 1.0], [68.84389867383175, 1.0, 1.0], [54.16399567256698, 2.0, 1.0], [58.882980504158404, 1.0, 1.0], [61.10464143249481, 3.0, 1.0], [60.63781774255062, 3.0, 1.0], [47.74944173582307, 1.0, 1.0], [60.76140230377008, 2.0, 0.0], [73.58823421741538, 1.0, 0.0], [44.528553218715174, 1.0, 1.0], [68.59382688021599, 2.0, 0.0], [61.19354025696581, 3.0, 0.0], [53.58529605892779, 3.0, 1.0], [80.00416546342423, 2.0, 1.0], [67.62259712084712, 2.0, 1.0], [48.007110978947765, 2.0, 1.0], [60.745162287714635, 1.0, 1.0], [65.76689583670185, 2.0, 0.0], [58.1121787464925, 3.0, 1.0], [66.82910267195206, 2.0, 0.0], [59.334826798505844, 1.0, 1.0], [66.67247560834328, 1.0, 1.0], [74.38522591656152, 3.0, 1.0], [53.24337748994347, 1.0, 0.0]]
+  let T = [5.40848356400666, 7.134417540494829, 8.592713131707539, 14.209516691517344, 0.8215909251219511, 3.133622559602258, 2.0976935201930162, 0.45791027566567016, 2.4744895727970437, 39.561503068938805, 6.69239092668247, 1.908481397829123, 2.9156645885759516, 51.47654897317627, 3.7063133995818998, 1.9106000497806859, 13.094648654140194, 9.088695014243736, 15.720827527420587, 11.243775185192494, 3.160232780806985, 7.35300339269977, 15.247359677535696, 1.3559393491717946, 12.585992121389218, 0.79842709137251, 5.512559225900428, 4.738232929958197, 4.461807079286388, 1.0208606919066212, 24.50033378916351, 4.424755211274065, 14.57131350107149, 9.512807280669872, 3.0645380458178386, 6.168994594721145, 6.6396485876654445, 2.513183872844798, 2.2241348647099723, 1.314944501054309, 8.99291672622675, 2.514484497465981, 5.452758064964495, 4.719410821724085, 1.9285400256646952, 18.892216681762072, 6.422703744607564, 0.48539529856264363, 4.636678000325864, 0.29834611430860924, 2.0292789070053368, 6.828777992883643, 2.937133804163679, 0.03432664781766213, 1.5006351492184646, 4.896795156798246, 14.657773933280478, 4.665096214805565, 0.47956342561684917, 17.511187760144605]
+  let E = [false, false, true, false, true, true, true, true, true, true, true, true, true, true, true, true, true, false, true, false, true, true, true, true, true, false, false, false, true, true, true, true, true, false, true, false, false, true, false, false, true, true, true, true, true, true, true, false, false, true, true, false, false, true, true, true, true, true, false, true]
+  let m = med.cox_ph(T, E, X, ["age", "stage", "treat"])
+  test.ok(m.converged, "the Cox model converged")
+  near(m.coefficients[0], 0.13001886642184443, 1e-4, "coefficient 0")
+  near(m.errors[0], 0.0257887604311269, 1e-4, "standard error 0")
+  near(m.pvalues()[0], 4.6144485019273573e-07, 5e-3, "p-value 0")
+  near(m.coefficients[1], 0.6013675090165738, 1e-4, "coefficient 1")
+  near(m.errors[1], 0.22716557842922983, 1e-4, "standard error 1")
+  near(m.pvalues()[1], 0.00811457114030964, 5e-3, "p-value 1")
+  near(m.coefficients[2], -0.20629987551867396, 1e-4, "coefficient 2")
+  near(m.errors[2], 0.32741824738946634, 1e-4, "standard error 2")
+  near(m.pvalues()[2], 0.5286418722103163, 5e-3, "p-value 2")
+  near(m.log_likelihood, -112.42771837520209, 1e-9, "log-likelihood")
+  let risks = X.map(row => m.risk_score(row))
+  near(med.concordance_index(T, risks, E), 0.7886639676113361, 1e-9, "c-index")
+  test.ok(m.hazard_ratios()[2] < 1.0, "the treatment lowers the risk")
+  let ci = m.confidence_intervals()
+  test.ok(ci[0][0] < m.hazard_ratios()[0] and m.hazard_ratios()[0] < ci[0][1], "the interval holds the estimate")
+})
+
+test.run('dose and response', fn() {
+  # a drug with IC50 = 50 nM and a Hill slope of 1, measured without noise
+  let doses = [1.0, 3.0, 10.0, 30.0, 100.0, 300.0, 1000.0]
+  let response = doses.map(d => 5.0 + (100.0 - 5.0) / (1.0 + Math.pow(d / 50.0, 1.0)))
+  let fit = med.dose_response(doses, response)
+  near(fit.ic50, 50.0, 1e-4, "IC50")
+  near(fit.hill, 1.0, 1e-4, "Hill slope")
+  near(fit.top, 100.0, 1e-4, "top of the curve")
+  near(fit.bottom, 5.0, 1e-3, "bottom of the curve")
+  test.ok(fit.r_squared > 0.9999, "the curve fits")
+  near(fit.dose_for(0.9), 50.0 * 9.0, 1e-3, "IC90")
+  near(fit.at(50.0), 52.5, 1e-3, "half the effect at the IC50")
+  near(med.combination_index(25.0, 50.0, 10.0, 40.0), 0.75, 1e-12, "combination index")
+  let inhib = med.percent_inhibition([50.0, 100.0], 100.0)
+  near(inhib[0], 50.0, 1e-12, "half of the cells left")
+  near(inhib[1], 0.0, 1e-12, "no inhibition")
+})
+
+test.run('pharmacokinetics', fn() {
+  # a pill: 500 mg, ka 1.2/h, ke 0.1/h, 30 L
+  let pk = med.pk_one_compartment(500.0, 1.2, 0.1, 30.0, [0.0, 0.5, 1.0, 2.0, 4.0, 8.0, 12.0, 24.0])
+  near(pk.half_life, Math.LN2 / 0.1, 1e-12, "half-life")
+  near(pk.auc, 500.0 / (30.0 * 0.1), 1e-12, "area under the curve")
+  near(pk.tmax, Math.log(1.2 / 0.1) / (1.2 - 0.1), 1e-12, "time of the peak")
+  near(pk.clearance, 0.1 * 30.0, 1e-12, "clearance")
+  test.ok(pk.cmax > 0 and pk.cmax < 500.0 / 30.0, "the peak is below the dose over the volume")
+  # non-compartmental analysis of those same concentrations gets the half-life back
+  let nca = med.pk_from_data(pk.times[1:], pk.concentration[1:], 500.0)
+  near(nca.half_life, Math.LN2 / 0.1, 1e-3, "half-life from the data")
+  test.ok(nca.r_squared > 0.999, "the tail is a straight line on a log scale")
+  let ss = med.steady_state(500.0, 12.0, 0.1, 30.0)
+  near(ss.cmax, 500.0 / 30.0 / (1 - Math.exp(-1.2)), 1e-12, "steady-state peak")
+  near(ss.cmin, ss.cmax * Math.exp(-1.2), 1e-12, "steady-state trough")
+  near(ss.average, 500.0 / (30.0 * 0.1 * 12.0), 1e-12, "average at steady state")
+  let two = med.pk_two_compartment(100.0, 0.2, 0.5, 0.3, 10.0, 48.0, 200)
+  test.ok(two.half_life > Math.LN2 / 0.2, "two compartments make the drug last longer")
+})
+
+test.run('epidemiology, diagnosis and regression', fn() {
+  # a trial where 8 of 10 treated improved and 1 of 10 in the control group
+  let rr = med.risk_ratio([[8, 2], [1, 9]])
+  near(rr.risk_exposed, 0.8, 1e-12, "risk in the treated group")
+  near(rr.risk_ratio, 8.0, 1e-12, "risk ratio")
+  near(rr.number_needed_to_treat, 1.0 / 0.7, 1e-12, "number needed to treat")
+  let or_ = med.odds_ratio([[8, 2], [1, 9]])
+  near(or_.odds_ratio, 36.0, 1e-12, "odds ratio")
+  test.ok(or_.lower < 36.0 and or_.upper > 36.0, "the interval holds the odds ratio")
+  test.ok(or_.pvalue < 0.01, "the difference is unlikely to be luck")
+  let dx = med.diagnostic_test([[90, 10], [10, 90]])
+  near(dx.sensitivity, 0.9, 1e-12, "sensitivity")
+  near(dx.specificity, 0.9, 1e-12, "specificity")
+  near(dx.likelihood_ratio_positive, 9.0, 1e-12, "positive likelihood ratio")
+  near(dx.youden, 0.8, 1e-12, "Youden index")
+  let dx2 = med.diagnostic_test([[90, 10], [10, 90]], 0.01)
+  test.ok(dx2.ppv < 0.1, "a rare disease makes most positives false")
+  # ROC: a measurement that separates the groups completely
+  let roc = med.roc_curve([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [false, false, false, true, true, true])
+  near(roc.auc, 1.0, 1e-12, "perfect separation")
+  let roc2 = med.roc_curve([1.0, 2.0, 3.0, 4.0], [true, false, true, false])
+  near(roc2.auc, 0.25, 1e-12, "a measurement that gets the order backwards")
+  let roc3 = med.roc_curve([0.1, 0.4, 0.35, 0.8], [false, false, true, true])
+  near(roc3.auc, 0.75, 1e-12, "AUC of the scikit-learn example")
+  # groups that overlap: perfectly separated data has no maximum likelihood
+  let lg = med.logistic_regression([[1.0], [2.0], [3.0], [4.0], [5.0], [6.0], [7.0], [8.0]], [0, 1, 0, 0, 1, 0, 1, 1], ["dose"], 100)
+  test.ok(lg["converged"], "the fit converged")
+  test.ok(lg["coefficients"][1] > 0, "a higher dose raises the chance")
+  test.ok(lg["predict"]([4.5]) > 0 and lg["predict"]([4.5]) < 1, "the prediction is a probability")
+  test.ok(lg["predict"]([8.0]) > lg["predict"]([1.0]), "the highest dose beats the lowest")
+})
+
+test.run('planning and reading a trial', fn() {
+  # a trial of two shares, checked against the textbook formula
+  let ss = med.sample_size_proportions(0.6, 0.4)
+  test.equal(ss.n_group1, ss.n_group2)
+  test.ok(ss.n_group1 >= 90 and ss.n_group1 <= 110, "about 97 per arm")
+  let sm = med.sample_size_means(5.0, 10.0)
+  test.ok(sm.n_group1 >= 60 and sm.n_group1 <= 65, "about 63 per arm for half an sd")
+  near(sm.effect_size, 0.5, 1e-12, "effect size")
+  let sv = med.sample_size_survival(0.6)
+  test.ok(sv.events > 100 and sv.events < 130, "about 120 events")
+  test.ok(med.power_means(5.0, 10.0, 63) > 0.79, "that size gives the power we asked for")
+  # meta-analysis of five studies, fixed and random effects
+  let effects = [0.1, 0.3, 0.2, 0.5, 0.25]
+  let errors = [0.1, 0.15, 0.08, 0.2, 0.12]
+  let fx = med.meta_analysis(effects, errors, "fixed")
+  let weights = errors.map(s => 1.0 / (s * s))
+  near(fx.estimate, sum([effects[i] * weights[i] for i in 0..5]) / sum(weights), 1e-12, "fixed-effect estimate")
+  near(fx.se, Math.sqrt(1.0 / sum(weights)), 1e-12, "fixed-effect standard error")
+  let rx = med.meta_analysis(effects, errors, "random")
+  test.ok(rx.se >= fx.se, "random effects are never more certain")
+  test.ok(rx.I2 >= 0 and rx.I2 <= 100, "I2 is a percentage")
+  let ba = med.bland_altman([10.0, 12.0, 14.0, 16.0], [10.5, 11.5, 14.5, 15.5])
+  near(ba.bias, 0.0, 1e-12, "no mean difference when the errors cancel")
+  let ba2 = med.bland_altman([10.0, 12.0], [9.0, 11.0])
+  near(ba2.bias, 1.0, 1e-12, "a method that reads one unit high")
+  test.ok(ba.lower_limit < ba.bias and ba.bias < ba.upper_limit, "the limits surround the bias")
+})
+
+test.run('how a disease spreads', fn() {
+  # an outbreak with R0 = 2.5 in a town of 100 000
+  let s = med.sir_model(0.5, 0.2, 100000.0, 10.0, 120.0)
+  near(s["R0"], 2.5, 1e-12, "R0")
+  near(s["herd_immunity_threshold"], 0.6, 1e-12, "herd immunity threshold")
+  test.ok(s["peak_infected"] > 20000.0, "a large peak")
+  test.ok(s["final_size"] > 0.85 and s["final_size"] < 0.95, "about 90% catch it in the end")
+  # the number of people never goes up or down in the model
+  let last = len(s["t"]) - 1
+  near(s["susceptible"][last] + s["infected"][last] + s["recovered"][last], 100000.0, 1e-6, "the population stays the same")
+  let e = med.seir_model(0.5, 0.2, 0.2, 100000.0, 10.0, 200.0)
+  test.ok(e["peak_day"] > s["peak_day"], "an incubation period delays the peak")
+  let r = med.effective_r([10, 12, 15, 18, 22, 27, 33], 1.0)
+  test.ok(r[0]["R"] > 1.0, "the outbreak is growing")
+})
+test.summary()

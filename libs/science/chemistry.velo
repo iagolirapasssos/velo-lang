@@ -1,0 +1,641 @@
+# chemistry.velo — chemistry for research: formulas, reactions, equilibrium, kinetics and solutions
+#
+# The element data (atomic numbers, names and the 2021 IUPAC relative atomic masses) and the design of
+# the formula parser, the equation balancer and the water property functions are transcribed from
+# chempy (https://github.com/bjodah/chempy), BSD 2-Clause License, Copyright (c) 2015-2026 Björn Dahlgren.
+# Water density follows Tanaka et al. (2001), viscosity Korson et al. (1969) and permittivity
+# Bradley & Pitzer (1979), as chempy's property modules do. Numerical work comes from scipy.velo here.
+use math
+use regex
+use "./scipy" as sp
+
+fn need(ok, message: str) { if not ok { throw Error("chemistry: " + message) } }
+
+# ============================================================================
+# 1. The elements
+# ============================================================================
+# symbol -> [atomic number, name, relative atomic mass]
+pub let ELEMENTS = {
+  "H": [1, "Hydrogen", 1.008],
+  "He": [2, "Helium", 4.002602],
+  "Li": [3, "Lithium", 6.94],
+  "Be": [4, "Beryllium", 9.0121831],
+  "B": [5, "Boron", 10.81],
+  "C": [6, "Carbon", 12.011],
+  "N": [7, "Nitrogen", 14.007],
+  "O": [8, "Oxygen", 15.999],
+  "F": [9, "Fluorine", 18.998403163],
+  "Ne": [10, "Neon", 20.1797],
+  "Na": [11, "Sodium", 22.98976928],
+  "Mg": [12, "Magnesium", 24.305],
+  "Al": [13, "Aluminium", 26.9815384],
+  "Si": [14, "Silicon", 28.085],
+  "P": [15, "Phosphorus", 30.973761998],
+  "S": [16, "Sulfur", 32.06],
+  "Cl": [17, "Chlorine", 35.45],
+  "Ar": [18, "Argon", 39.95],
+  "K": [19, "Potassium", 39.0983],
+  "Ca": [20, "Calcium", 40.078],
+  "Sc": [21, "Scandium", 44.955908],
+  "Ti": [22, "Titanium", 47.867],
+  "V": [23, "Vanadium", 50.9415],
+  "Cr": [24, "Chromium", 51.9961],
+  "Mn": [25, "Manganese", 54.938043],
+  "Fe": [26, "Iron", 55.845],
+  "Co": [27, "Cobalt", 58.933194],
+  "Ni": [28, "Nickel", 58.6934],
+  "Cu": [29, "Copper", 63.546],
+  "Zn": [30, "Zinc", 65.38],
+  "Ga": [31, "Gallium", 69.723],
+  "Ge": [32, "Germanium", 72.63],
+  "As": [33, "Arsenic", 74.921595],
+  "Se": [34, "Selenium", 78.971],
+  "Br": [35, "Bromine", 79.904],
+  "Kr": [36, "Krypton", 83.798],
+  "Rb": [37, "Rubidium", 85.4678],
+  "Sr": [38, "Strontium", 87.62],
+  "Y": [39, "Yttrium", 88.90584],
+  "Zr": [40, "Zirconium", 91.224],
+  "Nb": [41, "Niobium", 92.90637],
+  "Mo": [42, "Molybdenum", 95.95],
+  "Tc": [43, "Technetium", 98.0],
+  "Ru": [44, "Ruthenium", 101.07],
+  "Rh": [45, "Rhodium", 102.90549],
+  "Pd": [46, "Palladium", 106.42],
+  "Ag": [47, "Silver", 107.8682],
+  "Cd": [48, "Cadmium", 112.414],
+  "In": [49, "Indium", 114.818],
+  "Sn": [50, "Tin", 118.71],
+  "Sb": [51, "Antimony", 121.76],
+  "Te": [52, "Tellurium", 127.6],
+  "I": [53, "Iodine", 126.90447],
+  "Xe": [54, "Xenon", 131.293],
+  "Cs": [55, "Caesium", 132.90545196],
+  "Ba": [56, "Barium", 137.327],
+  "La": [57, "Lanthanum", 138.90547],
+  "Ce": [58, "Cerium", 140.116],
+  "Pr": [59, "Praseodymium", 140.90766],
+  "Nd": [60, "Neodymium", 144.242],
+  "Pm": [61, "Promethium", 145.0],
+  "Sm": [62, "Samarium", 150.36],
+  "Eu": [63, "Europium", 151.964],
+  "Gd": [64, "Gadolinium", 157.25],
+  "Tb": [65, "Terbium", 158.925354],
+  "Dy": [66, "Dysprosium", 162.5],
+  "Ho": [67, "Holmium", 164.930328],
+  "Er": [68, "Erbium", 167.259],
+  "Tm": [69, "Thulium", 168.934218],
+  "Yb": [70, "Ytterbium", 173.045],
+  "Lu": [71, "Lutetium", 174.9668],
+  "Hf": [72, "Hafnium", 178.486],
+  "Ta": [73, "Tantalum", 180.94788],
+  "W": [74, "Tungsten", 183.84],
+  "Re": [75, "Rhenium", 186.207],
+  "Os": [76, "Osmium", 190.23],
+  "Ir": [77, "Iridium", 192.217],
+  "Pt": [78, "Platinum", 195.084],
+  "Au": [79, "Gold", 196.96657],
+  "Hg": [80, "Mercury", 200.592],
+  "Tl": [81, "Thallium", 204.38],
+  "Pb": [82, "Lead", 207.2],
+  "Bi": [83, "Bismuth", 208.9804],
+  "Po": [84, "Polonium", 209.0],
+  "At": [85, "Astatine", 210.0],
+  "Rn": [86, "Radon", 222.0],
+  "Fr": [87, "Francium", 223.0],
+  "Ra": [88, "Radium", 226.0],
+  "Ac": [89, "Actinium", 227.0],
+  "Th": [90, "Thorium", 232.0377],
+  "Pa": [91, "Protactinium", 231.03588],
+  "U": [92, "Uranium", 238.02891],
+  "Np": [93, "Neptunium", 237.0],
+  "Pu": [94, "Plutonium", 244.0],
+  "Am": [95, "Americium", 243.0],
+  "Cm": [96, "Curium", 247.0],
+  "Bk": [97, "Berkelium", 247.0],
+  "Cf": [98, "Californium", 251.0],
+  "Es": [99, "Einsteinium", 252.0],
+  "Fm": [100, "Fermium", 257.0],
+  "Md": [101, "Mendelevium", 258.0],
+  "No": [102, "Nobelium", 259.0],
+  "Lr": [103, "Lawrencium", 266.0],
+  "Rf": [104, "Rutherfordium", 267.0],
+  "Db": [105, "Dubnium", 268.0],
+  "Sg": [106, "Seaborgium", 269.0],
+  "Bh": [107, "Bohrium", 270.0],
+  "Hs": [108, "Hassium", 271.0],
+  "Mt": [109, "Meitnerium", 278.0],
+  "Ds": [110, "Darmstadtium", 281.0],
+  "Rg": [111, "Roentgenium", 282.0],
+  "Cn": [112, "Copernicium", 285.0],
+  "Nh": [113, "Nihonium", 286.0],
+  "Fl": [114, "Flerovium", 289.0],
+  "Mc": [115, "Moscovium", 290.0],
+  "Lv": [116, "Livermorium", 293.0],
+  "Ts": [117, "Tennessine", 294.0],
+  "Og": [118, "Oganesson", 294.0]
+}
+let BY_NUMBER = {}
+for sym, info in ELEMENTS { BY_NUMBER[str(info[0])] = sym }
+pub fn element(name_or_symbol: str) {
+  let key = len(name_or_symbol) <= 3 ? name_or_symbol[0].upper() + name_or_symbol[1:].lower() : nil
+  var sym = key != nil and ELEMENTS[key] != nil ? key : nil
+  if sym == nil {
+    for s, info in ELEMENTS { if info[1].lower() == name_or_symbol.lower() { sym = s } }
+  }
+  need(sym != nil, "'{name_or_symbol}' is not an element")
+  let info = ELEMENTS[sym]
+  return {symbol: sym, number: info[0], name: info[1], mass: info[2],
+    group: _group_of(info[0]), period: _period_of(info[0])}
+}
+fn _period_of(z: int) -> int {
+  let ends = [2, 10, 18, 36, 54, 86, 118]
+  for i in 0..7 { if z <= ends[i] { return i + 1 } }
+  return 8
+}
+fn _group_of(z: int) {
+  let starts = [1, 3, 11, 19, 37, 55, 87]
+  let lengths = [2, 8, 8, 18, 18, 32, 32]
+  let period = _period_of(z)
+  let pos = z - starts[period - 1] + 1
+  let size = lengths[period - 1]
+  if size == 2 { return pos == 1 ? 1 : 18 }
+  if size == 8 { return pos <= 2 ? pos : pos + 10 }
+  if size == 18 { return pos }
+  # the lanthanides and actinides have no group
+  if pos >= 3 and pos <= 16 { return nil }
+  return pos <= 2 ? pos : pos - 14
+}
+
+# ============================================================================
+# 2. Formulas
+# ============================================================================
+# the atoms of a formula: "Ca(OH)2" -> {Ca: 1, O: 2, H: 2}; charge comes back separately
+# ("SO4-2", "Fe+3" and "NH4+" all work)
+pub fn parse_formula(formula: str) {
+  let s = formula.replace_all(" ", "")
+  need(len(s) > 0, "parse_formula needs a formula")
+  var charge = 0
+  var body = s
+  let m = regex.match("^(.*?)([+-])(\\d*)$", s)
+  if m != nil and len(m[1]) > 0 {
+    body = m[1]
+    let size = m[3] == "" ? 1 : int(m[3])
+    charge = m[2] == "+" ? size : -size
+  }
+  var i = 0
+  fn digits() -> int {
+    var k = i
+    while k < len(body) and "0123456789".contains(body[k]) { k += 1 }
+    if k == i { return 1 }
+    let v = int(body[i:k])
+    i = k
+    return v
+  }
+  fn group() {
+    let out = {}
+    while i < len(body) {
+      let ch = body[i]
+      if ch == ")" or ch == "]" { break }
+      if ch == "(" or ch == "[" {
+        i += 1
+        let inner = group()
+        need(i < len(body) and (body[i] == ")" or body[i] == "]"), "parse_formula: a bracket in '{formula}' was never closed")
+        i += 1
+        let times = digits()
+        for sym, n in inner { out[sym] = (out[sym] ?? 0) + n * times }
+        continue
+      }
+      need(ch >= "A" and ch <= "Z", "parse_formula: '{ch}' in '{formula}' does not start an element")
+      var sym = ch
+      i += 1
+      while i < len(body) and body[i] >= "a" and body[i] <= "z" { sym += body[i]
+        i += 1 }
+      need(ELEMENTS[sym] != nil, "parse_formula: '{sym}' in '{formula}' is not an element")
+      out[sym] = (out[sym] ?? 0) + digits()
+    }
+    return out
+  }
+  let atoms = group()
+  need(i == len(body), "parse_formula: '{formula}' has something left over at position {i}")
+  return {atoms: atoms, charge: charge, formula: formula}
+}
+# the mass of one mole, in grams (the electrons of an ion are counted too)
+pub fn molar_mass(formula: str) -> float {
+  let p = parse_formula(formula)
+  var m = 0.0
+  for sym, n in p.atoms { m += ELEMENTS[sym][2] * n }
+  return m - p.charge * 5.4857990943e-4
+}
+# the share of the mass that each element makes up
+pub fn mass_fractions(formula: str) {
+  let p = parse_formula(formula)
+  let total = molar_mass(formula)
+  let out = {}
+  for sym, n in p.atoms { out[sym] = ELEMENTS[sym][2] * n / total }
+  return out
+}
+# the simplest whole-number ratio of the atoms, from how much of each element was measured
+pub fn empirical_formula(percentages) {
+  let moles = {}
+  for sym, pct in percentages { moles[sym] = float(pct) / ELEMENTS[element(sym).symbol][2] }
+  let smallest = min(values(moles))
+  need(smallest > 0, "empirical_formula needs a percentage above zero")
+  var ratios = {}
+  for sym, v in moles { ratios[sym] = v / smallest }
+  # try small multiples until every ratio is close to a whole number
+  var factor = 1
+  while factor <= 12 {
+    if values(ratios).every(v => Math.abs(v * factor - Math.round(v * factor)) < 0.08 * factor) { break }
+    factor += 1
+  }
+  var out = ""
+  for sym, v in ratios { let n = Math.round(v * factor)
+    out += sym + (n == 1 ? "" : str(int(n))) }
+  return out
+}
+
+# ============================================================================
+# 3. Reactions
+# ============================================================================
+pub class Reaction {
+  reactants = {}       # formula -> coefficient
+  products = {}
+  fn to_str() {
+    fn side(m) = join([k for k in keys(m)].map(k => (m[k] == 1 ? "" : str(m[k])) + k), " + ")
+    return side(self.reactants) + " -> " + side(self.products)
+  }
+  # how much each side weighs: the two must match
+  fn mass_balance() {
+    fn total(m) { var s = 0.0
+      for f, n in m { s += n * molar_mass(f) }
+      return s }
+    return {reactants: total(self.reactants), products: total(self.products)}
+  }
+}
+# balance a reaction: the smallest whole numbers that give the same atoms on both sides.
+# The coefficients are the null space of the atom matrix, as chempy's balance_stoichiometry does.
+pub fn balance(reactants, products) {
+  let species = reactants.concat(products)
+  let n = len(species)
+  need(len(reactants) > 0 and len(products) > 0, "balance needs reactants and products")
+  let parsed = species.map(f => parse_formula(f))
+  let elements = []
+  for p in parsed { for sym, _ in p.atoms { if not elements.contains(sym) { elements.append(sym) } } }
+  # one row per element, plus one for the charge; a reactant counts negative
+  let rows = elements.map(fn(sym) = [i for i in 0..n].map(i => (parsed[i].atoms[sym] ?? 0) * (i < len(reactants) ? -1.0 : 1.0)))
+  if parsed.some(p => p.charge != 0) {
+    rows.append([i for i in 0..n].map(i => parsed[i].charge * (i < len(reactants) ? -1.0 : 1.0)))
+  }
+  # Gauss-Jordan with exact fractions, so the coefficients come out exact
+  let m = rows.map(r => r.map(v => float(v)))
+  var pivot_row = 0
+  let pivots = []
+  for col in 0..n {
+    var p = -1
+    for r in pivot_row..len(m) { if Math.abs(m[r][col]) > 1e-12 { p = r
+      break } }
+    if p < 0 { continue }
+    [m[p], m[pivot_row]] = [m[pivot_row], m[p]]
+    let lead: float = m[pivot_row][col]
+    for c in 0..n { m[pivot_row][c] /= lead }
+    for r in 0..len(m) {
+      if r == pivot_row { continue }
+      let f: float = m[r][col]
+      if Math.abs(f) > 1e-15 { for c in 0..n { m[r][c] -= f * m[pivot_row][c] } }
+    }
+    pivots.append(col)
+    pivot_row += 1
+  }
+  let free = [c for c in 0..n].filter(c => not pivots.contains(c))
+  need(len(free) >= 1, "balance: this reaction has no solution (check the formulas)")
+  need(len(free) == 1, "balance: the reaction is under-determined ({len(free)} free coefficients); give fewer species")
+  let f0 = free[0]
+  let coef: [float] = [0.0 for _ in 0..n]
+  coef[f0] = 1.0
+  for k in 0..len(pivots) { coef[pivots[k]] = -m[k][f0] }
+  # scale to the smallest whole numbers
+  fn as_fraction(x: float) {
+    var best = [1, 1]
+    for den in 1..=5000 { let num = x * den
+      if Math.abs(num - Math.round(num)) < 1e-9 * Math.max(1.0, Math.abs(num)) { return [int(Math.round(num)), den] } }
+    need(false, "balance: coefficient {x} is not a simple fraction")
+  }
+  fn gcd2(a: int, b: int) -> int { var x = Math.abs(a)
+    var y = Math.abs(b)
+    while y > 0 { let t = x % y
+      x = y
+      y = t }
+    return int(x) }
+  var multiplier = 1
+  for v in coef { multiplier = multiplier * as_fraction(v)[1] // gcd2(multiplier, as_fraction(v)[1]) }
+  var whole = coef.map(v => int(Math.round(v * multiplier)))
+  if whole.some(v => v < 0) and whole.every(v => v <= 0) { whole = whole.map(v => -v) }
+  var g = 0
+  for v in whole { g = gcd2(g, v) }
+  need(g > 0, "balance: every coefficient came out zero")
+  whole = whole.map(v => v // g)
+  need(whole.every(v => v > 0), "balance: no solution with positive coefficients (is a species on the wrong side?)")
+  let r = {}
+  let p = {}
+  for i in 0..n { if i < len(reactants) { r[species[i]] = whole[i] } else { p[species[i]] = whole[i] } }
+  return Reaction(r, p)
+}
+# which reactant runs out first, and how much product it allows
+#   amounts: formula -> moles (or grams, with grams: true)
+pub fn limiting_reagent(reaction, amounts, grams: bool = false) {
+  var smallest = inf
+  var which = ""
+  for f, coefficient in reaction.reactants {
+    need(amounts[f] != nil, "limiting_reagent: how much {f} is there?")
+    let moles = grams ? float(amounts[f]) / molar_mass(f) : float(amounts[f])
+    let runs = moles / coefficient
+    if runs < smallest { smallest = runs
+      which = f }
+  }
+  let made = {}
+  for f, coefficient in reaction.products { made[f] = grams ? smallest * coefficient * molar_mass(f) : smallest * coefficient }
+  let left = {}
+  for f, coefficient in reaction.reactants {
+    let moles = grams ? float(amounts[f]) / molar_mass(f) : float(amounts[f])
+    left[f] = grams ? (moles - smallest * coefficient) * molar_mass(f) : moles - smallest * coefficient
+  }
+  return {limiting: which, extent: smallest, products: made, leftover: left}
+}
+pub fn percent_yield(actual: float, theoretical: float) -> float {
+  need(theoretical > 0, "percent_yield needs a theoretical yield above zero")
+  return 100.0 * actual / theoretical
+}
+
+# ============================================================================
+# 4. Solutions, gases and thermodynamics
+# ============================================================================
+pub fn moles(grams: float, formula: str) -> float = grams / molar_mass(formula)
+pub fn grams(moles: float, formula: str) -> float = moles * molar_mass(formula)
+pub fn molarity(moles: float, litres: float) -> float {
+  need(litres > 0, "molarity needs a volume above zero")
+  return moles / litres
+}
+# how much of a stock solution makes the dilution you want (C1 V1 = C2 V2)
+pub fn dilution(c1: float, v1 = nil, c2 = nil, v2 = nil) {
+  let known = [v1, c2, v2].filter(x => x != nil)
+  need(len(known) == 2, "dilution needs exactly three of c1, v1, c2 and v2")
+  if v1 == nil { return {v1: float(c2) * float(v2) / c1, c1: c1, c2: float(c2), v2: float(v2)} }
+  if c2 == nil { return {c2: c1 * float(v1) / float(v2), c1: c1, v1: float(v1), v2: float(v2)} }
+  return {v2: c1 * float(v1) / float(c2), c1: c1, v1: float(v1), c2: float(c2)}
+}
+# the ideal gas law: give three of pressure (Pa), volume (m3), moles and temperature (K)
+pub fn ideal_gas(pressure = nil, volume = nil, n = nil, temperature = nil) {
+  let R = sp.R
+  let given = [pressure, volume, n, temperature].filter(x => x != nil)
+  need(len(given) == 3, "ideal_gas needs exactly three of pressure, volume, n and temperature")
+  if pressure == nil { return float(n) * R * float(temperature) / float(volume) }
+  if volume == nil { return float(n) * R * float(temperature) / float(pressure) }
+  if n == nil { return float(pressure) * float(volume) / (R * float(temperature)) }
+  return float(pressure) * float(volume) / (float(n) * R)
+}
+# van der Waals: a real gas, where the molecules take up room and pull on each other
+pub fn van_der_waals_pressure(n: float, volume: float, temperature: float, a: float, b: float) -> float {
+  need(volume > n * b, "van_der_waals_pressure: the volume is smaller than the molecules themselves")
+  return n * sp.R * temperature / (volume - n * b) - a * n * n / (volume * volume)
+}
+# Gibbs free energy: below zero the reaction goes forward on its own
+pub fn gibbs(enthalpy: float, entropy: float, temperature: float = 298.15) -> float = enthalpy - temperature * entropy
+# the heat of a reaction from the heats of formation (Hess's law), in kJ/mol
+pub fn reaction_enthalpy(reaction, formation_enthalpies) {
+  var total = 0.0
+  for f, c in reaction.products {
+    need(formation_enthalpies[f] != nil, "reaction_enthalpy: no formation enthalpy for {f}")
+    total += c * float(formation_enthalpies[f])
+  }
+  for f, c in reaction.reactants {
+    need(formation_enthalpies[f] != nil, "reaction_enthalpy: no formation enthalpy for {f}")
+    total -= c * float(formation_enthalpies[f])
+  }
+  return total
+}
+# the equilibrium constant from the free energy, and back
+pub fn equilibrium_constant(delta_g: float, temperature: float = 298.15) -> float = Math.exp(-delta_g * 1000.0 / (sp.R * temperature))
+pub fn delta_g_from_k(k: float, temperature: float = 298.15) -> float {
+  need(k > 0, "delta_g_from_k needs K above zero")
+  return -sp.R * temperature * Math.log(k) / 1000.0
+}
+# how K changes with temperature (van 't Hoff)
+pub fn vant_hoff(k1: float, t1: float, enthalpy: float, t2: float) -> float {
+  need(k1 > 0 and t1 > 0 and t2 > 0, "vant_hoff needs K and temperatures above zero")
+  return k1 * Math.exp(-enthalpy * 1000.0 / sp.R * (1 / t2 - 1 / t1))
+}
+# Nernst: the voltage of a cell away from standard conditions (chempy's electrochemistry.nernst)
+pub fn nernst(e0: float, n: float, reaction_quotient: float, temperature: float = 298.15) -> float {
+  need(n > 0 and reaction_quotient > 0, "nernst needs n and Q above zero")
+  return e0 - sp.R * temperature / (n * sp.F) * Math.log(reaction_quotient)
+}
+# the voltage across a membrane from the concentrations on each side (the Nernst potential of a neuron)
+pub fn membrane_potential(inside: float, outside: float, charge: float = 1.0, temperature: float = 310.15) -> float {
+  need(inside > 0 and outside > 0 and charge != 0, "membrane_potential needs concentrations above zero and a charge")
+  return sp.R * temperature / (charge * sp.F) * Math.log(outside / inside)
+}
+
+# ============================================================================
+# 5. Acids, bases and buffers
+# ============================================================================
+pub fn ph_of_strong_acid(concentration: float) -> float {
+  need(concentration > 0, "ph_of_strong_acid needs a concentration above zero")
+  # the water itself matters in very dilute acid: solve [H+]^2 - c [H+] - Kw = 0
+  let h = (concentration + Math.sqrt(concentration * concentration + 4e-14)) / 2
+  return -Math.log10(h)
+}
+pub fn ph_of_strong_base(concentration: float) -> float = 14.0 - ph_of_strong_acid(concentration)
+# a weak acid: HA <-> H+ + A-, solved without the usual approximation
+pub fn ph_of_weak_acid(concentration: float, ka: float) -> float {
+  need(concentration > 0 and ka > 0, "ph_of_weak_acid needs a concentration and a Ka above zero")
+  # charge balance: [H+] = Ka [HA] / [H+] + Kw / [H+]
+  let h = sp.brentq(fn(x) = x - (ka * concentration / (ka + x) + 1e-14 / x), 1e-14, Math.max(1.0, concentration), 1e-300, 1e-14, 300)
+  return -Math.log10(h)
+}
+pub fn ph_of_weak_base(concentration: float, kb: float) -> float {
+  need(concentration > 0 and kb > 0, "ph_of_weak_base needs a concentration and a Kb above zero")
+  let oh = sp.brentq(fn(x) = x - (kb * concentration / (kb + x) + 1e-14 / x), 1e-14, Math.max(1.0, concentration), 1e-300, 1e-14, 300)
+  return 14.0 + Math.log10(oh)
+}
+# Henderson-Hasselbalch: the pH of a buffer, and how much it resists change
+pub fn buffer_ph(acid: float, base: float, pka: float) -> float {
+  need(acid > 0 and base > 0, "buffer_ph needs acid and base above zero")
+  return pka + Math.log10(base / acid)
+}
+pub fn buffer_capacity(acid: float, base: float, pka: float) -> float {
+  let total = acid + base
+  let h = Math.pow(10.0, -buffer_ph(acid, base, pka))
+  let ka = Math.pow(10.0, -pka)
+  return 2.303 * (1e-14 / h + h + total * ka * h / Math.pow(ka + h, 2))
+}
+# the titration curve of a weak acid with a strong base: pH against millilitres added
+pub fn titration_curve(acid_concentration: float, acid_volume: float, base_concentration: float, ka: float, points: int = 100, max_ratio: float = 2.0) {
+  need(acid_concentration > 0 and acid_volume > 0 and base_concentration > 0 and ka > 0, "titration_curve needs positive concentrations, volume and Ka")
+  let moles_acid = acid_concentration * acid_volume
+  let equivalence = moles_acid / base_concentration
+  let out = []
+  for i in 0..points {
+    let v = max_ratio * equivalence * i / (points - 1)
+    let total = acid_volume + v
+    let ca = (moles_acid - base_concentration * v) / total
+    let cb = base_concentration * v / total
+    # mass and charge balance, solved for [H+]
+    let h = sp.brentq(fn(x) {
+      let ha = (ca + cb) * x / (ka + x)
+      let a = (ca + cb) * ka / (ka + x)
+      return x + cb - a - 1e-14 / x
+    }, 1e-14, 1.0, 1e-300, 1e-14, 300)
+    out.append({volume: v, ph: -Math.log10(h), fraction: v / equivalence})
+  }
+  return {points: out, equivalence_volume: equivalence, half_equivalence_ph: -Math.log10(ka)}
+}
+# how much of a salt dissolves, from its solubility product
+pub fn solubility(ksp: float, cation: int = 1, anion: int = 1) -> float {
+  need(ksp > 0 and cation > 0 and anion > 0, "solubility needs Ksp and the numbers of ions above zero")
+  let n = cation + anion
+  return Math.pow(ksp / (Math.pow(float(cation), cation) * Math.pow(float(anion), anion)), 1.0 / n)
+}
+# Debye-Hückel: how a salty solution changes the way an ion behaves (chempy's electrolytes)
+pub fn ionic_strength(concentrations) -> float {
+  var s = 0.0
+  for formula, c in concentrations {
+    let z = parse_formula(formula).charge
+    s += float(c) * z * z
+  }
+  return s / 2
+}
+pub fn activity_coefficient(charge: float, ionic_strength_value: float, temperature: float = 298.15, ion_size: float = 4.0, model: str = "davies") -> float {
+  need(ionic_strength_value >= 0, "activity_coefficient: the ionic strength cannot be negative")
+  let eps = water_permittivity(temperature)
+  let rho = water_density(temperature) / 1000.0
+  # A and B of the Debye-Hückel theory, from the properties of the water itself
+  let A = 1.82483e6 * Math.sqrt(rho) / Math.pow(eps * temperature, 1.5)
+  let B = 50.2916 * Math.sqrt(rho / (eps * temperature))
+  let i = ionic_strength_value
+  let z2 = charge * charge
+  if model == "limiting" { return Math.pow(10.0, -A * z2 * Math.sqrt(i)) }
+  if model == "extended" { return Math.pow(10.0, -A * z2 * Math.sqrt(i) / (1 + B * ion_size * Math.sqrt(i))) }
+  need(model == "davies", "activity_coefficient: model is limiting, extended or davies")
+  return Math.pow(10.0, -A * z2 * (Math.sqrt(i) / (1 + Math.sqrt(i)) - 0.3 * i))
+}
+
+# ============================================================================
+# 6. Water, from the papers that measured it
+# ============================================================================
+# density in kg/m3, 0 to 40 degrees Celsius (Tanaka et al., 2001)
+pub fn water_density(temperature: float = 298.15) -> float {
+  let t = temperature - 273.15
+  need(t >= -1 and t <= 41, "water_density: this formula covers 0 to 40 degrees Celsius")
+  return 999.974950 * (1 - (t - 3.983035) * (t - 3.983035) * (t + 301.797) / (522528.9 * (t + 69.34881)))
+}
+# viscosity in centipoise, 0 to 100 degrees Celsius (Korson et al., 1969)
+pub fn water_viscosity(temperature: float = 298.15) -> float {
+  let t = temperature - 273.15
+  need(t >= -1 and t <= 101, "water_viscosity: this formula covers 0 to 100 degrees Celsius")
+  return 1.0020 * Math.pow(10.0, (1.1709 * (20 - t) - 0.001827 * (t - 20) * (t - 20)) / (t + 89.93))
+}
+# relative permittivity (dielectric constant) (Bradley & Pitzer, 1979)
+pub fn water_permittivity(temperature: float = 298.15, pressure_bar: float = 1.0) -> float {
+  need(temperature >= 273.15 and temperature <= 623.15, "water_permittivity: this formula covers 0 to 350 degrees Celsius")
+  let B = -8.0325e3 + 4.2142e6 / temperature + 2.1417 * temperature
+  let C = -2.0525 + 3.1159e3 / (-1.8289e2 + temperature)
+  return 3.4279e2 * Math.exp(-5.0866e-3 * temperature + 9.4690e-7 * temperature * temperature) + C * Math.log((B + pressure_bar) / (B + 1000.0))
+}
+# the ion product of water, from the values measured between 0 and 100 degrees Celsius
+# (CRC Handbook of Chemistry and Physics, table "Ionization constant of water"), read off a spline
+let PKW_T: [float] = [0.0, 10.0, 20.0, 25.0, 30.0, 40.0, 50.0, 60.0, 70.0, 80.0, 90.0, 100.0]
+let PKW_V: [float] = [14.938, 14.528, 14.167, 13.996, 13.833, 13.535, 13.262, 13.017, 12.799, 12.603, 12.427, 12.265]
+let PKW_SPLINE = sp.cubic_spline(PKW_T, PKW_V)
+pub fn water_pkw(temperature: float = 298.15) -> float {
+  let t = temperature - 273.15
+  need(t >= -0.5 and t <= 100.5, "water_pkw: the measurements cover 0 to 100 degrees Celsius")
+  return PKW_SPLINE(t)
+}
+pub fn water_kw(temperature: float = 298.15) -> float = Math.pow(10.0, -water_pkw(temperature))
+
+# ============================================================================
+# 7. Kinetics: how fast a reaction goes
+# ============================================================================
+# Arrhenius: the rate constant at a temperature
+pub fn arrhenius(a: float, activation_energy: float, temperature: float) -> float {
+  need(temperature > 0, "arrhenius needs a temperature above zero")
+  return a * Math.exp(-activation_energy * 1000.0 / (sp.R * temperature))
+}
+# the activation energy from rate constants at two temperatures
+pub fn activation_energy(k1: float, t1: float, k2: float, t2: float) -> float {
+  need(k1 > 0 and k2 > 0 and t1 > 0 and t2 > 0 and t1 != t2, "activation_energy needs two temperatures and two rate constants above zero")
+  return sp.R * Math.log(k2 / k1) / (1 / t1 - 1 / t2) / 1000.0
+}
+# Eyring: the rate from the free energy of the transition state
+pub fn eyring(delta_h: float, delta_s: float, temperature: float, kappa: float = 1.0) -> float {
+  return kappa * sp.k * temperature / sp.h * Math.exp(delta_s / sp.R) * Math.exp(-delta_h * 1000.0 / (sp.R * temperature))
+}
+# how much is left after a time, for a reaction of order 0, 1 or 2
+pub fn integrated_rate(c0: float, k: float, t: float, order: int = 1) -> float {
+  if order == 0 { return Math.max(0.0, c0 - k * t) }
+  if order == 1 { return c0 * Math.exp(-k * t) }
+  if order == 2 { return c0 / (1 + k * c0 * t) }
+  need(false, "integrated_rate knows orders 0, 1 and 2")
+}
+pub fn half_life(c0: float, k: float, order: int = 1) -> float {
+  need(k > 0, "half_life needs k above zero")
+  if order == 0 { return c0 / (2 * k) }
+  if order == 1 { return Math.LN2 / k }
+  if order == 2 { return 1 / (k * c0) }
+  need(false, "half_life knows orders 0, 1 and 2")
+}
+# Michaelis-Menten: how fast an enzyme works at a substrate concentration
+pub fn michaelis_menten(substrate: float, vmax: float, km: float) -> float {
+  need(km + substrate > 0, "michaelis_menten: Km + [S] cannot be zero")
+  return vmax * substrate / (km + substrate)
+}
+# Vmax and Km from measurements, by least squares on the curve itself (not a Lineweaver-Burk plot,
+# which weighs the small values far too heavily)
+pub fn fit_michaelis_menten(substrate, rate) {
+  let n = len(substrate)
+  need(n >= 3 and n == len(rate), "fit_michaelis_menten needs at least 3 measurements")
+  let vguess = max(rate.map(v => float(v))) * 1.1
+  let kguess = Math.max(1e-9, mean_list(substrate.map(v => float(v))))
+  let fit = sp.curve_fit(fn(s, vmax, km) = vmax * s / (km + s), substrate.map(v => float(v)), rate.map(v => float(v)), [vguess, kguess])
+  let v = fit.params[0]
+  let k = fit.params[1]
+  let mean_y = mean_list(rate.map(x => float(x)))
+  let ss_tot = sum(rate.map(x => (float(x) - mean_y) * (float(x) - mean_y)))
+  let ss_res = sum([Math.pow(float(rate[i]) - v * float(substrate[i]) / (k + float(substrate[i])), 2) for i in 0..n])
+  return {vmax: v, km: k, errors: fit.errors, r_squared: ss_tot == 0 ? 1.0 : 1 - ss_res / ss_tot,
+    catalytic_efficiency: k == 0 ? inf : v / k, success: fit.success}
+}
+fn mean_list(a) -> float = sum(a) / len(a)
+# how a whole set of reactions changes over time, solved with the stiff BDF method.
+#   species: the names; reactions: [{reactants: {A: 1}, products: {B: 1}, k: 0.1}, ...]
+#   initial: name -> concentration
+# Reaction networks are stiff (some steps are far faster than others), which is what BDF is for.
+pub fn simulate_kinetics(species, reactions, initial, t_end: float, points: int = 100) {
+  let n = len(species)
+  need(n > 0 and len(reactions) > 0 and t_end > 0, "simulate_kinetics needs species, reactions and a time")
+  let index = {}
+  for i, s in species { index[s] = i }
+  for r in reactions {
+    for s, _ in r["reactants"] { need(index[s] != nil, "simulate_kinetics: '{s}' is not in the species list") }
+    for s, _ in r["products"] { need(index[s] != nil, "simulate_kinetics: '{s}' is not in the species list") }
+    need(r["k"] != nil and r["k"] >= 0, "simulate_kinetics: every reaction needs a rate constant k >= 0")
+  }
+  let y0 = species.map(s => float(initial[s] ?? 0.0))
+  fn rhs(t, y) {
+    let dy: [float] = [0.0 for _ in 0..n]
+    for r in reactions {
+      var rate = float(r["k"])
+      for s, order in r["reactants"] { rate *= Math.pow(Math.max(0.0, y[index[s]]), order) }
+      for s, c in r["reactants"] { dy[index[s]] -= c * rate }
+      for s, c in r["products"] { dy[index[s]] += c * rate }
+    }
+    return dy
+  }
+  let ts = [t_end * i / (points - 1) for i in 0..points]
+  let s = sp.solve_ivp(rhs, [0.0, t_end], y0, "BDF", ts, 1e-8, 1e-12)
+  need(s.success, "simulate_kinetics: " + s.message)
+  let out = {t: ts}
+  for i, name in species { out[name] = s.y.map(v => v[i]) }
+  return out
+}

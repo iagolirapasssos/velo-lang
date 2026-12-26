@@ -57,6 +57,29 @@ if (process.setSourceMapsEnabled) process.setSourceMapsEnabled(true);
 const sourceMaps = new Map();
 const relCwd = (f) => (path.relative(process.cwd(), f) || f).split(path.sep).join("/"); // compiled file path -> { src, map, file }
 
+// Compile VelloScript's own libraries into <outDir>/velo-libs, so that parallel workers on this
+// computer (velo worker) can import them: a function sent to a cluster may use scipy, physics and
+// the rest, which every computer with VelloScript has.
+function compileLibs(specs, outDir, root) {
+  const queue = [...specs], done = new Set();
+  while (queue.length) {
+    const spec = queue.shift();
+    if (typeof spec !== "string" || !spec.startsWith("velo-lib:") || done.has(spec)) continue;
+    done.add(spec);
+    const lib = spec.slice(9);
+    if (/[\\]|(^|\/)\.\./.test(lib)) throw new Error(`use: the library ${lib} is not available here`);
+    const file = velloFile(path.join(root, lib));
+    if (!fs.existsSync(file)) throw new Error(`use: the library ${lib} is not available here`);
+    const outFile = path.join(outDir, "velo-libs", lib + ".mjs");
+    const res = compile(fs.readFileSync(file, "utf8"), { file: "libs/" + lib, checks: false, srcUrl: url.pathToFileURL(file).href, libPath: lib });
+    if (!fs.existsSync(outFile)) {
+      fs.mkdirSync(path.dirname(outFile), { recursive: true });
+      writeAtomic({ fs }, outFile, res.code + "\n");
+    }
+    for (const d of res.deps) queue.push(d);
+  }
+}
+
 // ---------- compile a project (entry + local imports) ----------
 // The libraries written in VelloScript (libs/ in the repository). Inside the velo executable they are
 // not real files, so their sources are written once to a temporary folder.
@@ -405,17 +428,22 @@ async function build(file, flags) {
   const jsImports = jsSpecs.map((sp, i) => `import * as __js${i} from ${JSON.stringify(sp)};`).join("\n");
   // For --exe, every compiled VelloScript file is listed with a literal import, so Bun puts it inside the executable
   const bundled = flags.exe ? `, bundled: {\n${res.outputs.filter((f) => f !== res.entryOut).map((f) => { const r = path.relative(outDir, f).split(path.sep).join("/"); return `  ${JSON.stringify(r)}: () => import(${JSON.stringify("./" + r)}),`; }).join("\n")}\n}` : "";
+  // the same files as text: a parallel worker runs outside the executable, so it loads their source
+  const srcFiles = flags.exe ? res.outputs.filter((f) => f !== res.entryOut).map((f) => path.relative(outDir, f).split(path.sep).join("/")) : [];
+  for (const r of srcFiles) fs.writeFileSync(path.join(outDir, r + ".txt"), fs.readFileSync(path.join(outDir, r)));
+  const srcImports = srcFiles.map((r, i) => `import __src${i} from ${JSON.stringify("./" + r + ".txt")} with { type: "text" };`).join("\n");
+  const bundledSrc = srcFiles.length ? `, bundledSrc: { ${srcFiles.map((r, i) => `${JSON.stringify(r)}: __src${i}`).join(", ")} }` : "";
   const jsMap = jsSpecs.length ? `, jsModules: { ${jsSpecs.map((sp, i) => `${JSON.stringify(sp)}: __js${i}`).join(", ")} }` : "";
   fs.writeFileSync(launcher, `#!/usr/bin/env node
 // Built by VelloScript ${VERSION}. Run with: node ${stem}.mjs
 import fs from "node:fs"; import module from "node:module";
 import { createRuntime, pqWait } from "./velo-runtime.mjs";
-${flags.exe ? `import runtimeSource from "./velo-runtime.txt" with { type: "text" };\n` : ""}${jsImports}
+${flags.exe ? `import runtimeSource from "./velo-runtime.txt" with { type: "text" };\n` : ""}${srcImports}${srcImports ? "\n" : ""}${jsImports}
 // Node.js modules load only when the program uses them, so programs start faster.
 const req = module.createRequire(import.meta.url), node = { fs, module };
 for (const m of ["path", "os", "url", "crypto", "child_process", "http", "worker_threads"]) Object.defineProperty(node, m, { get: () => req("node:" + m), enumerable: true });
 function readLine() { const b = Buffer.alloc(1), o = []; for (;;) { let n = 0; try { n = fs.readSync(0, b, 0, 1, null); } catch (e) { if (e.code === "EAGAIN") continue; break; } if (!n || b[0] === 10) break; o.push(b[0]); } return Buffer.from(o).toString("utf8").replace(/\\r$/, ""); }
-createRuntime({ node, readLine, argv: process.argv.slice(2), libBase: new URL("./", import.meta.url).href, runtimeUrl: new URL("./velo-runtime.mjs", import.meta.url).href${flags.exe ? ", runtimeSource" : ""}${jsMap}${bundled} });
+createRuntime({ node, readLine, argv: process.argv.slice(2), libBase: new URL("./", import.meta.url).href, runtimeUrl: new URL("./velo-runtime.mjs", import.meta.url).href${flags.exe ? ", runtimeSource" : ""}${jsMap}${bundled}${bundledSrc} });
 ${res.outputs.some((o) => /\.pq\b/.test(fs.readFileSync(o, "utf8"))) ? "await pqWait();\n" : ""}await import(${JSON.stringify(entryRel)});
 `);
   process.stdout.write(green(t("compiled", res.outputs.length, path.relative(process.cwd(), outDir) || ".")) + "\n");
@@ -450,6 +478,11 @@ async function workerServer(flags) {
   const token = typeof flags.token === "string" && flags.token.length ? flags.token : crypto.randomBytes(18).toString("base64url");
   if (token.length < 12) { process.stderr.write(red("The token must have at least 12 characters") + "\n"); return 1; }
   const pool = parallel.pool(Number(flags.workers) || parallel.cpus());
+  // where this computer keeps the libraries it compiles for the jobs it is sent
+  const libsOut = path.join(privateDir({ fs, path, os }, "velo-worker"), VERSION);
+  fs.mkdirSync(libsOut, { recursive: true });
+  RT.R.libBase = url.pathToFileURL(libsOut + path.sep).href;
+  const libsRoot = await libRoot();
   const expected = Buffer.from("Bearer " + token);
   const allowed = (req) => { const got = Buffer.from(req.headers.authorization || ""); return got.length === expected.length && crypto.timingSafeEqual(got, expected); };
   // after 10 wrong tokens in a minute, an address waits a minute: guessing the token takes forever
@@ -473,7 +506,14 @@ async function workerServer(flags) {
       try {
         const m = JSON.parse(Buffer.concat(chunks).toString("utf8"));
         if (typeof m.src !== "string") throw new Error("missing function");
+        // the job may use VelloScript's own libraries: compile the ones it names before it runs
+        if (Array.isArray(m.mods) && m.mods.length) {
+          compileLibs(m.mods.map((x) => x && x.spec), libsOut, libsRoot);
+          for (const x of m.mods) if (x) x.base = null;
+          RT.STD.parallel.__mods(m.mods);
+        }
         const value = m.kind === "map" ? await pool.map(m.src, m.items || []) : await pool.ranges(m.start, m.end, m.src, ...(m.args || []));
+        if (Array.isArray(m.mods) && m.mods.length) RT.STD.parallel.__mods(null);
         send(res, 200, { ok: true, value });
       } catch (e) { send(res, 200, { ok: false, error: e && e.message, name: e && e.name }); }
     });

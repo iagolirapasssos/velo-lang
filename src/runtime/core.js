@@ -10,7 +10,20 @@ export const R = {
   lang: "en",
   web: typeof window !== "undefined" && typeof document !== "undefined",
   modules: {},
+  useMods: {},   // alias -> { spec, base }: the VelloScript modules a worker may import (see parallel)
 };
+
+// `use scipy as sp` at the top of a file records the alias here, so that a function sent to
+// parallel can call sp.gamma(x) inside a worker: the worker imports the same module itself.
+export function useMod(name, spec, base) { R.useMods[name] = { spec, base: base || null }; }
+// the modules a function needs: the aliases that appear as whole words in its source
+export function modsOf(src) {
+  const out = [];
+  for (const name of Object.keys(R.useMods)) {
+    if (new RegExp("\\b" + name.replace(/[$]/g, "\\$&") + "\\b").test(src)) out.push({ name, ...R.useMods[name] });
+  }
+  return out;
+}
 
 // ---------- messages ----------
 const RT = {
@@ -31,7 +44,8 @@ const RT = {
   mathNilHint: ["One side is nil (no value): check where it should get its value, or use x ?? 0.", "Um dos lados é nil (sem valor): veja onde ele deveria receber o valor, ou use x ?? 0.", "Un lado es nil (sin valor): revisa dónde debería recibir su valor, o usa x ?? 0."],
   bigintWhole: ["bigint() needs a whole number, and {0} is not one. Use round() or floor() first", "bigint() precisa de um número inteiro, e {0} não é. Use round() ou floor() antes", "bigint() necesita un número entero, y {0} no lo es. Usa round() o floor() antes"],
   intTooBig: ["'{0}' should be an exact int, but {1} is past 9007199254740991, where numbers lose digits. Use bigint() for exact big numbers, or float if an approximate value is fine", "'{0}' deveria ser um int exato, mas {1} passou de 9007199254740991, onde os números perdem dígitos. Use bigint() para números grandes exatos, ou float se um valor aproximado servir", "'{0}' debería ser un int exacto, pero {1} pasó de 9007199254740991, donde los números pierden dígitos. Usa bigint() para números grandes exactos, o float si un valor aproximado sirve"],
-  parallelOutside: ["'{0}' is not known inside the worker: a function sent to parallel can use only its parameters and standard modules, so pass '{0}' as an argument", "'{0}' não existe dentro do worker: uma função enviada ao parallel só pode usar os seus parâmetros e módulos padrão, então passe '{0}' como argumento", "'{0}' no existe dentro del worker: una función enviada a parallel solo puede usar sus parámetros y módulos estándar, así que pasa '{0}' como argumento"],
+  clusterLocalMod: ["another computer does not have the files of this program, so a function sent to a cluster cannot use '{0}': send what it needs as arguments, or use one of VelloScript's own libraries", "outro computador não tem os arquivos deste programa, então uma função enviada ao cluster não pode usar '{0}': envie o que ela precisa como argumentos, ou use uma biblioteca da própria VelloScript", "otra computadora no tiene los archivos de este programa, así que una función enviada al cluster no puede usar '{0}': envía lo que necesita como argumentos, o usa una biblioteca de la propia VelloScript"],
+  parallelOutside: ["'{0}' is not known inside the worker: a function sent to parallel can use its parameters, the standard modules and the modules the file brings in with use, so pass '{0}' as an argument", "'{0}' não existe dentro do worker: uma função enviada ao parallel pode usar os seus parâmetros, os módulos padrão e os módulos que o arquivo traz com use, então passe '{0}' como argumento", "'{0}' no existe dentro del worker: una función enviada a parallel puede usar sus parámetros, los módulos estándar y los módulos que el archivo trae con use, así que pasa '{0}' como argumento"],
   parallelWorkerExit: ["A parallel worker stopped unexpectedly (exit code {0}); the pool was closed", "Um worker do parallel parou de repente (código {0}); o pool foi fechado", "Un worker de parallel se detuvo de repente (código {0}); el pool se cerró"],
   sumText: ["sum() adds numbers. To join texts use join(list, \"\") or list.join(\"\")", "sum() soma números. Para juntar textos use join(lista, \"\") ou lista.join(\"\")", "sum() suma números. Para unir textos use join(lista, \"\") o lista.join(\"\")"],
   parallelClosed: ["The pool was closed before this task finished", "O pool foi fechado antes desta tarefa terminar", "El pool se cerró antes de que terminara esta tarea"],

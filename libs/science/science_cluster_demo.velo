@@ -1,0 +1,61 @@
+# Three parameter sweeps spread over every core of this computer, or over a cluster.
+#
+#   velo run --release science_cluster_demo.velo
+#   velo run --release science_cluster_demo.velo my-secret-token 10.0.0.11:7070 10.0.0.12:7070
+#
+# The function sent to the workers uses the science libraries straight away: every
+# computer that has VelloScript has them, so nothing has to be sent with it.
+use parallel
+use physics as ph
+use chemistry as chem
+use medicine as med
+use test
+
+use os
+
+fn workers() {
+let args = os.args()
+if len(args) >= 2 { return parallel.cluster(args[1:], token: args[0]) }
+return parallel.pool()
+}
+
+let jobs = workers()
+
+# 1. physics: the magnetization of the Ising model at several temperatures
+let temps = [1.6, 2.0, 2.27, 2.6, 3.0]
+let magnet = await jobs.map(fn(T) = ph.ising_2d(16, T, 120, 7).magnetization, temps)
+
+# 2. medicine: the IC50 of several drug candidates, one plate each
+let plates = [
+  {name: "A", ic50: 12.0, hill: 1.0},
+  {name: "B", ic50: 180.0, hill: 1.4},
+  {name: "C", ic50: 4.5, hill: 0.8},
+  {name: "D", ic50: 900.0, hill: 1.1}
+]
+let screen = await jobs.map(fn(p) {
+  let doses = [1.0, 3.0, 10.0, 30.0, 100.0, 300.0, 1000.0, 3000.0]
+  let reading = doses.map(d => 100.0 / (1.0 + Math.pow(d / p["ic50"], p["hill"])))
+  let fit = med.dose_response(doses, reading)
+  return {name: p["name"], ic50: fit.ic50, r2: fit.r_squared}
+}, plates)
+
+# 3. chemistry: how fast a reaction goes at several temperatures
+let rates = await jobs.ranges(0, 5, fn(start, end) {
+  var out: [float] = []
+  for i in start..end { out.append(chem.arrhenius(1e13, 80.0, 280.0 + 10.0 * i)) }
+  return out
+})
+let flat = rates.reduce(fn(a, b) = a.concat(b), [])
+
+test.run("the same sweep on every core, or on a cluster", fn() {
+  test.equal(len(magnet), len(temps))
+  test.ok(magnet[0] > magnet[len(magnet) - 1], "cold spins line up, hot ones do not")
+  for row in screen { test.ok(row["r2"] > 0.999, "the curve fits") }
+  test.ok(Math.abs(screen[0]["ic50"] - 12.0) < 0.1, "candidate A comes back at 12 nM")
+  test.equal(len(flat), 5)
+  test.ok(flat[0] < flat[len(flat) - 1], "warmer is faster")
+})
+
+print("{parallel.cpus()} cores; {len(temps)} temperatures, {len(plates)} plates, {len(flat)} rates")
+
+test.summary()

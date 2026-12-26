@@ -1,0 +1,203 @@
+use test
+use math
+use "./biology" as bio
+
+fn near(got: float, want: float, rtol: float, what: str, atol: float = 0.0) {
+  let ok = got == want or (got != got and want != want) or Math.abs(got - want) <= rtol * Math.abs(want) + atol
+  test.ok(ok, ok ? what : "{what}: got {got}, Biopython says {want}")
+}
+
+test.run('sequences, the genetic code and weights', fn() {
+  let dna = "ATGGCCATTGTAATGGGCCGCTGAAAGGGTGCCCGATAG"
+  test.equal(bio.reverse_complement(dna), "CTATCGGGCACCCTTTCAGCGGCCCATTACAATGGCCAT")
+  test.equal(bio.transcribe(dna), "AUGGCCAUUGUAAUGGGCCGCUGAAAGGGUGCCCGAUAG")
+  test.equal(bio.complement("ACGTRYKMBVN"), "TGCAYRMKVBN")
+  test.equal(bio.translate(dna), "MAIVMGR*KGAR*")
+  test.equal(bio.translate(dna, 1, true), "MAIVMGR")
+  test.equal(bio.translate(dna, 2), "MAIVMGRWKGAR*")
+  test.equal(bio.translate(dna, 11), "MAIVMGR*KGAR*")
+  near(bio.gc_content(dna), 0.5641025641025641, 1e-12, "GC content")
+  near(bio.molecular_weight(dna, "DNA"), 12192.756399999998, 1e-10, "DNA weight")
+  near(bio.molecular_weight(dna, "DNA", false, true), 24136.3549, 1e-10, "double-stranded DNA weight")
+  near(bio.molecular_weight(bio.transcribe(dna), "RNA"), 12704.520199999999, 1e-10, "RNA weight")
+  near(bio.molecular_weight("MAIVMGRKGAR", "protein"), 1189.4979999999998, 1e-10, "protein weight")
+  let orfs = bio.find_orfs(dna, 1, 3)
+  test.ok(len(orfs) > 0, "found an open reading frame")
+  test.ok(orfs[0].protein.starts_with("M"), "an ORF starts with methionine")
+  let km3 = bio.kmer_counts("ACGTACGTACGT", 4)
+  test.equal(km3["ACGT"], 3)
+})
+
+test.run('melting temperature of primers', fn() {
+  near(bio.melting_temp("GTAAAACGACGGCCAGT"), 49.168082289117706, 1e-9, "Tm of GTAAAACGACGGCCAGT")
+  near(bio.melting_temp("GTAAAACGACGGCCAGT", "DNA_NN4"), 49.01762494378352, 1e-9, "Tm of GTAAAACGACGGCCAGT with the 2004 table")
+  near(bio.melting_temp("GTAAAACGACGGCCAGT", "DNA_NN3", 200.0, 200.0, false, 100.0, 0.0, 0.0, 2.0), 60.480976073820216, 1e-9, "Tm of GTAAAACGACGGCCAGT with salt and magnesium")
+  near(bio.salt_correction(len("GTAAAACGACGGCCAGT"), bio.gc_content("GTAAAACGACGGCCAGT"), 50.0, 0.0, 0.0, 0.0, 0.0, 1), -21.59709792802209, 1e-11, "salt correction 1")
+  near(bio.salt_correction(len("GTAAAACGACGGCCAGT"), bio.gc_content("GTAAAACGACGGCCAGT"), 50.0, 0.0, 0.0, 0.0, 0.0, 5), -17.638871626685898, 1e-11, "salt correction 5")
+  near(bio.salt_correction(len("GTAAAACGACGGCCAGT"), bio.gc_content("GTAAAACGACGGCCAGT"), 50.0, 0.0, 0.0, 2.0, 0.2, 7), 7.223614215769255e-05, 1e-11, "salt correction 7")
+  near(bio.melting_temp("ATGGCCATTGTAATGGGCCGC"), 58.099043023302784, 1e-9, "Tm of ATGGCCATTGTAATGGGCCGC")
+  near(bio.melting_temp("ATGGCCATTGTAATGGGCCGC", "DNA_NN4"), 58.02457594243276, 1e-9, "Tm of ATGGCCATTGTAATGGGCCGC with the 2004 table")
+  near(bio.melting_temp("ATGGCCATTGTAATGGGCCGC", "DNA_NN3", 200.0, 200.0, false, 100.0, 0.0, 0.0, 2.0), 69.50155569619392, 1e-9, "Tm of ATGGCCATTGTAATGGGCCGC with salt and magnesium")
+  near(bio.salt_correction(len("ATGGCCATTGTAATGGGCCGC"), bio.gc_content("ATGGCCATTGTAATGGGCCGC"), 50.0, 0.0, 0.0, 0.0, 0.0, 1), -21.59709792802209, 1e-11, "salt correction 1")
+  near(bio.salt_correction(len("ATGGCCATTGTAATGGGCCGC"), bio.gc_content("ATGGCCATTGTAATGGGCCGC"), 50.0, 0.0, 0.0, 0.0, 0.0, 5), -22.048589533357372, 1e-11, "salt correction 5")
+  near(bio.salt_correction(len("ATGGCCATTGTAATGGGCCGC"), bio.gc_content("ATGGCCATTGTAATGGGCCGC"), 50.0, 0.0, 0.0, 2.0, 0.2, 7), 7.084171445716047e-05, 1e-11, "salt correction 7")
+  near(bio.melting_temp("CGCGCGCGCGCG"), 58.330081825315915, 1e-9, "Tm of CGCGCGCGCGCG")
+  near(bio.melting_temp("CGCGCGCGCGCG", "DNA_NN4"), 58.23235348932826, 1e-9, "Tm of CGCGCGCGCGCG with the 2004 table")
+  near(bio.melting_temp("CGCGCGCGCGCG", "DNA_NN3", 200.0, 200.0, false, 100.0, 0.0, 0.0, 2.0), 69.39585297832366, 1e-9, "Tm of CGCGCGCGCGCG with salt and magnesium")
+  near(bio.salt_correction(len("CGCGCGCGCGCG"), bio.gc_content("CGCGCGCGCGCG"), 50.0, 0.0, 0.0, 0.0, 0.0, 1), -21.59709792802209, 1e-11, "salt correction 1")
+  near(bio.salt_correction(len("CGCGCGCGCGCG"), bio.gc_content("CGCGCGCGCGCG"), 50.0, 0.0, 0.0, 0.0, 0.0, 5), -12.126724243346555, 1e-11, "salt correction 5")
+  near(bio.salt_correction(len("CGCGCGCGCGCG"), bio.gc_content("CGCGCGCGCGCG"), 50.0, 0.0, 0.0, 2.0, 0.2, 7), 4.893349845022745e-05, 1e-11, "salt correction 7")
+  near(bio.melting_temp("TTTTTTTTTTAAAAAAAAAA"), 35.063200800130346, 1e-9, "Tm of TTTTTTTTTTAAAAAAAAAA")
+  near(bio.melting_temp("TTTTTTTTTTAAAAAAAAAA", "DNA_NN4"), 34.09832761393375, 1e-9, "Tm of TTTTTTTTTTAAAAAAAAAA with the 2004 table")
+  near(bio.melting_temp("TTTTTTTTTTAAAAAAAAAA", "DNA_NN3", 200.0, 200.0, false, 100.0, 0.0, 0.0, 2.0), 45.870629968023536, 1e-9, "Tm of TTTTTTTTTTAAAAAAAAAA with salt and magnesium")
+  near(bio.salt_correction(len("TTTTTTTTTTAAAAAAAAAA"), bio.gc_content("TTTTTTTTTTAAAAAAAAAA"), 50.0, 0.0, 0.0, 0.0, 0.0, 1), -21.59709792802209, 1e-11, "salt correction 1")
+  near(bio.salt_correction(len("TTTTTTTTTTAAAAAAAAAA"), bio.gc_content("TTTTTTTTTTAAAAAAAAAA"), 50.0, 0.0, 0.0, 0.0, 0.0, 5), -20.946160056689504, 1e-11, "salt correction 5")
+  near(bio.salt_correction(len("TTTTTTTTTTAAAAAAAAAA"), bio.gc_content("TTTTTTTTTTAAAAAAAAAA"), 50.0, 0.0, 0.0, 2.0, 0.2, 7), 9.744349550241572e-05, 1e-11, "salt correction 7")
+})
+
+test.run('protein analysis', fn() {
+  let pa = bio.ProteinAnalysis("MAIVMGRWKGARDDEECCHHKK")
+  near(pa.molecular_weight(), 2601.0197, 1e-10, "molecular weight")
+  near(pa.isoelectric_point(), 7.847043418884278, 1e-9, "isoelectric point")
+  near(pa.gravy(), -0.9863636363636363, 1e-11, "GRAVY")
+  near(pa.aromaticity(), 0.045454545454545456, 1e-12, "aromaticity")
+  near(pa.instability_index(), 89.98636363636363, 1e-10, "instability index")
+  near(pa.charge_at_pH(7.0), 0.6597465268816043, 1e-10, "charge at pH 7")
+  near(pa.charge_at_pH(5.0), 3.4760656382645685, 1e-10, "charge at pH 5")
+  test.equal(pa.molar_extinction_coefficient()[0], 5500)
+  test.equal(pa.molar_extinction_coefficient()[1], 5625)
+  near(pa.secondary_structure_fraction().helix, 0.40909090909090906, 1e-12, "helix fraction")
+  near(pa.secondary_structure_fraction().turn, 0.18181818181818182, 1e-12, "turn fraction")
+  near(pa.secondary_structure_fraction().sheet, 0.13636363636363635, 1e-12, "sheet fraction")
+  test.equal(pa.count_amino_acids()["A"], 2)
+  test.equal(pa.count_amino_acids()["C"], 2)
+  test.equal(pa.count_amino_acids()["D"], 2)
+  test.equal(pa.count_amino_acids()["E"], 2)
+  test.equal(pa.count_amino_acids()["G"], 2)
+  test.equal(pa.count_amino_acids()["H"], 2)
+  test.equal(pa.count_amino_acids()["I"], 1)
+  test.equal(pa.count_amino_acids()["K"], 3)
+  test.equal(pa.count_amino_acids()["M"], 2)
+  test.equal(pa.count_amino_acids()["R"], 2)
+  test.equal(pa.count_amino_acids()["V"], 1)
+  test.equal(pa.count_amino_acids()["W"], 1)
+})
+
+test.run("alignment against Biopython's PairwiseAligner", fn() {
+  let g = bio.align("KEVLAR", "KNIEVIL", false, 1.0, -1.0, -10.0, -0.5, "BLOSUM62")
+  near(g.score, -4.0, 1e-12, "global protein alignment score")
+  test.equal(len(g.a), len(g.b))
+  let l = bio.align("KEVLAR", "KNIEVIL", true, 1.0, -1.0, -10.0, -0.5, "BLOSUM62")
+  near(l.score, 11.0, 1e-12, "local protein alignment score")
+  let d = bio.align("ACGTACGTAC", "ACGTTACGTC", false, 1.0, -1.0, -2.0, -0.5)
+  near(d.score, 5.0, 1e-12, "global DNA alignment score")
+  let dl = bio.align("ACGTACGTAC", "ACGTTACGTC", true, 1.0, -1.0, -2.0, -0.5)
+  near(dl.score, 6.0, 1e-12, "local DNA alignment score")
+  # the aligned strings must rebuild the sequences when the gaps come out
+  test.equal(d.a.replace("-", ""), "ACGTACGTAC")
+  test.equal(d.b.replace("-", ""), "ACGTTACGTC")
+  test.ok(d.identity() > 0.7, "the DNA sequences are mostly identical")
+})
+
+test.run('evolution: distances and trees', fn() {
+  # Jukes-Cantor and Kimura on sequences with a known number of changes
+  let a = "AAAAAAAAAACCCCCCCCCCGGGGGGGGGGTTTTTTTTTT"
+  let b2 = "AAAAAGAAAACCCCCTCCCCGGGGGAGGGGTTTTTCTTTT"
+  near(bio.p_distance(a, b2), 0.1, 1e-12, "p distance")
+  near(bio.jukes_cantor(a, b2), -0.75 * Math.log1p(-4.0 * 0.1 / 3.0), 1e-12, "Jukes-Cantor distance")
+  let k = bio.kimura_2p(a, b2)
+  test.equal(k.transitions, 4)
+  test.equal(k.transversions, 0)
+  near(k.distance, -0.5 * Math.log((1 - 2 * 0.1 - 0.0) * Math.sqrt(1 - 0.0)), 1e-12, "Kimura distance")
+  let mixed = bio.kimura_2p("AAAACCCC", "AGAACTCC")
+  test.equal(mixed.transitions, 2)
+  test.equal(mixed.transversions, 0)
+  let cross = bio.kimura_2p("AAAACCCC", "ACAACGCC")
+  test.equal(cross.transitions, 0)
+  test.equal(cross.transversions, 2)
+  # a tree of four species whose distances fit a clock exactly
+  let names = ["A", "B", "C", "D"]
+  let dm = [[0.0, 2.0, 6.0, 6.0], [2.0, 0.0, 6.0, 6.0], [6.0, 6.0, 0.0, 4.0], [6.0, 6.0, 4.0, 0.0]]
+  let tree = bio.upgma(names, dm)
+  test.equal(len(tree.leaves()), 4)
+  test.ok(tree.newick().ends_with(";"), "the tree comes out in Newick format")
+  let nj = bio.neighbor_joining(names, dm)
+  test.equal(len(nj.leaves()), 4)
+  # UPGMA joins A with B and C with D
+  let groups = sorted(tree.children.map(c => join(sorted(c.leaves()), "")))
+  test.equal(groups[0], "AB")
+  test.equal(groups[1], "CD")
+})
+
+test.run('genetics of populations', fn() {
+  # a textbook Hardy-Weinberg case: 1469 MM, 138 MN, 5 NN
+  let hw = bio.hardy_weinberg([1469, 138, 5])
+  near(hw.p, (2.0 * 1469 + 138) / (2 * 1612), 1e-12, "allele frequency p")
+  test.ok(hw.statistic > 0, "the test statistic is positive")
+  let hw2 = bio.hardy_weinberg([25, 50, 25])
+  near(hw2.statistic, 0.0, 1e-12, "a population in perfect equilibrium")
+  near(hw2.pvalue, 1.0, 1e-12, "p-value of a population in equilibrium")
+  near(bio.fst([0.5, 0.5]), 0.0, 1e-12, "no difference between populations")
+  near(bio.fst([1.0, 0.0]), 1.0, 1e-12, "populations that share nothing")
+  let seqs = ["AAAACCCC", "AAAACCCG", "AAAACCGG", "AAAACGGG"]
+  near(bio.nucleotide_diversity(seqs), (1 + 2 + 3 + 1 + 2 + 1) / 6.0 / 8.0, 1e-12, "nucleotide diversity")
+  let td = bio.tajima_d(seqs)
+  test.equal(td.segregating_sites, 3)
+  near(td.theta_w, 3.0 / (1 + 1/2 + 1/3), 1e-12, "Watterson theta")
+})
+
+test.run('gene expression: which genes change', fn() {
+  # genes 1 and 2 go up in the tumour samples, gene 3 does not move
+  let expr = {g1: [10.0, 11.0, 9.0, 40.0, 42.0, 38.0], g2: [5.0, 5.5, 4.5, 1.0, 1.2, 0.9], g3: [7.0, 7.2, 6.9, 7.1, 7.0, 7.3]}
+  let de = bio.differential_expression(expr, [0, 1, 2], [3, 4, 5])
+  test.equal(len(de), 3)
+  test.equal(de[0].gene == "g1" or de[0].gene == "g2", true)
+  let by_gene = {}
+  for row in de { by_gene[row.gene] = row }
+  test.ok(by_gene["g1"].log2_fold_change > 1.5, "gene 1 goes up")
+  test.ok(by_gene["g2"].log2_fold_change < -1.0, "gene 2 goes down")
+  test.ok(Math.abs(by_gene["g3"].log2_fold_change) < 0.1, "gene 3 does not move")
+  test.ok(by_gene["g3"].pvalue > 0.05, "gene 3 is not significant")
+  # Benjamini-Hochberg, checked against the values R gives for p.adjust
+  let q = bio.fdr_bh([0.001, 0.008, 0.039, 0.041, 0.042, 0.06, 0.074, 0.205, 0.212, 0.216])
+  near(q[0], 0.01, 1e-12, "BH 1")
+  near(q[1], 0.04, 1e-12, "BH 2")
+  near(q[2], 0.084, 1e-12, "BH 3")
+  near(q[4], 0.084, 1e-12, "BH 5")
+  near(q[9], 0.216, 1e-12, "BH 10")
+  near(bio.bonferroni([0.01, 0.02])[0], 0.02, 1e-12, "Bonferroni")
+  # enrichment: 8 of the 10 genes found belong to a pathway of 20 in a universe of 1000
+  let universe = [("gene{i}") for i in 0..1000]
+  let pathway = [("gene{i}") for i in 0..20]
+  let hits = [("gene{i}") for i in 0..8].concat([("gene{i}") for i in 500..502])
+  let en = bio.enrichment(hits, universe, pathway)
+  test.equal(en.overlap, 8)
+  test.ok(en.pvalue < 1e-10, "a strong enrichment")
+  test.ok(en.fold_enrichment > 30, "many more than expected")
+  let many = bio.enrichment_many(hits, universe, {pathway: pathway, other: [("gene{i}") for i in 900..920]})
+  test.equal(many[0]["name"], "pathway")
+  test.ok(many[0]["qvalue"] <= many[1]["qvalue"], "sorted by p-value")
+})
+
+test.run('networks of proteins and binding motifs', fn() {
+  let g = bio.network([["TP53", "MDM2"], ["TP53", "ATM"], ["MDM2", "ATM"], ["TP53", "BRCA1"], ["BRCA1", "RAD51"], ["X", "Y"]])
+  test.equal(g.degree("TP53"), 3)
+  near(g.clustering("TP53"), 1.0 / 3.0, 1e-12, "clustering of TP53")
+  near(g.clustering("MDM2"), 1.0, 1e-12, "MDM2 and its two neighbours all know each other")
+  let bc = g.betweenness()
+  test.ok(bc["TP53"] > bc["RAD51"], "TP53 lies on more paths than RAD51")
+  let comp = g.components()
+  test.equal(len(comp), 2)
+  test.equal(len(comp[0]), 5)
+  let paths = g.shortest_paths("RAD51")
+  test.equal(paths["TP53"], 2)
+  test.equal(paths["MDM2"], 3)
+  # a motif from binding sites, and where it appears in a sequence
+  let mt = bio.motif(["TATAAA", "TATAAA", "TATATA", "TATAAA"])
+  test.equal(mt.consensus(), "TATAAA")
+  test.ok(mt.information_content() > 10.0, "a well conserved motif")
+  let hits2 = mt.scan("GGGTATAAAGGG", 5.0)
+  test.equal(len(hits2), 1)
+  test.equal(hits2[0]["position"], 3)
+})
+test.summary()

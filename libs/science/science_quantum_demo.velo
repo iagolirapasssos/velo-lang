@@ -1,0 +1,160 @@
+# A variational eigensolver (VQE) for the hydrogen molecule: the circuits come from `qiskit`,
+# the optimizer from `scipy`, and `parallel` runs the restarts at the same time.
+#
+#   velo run --release science_quantum_demo.velo
+#
+# The two-qubit Hamiltonian of H2 at its equilibrium bond length (0.735 angstrom, STO-3G,
+# parity mapping with two qubits taken out) is from P. J. J. O'Malley et al.,
+# "Scalable quantum simulation of molecular energies", Phys. Rev. X 6, 031007 (2016).
+use qiskit as qk
+use scipy as sp
+use parallel
+use test
+use math
+
+let G = {I: -0.4804, Z0: 0.3435, Z1: -0.4347, Z0Z1: 0.5716, X0X1: 0.0910, Y0Y1: 0.0910}
+let NUCLEAR = 0.7137   # the repulsion of the two protons, in hartree
+
+# the same Hamiltonian as a 4 by 4 matrix, so the exact answer can be worked out
+fn hamiltonian_matrix() {
+  let I2 = [[1.0, 0.0], [0.0, 1.0]]
+  let Z = [[1.0, 0.0], [0.0, -1.0]]
+  let X = [[0.0, 1.0], [1.0, 0.0]]
+  let Yr = [[0.0, 0.0], [0.0, 0.0]]          # Y (x) Y has no imaginary part
+  fn kron(a, b) {
+    let out = [[0.0 for _ in 0..4] for _ in 0..4]
+    for i in 0..2 { for j in 0..2 { for k in 0..2 { for l in 0..2 {
+      out[i * 2 + k][j * 2 + l] = a[i][j] * b[k][l] } } } }
+    return out
+  }
+  fn add(m, term, w) { for i in 0..4 { for j in 0..4 { m[i][j] += w * term[i][j] } } }
+  let H = [[0.0 for _ in 0..4] for _ in 0..4]
+  add(H, kron(I2, I2), G["I"])
+  add(H, kron(Z, I2), G["Z0"])
+  add(H, kron(I2, Z), G["Z1"])
+  add(H, kron(Z, Z), G["Z0Z1"])
+  add(H, kron(X, X), G["X0X1"])
+  # Y (x) Y = [[0,0,0,-1],[0,0,1,0],[0,1,0,0],[-1,0,0,0]]
+  let YY = [[0.0, 0.0, 0.0, -1.0], [0.0, 0.0, 1.0, 0.0], [0.0, 1.0, 0.0, 0.0], [-1.0, 0.0, 0.0, 0.0]]
+  add(H, YY, G["Y0Y1"])
+  return H
+}
+
+# <Z x Z> and the single-qubit <Z> read off the probabilities of a state
+fn zz_of(state) {
+  let p = state.probabilities()
+  var zz = 0.0
+  var z0 = 0.0
+  var z1 = 0.0
+  for i in 0..len(p) {
+    # qiskit numbers the states with qubit 0 as the lowest bit, as the real library does
+    let s0 = i % 2 == 0 ? 1.0 : -1.0
+    let s1 = (i // 2) % 2 == 0 ? 1.0 : -1.0
+    zz += p[i] * s0 * s1
+    z0 += p[i] * s0
+    z1 += p[i] * s1
+  }
+  return {zz: zz, z0: z0, z1: z1}
+}
+
+# the UCC ansatz of that paper: one angle, two qubits
+fn ansatz(theta: float) {
+  let qc = qk.circuit(2)
+  qc.x(0)                 # one electron in the lower orbital: |10>
+  qc.cx(0, 1)             # a rotation that keeps the number of electrons:
+  qc.cry(theta, 1, 0)     #   |10> -> cos(theta/2)|10> - sin(theta/2)|01>
+  qc.cx(0, 1)
+  return qc
+}
+
+# the energy of the molecule for one angle: one circuit per group of commuting terms
+fn energy(theta: float) -> float {
+  let base = qk.Statevector(2).evolve(ansatz(theta))
+  let zbasis = zz_of(base)
+  # X x X: turn both qubits into the Z basis with a Hadamard
+  let cx2 = qk.circuit(2)
+  cx2.h(0)
+  cx2.h(1)
+  let xx = zz_of(base.copy().evolve(cx2)).zz
+  # Y x Y: S dagger then Hadamard
+  let cy = qk.circuit(2)
+  cy.sdg(0)
+  cy.h(0)
+  cy.sdg(1)
+  cy.h(1)
+  let yy = zz_of(base.copy().evolve(cy)).zz
+  return (G["I"] + G["Z0"] * zbasis.z0 + G["Z1"] * zbasis.z1 + G["Z0Z1"] * zbasis.zz +
+    G["X0X1"] * xx + G["Y0Y1"] * yy)
+}
+
+# the exact ground state of the same Hamiltonian
+let exact = sp.eigh(hamiltonian_matrix()).values[0]
+
+# VQE from several starting angles at once, one per core (and one per computer of a cluster).
+# A function sent to a worker cannot see the functions of this file, so it builds what it needs
+# from the libraries, which every computer running VelloScript has.
+let starts = [-2.0, -1.0, -0.2, 0.5, 1.5, 3.0]
+let runs = await parallel.map(fn(start) {
+  let g = {I: -0.4804, Z0: 0.3435, Z1: -0.4347, Z0Z1: 0.5716, X0X1: 0.0910, Y0Y1: 0.0910}
+  fn zz_of(state) {
+    let p = state.probabilities()
+    var zz = 0.0
+    var z0 = 0.0
+    var z1 = 0.0
+    for i in 0..len(p) {
+      let s0 = i % 2 == 0 ? 1.0 : -1.0            # qubit 0 is the lowest bit
+      let s1 = (i // 2) % 2 == 0 ? 1.0 : -1.0
+      zz += p[i] * s0 * s1
+      z0 += p[i] * s0
+      z1 += p[i] * s1
+    }
+    return {zz: zz, z0: z0, z1: z1}
+  }
+  fn energy_at(theta: float) -> float {
+    let qc = qk.circuit(2)
+    qc.x(0)
+    qc.cx(0, 1)
+    qc.cry(theta, 1, 0)
+    qc.cx(0, 1)
+    let base = qk.Statevector(2).evolve(qc)
+    let b = zz_of(base)
+    let cx2 = qk.circuit(2)
+    cx2.h(0)
+    cx2.h(1)
+    let cy = qk.circuit(2)
+    cy.sdg(0)
+    cy.h(0)
+    cy.sdg(1)
+    cy.h(1)
+    return (g["I"] + g["Z0"] * b.z0 + g["Z1"] * b.z1 + g["Z0Z1"] * b.zz +
+      g["X0X1"] * zz_of(base.copy().evolve(cx2)).zz + g["Y0Y1"] * zz_of(base.copy().evolve(cy)).zz)
+  }
+  let r = sp.minimize(fn(v) = energy_at(v[0]), [start], 200, 1e-12)
+  return {start: start, theta: r.x[0], energy: r.fun}
+}, starts)
+
+var best = runs[0]["energy"]
+var best_theta = runs[0]["theta"]
+for r in runs {
+  if r["energy"] < best { best = r["energy"]
+    best_theta = r["theta"] }
+}
+
+test.run("VQE finds the ground state of H2", fn() {
+  # Nelder-Mead stops when the simplex is small, so the last digits are the optimizer's, not the circuit's
+  test.close(best, exact, 1e-5)
+  test.ok(Math.abs(best + 1.8572) < 0.02, "the electronic energy is about -1.857 hartree")
+  test.ok(Math.abs(best + NUCLEAR + 1.1373) < 0.02, "with the protons, about -1.137 hartree")
+  # the simulator samples the same state, as a real machine would
+  let qc = ansatz(best_theta)
+  qc.measure_all()
+  let counts = qk.simulator().run(qc, 2000, 11).get_counts()
+  test.ok(len(keys(counts)) <= 4, "two qubits give at most four outcomes")
+  test.ok((counts["01"] ?? 0) + (counts["10"] ?? 0) > 1500, "one electron in each spin orbital, nearly always")
+  test.ok(Math.abs(energy(best_theta) - best) < 1e-9, "this thread and the workers agree")
+})
+
+print("exact {exact}, VQE {best} hartree at theta = {best_theta}")
+print("total energy with the nuclear repulsion: {best + NUCLEAR} hartree")
+
+test.summary()

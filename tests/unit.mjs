@@ -129,6 +129,19 @@ ok("type checker: velo check reports, velo run warns", () => {
   assert.equal(w.line, 2);
   assert.deepEqual(compile('let s = "a"\nprint(s - 1)', { typecheck: false }).warnings, []);
 });
+ok("a line that starts with an operator does not continue the line above", () => {
+  const dead = (src) => warns(src).filter((m) => /throws it away|joga fora|lo tira/.test(m));
+  // the mistake: the second line looks like part of the first, but is a line of its own
+  assert.equal(dead("fn f(a: float, b: float) -> float {\n  return a\n  + b\n}").length, 1);
+  assert.equal(dead("let x = 1\n  + 2\nprint(x)").length, 1);
+  assert.equal(dead("fn g(a: int) -> int {\n  let x = a\n  - 1\n  return x\n}").length, 1);
+  // and what is not the mistake: the value of a block, a call, an await, anything with an effect
+  assert.deepEqual(dead('let kind = if 20 >= 18 { "adult" } else { "minor" }'), []);
+  assert.deepEqual(dead("fn h(a: int) -> int {\n  a + 1\n}"), []);
+  assert.deepEqual(dead("fn k(a: int) -> int = a + 1\nk(2)\nprint(1)"), []);
+  assert.deepEqual(dead("let a = [1]\na.append(2)\nprint(a)"), []);
+  assert.deepEqual(dead("let a = 1\nlet b = a and 2\nprint(b)"), []);
+});
 ok("an open brace in a text points at its own line", () => {
   const e = err('print(1)\nlet x = "{bad"');
   assert.equal(e.line, 2);

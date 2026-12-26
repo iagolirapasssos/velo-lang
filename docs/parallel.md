@@ -24,6 +24,7 @@ A function that you give to `parallel` runs inside a worker, which has its own m
 
 - its parameters,
 - the standard modules (`math`, `random`, `strings`, `lists`, and the rest),
+- the modules the file brings in with `use` — VelloScript's own libraries (`use scipy`, `use physics`, `use qiskit`) and your own files (`use "./tools" as tools`),
 - built-in functions like `len`, `sum` and `rand`, and functions that it defines inside itself.
 
 It cannot see variables or functions defined outside it, because those live in another worker's memory. Pass them as arguments instead:
@@ -44,6 +45,21 @@ print(sum(parts))
 If you forget, the error names the variable and tells you to pass it as an argument.
 
 Values travel to the worker by copy, so a list that a worker changes is a different list from yours. To share memory, use the shared arrays below.
+
+## Libraries inside a worker
+
+A function sent to a worker can use the libraries the file brings in with `use`. The worker loads the same library itself, so nothing has to travel with the function:
+
+```velo
+use parallel
+use physics as ph
+
+# the magnetization of the Ising model at six temperatures, one per core
+let curve = await parallel.map(fn(T) = ph.ising_2d(32, T, 400).magnetization,
+                               [2.0, 2.1, 2.2, 2.3, 2.4, 2.5])
+```
+
+Your own files work the same way on this computer. On a cluster only VelloScript's own libraries do, because the other computers do not have the files of your program; a function that uses one of your files on a cluster says so instead of failing somewhere else.
 
 ## Splitting a range of numbers: `parallel.ranges`
 
@@ -223,7 +239,7 @@ print(run_on_cluster())
 # then: await cluster.map(f, items), await cluster.ranges(0, n, f), await cluster.info()
 ```
 
-Memory is not shared between computers. Shared arrays are copied when sent, and changes made on another computer do not come back, so return the results from the function instead. The work that fits a cluster best is many independent pieces, like the same simulation at many temperatures or with many random seeds.
+Memory is not shared between computers. Shared arrays are copied when sent, and changes made on another computer do not come back, so return the results from the function instead. The work that fits a cluster best is many independent pieces, like the same simulation at many temperatures or with many random seeds. The function may use VelloScript's own libraries (`use scipy`, `use chemistry`, `use medicine`, `use qiskit`): every computer that runs `velo worker` has them, and compiles the ones a job names before it runs. [libs/science/science_cluster_demo.velo](https://github.com/iagolirapasssos/velo-lang/blob/main/libs/science/science_cluster_demo.velo) sweeps temperatures, drug candidates and reaction rates this way.
 
 [examples/21_ising_cluster.velo](https://github.com/iagolirapasssos/velo-lang/blob/main/examples/21_ising_cluster.velo) runs the Ising model at 16 temperatures, one per job, and draws the magnetization curve. It uses every core of this computer, or a cluster when you give it a token and addresses:
 

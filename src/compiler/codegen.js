@@ -896,6 +896,7 @@ export class CodeGen {
       const dep = "velo-lib:" + VELO_LIBS[s.source];
       this.deps.push(dep);
       bind(`await __v.importVelo(${JSON.stringify(dep)}, null)`);
+      if (!s.names) this.emit(`__v.useMod(${JSON.stringify(this.id(defName))}, ${JSON.stringify(dep)}, null);`);
     } else if (s.lang === "std") {
       const name = s.source.split(".")[0];
       if (!STD_MODULES.includes(name)) {
@@ -923,11 +924,13 @@ export class CodeGen {
         src = "velo-lib:" + parts.join("/");
         this.deps.push(src);
         bind(`await __v.importVelo(${JSON.stringify(src)}, null)`);
+        if (!s.names) this.emit(`__v.useMod(${JSON.stringify(this.id(defName))}, ${JSON.stringify(src)}, null);`);
         return;
       }
       this.deps.push(src);
       if (s.alias) this.fileAliases.set(s.alias, src);
       bind(`await __v.importVelo(${JSON.stringify(src)}, ${this.opts.target === "web" ? "null" : "import.meta.url"})`);
+      if (!s.names) this.emit(`__v.useMod(${JSON.stringify(this.id(defName))}, ${JSON.stringify(src)}, ${this.opts.target === "web" ? "null" : "import.meta.url"});`);
     }
   }
 

@@ -1,0 +1,1011 @@
+# biology.velo — molecular biology and bioinformatics for research, in VelloScript
+#
+# Transcribed from Biopython (https://biopython.org), Biopython License Agreement / BSD 3-Clause,
+# Copyright (c) 1999-2026 The Biopython Contributors: the genetic code tables (Bio.Data.CodonTable),
+# nearest-neighbour thermodynamics (Bio.SeqUtils.MeltingTemp), molecular weights and amino-acid scales
+# (Bio.Data.IUPACData, Bio.SeqUtils.ProtParamData), the isoelectric point (Bio.SeqUtils.IsoelectricPoint)
+# and the BLOSUM62 matrix (Bio.Align.substitution_matrices, by Henikoff & Henikoff, 1992).
+# Alignment follows Needleman-Wunsch (1970), Smith-Waterman (1981) and Gotoh (1982).
+# README.md in this folder has the licenses, the papers and how the results were checked.
+use math
+use text
+use "./scipy" as sp
+
+fn need(ok, message: str) { if not ok { throw Error("biology: " + message) } }
+fn up(s: str) -> str = s.upper().replace_all(" ", "").replace_all("\n", "").replace_all("\t", "")
+
+# ============================================================================
+# 1. Sequences
+# ============================================================================
+let DNA_COMPLEMENT = {"A": "T", "C": "G", "G": "C", "T": "A", "R": "Y", "Y": "R", "S": "S", "W": "W", "K": "M", "M": "K", "B": "V", "D": "H", "H": "D", "V": "B", "N": "N"}
+let RNA_COMPLEMENT = {"A": "U", "C": "G", "G": "C", "U": "A", "R": "Y", "Y": "R", "S": "S", "W": "W", "K": "M", "M": "K", "B": "V", "D": "H", "H": "D", "V": "B", "N": "N"}
+
+pub fn complement(seq: str, rna: bool = false) -> str {
+  let table = rna ? RNA_COMPLEMENT : DNA_COMPLEMENT
+  var out = ""
+  for ch in up(seq) {
+    let c = table[ch]
+    need(c != nil, "'{ch}' is not a nucleotide")
+    out += c
+  }
+  return out
+}
+pub fn reverse_complement(seq: str, rna: bool = false) -> str = complement(seq, rna).reverse()
+pub fn transcribe(dna: str) -> str = up(dna).replace_all("T", "U")
+pub fn back_transcribe(rna: str) -> str = up(rna).replace_all("U", "T")
+# the share of G and C, which holds a DNA double helix together
+pub fn gc_content(seq: str) -> float {
+  let s = up(seq)
+  if len(s) == 0 { return 0.0 }
+  var n = 0
+  for ch in s { if ch == "G" or ch == "C" or ch == "S" { n += 1 } }
+  return n / len(s)
+}
+# the genetic codes of the NCBI, by table number (1 is the standard code)
+let CODON_TABLES = {
+  "1": {name: "Standard", codons: {"AAA": "K", "AAC": "N", "AAG": "K", "AAT": "N", "ACA": "T", "ACC": "T", "ACG": "T", "ACT": "T", "AGA": "R", "AGC": "S", "AGG": "R", "AGT": "S", "ATA": "I", "ATC": "I", "ATG": "M", "ATT": "I", "CAA": "Q", "CAC": "H", "CAG": "Q", "CAT": "H", "CCA": "P", "CCC": "P", "CCG": "P", "CCT": "P", "CGA": "R", "CGC": "R", "CGG": "R", "CGT": "R", "CTA": "L", "CTC": "L", "CTG": "L", "CTT": "L", "GAA": "E", "GAC": "D", "GAG": "E", "GAT": "D", "GCA": "A", "GCC": "A", "GCG": "A", "GCT": "A", "GGA": "G", "GGC": "G", "GGG": "G", "GGT": "G", "GTA": "V", "GTC": "V", "GTG": "V", "GTT": "V", "TAC": "Y", "TAT": "Y", "TCA": "S", "TCC": "S", "TCG": "S", "TCT": "S", "TGC": "C", "TGG": "W", "TGT": "C", "TTA": "L", "TTC": "F", "TTG": "L", "TTT": "F"}, stop: ["TAA", "TAG", "TGA"], start: ["ATG", "CTG", "TTG"]},
+  "2": {name: "Vertebrate Mitochondrial", codons: {"AAA": "K", "AAC": "N", "AAG": "K", "AAT": "N", "ACA": "T", "ACC": "T", "ACG": "T", "ACT": "T", "AGC": "S", "AGT": "S", "ATA": "M", "ATC": "I", "ATG": "M", "ATT": "I", "CAA": "Q", "CAC": "H", "CAG": "Q", "CAT": "H", "CCA": "P", "CCC": "P", "CCG": "P", "CCT": "P", "CGA": "R", "CGC": "R", "CGG": "R", "CGT": "R", "CTA": "L", "CTC": "L", "CTG": "L", "CTT": "L", "GAA": "E", "GAC": "D", "GAG": "E", "GAT": "D", "GCA": "A", "GCC": "A", "GCG": "A", "GCT": "A", "GGA": "G", "GGC": "G", "GGG": "G", "GGT": "G", "GTA": "V", "GTC": "V", "GTG": "V", "GTT": "V", "TAC": "Y", "TAT": "Y", "TCA": "S", "TCC": "S", "TCG": "S", "TCT": "S", "TGA": "W", "TGC": "C", "TGG": "W", "TGT": "C", "TTA": "L", "TTC": "F", "TTG": "L", "TTT": "F"}, stop: ["AGA", "AGG", "TAA", "TAG"], start: ["ATA", "ATC", "ATG", "ATT", "GTG"]},
+  "3": {name: "Yeast Mitochondrial", codons: {"AAA": "K", "AAC": "N", "AAG": "K", "AAT": "N", "ACA": "T", "ACC": "T", "ACG": "T", "ACT": "T", "AGA": "R", "AGC": "S", "AGG": "R", "AGT": "S", "ATA": "M", "ATC": "I", "ATG": "M", "ATT": "I", "CAA": "Q", "CAC": "H", "CAG": "Q", "CAT": "H", "CCA": "P", "CCC": "P", "CCG": "P", "CCT": "P", "CGA": "R", "CGC": "R", "CGG": "R", "CGT": "R", "CTA": "T", "CTC": "T", "CTG": "T", "CTT": "T", "GAA": "E", "GAC": "D", "GAG": "E", "GAT": "D", "GCA": "A", "GCC": "A", "GCG": "A", "GCT": "A", "GGA": "G", "GGC": "G", "GGG": "G", "GGT": "G", "GTA": "V", "GTC": "V", "GTG": "V", "GTT": "V", "TAC": "Y", "TAT": "Y", "TCA": "S", "TCC": "S", "TCG": "S", "TCT": "S", "TGA": "W", "TGC": "C", "TGG": "W", "TGT": "C", "TTA": "L", "TTC": "F", "TTG": "L", "TTT": "F"}, stop: ["TAA", "TAG"], start: ["ATA", "ATG", "GTG"]},
+  "4": {name: "Mold Mitochondrial", codons: {"AAA": "K", "AAC": "N", "AAG": "K", "AAT": "N", "ACA": "T", "ACC": "T", "ACG": "T", "ACT": "T", "AGA": "R", "AGC": "S", "AGG": "R", "AGT": "S", "ATA": "I", "ATC": "I", "ATG": "M", "ATT": "I", "CAA": "Q", "CAC": "H", "CAG": "Q", "CAT": "H", "CCA": "P", "CCC": "P", "CCG": "P", "CCT": "P", "CGA": "R", "CGC": "R", "CGG": "R", "CGT": "R", "CTA": "L", "CTC": "L", "CTG": "L", "CTT": "L", "GAA": "E", "GAC": "D", "GAG": "E", "GAT": "D", "GCA": "A", "GCC": "A", "GCG": "A", "GCT": "A", "GGA": "G", "GGC": "G", "GGG": "G", "GGT": "G", "GTA": "V", "GTC": "V", "GTG": "V", "GTT": "V", "TAC": "Y", "TAT": "Y", "TCA": "S", "TCC": "S", "TCG": "S", "TCT": "S", "TGA": "W", "TGC": "C", "TGG": "W", "TGT": "C", "TTA": "L", "TTC": "F", "TTG": "L", "TTT": "F"}, stop: ["TAA", "TAG"], start: ["ATA", "ATC", "ATG", "ATT", "CTG", "GTG", "TTA", "TTG"]},
+  "5": {name: "Invertebrate Mitochondrial", codons: {"AAA": "K", "AAC": "N", "AAG": "K", "AAT": "N", "ACA": "T", "ACC": "T", "ACG": "T", "ACT": "T", "AGA": "S", "AGC": "S", "AGG": "S", "AGT": "S", "ATA": "M", "ATC": "I", "ATG": "M", "ATT": "I", "CAA": "Q", "CAC": "H", "CAG": "Q", "CAT": "H", "CCA": "P", "CCC": "P", "CCG": "P", "CCT": "P", "CGA": "R", "CGC": "R", "CGG": "R", "CGT": "R", "CTA": "L", "CTC": "L", "CTG": "L", "CTT": "L", "GAA": "E", "GAC": "D", "GAG": "E", "GAT": "D", "GCA": "A", "GCC": "A", "GCG": "A", "GCT": "A", "GGA": "G", "GGC": "G", "GGG": "G", "GGT": "G", "GTA": "V", "GTC": "V", "GTG": "V", "GTT": "V", "TAC": "Y", "TAT": "Y", "TCA": "S", "TCC": "S", "TCG": "S", "TCT": "S", "TGA": "W", "TGC": "C", "TGG": "W", "TGT": "C", "TTA": "L", "TTC": "F", "TTG": "L", "TTT": "F"}, stop: ["TAA", "TAG"], start: ["ATA", "ATC", "ATG", "ATT", "GTG", "TTG"]},
+  "11": {name: "Bacterial", codons: {"AAA": "K", "AAC": "N", "AAG": "K", "AAT": "N", "ACA": "T", "ACC": "T", "ACG": "T", "ACT": "T", "AGA": "R", "AGC": "S", "AGG": "R", "AGT": "S", "ATA": "I", "ATC": "I", "ATG": "M", "ATT": "I", "CAA": "Q", "CAC": "H", "CAG": "Q", "CAT": "H", "CCA": "P", "CCC": "P", "CCG": "P", "CCT": "P", "CGA": "R", "CGC": "R", "CGG": "R", "CGT": "R", "CTA": "L", "CTC": "L", "CTG": "L", "CTT": "L", "GAA": "E", "GAC": "D", "GAG": "E", "GAT": "D", "GCA": "A", "GCC": "A", "GCG": "A", "GCT": "A", "GGA": "G", "GGC": "G", "GGG": "G", "GGT": "G", "GTA": "V", "GTC": "V", "GTG": "V", "GTT": "V", "TAC": "Y", "TAT": "Y", "TCA": "S", "TCC": "S", "TCG": "S", "TCT": "S", "TGC": "C", "TGG": "W", "TGT": "C", "TTA": "L", "TTC": "F", "TTG": "L", "TTT": "F"}, stop: ["TAA", "TAG", "TGA"], start: ["ATA", "ATC", "ATG", "ATT", "CTG", "GTG", "TTG"]}
+}
+pub fn codon_table(table: int = 1) {
+  let t = CODON_TABLES[str(table)]
+  need(t != nil, "there is no genetic code table {table} here; the tables are " + join(keys(CODON_TABLES), ", "))
+  return t
+}
+# translate: the protein a coding sequence makes. stop: the letter for a stop codon ("*"),
+# to_stop: stop at the first one, cds: check that it is a complete coding sequence
+pub fn translate(seq: str, table: int = 1, to_stop: bool = false, cds: bool = false, stop: str = "*") -> str {
+  let t = codon_table(table)
+  let s = up(seq).replace_all("U", "T")
+  if cds {
+    need(len(s) % 3 == 0, "a coding sequence must have a length that is a multiple of 3, this one has {len(s)}")
+    need(t["start"].contains(s[0:3]), "'{s[0:3]}' is not a start codon of table {table}")
+    need(t["stop"].contains(s[len(s) - 3:]), "a coding sequence must end with a stop codon")
+  }
+  var out = ""
+  var i = 0
+  while i + 3 <= len(s) {
+    let c = s[i:i + 3]
+    if t["stop"].contains(c) {
+      if to_stop or cds { return cds and i == len(s) - 3 ? (i == 0 ? "" : "M" + out[1:]) : out }
+      out += stop
+    } else {
+      let aa = t["codons"][c]
+      need(aa != nil, "'{c}' is not a codon (only A, C, G, T and U)")
+      out += aa
+    }
+    i += 3
+  }
+  if cds and len(out) > 0 { return "M" + out[1:] }
+  return out
+}
+pub class Orf {
+  start: int = 0
+  end: int = 0
+  strand: int = 1
+  frame: int = 0
+  protein: str = ""
+  fn length() -> int = self.end - self.start
+  fn to_str() = "ORF {self.start}..{self.end} strand {self.strand} ({len(self.protein)} aa)"
+}
+# every open reading frame of both strands, longest first: where a gene may be
+pub fn find_orfs(seq: str, table: int = 1, min_aa: int = 30, require_start: bool = true) {
+  let t = codon_table(table)
+  let s = up(seq).replace_all("U", "T")
+  let n = len(s)
+  let out = []
+  for strand in [1, -1] {
+    let d = strand == 1 ? s : reverse_complement(s)
+    for frame in 0..3 {
+      var i = frame
+      var begin = -1
+      while i + 3 <= n {
+        let c = d[i:i + 3]
+        if begin < 0 and (require_start ? t["start"].contains(c) : not t["stop"].contains(c)) { begin = i }
+        if begin >= 0 and t["stop"].contains(c) {
+          let prot = translate(d[begin:i], table)
+          if len(prot) >= min_aa {
+            out.append(Orf(strand == 1 ? begin : n - i - 3, strand == 1 ? i + 3 : n - begin, strand, frame, require_start ? "M" + prot[1:] : prot))
+          }
+          begin = -1
+        }
+        i += 3
+      }
+    }
+  }
+  return sorted(out, o => -len(o.protein))
+}
+# how many times each word of k letters appears (k-mers: the basis of assembly and of metagenomics)
+pub fn kmer_counts(seq: str, k: int) {
+  need(k > 0, "kmer_counts needs k >= 1")
+  let s = up(seq)
+  let m = {}
+  for i in 0..=len(s) - k { let w = s[i:i + k]
+    m[w] = (m[w] ?? 0) + 1 }
+  return m
+}
+# ============================================================================
+# 2. Melting temperature (Bio.SeqUtils.MeltingTemp.Tm_NN)
+# ============================================================================
+# nearest-neighbour tables: [enthalpy kcal/mol, entropy cal/(mol K)]
+let NN_TABLES = {
+  "DNA_NN1": {"init": [0.0, 0.0], "init_A/T": [0.0, 0.0], "init_G/C": [0.0, 0.0], "init_oneG/C": [0.0, -16.8], "init_allA/T": [0.0, -20.1], "init_5T/A": [0.0, 0.0], "sym": [0.0, -1.3], "AA/TT": [-9.1, -24.0], "AT/TA": [-8.6, -23.9], "TA/AT": [-6.0, -16.9], "CA/GT": [-5.8, -12.9], "GT/CA": [-6.5, -17.3], "CT/GA": [-7.8, -20.8], "GA/CT": [-5.6, -13.5], "CG/GC": [-11.9, -27.8], "GC/CG": [-11.1, -26.7], "GG/CC": [-11.0, -26.6]},
+  "DNA_NN2": {"init": [0.6, -9.0], "init_A/T": [0.0, 0.0], "init_G/C": [0.0, 0.0], "init_oneG/C": [0.0, 0.0], "init_allA/T": [0.0, 0.0], "init_5T/A": [0.0, 0.0], "sym": [0.0, -1.4], "AA/TT": [-8.0, -21.9], "AT/TA": [-5.6, -15.2], "TA/AT": [-6.6, -18.4], "CA/GT": [-8.2, -21.0], "GT/CA": [-9.4, -25.5], "CT/GA": [-6.6, -16.4], "GA/CT": [-8.8, -23.5], "CG/GC": [-11.8, -29.0], "GC/CG": [-10.5, -26.4], "GG/CC": [-10.9, -28.4]},
+  "DNA_NN3": {"init": [0.0, 0.0], "init_A/T": [2.3, 4.1], "init_G/C": [0.1, -2.8], "init_oneG/C": [0.0, 0.0], "init_allA/T": [0.0, 0.0], "init_5T/A": [0.0, 0.0], "sym": [0.0, -1.4], "AA/TT": [-7.9, -22.2], "AT/TA": [-7.2, -20.4], "TA/AT": [-7.2, -21.3], "CA/GT": [-8.5, -22.7], "GT/CA": [-8.4, -22.4], "CT/GA": [-7.8, -21.0], "GA/CT": [-8.2, -22.2], "CG/GC": [-10.6, -27.2], "GC/CG": [-9.8, -24.4], "GG/CC": [-8.0, -19.9]},
+  "DNA_NN4": {"init": [0.2, -5.7], "init_A/T": [2.2, 6.9], "init_G/C": [0.0, 0.0], "init_oneG/C": [0.0, 0.0], "init_allA/T": [0.0, 0.0], "init_5T/A": [0.0, 0.0], "sym": [0.0, -1.4], "AA/TT": [-7.6, -21.3], "AT/TA": [-7.2, -20.4], "TA/AT": [-7.2, -21.3], "CA/GT": [-8.5, -22.7], "GT/CA": [-8.4, -22.4], "CT/GA": [-7.8, -21.0], "GA/CT": [-8.2, -22.2], "CG/GC": [-10.6, -27.2], "GC/CG": [-9.8, -24.4], "GG/CC": [-8.0, -19.9]},
+  "RNA_NN1": {"init": [0.0, -10.8], "init_A/T": [0.0, 0.0], "init_G/C": [0.0, 0.0], "init_oneG/C": [0.0, 0.0], "init_allA/T": [0.0, 0.0], "init_5T/A": [0.0, 0.0], "sym": [0.0, -1.4], "AA/TT": [-6.6, -18.4], "AT/TA": [-5.7, -15.5], "TA/AT": [-8.1, -22.6], "CA/GT": [-10.5, -27.8], "GT/CA": [-10.2, -26.2], "CT/GA": [-7.6, -19.2], "GA/CT": [-13.3, -35.5], "CG/GC": [-8.0, -19.4], "GC/CG": [-14.2, -34.9], "GG/CC": [-12.2, -29.7]},
+  "RNA_NN2": {"init": [3.61, -1.5], "init_A/T": [3.72, 10.5], "init_G/C": [0.0, 0.0], "init_oneG/C": [0.0, 0.0], "init_allA/T": [0.0, 0.0], "init_5T/A": [0.0, 0.0], "sym": [0.0, -1.4], "AA/TT": [-6.82, -19.0], "AT/TA": [-9.38, -26.7], "TA/AT": [-7.69, -20.5], "CA/GT": [-10.44, -26.9], "GT/CA": [-11.4, -29.5], "CT/GA": [-10.48, -27.1], "GA/CT": [-12.44, -32.5], "CG/GC": [-10.64, -26.7], "GC/CG": [-14.88, -36.9], "GG/CC": [-13.39, -32.7]},
+  "RNA_NN3": {"init": [6.4, 6.99], "init_A/T": [3.85, 11.04], "init_G/C": [0.0, 0.0], "init_oneG/C": [0.0, 0.0], "init_allA/T": [0.0, 0.0], "init_5T/A": [0.0, 0.0], "sym": [0.0, -1.4], "AA/TT": [-7.09, -19.8], "AT/TA": [-9.11, -25.8], "TA/AT": [-8.5, -22.9], "CA/GT": [-11.03, -28.8], "GT/CA": [-11.98, -31.3], "CT/GA": [-10.9, -28.5], "GA/CT": [-13.21, -34.9], "CG/GC": [-10.88, -27.4], "GC/CG": [-16.04, -40.6], "GG/CC": [-14.18, -35.0], "GT/TG": [-13.83, -46.9], "GG/TT": [-17.82, -56.7], "AG/TT": [-3.96, -11.6], "TG/AT": [-0.96, -1.8], "TT/AG": [-10.38, -31.8], "TG/GT": [-12.64, -38.9], "AT/TG": [-7.39, -21.0], "CG/GT": [-5.56, -13.9], "CT/GG": [-9.44, -24.7], "GG/CT": [-7.03, -16.8], "GT/CG": [-11.09, -28.8]},
+  "R_DNA_NN1": {"init": [1.9, -3.9], "init_A/T": [0.0, 0.0], "init_G/C": [0.0, 0.0], "init_oneG/C": [0.0, 0.0], "init_allA/T": [0.0, 0.0], "init_5T/A": [0.0, 0.0], "sym": [0.0, 0.0], "TT/AA": [-11.5, -36.4], "GT/CA": [-7.8, -21.6], "CT/GA": [-7.0, -19.7], "AT/TA": [-8.3, -23.9], "TG/AC": [-10.4, -28.4], "GG/CC": [-12.8, -31.9], "CG/GC": [-16.3, -47.1], "AG/TC": [-9.1, -23.5], "TC/AG": [-8.6, -22.9], "GC/CG": [-8.0, -17.1], "CC/GG": [-9.3, -23.2], "AC/TG": [-5.9, -12.3], "TA/AT": [-7.8, -23.2], "GA/CT": [-5.5, -13.5], "CA/GT": [-9.0, -26.1], "AA/TT": [-7.8, -21.9]},
+  "DNA_IMM1": {"AG/TT": [1.0, 0.9], "AT/TG": [-2.5, -8.3], "CG/GT": [-4.1, -11.7], "CT/GG": [-2.8, -8.0], "GG/CT": [3.3, 10.4], "GG/TT": [5.8, 16.3], "GT/CG": [-4.4, -12.3], "GT/TG": [4.1, 9.5], "TG/AT": [-0.1, -1.7], "TG/GT": [-1.4, -6.2], "TT/AG": [-1.3, -5.3], "AA/TG": [-0.6, -2.3], "AG/TA": [-0.7, -2.3], "CA/GG": [-0.7, -2.3], "CG/GA": [-4.0, -13.2], "GA/CG": [-0.6, -1.0], "GG/CA": [0.5, 3.2], "TA/AG": [0.7, 0.7], "TG/AA": [3.0, 7.4], "AC/TT": [0.7, 0.2], "AT/TC": [-1.2, -6.2], "CC/GT": [-0.8, -4.5], "CT/GC": [-1.5, -6.1], "GC/CT": [2.3, 5.4], "GT/CC": [5.2, 13.5], "TC/AT": [1.2, 0.7], "TT/AC": [1.0, 0.7], "AA/TC": [2.3, 4.6], "AC/TA": [5.3, 14.6], "CA/GC": [1.9, 3.7], "CC/GA": [0.6, -0.6], "GA/CC": [5.2, 14.2], "GC/CA": [-0.7, -3.8], "TA/AC": [3.4, 8.0], "TC/AA": [7.6, 20.2], "AA/TA": [1.2, 1.7], "CA/GA": [-0.9, -4.2], "GA/CA": [-2.9, -9.8], "TA/AA": [4.7, 12.9], "AC/TC": [0.0, -4.4], "CC/GC": [-1.5, -7.2], "GC/CC": [3.6, 8.9], "TC/AC": [6.1, 16.4], "AG/TG": [-3.1, -9.5], "CG/GG": [-4.9, -15.3], "GG/CG": [-6.0, -15.8], "TG/AG": [1.6, 3.6], "AT/TT": [-2.7, -10.8], "CT/GT": [-5.0, -15.8], "GT/CT": [-2.2, -8.4], "TT/AT": [0.2, -1.5], "AI/TC": [-8.9, -25.5], "TI/AC": [-5.9, -17.4], "AC/TI": [-8.8, -25.4], "TC/AI": [-4.9, -13.9], "CI/GC": [-5.4, -13.7], "GI/CC": [-6.8, -19.1], "CC/GI": [-8.3, -23.8], "GC/CI": [-5.0, -12.6], "AI/TA": [-8.3, -25.0], "TI/AA": [-3.4, -11.2], "AA/TI": [-0.7, -2.6], "TA/AI": [-1.3, -4.6], "CI/GA": [2.6, 8.9], "GI/CA": [-7.8, -21.1], "CA/GI": [-7.0, -20.0], "GA/CI": [-7.6, -20.2], "AI/TT": [0.49, -0.7], "TI/AT": [-6.5, -22.0], "AT/TI": [-5.6, -18.7], "TT/AI": [-0.8, -4.3], "CI/GT": [-1.0, -2.4], "GI/CT": [-3.5, -10.6], "CT/GI": [0.1, -1.0], "GT/CI": [-4.3, -12.1], "AI/TG": [-4.9, -15.8], "TI/AG": [-1.9, -8.5], "AG/TI": [0.1, -1.8], "TG/AI": [1.0, 1.0], "CI/GG": [7.1, 21.3], "GI/CG": [-1.1, -3.2], "CG/GI": [5.8, 16.9], "GG/CI": [-7.6, -22.0], "AI/TI": [-3.3, -11.9], "TI/AI": [0.1, -2.3], "CI/GI": [1.3, 3.0], "GI/CI": [-0.5, -1.3]},
+  "DNA_TMM1": {"AA/TA": [-3.1, -7.8], "TA/AA": [-2.5, -6.3], "CA/GA": [-4.3, -10.7], "GA/CA": [-8.0, -22.5], "AC/TC": [-0.1, 0.5], "TC/AC": [-0.7, -1.3], "CC/GC": [-2.1, -5.1], "GC/CC": [-3.9, -10.6], "AG/TG": [-1.1, -2.1], "TG/AG": [-1.1, -2.7], "CG/GG": [-3.8, -9.5], "GG/CG": [-0.7, -19.2], "AT/TT": [-2.4, -6.5], "TT/AT": [-3.2, -8.9], "CT/GT": [-6.1, -16.9], "GT/CT": [-7.4, -21.2], "AA/TC": [-1.6, -4.0], "AC/TA": [-1.8, -3.8], "CA/GC": [-2.6, -5.9], "CC/GA": [-2.7, -6.0], "GA/CC": [-5.0, -13.8], "GC/CA": [-3.2, -7.1], "TA/AC": [-2.3, -5.9], "TC/AA": [-2.7, -7.0], "AC/TT": [-0.9, -1.7], "AT/TC": [-2.3, -6.3], "CC/GT": [-3.2, -8.0], "CT/GC": [-3.9, -10.6], "GC/CT": [-4.9, -13.5], "GT/CC": [-3.0, -7.8], "TC/AT": [-2.5, -6.3], "TT/AC": [-0.7, -1.2], "AA/TG": [-1.9, -4.4], "AG/TA": [-2.5, -5.9], "CA/GG": [-3.9, -9.6], "CG/GA": [-6.0, -15.5], "GA/CG": [-4.3, -11.1], "GG/CA": [-4.6, -11.4], "TA/AG": [-2.0, -4.7], "TG/AA": [-2.4, -5.8], "AG/TT": [-3.2, -8.7], "AT/TG": [-3.5, -9.4], "CG/GT": [-3.8, -9.0], "CT/GG": [-6.6, -18.7], "GG/CT": [-5.7, -15.9], "GT/CG": [-5.9, -16.1], "TG/AT": [-3.9, -10.5], "TT/AG": [-3.6, -9.8]},
+  "DNA_DE1": {"AA/.T": [0.2, 2.3], "AC/.G": [-6.3, -17.1], "AG/.C": [-3.7, -10.0], "AT/.A": [-2.9, -7.6], "CA/.T": [0.6, 3.3], "CC/.G": [-4.4, -12.6], "CG/.C": [-4.0, -11.9], "CT/.A": [-4.1, -13.0], "GA/.T": [-1.1, -1.6], "GC/.G": [-5.1, -14.0], "GG/.C": [-3.9, -10.9], "GT/.A": [-4.2, -15.0], "TA/.T": [-6.9, -20.0], "TC/.G": [-4.0, -10.9], "TG/.C": [-4.9, -13.8], "TT/.A": [-0.2, -0.5], ".A/AT": [-0.7, -0.8], ".C/AG": [-2.1, -3.9], ".G/AC": [-5.9, -16.5], ".T/AA": [-0.5, -1.1], ".A/CT": [4.4, 14.9], ".C/CG": [-0.2, -0.1], ".G/CC": [-2.6, -7.4], ".T/CA": [4.7, 14.2], ".A/GT": [-1.6, -3.6], ".C/GG": [-3.9, -11.2], ".G/GC": [-3.2, -10.4], ".T/GA": [-4.1, -13.1], ".A/TT": [2.9, 10.4], ".C/TG": [-4.4, -13.1], ".G/TC": [-5.2, -15.0], ".T/TA": [-3.8, -12.6]},
+  "RNA_DE1": {".T/AA": [-4.9, -13.2], ".T/CA": [-0.9, -1.3], ".T/GA": [-5.5, -15.1], ".T/TA": [-2.3, -5.5], ".G/AC": [-9.0, -23.5], ".G/CC": [-4.1, -10.6], ".G/GC": [-8.6, -22.2], ".G/TC": [-7.5, -20.31], ".C/AG": [-7.4, -20.3], ".C/CG": [-2.8, -7.7], ".C/GG": [-6.4, -16.4], ".C/TG": [-3.6, -9.7], ".T/AG": [-4.9, -13.2], ".T/CG": [-0.9, -1.3], ".T/GG": [-5.5, -15.1], ".T/TG": [-2.3, -5.5], ".A/AT": [-5.7, -16.1], ".A/CT": [-0.7, -1.9], ".A/GT": [-5.8, -16.4], ".A/TT": [-2.2, -6.8], ".G/AT": [-5.7, -16.1], ".G/CT": [-0.7, -1.9], ".G/GT": [-5.8, -16.4], ".G/TT": [-2.2, -6.8], "AT/.A": [-0.5, -0.6], "CT/.A": [6.9, 22.6], "GT/.A": [0.6, 2.6], "TT/.A": [0.6, 2.6], "AG/.C": [-1.6, -4.5], "CG/.C": [0.7, 3.2], "GG/.C": [-4.6, -14.8], "TG/.C": [-0.4, -1.3], "AC/.G": [-2.4, -6.1], "CC/.G": [3.3, 11.6], "GC/.G": [0.8, 3.2], "TC/.G": [-1.4, -4.2], "AT/.G": [-0.5, -0.6], "CT/.G": [6.9, 22.6], "GT/.G": [0.6, 2.6], "TT/.G": [0.6, 2.6], "AA/.T": [1.6, 6.1], "CA/.T": [2.2, 8.1], "GA/.T": [0.7, 3.5], "TA/.T": [3.1, 10.6], "AG/.T": [1.6, 6.1], "CG/.T": [2.2, 8.1], "GG/.T": [0.7, 3.5], "TG/.T": [3.1, 10.6]}
+}
+# Tm of a primer or probe, by the nearest-neighbour method
+#   table: "DNA_NN3" (Allawi & SantaLucia 1997, the default), "DNA_NN4" (SantaLucia & Hicks 2004),
+#          "RNA_NN2" (Xia 1998), "R_DNA_NN1" (Sugimoto 1995, RNA/DNA hybrid)
+#   dnac1, dnac2 in nM; Na, K, Tris, Mg, dNTPs in mM; saltcorr: 1..7 (5 is SantaLucia 1998)
+pub fn melting_temp(seq: str, table: str = "DNA_NN3", dnac1: float = 25.0, dnac2: float = 25.0,
+                    selfcomp: bool = false, Na: float = 50.0, K: float = 0.0, Tris: float = 0.0,
+                    Mg: float = 0.0, dNTPs: float = 0.0, saltcorr: int = 5) -> float {
+  let nn = NN_TABLES[table]
+  need(nn != nil, "melting_temp: there is no table '{table}'; the tables are " + join(keys(NN_TABLES), ", "))
+  let s = up(seq).replace_all("U", "T")
+  need(len(s) > 1, "melting_temp needs at least 2 bases")
+  let c = complement(s)
+  var dh = 0.0
+  var ds = 0.0
+  fn add(key: str) -> bool {
+    let v = nn[key]
+    if v == nil { return false }
+    dh += v[0]
+    ds += v[1]
+    return true
+  }
+  add("init")
+  if gc_content(s) == 0.0 { add("init_allA/T") } else { add("init_oneG/C") }
+  if s.starts_with("T") { add("init_5T/A") }
+  if s.ends_with("A") { add("init_5T/A") }
+  for ch in s[0] + s[len(s) - 1] {
+    if ch == "A" or ch == "T" { add("init_A/T") } else if ch == "G" or ch == "C" { add("init_G/C") }
+  }
+  for i in 0..len(s) - 1 {
+    let pair = s[i:i + 2] + "/" + c[i:i + 2]
+    if not add(pair) { need(add(pair.reverse()), "melting_temp: the table has no value for {pair}") }
+  }
+  var k0 = (dnac1 - dnac2 / 2.0) * 1e-9
+  if selfcomp { k0 = dnac1 * 1e-9
+    add("sym") }
+  let corr = saltcorr == 0 ? 0.0 : salt_correction(len(s), gc_content(s), Na, K, Tris, Mg, dNTPs, saltcorr)
+  if saltcorr == 5 { ds += corr }
+  var tm = (1000.0 * dh) / (ds + 1.987 * Math.log(k0)) - 273.15
+  if saltcorr >= 1 and saltcorr <= 4 { tm += corr }
+  if saltcorr == 6 or saltcorr == 7 { tm = 1 / (1 / (tm + 273.15) + corr) - 273.15 }
+  return tm
+}
+# salt correction (Bio.SeqUtils.MeltingTemp.salt_correction); methods 1-4 give degrees, 5 entropy, 6-7 1/K
+pub fn salt_correction(length: int, gc: float, Na: float = 50.0, K: float = 0.0, Tris: float = 0.0,
+                       Mg: float = 0.0, dNTPs: float = 0.0, method: int = 5) -> float {
+  need(method >= 1 and method <= 7, "salt_correction: method is 1 to 7")
+  var total_mon = Na + K + Tris / 2.0
+  var mg = Mg * 1e-3
+  # Biopython counts magnesium as if it were monovalent salt, for every method but 7
+  if (K + Mg + Tris + dNTPs) > 0 and method != 7 and dNTPs < Mg { total_mon += 120 * Math.sqrt(Mg - dNTPs) }
+  let mon = total_mon * 1e-3
+  if method <= 6 { need(mon > 0, "salt_correction needs some monovalent salt (Na, K or Tris)") }
+  if method == 1 { return 16.6 * Math.log10(mon) }
+  if method == 2 { return 16.6 * Math.log10(mon / (1.0 + 0.7 * mon)) }
+  if method == 3 { return 12.5 * Math.log10(mon) }
+  if method == 4 { return 11.7 * Math.log10(mon) }
+  if method == 5 { return 0.368 * (length - 1) * Math.log(mon) }
+  if method == 6 { return (4.29 * gc - 3.95) * 1e-5 * Math.log(mon) + 9.40e-6 * Math.pow(Math.log(mon), 2) }
+  var a = 3.92
+  var d = 1.42
+  var g = 8.31
+  if dNTPs > 0 {
+    let dn = dNTPs * 1e-3
+    let ka = 3e4
+    mg = (-(ka * dn - ka * mg + 1.0) + Math.sqrt(Math.pow(ka * dn - ka * mg + 1.0, 2) + 4.0 * ka * mg)) / (2.0 * ka)
+  }
+  if mon > 0 {
+    let r = Math.sqrt(mg) / mon
+    if r < 0.22 { return (4.29 * gc - 3.95) * 1e-5 * Math.log(mon) + 9.40e-6 * Math.pow(Math.log(mon), 2) }
+    if r < 6.0 {
+      a = 3.92 * (0.843 - 0.352 * Math.sqrt(mon) * Math.log(mon))
+      d = 1.42 * (1.279 - 4.03e-3 * Math.log(mon) - 8.03e-3 * Math.pow(Math.log(mon), 2))
+      g = 8.31 * (0.486 - 0.258 * Math.log(mon) + 5.25e-3 * Math.pow(Math.log(mon), 3))
+    }
+  }
+  return (a - 0.911 * Math.log(mg) + gc * (6.26 + d * Math.log(mg))
+    + (1 / (2.0 * (length - 1))) * (-48.2 + 52.5 * Math.log(mg) + g * Math.pow(Math.log(mg), 2))) * 1e-5
+}
+
+# ============================================================================
+# 3. Proteins (Bio.SeqUtils.ProtParam and IsoelectricPoint)
+# ============================================================================
+let DNA_W = {"A": 331.2218, "C": 307.1971, "G": 347.2212, "T": 322.2085}
+let RNA_W = {"A": 347.2212, "C": 323.1965, "G": 363.2206, "U": 324.1813}
+let AA_W = {"A": 89.0932, "C": 121.1582, "D": 133.1027, "E": 147.1293, "F": 165.1891, "G": 75.0666, "H": 155.1546, "I": 131.1729, "K": 146.1876, "L": 131.1729, "M": 149.2113, "N": 132.1179, "O": 255.3134, "P": 115.1305, "Q": 146.1445, "R": 174.201, "S": 105.0926, "T": 119.1192, "U": 168.0532, "V": 117.1463, "W": 204.2252, "Y": 181.1885}
+let WATER = 18.0153
+let KD = {"A": 1.8, "R": -4.5, "N": -3.5, "D": -3.5, "C": 2.5, "Q": -3.5, "E": -3.5, "G": -0.4, "H": -3.2, "I": 4.5, "L": 3.8, "K": -3.9, "M": 1.9, "F": 2.8, "P": -1.6, "S": -0.8, "T": -0.7, "W": -0.9, "Y": -1.3, "V": 4.2}
+let DIWV = {
+  "A": {"A": 1.0, "C": 44.94, "E": 1.0, "D": -7.49, "G": 1.0, "F": 1.0, "I": 1.0, "H": -7.49, "K": 1.0, "M": 1.0, "L": 1.0, "N": 1.0, "Q": 1.0, "P": 20.26, "S": 1.0, "R": 1.0, "T": 1.0, "W": 1.0, "V": 1.0, "Y": 1.0},
+  "C": {"A": 1.0, "C": 1.0, "E": 1.0, "D": 20.26, "G": 1.0, "F": 1.0, "I": 1.0, "H": 33.6, "K": 1.0, "M": 33.6, "L": 20.26, "N": 1.0, "Q": -6.54, "P": 20.26, "S": 1.0, "R": 1.0, "T": 33.6, "W": 24.68, "V": -6.54, "Y": 1.0},
+  "D": {"A": 1.0, "C": 1.0, "E": 1.0, "D": 1.0, "G": 1.0, "F": -6.54, "I": 1.0, "H": 1.0, "K": -7.49, "M": 1.0, "L": 1.0, "N": 1.0, "Q": 1.0, "P": 1.0, "S": 20.26, "R": -6.54, "T": -14.03, "W": 1.0, "V": 1.0, "Y": 1.0},
+  "E": {"A": 1.0, "C": 44.94, "E": 33.6, "D": 20.26, "G": 1.0, "F": 1.0, "I": 20.26, "H": -6.54, "K": 1.0, "M": 1.0, "L": 1.0, "N": 1.0, "Q": 20.26, "P": 20.26, "S": 20.26, "R": 1.0, "T": 1.0, "W": -14.03, "V": 1.0, "Y": 1.0},
+  "F": {"A": 1.0, "C": 1.0, "E": 1.0, "D": 13.34, "G": 1.0, "F": 1.0, "I": 1.0, "H": 1.0, "K": -14.03, "M": 1.0, "L": 1.0, "N": 1.0, "Q": 1.0, "P": 20.26, "S": 1.0, "R": 1.0, "T": 1.0, "W": 1.0, "V": 1.0, "Y": 33.601},
+  "G": {"A": -7.49, "C": 1.0, "E": -6.54, "D": 1.0, "G": 13.34, "F": 1.0, "I": -7.49, "H": 1.0, "K": -7.49, "M": 1.0, "L": 1.0, "N": -7.49, "Q": 1.0, "P": 1.0, "S": 1.0, "R": 1.0, "T": -7.49, "W": 13.34, "V": 1.0, "Y": -7.49},
+  "H": {"A": 1.0, "C": 1.0, "E": 1.0, "D": 1.0, "G": -9.37, "F": -9.37, "I": 44.94, "H": 1.0, "K": 24.68, "M": 1.0, "L": 1.0, "N": 24.68, "Q": 1.0, "P": -1.88, "S": 1.0, "R": 1.0, "T": -6.54, "W": -1.88, "V": 1.0, "Y": 44.94},
+  "I": {"A": 1.0, "C": 1.0, "E": 44.94, "D": 1.0, "G": 1.0, "F": 1.0, "I": 1.0, "H": 13.34, "K": -7.49, "M": 1.0, "L": 20.26, "N": 1.0, "Q": 1.0, "P": -1.88, "S": 1.0, "R": 1.0, "T": 1.0, "W": 1.0, "V": -7.49, "Y": 1.0},
+  "K": {"A": 1.0, "C": 1.0, "E": 1.0, "D": 1.0, "G": -7.49, "F": 1.0, "I": -7.49, "H": 1.0, "K": 1.0, "M": 33.6, "L": -7.49, "N": 1.0, "Q": 24.64, "P": -6.54, "S": 1.0, "R": 33.6, "T": 1.0, "W": 1.0, "V": -7.49, "Y": 1.0},
+  "L": {"A": 1.0, "C": 1.0, "E": 1.0, "D": 1.0, "G": 1.0, "F": 1.0, "I": 1.0, "H": 1.0, "K": -7.49, "M": 1.0, "L": 1.0, "N": 1.0, "Q": 33.6, "P": 20.26, "S": 1.0, "R": 20.26, "T": 1.0, "W": 24.68, "V": 1.0, "Y": 1.0},
+  "M": {"A": 13.34, "C": 1.0, "E": 1.0, "D": 1.0, "G": 1.0, "F": 1.0, "I": 1.0, "H": 58.28, "K": 1.0, "M": -1.88, "L": 1.0, "N": 1.0, "Q": -6.54, "P": 44.94, "S": 44.94, "R": -6.54, "T": -1.88, "W": 1.0, "V": 1.0, "Y": 24.68},
+  "N": {"A": 1.0, "C": -1.88, "E": 1.0, "D": 1.0, "G": -14.03, "F": -14.03, "I": 44.94, "H": 1.0, "K": 24.68, "M": 1.0, "L": 1.0, "N": 1.0, "Q": -6.54, "P": -1.88, "S": 1.0, "R": 1.0, "T": -7.49, "W": -9.37, "V": 1.0, "Y": 1.0},
+  "P": {"A": 20.26, "C": -6.54, "E": 18.38, "D": -6.54, "G": 1.0, "F": 20.26, "I": 1.0, "H": 1.0, "K": 1.0, "M": -6.54, "L": 1.0, "N": 1.0, "Q": 20.26, "P": 20.26, "S": 20.26, "R": -6.54, "T": 1.0, "W": -1.88, "V": 20.26, "Y": 1.0},
+  "Q": {"A": 1.0, "C": -6.54, "E": 20.26, "D": 20.26, "G": 1.0, "F": -6.54, "I": 1.0, "H": 1.0, "K": 1.0, "M": 1.0, "L": 1.0, "N": 1.0, "Q": 20.26, "P": 20.26, "S": 44.94, "R": 1.0, "T": 1.0, "W": 1.0, "V": -6.54, "Y": -6.54},
+  "R": {"A": 1.0, "C": 1.0, "E": 1.0, "D": 1.0, "G": -7.49, "F": 1.0, "I": 1.0, "H": 20.26, "K": 1.0, "M": 1.0, "L": 1.0, "N": 13.34, "Q": 20.26, "P": 20.26, "S": 44.94, "R": 58.28, "T": 1.0, "W": 58.28, "V": 1.0, "Y": -6.54},
+  "S": {"A": 1.0, "C": 33.6, "E": 20.26, "D": 1.0, "G": 1.0, "F": 1.0, "I": 1.0, "H": 1.0, "K": 1.0, "M": 1.0, "L": 1.0, "N": 1.0, "Q": 20.26, "P": 44.94, "S": 20.26, "R": 20.26, "T": 1.0, "W": 1.0, "V": 1.0, "Y": 1.0},
+  "T": {"A": 1.0, "C": 1.0, "E": 20.26, "D": 1.0, "G": -7.49, "F": 13.34, "I": 1.0, "H": 1.0, "K": 1.0, "M": 1.0, "L": 1.0, "N": -14.03, "Q": -6.54, "P": 1.0, "S": 1.0, "R": 1.0, "T": 1.0, "W": -14.03, "V": 1.0, "Y": 1.0},
+  "V": {"A": 1.0, "C": 1.0, "E": 1.0, "D": -14.03, "G": -7.49, "F": 1.0, "I": 1.0, "H": 1.0, "K": -1.88, "M": 1.0, "L": 1.0, "N": 1.0, "Q": 1.0, "P": 20.26, "S": 1.0, "R": 1.0, "T": -7.49, "W": 1.0, "V": 1.0, "Y": -6.54},
+  "W": {"A": -14.03, "C": 1.0, "E": 1.0, "D": 1.0, "G": -9.37, "F": 1.0, "I": 1.0, "H": 24.68, "K": 1.0, "M": 24.68, "L": 13.34, "N": 13.34, "Q": 1.0, "P": 1.0, "S": 1.0, "R": 1.0, "T": -14.03, "W": 1.0, "V": -7.49, "Y": 1.0},
+  "Y": {"A": 24.68, "C": 1.0, "E": -6.54, "D": 24.68, "G": -7.49, "F": 1.0, "I": 1.0, "H": 13.34, "K": 1.0, "M": 44.94, "L": 1.0, "N": 1.0, "Q": 1.0, "P": 13.34, "S": 1.0, "R": -15.91, "T": -7.49, "W": -9.37, "V": 1.0, "Y": 13.34}
+}
+let POS_PK = {"Nterm": 7.5, "K": 10.0, "R": 12.0, "H": 5.98}
+let NEG_PK = {"Cterm": 3.55, "D": 4.05, "E": 4.45, "C": 9.0, "Y": 10.0}
+let PK_NTERM = {"A": 7.59, "M": 7.0, "S": 6.93, "P": 8.36, "T": 6.82, "V": 7.44, "E": 7.7}
+let PK_CTERM = {"D": 4.55, "E": 4.75}
+
+# molecular weight in daltons; kind: "protein", "DNA", "RNA"; double_stranded for DNA
+pub fn molecular_weight(seq: str, kind: str = "protein", circular: bool = false, double_stranded: bool = false) -> float {
+  let s = up(seq)
+  need(len(s) > 0, "molecular_weight needs a sequence")
+  let w = kind == "protein" ? AA_W : kind == "DNA" ? DNA_W : kind == "RNA" ? RNA_W : nil
+  need(w != nil, "molecular_weight: kind is protein, DNA or RNA")
+  var total = 0.0
+  for ch in s {
+    let v = w[ch]
+    need(v != nil, "'{ch}' is not a letter of a {kind} sequence")
+    total += v
+  }
+  total -= (len(s) - 1) * WATER
+  if kind != "protein" {
+    # the table holds the nucleoside monophosphates, so the sum already carries
+    # the 5' phosphate; a circle loses one more water when the ends join
+    if circular { total -= WATER }
+  } else if circular { total -= WATER }
+  if double_stranded {
+    need(kind == "DNA", "only DNA can be double stranded")
+    return total + molecular_weight(reverse_complement(s), "DNA", circular)
+  }
+  return total
+}
+pub class ProteinAnalysis {
+  sequence: str = ""
+  fn init(seq: str) {
+    self.sequence = up(seq)
+    need(len(self.sequence) > 0, "ProteinAnalysis needs a sequence")
+  }
+  fn count_amino_acids() {
+    let m = {}
+    for aa in keys(AA_W) { m[aa] = 0 }
+    for ch in self.sequence { need(m[ch] != nil, "'{ch}' is not an amino acid")
+      m[ch] += 1 }
+    return m
+  }
+  fn amino_acid_percent() {
+    let c = self.count_amino_acids()
+    let n = len(self.sequence)
+    let m = {}
+    for aa, v in c { m[aa] = v / n }
+    return m
+  }
+  fn molecular_weight() -> float = molecular_weight(self.sequence, "protein")
+  # the share of F, W and Y: how much the protein absorbs at 280 nm
+  fn aromaticity() -> float {
+    let p = self.amino_acid_percent()
+    return p["F"] + p["W"] + p["Y"]
+  }
+  # Guruprasad's instability index: above 40 the protein is thought to be unstable in the test tube
+  fn instability_index() -> float {
+    var s = 0.0
+    for i in 0..len(self.sequence) - 1 {
+      let a = DIWV[self.sequence[i]]
+      if a != nil { let v = a[self.sequence[i + 1]]
+        if v != nil { s += v } }
+    }
+    return 10.0 / len(self.sequence) * s
+  }
+  # Kyte and Doolittle's grand average of hydropathy: positive means water-repelling
+  fn gravy() -> float {
+    var s = 0.0
+    for ch in self.sequence { s += KD[ch] ?? 0.0 }
+    return s / len(self.sequence)
+  }
+  fn charge_at_pH(ph: float) -> float {
+    let c = self.count_amino_acids()
+    var positive = 0.0
+    for aa, pk in POS_PK {
+      let qty = aa == "Nterm" ? 1.0 : float(c[aa] ?? 0)
+      let p = aa == "Nterm" ? (PK_NTERM[self.sequence[0]] ?? pk) : pk
+      positive += qty / (Math.pow(10.0, ph - p) + 1.0)
+    }
+    var negative = 0.0
+    for aa, pk in NEG_PK {
+      let qty = aa == "Cterm" ? 1.0 : float(c[aa] ?? 0)
+      let p = aa == "Cterm" ? (PK_CTERM[self.sequence[len(self.sequence) - 1]] ?? pk) : pk
+      negative += qty / (Math.pow(10.0, p - ph) + 1.0)
+    }
+    return positive - negative
+  }
+  # the pH at which the protein has no net charge (it is least soluble there)
+  fn isoelectric_point() -> float {
+    var lo = 4.05
+    var hi = 12.0
+    var ph = 7.775
+    while hi - lo > 0.0001 {
+      if self.charge_at_pH(ph) > 0.0 { lo = ph } else { hi = ph }
+      ph = (lo + hi) / 2
+    }
+    return ph
+  }
+  # how much light the protein absorbs at 280 nm (Gill & von Hippel, 1989): [all cystines, reduced]
+  fn molar_extinction_coefficient() {
+    let c = self.count_amino_acids()
+    let base = c["W"] * 5500 + c["Y"] * 1490
+    # as ProtParam returns them: [with every cysteine reduced, with the cysteines paired up]
+    return [base, base + (c["C"] // 2) * 125]
+  }
+  # the share of each kind of secondary structure (helix, turn, sheet), as ProtParam does
+  fn secondary_structure_fraction() {
+    let p = self.amino_acid_percent()
+    return {
+      # ProtParam's own groups (Biopython 1.82 fixed the order these come back in)
+      helix: p["E"] + p["M"] + p["A"] + p["L"] + p["K"],
+      turn: p["N"] + p["P"] + p["G"] + p["S"] + p["D"],
+      sheet: p["V"] + p["I"] + p["Y"] + p["F"] + p["W"] + p["L"] + p["T"]
+    }
+  }
+  fn to_str() = "ProteinAnalysis({len(self.sequence)} aa)"
+}
+
+# ============================================================================
+# 4. Alignment (Needleman-Wunsch, Smith-Waterman, Gotoh affine gaps)
+# ============================================================================
+let BLOSUM62 = {
+  "A": {"A": 4.0, "R": -1.0, "N": -2.0, "D": -2.0, "C": 0.0, "Q": -1.0, "E": -1.0, "G": 0.0, "H": -2.0, "I": -1.0, "L": -1.0, "K": -1.0, "M": -1.0, "F": -2.0, "P": -1.0, "S": 1.0, "T": 0.0, "W": -3.0, "Y": -2.0, "V": 0.0, "B": -2.0, "Z": -1.0, "X": 0.0, "*": -4.0},
+  "R": {"A": -1.0, "R": 5.0, "N": 0.0, "D": -2.0, "C": -3.0, "Q": 1.0, "E": 0.0, "G": -2.0, "H": 0.0, "I": -3.0, "L": -2.0, "K": 2.0, "M": -1.0, "F": -3.0, "P": -2.0, "S": -1.0, "T": -1.0, "W": -3.0, "Y": -2.0, "V": -3.0, "B": -1.0, "Z": 0.0, "X": -1.0, "*": -4.0},
+  "N": {"A": -2.0, "R": 0.0, "N": 6.0, "D": 1.0, "C": -3.0, "Q": 0.0, "E": 0.0, "G": 0.0, "H": 1.0, "I": -3.0, "L": -3.0, "K": 0.0, "M": -2.0, "F": -3.0, "P": -2.0, "S": 1.0, "T": 0.0, "W": -4.0, "Y": -2.0, "V": -3.0, "B": 3.0, "Z": 0.0, "X": -1.0, "*": -4.0},
+  "D": {"A": -2.0, "R": -2.0, "N": 1.0, "D": 6.0, "C": -3.0, "Q": 0.0, "E": 2.0, "G": -1.0, "H": -1.0, "I": -3.0, "L": -4.0, "K": -1.0, "M": -3.0, "F": -3.0, "P": -1.0, "S": 0.0, "T": -1.0, "W": -4.0, "Y": -3.0, "V": -3.0, "B": 4.0, "Z": 1.0, "X": -1.0, "*": -4.0},
+  "C": {"A": 0.0, "R": -3.0, "N": -3.0, "D": -3.0, "C": 9.0, "Q": -3.0, "E": -4.0, "G": -3.0, "H": -3.0, "I": -1.0, "L": -1.0, "K": -3.0, "M": -1.0, "F": -2.0, "P": -3.0, "S": -1.0, "T": -1.0, "W": -2.0, "Y": -2.0, "V": -1.0, "B": -3.0, "Z": -3.0, "X": -2.0, "*": -4.0},
+  "Q": {"A": -1.0, "R": 1.0, "N": 0.0, "D": 0.0, "C": -3.0, "Q": 5.0, "E": 2.0, "G": -2.0, "H": 0.0, "I": -3.0, "L": -2.0, "K": 1.0, "M": 0.0, "F": -3.0, "P": -1.0, "S": 0.0, "T": -1.0, "W": -2.0, "Y": -1.0, "V": -2.0, "B": 0.0, "Z": 3.0, "X": -1.0, "*": -4.0},
+  "E": {"A": -1.0, "R": 0.0, "N": 0.0, "D": 2.0, "C": -4.0, "Q": 2.0, "E": 5.0, "G": -2.0, "H": 0.0, "I": -3.0, "L": -3.0, "K": 1.0, "M": -2.0, "F": -3.0, "P": -1.0, "S": 0.0, "T": -1.0, "W": -3.0, "Y": -2.0, "V": -2.0, "B": 1.0, "Z": 4.0, "X": -1.0, "*": -4.0},
+  "G": {"A": 0.0, "R": -2.0, "N": 0.0, "D": -1.0, "C": -3.0, "Q": -2.0, "E": -2.0, "G": 6.0, "H": -2.0, "I": -4.0, "L": -4.0, "K": -2.0, "M": -3.0, "F": -3.0, "P": -2.0, "S": 0.0, "T": -2.0, "W": -2.0, "Y": -3.0, "V": -3.0, "B": -1.0, "Z": -2.0, "X": -1.0, "*": -4.0},
+  "H": {"A": -2.0, "R": 0.0, "N": 1.0, "D": -1.0, "C": -3.0, "Q": 0.0, "E": 0.0, "G": -2.0, "H": 8.0, "I": -3.0, "L": -3.0, "K": -1.0, "M": -2.0, "F": -1.0, "P": -2.0, "S": -1.0, "T": -2.0, "W": -2.0, "Y": 2.0, "V": -3.0, "B": 0.0, "Z": 0.0, "X": -1.0, "*": -4.0},
+  "I": {"A": -1.0, "R": -3.0, "N": -3.0, "D": -3.0, "C": -1.0, "Q": -3.0, "E": -3.0, "G": -4.0, "H": -3.0, "I": 4.0, "L": 2.0, "K": -3.0, "M": 1.0, "F": 0.0, "P": -3.0, "S": -2.0, "T": -1.0, "W": -3.0, "Y": -1.0, "V": 3.0, "B": -3.0, "Z": -3.0, "X": -1.0, "*": -4.0},
+  "L": {"A": -1.0, "R": -2.0, "N": -3.0, "D": -4.0, "C": -1.0, "Q": -2.0, "E": -3.0, "G": -4.0, "H": -3.0, "I": 2.0, "L": 4.0, "K": -2.0, "M": 2.0, "F": 0.0, "P": -3.0, "S": -2.0, "T": -1.0, "W": -2.0, "Y": -1.0, "V": 1.0, "B": -4.0, "Z": -3.0, "X": -1.0, "*": -4.0},
+  "K": {"A": -1.0, "R": 2.0, "N": 0.0, "D": -1.0, "C": -3.0, "Q": 1.0, "E": 1.0, "G": -2.0, "H": -1.0, "I": -3.0, "L": -2.0, "K": 5.0, "M": -1.0, "F": -3.0, "P": -1.0, "S": 0.0, "T": -1.0, "W": -3.0, "Y": -2.0, "V": -2.0, "B": 0.0, "Z": 1.0, "X": -1.0, "*": -4.0},
+  "M": {"A": -1.0, "R": -1.0, "N": -2.0, "D": -3.0, "C": -1.0, "Q": 0.0, "E": -2.0, "G": -3.0, "H": -2.0, "I": 1.0, "L": 2.0, "K": -1.0, "M": 5.0, "F": 0.0, "P": -2.0, "S": -1.0, "T": -1.0, "W": -1.0, "Y": -1.0, "V": 1.0, "B": -3.0, "Z": -1.0, "X": -1.0, "*": -4.0},
+  "F": {"A": -2.0, "R": -3.0, "N": -3.0, "D": -3.0, "C": -2.0, "Q": -3.0, "E": -3.0, "G": -3.0, "H": -1.0, "I": 0.0, "L": 0.0, "K": -3.0, "M": 0.0, "F": 6.0, "P": -4.0, "S": -2.0, "T": -2.0, "W": 1.0, "Y": 3.0, "V": -1.0, "B": -3.0, "Z": -3.0, "X": -1.0, "*": -4.0},
+  "P": {"A": -1.0, "R": -2.0, "N": -2.0, "D": -1.0, "C": -3.0, "Q": -1.0, "E": -1.0, "G": -2.0, "H": -2.0, "I": -3.0, "L": -3.0, "K": -1.0, "M": -2.0, "F": -4.0, "P": 7.0, "S": -1.0, "T": -1.0, "W": -4.0, "Y": -3.0, "V": -2.0, "B": -2.0, "Z": -1.0, "X": -2.0, "*": -4.0},
+  "S": {"A": 1.0, "R": -1.0, "N": 1.0, "D": 0.0, "C": -1.0, "Q": 0.0, "E": 0.0, "G": 0.0, "H": -1.0, "I": -2.0, "L": -2.0, "K": 0.0, "M": -1.0, "F": -2.0, "P": -1.0, "S": 4.0, "T": 1.0, "W": -3.0, "Y": -2.0, "V": -2.0, "B": 0.0, "Z": 0.0, "X": 0.0, "*": -4.0},
+  "T": {"A": 0.0, "R": -1.0, "N": 0.0, "D": -1.0, "C": -1.0, "Q": -1.0, "E": -1.0, "G": -2.0, "H": -2.0, "I": -1.0, "L": -1.0, "K": -1.0, "M": -1.0, "F": -2.0, "P": -1.0, "S": 1.0, "T": 5.0, "W": -2.0, "Y": -2.0, "V": 0.0, "B": -1.0, "Z": -1.0, "X": 0.0, "*": -4.0},
+  "W": {"A": -3.0, "R": -3.0, "N": -4.0, "D": -4.0, "C": -2.0, "Q": -2.0, "E": -3.0, "G": -2.0, "H": -2.0, "I": -3.0, "L": -2.0, "K": -3.0, "M": -1.0, "F": 1.0, "P": -4.0, "S": -3.0, "T": -2.0, "W": 11.0, "Y": 2.0, "V": -3.0, "B": -4.0, "Z": -3.0, "X": -2.0, "*": -4.0},
+  "Y": {"A": -2.0, "R": -2.0, "N": -2.0, "D": -3.0, "C": -2.0, "Q": -1.0, "E": -2.0, "G": -3.0, "H": 2.0, "I": -1.0, "L": -1.0, "K": -2.0, "M": -1.0, "F": 3.0, "P": -3.0, "S": -2.0, "T": -2.0, "W": 2.0, "Y": 7.0, "V": -1.0, "B": -3.0, "Z": -2.0, "X": -1.0, "*": -4.0},
+  "V": {"A": 0.0, "R": -3.0, "N": -3.0, "D": -3.0, "C": -1.0, "Q": -2.0, "E": -2.0, "G": -3.0, "H": -3.0, "I": 3.0, "L": 1.0, "K": -2.0, "M": 1.0, "F": -1.0, "P": -2.0, "S": -2.0, "T": 0.0, "W": -3.0, "Y": -1.0, "V": 4.0, "B": -3.0, "Z": -2.0, "X": -1.0, "*": -4.0},
+  "B": {"A": -2.0, "R": -1.0, "N": 3.0, "D": 4.0, "C": -3.0, "Q": 0.0, "E": 1.0, "G": -1.0, "H": 0.0, "I": -3.0, "L": -4.0, "K": 0.0, "M": -3.0, "F": -3.0, "P": -2.0, "S": 0.0, "T": -1.0, "W": -4.0, "Y": -3.0, "V": -3.0, "B": 4.0, "Z": 1.0, "X": -1.0, "*": -4.0},
+  "Z": {"A": -1.0, "R": 0.0, "N": 0.0, "D": 1.0, "C": -3.0, "Q": 3.0, "E": 4.0, "G": -2.0, "H": 0.0, "I": -3.0, "L": -3.0, "K": 1.0, "M": -1.0, "F": -3.0, "P": -1.0, "S": 0.0, "T": -1.0, "W": -3.0, "Y": -2.0, "V": -2.0, "B": 1.0, "Z": 4.0, "X": -1.0, "*": -4.0},
+  "X": {"A": 0.0, "R": -1.0, "N": -1.0, "D": -1.0, "C": -2.0, "Q": -1.0, "E": -1.0, "G": -1.0, "H": -1.0, "I": -1.0, "L": -1.0, "K": -1.0, "M": -1.0, "F": -1.0, "P": -2.0, "S": 0.0, "T": 0.0, "W": -2.0, "Y": -1.0, "V": -1.0, "B": -1.0, "Z": -1.0, "X": -1.0, "*": -4.0},
+  "*": {"A": -4.0, "R": -4.0, "N": -4.0, "D": -4.0, "C": -4.0, "Q": -4.0, "E": -4.0, "G": -4.0, "H": -4.0, "I": -4.0, "L": -4.0, "K": -4.0, "M": -4.0, "F": -4.0, "P": -4.0, "S": -4.0, "T": -4.0, "W": -4.0, "Y": -4.0, "V": -4.0, "B": -4.0, "Z": -4.0, "X": -4.0, "*": 1.0}
+}
+pub fn blosum62(a: str, b: str) -> float {
+  let row = BLOSUM62[a]
+  need(row != nil and row[b] != nil, "BLOSUM62 has no score for {a}/{b}")
+  return row[b]
+}
+pub class Alignment {
+  score: float = 0.0
+  a: str = ""         # the first sequence with gaps
+  b: str = ""         # the second one with gaps
+  start_a: int = 0
+  start_b: int = 0
+  fn identity() -> float {
+    if len(self.a) == 0 { return 0.0 }
+    var same = 0
+    for i in 0..len(self.a) { if self.a[i] == self.b[i] { same += 1 } }
+    return same / len(self.a)
+  }
+  fn to_str() {
+    var mid = ""
+    for i in 0..len(self.a) { mid += self.a[i] == self.b[i] ? "|" : (self.a[i] == "-" or self.b[i] == "-" ? " " : ".") }
+    return "{self.a}\n{mid}\n{self.b}\nscore {self.score}, identity {round(100 * self.identity())}%"
+  }
+}
+# align two sequences. local: Smith-Waterman (the best matching piece), otherwise Needleman-Wunsch (end to end).
+# matrix: nil for match/mismatch scores, or "BLOSUM62" for proteins.
+# A gap of length L costs open_ + extend * (L - 1), the way Biopython's PairwiseAligner and EMBOSS
+# count it (Gotoh's affine gaps), with open_ and extend negative.
+pub fn align(a: str, b: str, local: bool = false, match_: float = 1.0, mismatch: float = -1.0,
+             open_: float = -10.0, extend: float = -0.5, matrix = nil) {
+  let s1 = up(a)
+  let s2 = up(b)
+  let n = len(s1)
+  let m = len(s2)
+  need(n > 0 and m > 0, "align needs two sequences")
+  need(open_ <= 0 and extend <= 0, "align: open_ and extend are penalties, so they are 0 or less")
+  let score = matrix == nil ? fn(x, y) = x == y ? match_ : mismatch : matrix == "BLOSUM62" ? blosum62 : matrix
+  let NEG = -1e18
+  # M[i][j]: best score ending with s1[i-1] paired to s2[j-1]; X: gap in s2; Y: gap in s1
+  let M = [[NEG for _ in 0..=m] for _ in 0..=n]
+  let X = [[NEG for _ in 0..=m] for _ in 0..=n]
+  let Y = [[NEG for _ in 0..=m] for _ in 0..=n]
+  M[0][0] = 0.0
+  for i in 1..=n { X[i][0] = local ? NEG : open_ + extend * (i - 1) }
+  for j in 1..=m { Y[0][j] = local ? NEG : open_ + extend * (j - 1) }
+  var best = local ? 0.0 : NEG
+  var bi = 0
+  var bj = 0
+  for i in 1..=n {
+    let mi: [float] = M[i]
+    let xi: [float] = X[i]
+    let yi: [float] = Y[i]
+    let mp: [float] = M[i - 1]
+    let xp: [float] = X[i - 1]
+    let yp: [float] = Y[i - 1]
+    for j in 1..=m {
+      let diag: float = Math.max(mp[j - 1], xp[j - 1], yp[j - 1])
+      let v: float = diag <= NEG / 2 ? NEG : diag + score(s1[i - 1], s2[j - 1])
+      mi[j] = local ? Math.max(v, 0.0) : v
+      xi[j] = Math.max(mp[j] + open_, xp[j] + extend, yp[j] + open_)
+      yi[j] = Math.max(mi[j - 1] + open_, yi[j - 1] + extend, xi[j - 1] + open_)
+      if local and mi[j] > best { best = mi[j]
+        bi = i
+        bj = j }
+    }
+  }
+  if not local {
+    best = Math.max(M[n][m], X[n][m], Y[n][m])
+    bi = n
+    bj = m
+  }
+  # walk back from the best cell to where the alignment starts
+  var i = bi
+  var j = bj
+  var state = M[i][j] == best ? 0 : X[i][j] == best ? 1 : 2
+  if local { state = 0 }
+  var ra = ""
+  var rb = ""
+  while i > 0 or j > 0 {
+    if local and state == 0 and M[i][j] <= 0 { break }
+    if state == 0 {
+      need(i > 0 and j > 0, "align: the traceback left the matrix")
+      ra = s1[i - 1] + ra
+      rb = s2[j - 1] + rb
+      let diag = M[i][j] - score(s1[i - 1], s2[j - 1])
+      i -= 1
+      j -= 1
+      state = Math.abs(M[i][j] - diag) < 1e-9 ? 0 : Math.abs(X[i][j] - diag) < 1e-9 ? 1 : 2
+      if i == 0 and j == 0 { break }
+      if not local and i == 0 { state = 2 }
+      if not local and j == 0 { state = 1 }
+    } else if state == 1 {
+      ra = s1[i - 1] + ra
+      rb = "-" + rb
+      let here = X[i][j]
+      i -= 1
+      state = i == 0 and j == 0 ? 0 : Math.abs(X[i][j] + extend - here) < 1e-9 ? 1 : 0
+    } else {
+      ra = "-" + ra
+      rb = s2[j - 1] + rb
+      let here = Y[i][j]
+      j -= 1
+      state = i == 0 and j == 0 ? 0 : Math.abs(Y[i][j] + extend - here) < 1e-9 ? 2 : 0
+    }
+  }
+  return Alignment(best, ra, rb, i, j)
+}
+
+# ============================================================================
+# 5. Position weight matrices: where a protein binds the DNA
+# ============================================================================
+pub class Motif {
+  counts = {}        # letter -> count at each position
+  length: int = 0
+  alphabet = ["A", "C", "G", "T"]
+  # the share of each letter at each position
+  fn frequencies(pseudocount: float = 0.0) {
+    let m = {}
+    for ch in self.alphabet { m[ch] = [] }
+    for i in 0..self.length {
+      var total = 0.0
+      for ch in self.alphabet { total += self.counts[ch][i] + pseudocount }
+      for ch in self.alphabet { m[ch].append((self.counts[ch][i] + pseudocount) / total) }
+    }
+    return m
+  }
+  # log2(frequency / background): the score of each letter at each position
+  fn pwm(background = nil, pseudocount: float = 0.25) {
+    let f = self.frequencies(pseudocount)
+    let m = {}
+    for ch in self.alphabet {
+      let bg = background == nil ? 1.0 / len(self.alphabet) : background[ch]
+      m[ch] = f[ch].map(p => Math.log2(p / bg))
+    }
+    return m
+  }
+  # information content in bits: how strongly the motif is conserved (2 bits = only one letter fits)
+  fn information_content(background = nil) -> float {
+    let f = self.frequencies()
+    var total = 0.0
+    for i in 0..self.length {
+      for ch in self.alphabet {
+        let p = f[ch][i]
+        let bg = background == nil ? 1.0 / len(self.alphabet) : background[ch]
+        if p > 0 { total += p * Math.log2(p / bg) }
+      }
+    }
+    return total
+  }
+  fn consensus() -> str {
+    var out = ""
+    for i in 0..self.length {
+      var best = self.alphabet[0]
+      for ch in self.alphabet { if self.counts[ch][i] > self.counts[best][i] { best = ch } }
+      out += best
+    }
+    return out
+  }
+  # every place in a sequence whose score is at least `threshold`
+  fn scan(seq: str, threshold: float = 0.0, background = nil) {
+    let w = self.pwm(background)
+    let s = up(seq)
+    let hits = []
+    for i in 0..=len(s) - self.length {
+      var sc = 0.0
+      var ok = true
+      for k in 0..self.length {
+        let row = w[s[i + k]]
+        if row == nil { ok = false
+          break }
+        sc += row[k]
+      }
+      if ok and sc >= threshold { hits.append({position: i, score: sc, match: s[i:i + self.length]}) }
+    }
+    return hits
+  }
+  fn to_str() = "Motif({self.consensus()}, {self.length} bp)"
+}
+# a motif from aligned sequences of the same length (binding sites found in an experiment)
+pub fn motif(sequences, alphabet = nil) {
+  need(len(sequences) > 0, "motif needs at least one sequence")
+  let letters = alphabet ?? ["A", "C", "G", "T"]
+  let width = len(sequences[0])
+  let counts = {}
+  for ch in letters { counts[ch] = [0.0 for _ in 0..width] }
+  for raw in sequences {
+    let s = up(raw)
+    need(len(s) == width, "motif needs sequences of the same length ({width}), got {len(s)}")
+    for i in 0..width {
+      let row = counts[s[i]]
+      need(row != nil, "'{s[i]}' is not in the alphabet")
+      row[i] += 1.0
+    }
+  }
+  return Motif(counts, width, letters)
+}
+
+# ============================================================================
+# 6. Evolution: distances and trees
+# ============================================================================
+# the share of positions that differ (gaps and unknown letters are left out)
+pub fn p_distance(a: str, b: str) -> float {
+  let s1 = up(a)
+  let s2 = up(b)
+  need(len(s1) == len(s2), "p_distance needs two sequences of the same length")
+  var diff = 0
+  var used = 0
+  for i in 0..len(s1) {
+    if s1[i] == "-" or s2[i] == "-" or s1[i] == "N" or s2[i] == "N" { continue }
+    used += 1
+    if s1[i] != s2[i] { diff += 1 }
+  }
+  need(used > 0, "p_distance: the two sequences share no position")
+  return diff / used
+}
+# Jukes-Cantor (1969): substitutions per site, correcting for changes that happened twice
+pub fn jukes_cantor(a: str, b: str) -> float {
+  let p = p_distance(a, b)
+  need(p < 0.75, "jukes_cantor: the sequences differ too much (p >= 0.75) for this correction")
+  return -0.75 * Math.log1p(-4.0 * p / 3.0)
+}
+# Kimura's two-parameter distance (1980): transitions and transversions change at different rates
+pub fn kimura_2p(a: str, b: str) {
+  let s1 = up(a)
+  let s2 = up(b)
+  need(len(s1) == len(s2), "kimura_2p needs two sequences of the same length")
+  let purines = "AG"
+  var ts = 0
+  var tv = 0
+  var used = 0
+  for i in 0..len(s1) {
+    let x = s1[i]
+    let y = s2[i]
+    if not "ACGT".contains(x) or not "ACGT".contains(y) { continue }
+    used += 1
+    if x == y { continue }
+    if purines.contains(x) == purines.contains(y) { ts += 1 } else { tv += 1 }
+  }
+  need(used > 0, "kimura_2p: the two sequences share no position")
+  let P = ts / used
+  let Q = tv / used
+  need(1 - 2 * P - Q > 0 and 1 - 2 * Q > 0, "kimura_2p: the sequences differ too much for this correction")
+  return {distance: -0.5 * Math.log((1 - 2 * P - Q) * Math.sqrt(1 - 2 * Q)),
+    transitions: ts, transversions: tv, ratio: Q == 0 ? inf : P / Q, sites: used}
+}
+pub class Tree {
+  name: str = ""
+  children = []
+  length: float = 0.0     # branch length to the parent
+  fn is_leaf() -> bool = len(self.children) == 0
+  fn leaves() {
+    if self.is_leaf() { return [self.name] }
+    var out: [str] = []
+    for c in self.children { out = out.concat(c.leaves()) }
+    return out
+  }
+  # the tree in Newick format, which every phylogenetics program reads
+  fn newick(top: bool = true) -> str {
+    let body = self.is_leaf() ? self.name : "(" + join(self.children.map(c => c.newick(false)), ",") + ")" + self.name
+    return top ? body + ";" : body + ":{self.length:.6f}"
+  }
+  fn to_str() = self.newick()
+}
+fn check_matrix(names, d, who: str) {
+  let n = len(names)
+  need(n >= 2 and len(d) == n and d.every(r => len(r) == n), who + " needs a square distance matrix with one name per row")
+}
+# UPGMA: a tree where every leaf is the same distance from the root (Sokal and Michener, 1958)
+pub fn upgma(names, distances) {
+  check_matrix(names, distances, "upgma")
+  var nodes = names.map(nm => Tree(nm, [], 0.0))
+  var sizes = names.map(_ => 1)
+  var heights = names.map(_ => 0.0)
+  var d = distances.map(r => r.map(v => float(v)))
+  while len(nodes) > 1 {
+    var bi = 0
+    var bj = 1
+    for i in 0..len(nodes) { for j in i + 1..len(nodes) { if d[i][j] < d[bi][bj] { bi = i
+      bj = j } } }
+    let h = d[bi][bj] / 2
+    let left = nodes[bi]
+    let right = nodes[bj]
+    left.length = h - heights[bi]
+    right.length = h - heights[bj]
+    let joined = Tree("", [left, right], 0.0)
+    let size = sizes[bi] + sizes[bj]
+    let fresh = []
+    for k in 0..len(nodes) {
+      if k == bi or k == bj { continue }
+      fresh.append((d[bi][k] * sizes[bi] + d[bj][k] * sizes[bj]) / size)
+    }
+    let keep = [k for k in 0..len(nodes)].filter(k => k != bi and k != bj)
+    d = keep.map(fn(k) {
+      let row = keep.map(q => d[k][q])
+      row.append(fresh[keep.index_of(k)])
+      return row
+    })
+    d.append(fresh.concat([0.0]))
+    nodes = keep.map(k => nodes[k])
+    sizes = keep.map(k => sizes[k])
+    heights = keep.map(k => heights[k])
+    nodes.append(joined)
+    sizes.append(size)
+    heights.append(h)
+  }
+  return nodes[0]
+}
+# Neighbor joining: the tree that needs the fewest changes; branches can have any length
+# (Saitou and Nei, 1987, with the Studier-Keppler update)
+pub fn neighbor_joining(names, distances) {
+  check_matrix(names, distances, "neighbor_joining")
+  var nodes = names.map(nm => Tree(nm, [], 0.0))
+  var d = distances.map(r => r.map(v => float(v)))
+  while len(nodes) > 2 {
+    let n = len(nodes)
+    let total = [sum(d[i]) for i in 0..n]
+    var bi = 0
+    var bj = 1
+    var bq = inf
+    for i in 0..n { for j in i + 1..n {
+      let q = (n - 2) * d[i][j] - total[i] - total[j]
+      if q < bq { bq = q
+        bi = i
+        bj = j }
+    } }
+    let delta = (total[bi] - total[bj]) / (n - 2)
+    let li = (d[bi][bj] + delta) / 2
+    nodes[bi].length = li
+    nodes[bj].length = d[bi][bj] - li
+    let joined = Tree("", [nodes[bi], nodes[bj]], 0.0)
+    let keep = [k for k in 0..n].filter(k => k != bi and k != bj)
+    let fresh = keep.map(k => (d[bi][k] + d[bj][k] - d[bi][bj]) / 2)
+    let nd = keep.map(fn(k) {
+      let row = keep.map(q => d[k][q])
+      row.append(fresh[keep.index_of(k)])
+      return row
+    })
+    nd.append(fresh.concat([0.0]))
+    d = nd
+    nodes = keep.map(k => nodes[k]).concat([joined])
+  }
+  nodes[1].length = d[0][1]
+  return Tree("", [nodes[0], nodes[1]], 0.0)
+}
+# a distance matrix from aligned sequences, by one of the models above
+pub fn distance_matrix(names, sequences, model: str = "kimura") {
+  need(len(names) == len(sequences), "distance_matrix needs one name per sequence")
+  let dist = model == "p" ? p_distance : model == "jukes-cantor" ? jukes_cantor : model == "kimura" ? (fn(a, b) = kimura_2p(a, b).distance) : nil
+  need(dist != nil, "distance_matrix: model is p, jukes-cantor or kimura")
+  let n = len(sequences)
+  let d = [[0.0 for _ in 0..n] for _ in 0..n]
+  for i in 0..n { for j in i + 1..n {
+    let v = dist(sequences[i], sequences[j])
+    d[i][j] = v
+    d[j][i] = v
+  } }
+  return d
+}
+
+# ============================================================================
+# 7. Genetics of populations
+# ============================================================================
+# are the genotype counts what Hardy-Weinberg predicts? counts: [AA, Aa, aa]
+pub fn hardy_weinberg(counts) {
+  need(len(counts) == 3, "hardy_weinberg needs [AA, Aa, aa]")
+  let n = sum(counts)
+  need(n > 0, "hardy_weinberg needs at least one individual")
+  let p = (2.0 * counts[0] + counts[1]) / (2 * n)
+  let q = 1 - p
+  let expected = [n * p * p, 2 * n * p * q, n * q * q]
+  var x2 = 0.0
+  for i in 0..3 { if expected[i] > 0 { x2 += Math.pow(counts[i] - expected[i], 2) / expected[i] } }
+  return {p: p, q: q, expected: expected, statistic: x2, pvalue: sp.chi2(1.0).sf(x2),
+    heterozygosity: counts[1] / n, expected_heterozygosity: 2 * p * q,
+    inbreeding: 2 * p * q == 0 ? 0.0 : 1 - (counts[1] / n) / (2 * p * q)}
+}
+# Wright's F_ST: how much of the variation is between populations instead of inside them
+pub fn fst(allele_frequencies, sizes = nil) {
+  let k = len(allele_frequencies)
+  need(k > 1, "fst needs two or more populations")
+  let w = sizes ?? [1.0 for _ in 0..k]
+  let total = sum(w)
+  let pbar = sum([allele_frequencies[i] * w[i] for i in 0..k]) / total
+  let hs = sum([2 * allele_frequencies[i] * (1 - allele_frequencies[i]) * w[i] for i in 0..k]) / total
+  let ht = 2 * pbar * (1 - pbar)
+  return ht == 0 ? 0.0 : (ht - hs) / ht
+}
+# nucleotide diversity: the average number of differences per site between two sequences
+pub fn nucleotide_diversity(sequences) -> float {
+  let n = len(sequences)
+  need(n > 1, "nucleotide_diversity needs at least 2 sequences")
+  var s = 0.0
+  var pairs = 0
+  for i in 0..n { for j in i + 1..n { s += p_distance(sequences[i], sequences[j])
+    pairs += 1 } }
+  return s / pairs
+}
+# Tajima's D: a value far from 0 says the gene is under selection or the population changed size (1989)
+pub fn tajima_d(sequences) {
+  let n = len(sequences)
+  need(n > 2, "tajima_d needs at least 3 sequences")
+  let length = len(sequences[0])
+  need(sequences.every(s => len(s) == length), "tajima_d needs sequences of the same length")
+  var S = 0
+  for i in 0..length {
+    let seen = set([])
+    for s in sequences { let ch = up(s)[i]
+      if "ACGT".contains(ch) { seen.add(ch) } }
+    if len(seen) > 1 { S += 1 }
+  }
+  let a1 = sum([1 / i for i in 1..n])
+  let a2 = sum([1 / (i * i) for i in 1..n])
+  let b1 = (n + 1) / (3 * (n - 1))
+  let b2 = 2 * (n * n + n + 3) / (9 * n * (n - 1))
+  let c1 = b1 - 1 / a1
+  let c2 = b2 - (n + 2) / (a1 * n) + a2 / (a1 * a1)
+  let e1 = c1 / a1
+  let e2 = c2 / (a1 * a1 + a2)
+  let pi = nucleotide_diversity(sequences) * length
+  let variance = e1 * S + e2 * S * (S - 1)
+  return {D: S == 0 or variance <= 0 ? 0.0 : (pi - S / a1) / Math.sqrt(variance), pi: pi, segregating_sites: S, theta_w: S / a1}
+}
+
+# ============================================================================
+# 8. Gene expression: which genes differ between groups
+# ============================================================================
+# Benjamini-Hochberg: adjusted p-values that keep the share of false discoveries below q
+pub fn fdr_bh(pvalues) {
+  let n = len(pvalues)
+  need(n > 0, "fdr_bh needs at least one p-value")
+  let ord = sorted([i for i in 0..n], i => pvalues[i])
+  let out = [0.0 for _ in 0..n]
+  var prev = 1.0
+  for k in n - 1..=0 step -1 {
+    let i = ord[k]
+    prev = Math.min(prev, pvalues[i] * n / (k + 1))
+    out[i] = Math.min(1.0, prev)
+  }
+  return out
+}
+pub fn bonferroni(pvalues) = pvalues.map(p => Math.min(1.0, p * len(pvalues)))
+pub class DiffExpression {
+  gene: str = ""
+  mean_a: float = 0.0
+  mean_b: float = 0.0
+  log2_fold_change: float = 0.0
+  statistic: float = 0.0
+  pvalue: float = 1.0
+  qvalue: float = 1.0
+  fn significant(alpha: float = 0.05, min_fold: float = 1.0) -> bool = self.qvalue <= alpha and Math.abs(self.log2_fold_change) >= min_fold
+  fn to_str() = "{self.gene}: log2FC {self.log2_fold_change:.2f}, q {self.qvalue:.3g}"
+}
+# which genes change between two groups (for example tumor and healthy tissue).
+#   expression: gene -> list of values; group_a and group_b: the columns of each group
+#   paired: the same patient measured twice; log_input: the values are already on a log2 scale
+# The p-values come from Welch's t-test and are adjusted with Benjamini-Hochberg.
+pub fn differential_expression(expression, group_a, group_b, paired: bool = false, log_input: bool = false, prior_count: float = 1.0) {
+  need(len(group_a) > 1 and len(group_b) > 1, "differential_expression needs at least 2 samples in each group")
+  let rows = []
+  for gene, values in expression {
+    let a = group_a.map(i => float(values[i]))
+    let b = group_b.map(i => float(values[i]))
+    let ma = sum(a) / len(a)
+    let mb = sum(b) / len(b)
+    let lfc = log_input ? mb - ma : Math.log2((mb + prior_count) / (ma + prior_count))
+    var r = {statistic: nan, pvalue: 1.0}
+    let varies = len(set(a.concat(b))) > 1
+    if varies { r = paired ? sp.ttest_rel(a, b) : sp.ttest_ind(a, b, false) }
+    rows.append(DiffExpression(gene, ma, mb, lfc, r.statistic, r.pvalue == r.pvalue ? r.pvalue : 1.0, 1.0))
+  }
+  let q = fdr_bh(rows.map(r => r.pvalue))
+  for i, row in rows { row.qvalue = q[i] }
+  return sorted(rows, r => r.pvalue)
+}
+# are the genes of a set over-represented among the ones that changed? (the test of GO and KEGG tools)
+#   hits: the genes found, universe: every gene measured, gene_set: the pathway
+pub fn enrichment(hits, universe, gene_set) {
+  let inside = set(gene_set)
+  let all_ = set(universe)
+  let drawn = hits.filter(g => all_.has(g))
+  let k = len(drawn.filter(g => inside.has(g)))
+  let K = len(universe.filter(g => inside.has(g)))
+  let N = len(universe)
+  let n = len(drawn)
+  need(N > 0 and n > 0, "enrichment needs genes in the universe and in the hits")
+  # the chance of k or more by luck: the upper tail of the hypergeometric distribution
+  fn logc(a, b) = sp.gammaln(a + 1.0) - sp.gammaln(b + 1.0) - sp.gammaln(a - b + 1.0)
+  var p = 0.0
+  for x in k..=min(n, K) { p += Math.exp(logc(K, x) + logc(N - K, n - x) - logc(N, n)) }
+  let expected = n * K / N
+  return {pvalue: Math.min(1.0, p), overlap: k, expected: expected, fold_enrichment: expected == 0 ? inf : k / expected,
+    genes: drawn.filter(g => inside.has(g)), set_size: K, universe_size: N}
+}
+# the same for many sets at once, with q-values and sorted by p-value
+pub fn enrichment_many(hits, universe, gene_sets) {
+  let rows = []
+  for name, genes in gene_sets {
+    let r = enrichment(hits, universe, genes)
+    r["name"] = name
+    rows.append(r)
+  }
+  let q = fdr_bh(rows.map(r => r["pvalue"]))
+  for i, r in rows { r["qvalue"] = q[i] }
+  return sorted(rows, r => r["pvalue"])
+}
+
+# ============================================================================
+# 9. Networks of genes and proteins
+# ============================================================================
+pub class Network {
+  adjacency = {}
+  fn add(a: str, b: str) {
+    if self.adjacency[a] == nil { self.adjacency[a] = set([]) }
+    if self.adjacency[b] == nil { self.adjacency[b] = set([]) }
+    if a != b { self.adjacency[a].add(b)
+      self.adjacency[b].add(a) }
+    return self
+  }
+  fn nodes() = sorted(keys(self.adjacency))
+  fn degree(node: str) -> int = len(self.adjacency[node] ?? set([]))
+  # how close the neighbours of a node are to each other: 1 means they all know each other
+  fn clustering(node: str) -> float {
+    let nb = list(self.adjacency[node] ?? set([]))
+    let k = len(nb)
+    if k < 2 { return 0.0 }
+    var links = 0
+    for i in 0..k { for j in i + 1..k { if (self.adjacency[nb[i]] ?? set([])).has(nb[j]) { links += 1 } } }
+    return 2.0 * links / (k * (k - 1))
+  }
+  fn shortest_paths(from: str) {
+    let dist = {}
+    dist[from] = 0
+    var edge = [from]
+    while len(edge) > 0 {
+      let next = []
+      for node in edge { for nb in (self.adjacency[node] ?? set([])) {
+        if dist[nb] == nil { dist[nb] = dist[node] + 1
+          next.append(nb) }
+      } }
+      edge = next
+    }
+    return dist
+  }
+  # how often a node lies on the shortest path between two others (Brandes, 2001):
+  # in a protein network, a high value marks a hub that a drug could act on
+  fn betweenness() {
+    let nodes = self.nodes()
+    let bc = {}
+    for v in nodes { bc[v] = 0.0 }
+    for s in nodes {
+      let stack = []
+      let preds = {}
+      let sigma = {}
+      let dist = {}
+      for v in nodes { preds[v] = []
+        sigma[v] = 0.0
+        dist[v] = -1 }
+      sigma[s] = 1.0
+      dist[s] = 0
+      var queue = [s]
+      while len(queue) > 0 {
+        let next = []
+        for v in queue {
+          stack.append(v)
+          for w in (self.adjacency[v] ?? set([])) {
+            if dist[w] < 0 { dist[w] = dist[v] + 1
+              next.append(w) }
+            if dist[w] == dist[v] + 1 { sigma[w] += sigma[v]
+              preds[w].append(v) }
+          }
+        }
+        queue = next
+      }
+      let delta = {}
+      for v in nodes { delta[v] = 0.0 }
+      for i in len(stack) - 1..=0 step -1 {
+        let w = stack[i]
+        for v in preds[w] { delta[v] += sigma[v] / sigma[w] * (1 + delta[w]) }
+        if w != s { bc[w] += delta[w] }
+      }
+    }
+    let n = len(nodes)
+    if n > 2 { for v in nodes { bc[v] /= (n - 1) * (n - 2) } }
+    return bc
+  }
+  # the groups of nodes that are only connected to each other
+  fn components() {
+    let seen = set([])
+    let out = []
+    for v in self.nodes() {
+      if seen.has(v) { continue }
+      let group = sorted(keys(self.shortest_paths(v)))
+      for w in group { seen.add(w) }
+      out.append(group)
+    }
+    return sorted(out, g => -len(g))
+  }
+  fn to_str() {
+    var e = 0
+    for v in self.nodes() { e += self.degree(v) }
+    return "Network({len(self.nodes())} nodes, {e // 2} edges)"
+  }
+}
+# a network from pairs [[a, b], ...], such as the protein interactions of STRING or IntAct
+pub fn network(edges) {
+  let g = Network({})
+  for pair in edges { g.add(pair[0], pair[1]) }
+  return g
+}

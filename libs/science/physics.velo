@@ -1,0 +1,598 @@
+# physics.velo — physics for research: constants, mechanics, quantum mechanics, relativity,
+# statistical mechanics, electromagnetism, waves and orbits.
+#
+# The classical formulas of the first part were already in VelloScript's `physics` library; the parts after
+# them are new. The physical constants are the CODATA 2022 values that scipy.velo in this folder holds
+# (transcribed from scipy.constants); the numerical work (differential equations, integrals, roots,
+# eigenvalues) is done by scipy.velo. Each function names the law or the paper it follows.
+use math
+use "./scipy" as sp
+
+
+# Constantes fundamentais (Sistema Internacional)
+pub let G = 6.67430e-11         # Constante gravitacional (m³ kg⁻¹ s⁻²)
+pub let g_earth = 9.80665       # Standard gravity on Earth (m/s²)
+pub let c = 299792458.0         # Speed of light in vacuum (m/s)
+pub let h = 6.62607015e-34      # Planck constant (J·s)
+pub let k_B = 1.380649e-23      # Boltzmann constant (J/K)
+pub let N_A = 6.02214076e23     # Avogadro number (mol⁻¹)
+pub let R = sp.R                # Constante universal dos gases (J mol⁻¹ K⁻¹) = k_B * N_A
+pub let e_charge = 1.602176634e-19 # Carga elementar (C)
+pub let k_e = 1.0 / (4 * math.pi * sp.epsilon_0)  # Coulomb constant (N·m²/C²)
+pub let eps_0 = sp.epsilon_0    # Vacuum permittivity (F/m) = 1 / (mu_0 c^2)
+# more constants, from scipy.velo (CODATA 2022)
+pub let hbar = sp.hbar          # reduced Planck constant (J s)
+pub let sigma_sb = sp.sigma     # Stefan-Boltzmann constant (W m^-2 K^-4)
+pub let mu_0 = sp.mu_0          # vacuum magnetic permeability (N/A^2)
+pub let m_e = sp.m_e            # electron mass (kg)
+pub let m_p = sp.m_p            # proton mass (kg)
+pub let u_mass = sp.u           # atomic mass constant (kg)
+pub let eV = 1.602176634e-19    # one electronvolt in joules
+
+# --- Kinematics ---
+pub fn mru_pos(s0: float, v: float, t: float) -> float = s0 + v * t
+
+pub fn mruv_pos(s0: float, v0: float, a: float, t: float) -> float {
+  return s0 + v0 * t + 0.5 * a * t * t
+}
+
+pub fn mruv_vel(v0: float, a: float, t: float) -> float = v0 + a * t
+
+pub fn torricelli_v(v0: float, a: float, delta_s: float) -> float {
+  let v2 = v0 * v0 + 2.0 * a * delta_s
+  if v2 < 0.0 { throw Error("Negative square root in the Torricelli equation") }
+  return math.sqrt(v2)
+}
+
+pub fn free_fall_time(height: float, gravity: float = 9.80665) -> float {
+  if height < 0.0 or gravity <= 0.0 { throw Error("Invalid height or gravity") }
+  return math.sqrt(2.0 * height / gravity)
+}
+
+pub fn free_fall_velocity(height: float, gravity: float = 9.80665) -> float {
+  if height < 0.0 or gravity <= 0.0 { throw Error("Invalid height or gravity") }
+  return math.sqrt(2.0 * gravity * height)
+}
+
+# Projectile motion (angle in degrees)
+pub fn projectile(v0: float, angle_deg: float, gravity: float = 9.80665) {
+  let rad = math.radians(angle_deg)
+  let vx = v0 * math.cos(rad)
+  let vy = v0 * math.sin(rad)
+  let flight_time = (2.0 * vy) / gravity
+  let max_height = (vy * vy) / (2.0 * gravity)
+  let range_x = vx * flight_time
+  return {
+    vx: vx,
+    vy: vy,
+    flight_time: flight_time,
+    max_height: max_height,
+    range: range_x
+  }
+}
+
+# --- Dynamics, work and energy ---
+pub fn force(mass: float, acc: float) -> float = mass * acc
+pub fn weight(mass: float, gravity: float = 9.80665) -> float = mass * gravity
+pub fn momentum(mass: float, vel: float) -> float = mass * vel
+pub fn kinetic_energy(mass: float, vel: float) -> float = 0.5 * mass * vel * vel
+pub fn potential_energy(mass: float, height: float, gravity: float = 9.80665) -> float = mass * gravity * height
+pub fn elastic_energy(k: float, x: float) -> float = 0.5 * k * x * x
+pub fn work(f: float, dist: float, angle_deg: float = 0.0) -> float = f * dist * math.cos(math.radians(angle_deg))
+pub fn power(w: float, t: float) -> float {
+  if t == 0.0 { throw Error("Time cannot be zero") }
+  return w / t
+}
+
+# --- Universal gravitation ---
+pub fn gravitational_force(m1: float, m2: float, r: float) -> float {
+  if r <= 0.0 { throw Error("Distance must be positive") }
+  return G * m1 * m2 / (r * r)
+}
+
+pub fn escape_velocity(mass: float, radius: float) -> float {
+  if radius <= 0.0 { throw Error("Raio deve ser positivo") }
+  return math.sqrt(2.0 * G * mass / radius)
+}
+
+pub fn orbital_velocity(mass: float, radius: float) -> float {
+  if radius <= 0.0 { throw Error("Raio deve ser positivo") }
+  return math.sqrt(G * mass / radius)
+}
+
+# --- Eletricidade e Circuitos ---
+pub fn ohm_voltage(i: float, r: float) -> float = i * r
+pub fn ohm_current(v: float, r: float) -> float {
+  if r == 0.0 { throw Error("Resistance cannot be zero") }
+  return v / r
+}
+pub fn ohm_resistance(v: float, i: float) -> float {
+  if i == 0.0 { throw Error("Current cannot be zero") }
+  return v / i
+}
+pub fn electric_power(v: float, i: float) -> float = v * i
+pub fn rc_time_constant(r: float, cap: float) -> float = r * cap
+
+pub fn resistors_series(values) -> float {
+  var total = 0.0
+  for r in values { total += float(r) }
+  return total
+}
+
+pub fn resistors_parallel(values) -> float {
+  if len(values) == 0 { return 0.0 }
+  var inv_sum = 0.0
+  for r in values {
+    if float(r) == 0.0 { return 0.0 }
+    inv_sum += 1.0 / float(r)
+  }
+  return 1.0 / inv_sum
+}
+
+pub fn coulomb_force(q1: float, q2: float, r: float) -> float {
+  if r <= 0.0 { throw Error("Distance must be positive") }
+  return k_e * abs(q1 * q2) / (r * r)
+}
+
+# --- Waves, optics and thermodynamics ---
+pub fn wave_speed(wavelength: float, freq: float) -> float = wavelength * freq
+
+# Snell's law (refracted angle in degrees; nil for total internal reflection)
+pub fn snell_refraction(n1: float, theta1_deg: float, n2: float) {
+  let sin_t2 = (n1 / n2) * math.sin(math.radians(theta1_deg))
+  if abs(sin_t2) > 1.0 { return nil }
+  return math.degrees(math.asin(sin_t2))
+}
+
+# Thin lens equation: 1/f = 1/p + 1/p'
+pub fn thin_lens_image(focal: float, obj_dist: float) -> float {
+  let denom = (1.0 / focal) - (1.0 / obj_dist)
+  if abs(denom) < 1e-12 { throw Error("Objeto no foco: imagem no infinito") }
+  return 1.0 / denom
+}
+
+pub fn heat_sensible(mass: float, spec_heat: float, delta_t: float) -> float = mass * spec_heat * delta_t
+
+pub fn ideal_gas_pressure(moles: float, temp_k: float, volume_m3: float) -> float {
+  if volume_m3 <= 0.0 { throw Error("Volume deve ser positivo") }
+  return moles * R * temp_k / volume_m3
+}
+
+pub fn carnot_efficiency(t_cold_k: float, t_hot_k: float) -> float {
+  if t_hot_k <= 0.0 or t_cold_k < 0.0 or t_cold_k > t_hot_k {
+    throw Error("Invalid temperatures for a Carnot cycle")
+  }
+  return 1.0 - (t_cold_k / t_hot_k)
+}
+
+fn need(ok, message: str) { if not ok { throw Error("physics: " + message) } }
+
+# ============================================================================
+# Mechanics of many bodies, solved as differential equations
+# ============================================================================
+# a damped, driven oscillator: x'' + 2 z w x' + w^2 x = F cos(wd t)
+pub fn oscillator(omega: float, damping: float = 0.0, force: float = 0.0, drive: float = 0.0,
+                  x0: float = 1.0, v0: float = 0.0, t_end: float = 10.0, points: int = 200) {
+  need(omega > 0, "oscillator needs omega above zero")
+  let ts = [t_end * i / (points - 1) for i in 0..points]
+  fn system(t, y) = [y[1], force * math.cos(drive * t) - 2 * damping * omega * y[1] - omega * omega * y[0]]
+  let s = sp.solve_ivp(system, [0.0, t_end], [x0, v0], "RK45", ts, 1e-9, 1e-12)
+  need(s.success, "oscillator: " + s.message)
+  return {t: ts, x: s.y.map(v => v[0]), v: s.y.map(v => v[1]),
+    period: 2 * math.pi / omega, quality_factor: damping > 0 ? 1 / (2 * damping) : inf,
+    energy: s.y.map(v => 0.5 * v[1] * v[1] + 0.5 * omega * omega * v[0] * v[0])}
+}
+# the planets, or any set of bodies pulling on each other (Newton's law of gravitation)
+#   bodies: [{mass, position: [x, y, z], velocity: [vx, vy, vz]}, ...]
+pub fn nbody(bodies, t_end: float, points: int = 100, softening: float = 0.0, big_g: float = 6.6743e-11) {
+  let n = len(bodies)
+  need(n >= 2 and t_end > 0, "nbody needs two or more bodies and a time above zero")
+  let masses = bodies.map(b => float(b["mass"]))
+  var y0 = []
+  for b in bodies { y0 = y0.concat(b["position"].map(v => float(v))) }
+  for b in bodies { y0 = y0.concat(b["velocity"].map(v => float(v))) }
+  fn system(t, y) {
+    let dy: [float] = [0.0 for _ in 0..(6 * n)]
+    for i in 0..(3 * n) { dy[i] = y[3 * n + i] }
+    for i in 0..n {
+      for j in i + 1..n {
+        var r2 = softening * softening
+        let d: [float] = [0.0, 0.0, 0.0]
+        for k in 0..3 { d[k] = y[3 * j + k] - y[3 * i + k]
+          r2 += d[k] * d[k] }
+        let inv = big_g / (r2 * math.sqrt(r2))
+        for k in 0..3 {
+          dy[3 * n + 3 * i + k] += masses[j] * inv * d[k]
+          dy[3 * n + 3 * j + k] -= masses[i] * inv * d[k]
+        }
+      }
+    }
+    return dy
+  }
+  let ts = [t_end * i / (points - 1) for i in 0..points]
+  let s = sp.solve_ivp(system, [0.0, t_end], y0, "RK45", ts, 1e-10, 1e-12)
+  need(s.success, "nbody: " + s.message)
+  fn energy(y) {
+    var e = 0.0
+    for i in 0..n {
+      for k in 0..3 { e += 0.5 * masses[i] * y[3 * n + 3 * i + k] * y[3 * n + 3 * i + k] }
+      for j in i + 1..n {
+        var r2 = softening * softening
+        for k in 0..3 { let d = y[3 * j + k] - y[3 * i + k]
+          r2 += d * d }
+        e -= big_g * masses[i] * masses[j] / math.sqrt(r2)
+      }
+    }
+    return e
+  }
+  return {t: ts, positions: s.y.map(y => [i for i in 0..n].map(i => [y[3 * i], y[3 * i + 1], y[3 * i + 2]])),
+    velocities: s.y.map(y => [i for i in 0..n].map(i => [y[3 * n + 3 * i], y[3 * n + 3 * i + 1], y[3 * n + 3 * i + 2]])),
+    energy: s.y.map(y => energy(y)), energy_drift: math.abs((energy(s.y[len(s.y) - 1]) - energy(s.y[0])) / energy(s.y[0]))}
+}
+
+# ============================================================================
+# Orbits
+# ============================================================================
+# the speed of a body in orbit at a distance r (the vis-viva equation)
+pub fn vis_viva(mu: float, r: float, semi_major: float) -> float {
+  need(r > 0 and mu > 0, "vis_viva needs mu and r above zero")
+  return math.sqrt(mu * (2 / r - (semi_major == inf ? 0.0 : 1 / semi_major)))
+}
+# how long one orbit takes (Kepler's third law)
+pub fn orbital_period(mu: float, semi_major: float) -> float {
+  need(mu > 0 and semi_major > 0, "orbital_period needs mu and the semi-major axis above zero")
+  return 2 * math.pi * math.sqrt(semi_major * semi_major * semi_major / mu)
+}
+# where a body is in its orbit at a time: Kepler's equation M = E - e sin E, solved by Newton's method
+pub fn kepler_position(semi_major: float, eccentricity: float, mu: float, t: float) {
+  need(eccentricity >= 0 and eccentricity < 1, "kepler_position needs an eccentricity between 0 and 1")
+  let m = 2 * math.pi * t / orbital_period(mu, semi_major)
+  var E = eccentricity < 0.8 ? m : math.pi
+  for _ in 0..100 {
+    let f = E - eccentricity * math.sin(E) - m
+    if math.abs(f) < 1e-14 { break }
+    E -= f / (1 - eccentricity * math.cos(E))
+  }
+  let nu = 2 * math.atan2(math.sqrt(1 + eccentricity) * math.sin(E / 2), math.sqrt(1 - eccentricity) * math.cos(E / 2))
+  let r = semi_major * (1 - eccentricity * math.cos(E))
+  return {true_anomaly: nu, eccentric_anomaly: E, mean_anomaly: m, radius: r,
+    x: r * math.cos(nu), y: r * math.sin(nu), speed: vis_viva(mu, r, semi_major)}
+}
+# the two burns that move a spacecraft between two circular orbits (Hohmann, 1925)
+pub fn hohmann_transfer(mu: float, r1: float, r2: float) {
+  need(r1 > 0 and r2 > 0 and mu > 0, "hohmann_transfer needs radii and mu above zero")
+  let a = (r1 + r2) / 2
+  let dv1 = math.abs(vis_viva(mu, r1, a) - math.sqrt(mu / r1))
+  let dv2 = math.abs(math.sqrt(mu / r2) - vis_viva(mu, r2, a))
+  return {delta_v1: dv1, delta_v2: dv2, total: dv1 + dv2, transfer_time: orbital_period(mu, a) / 2, semi_major: a}
+}
+# how much fuel a manoeuvre costs (Tsiolkovsky's rocket equation)
+pub fn rocket_equation(exhaust_velocity: float, mass_ratio: float) -> float {
+  need(exhaust_velocity > 0 and mass_ratio >= 1, "rocket_equation needs an exhaust velocity above zero and a mass ratio of 1 or more")
+  return exhaust_velocity * math.log(mass_ratio)
+}
+
+# ============================================================================
+# Relativity
+# ============================================================================
+pub fn lorentz_factor(velocity: float) -> float {
+  need(math.abs(velocity) < c, "lorentz_factor: nothing reaches the speed of light")
+  return 1.0 / math.sqrt(1 - velocity * velocity / (c * c))
+}
+pub fn time_dilation(proper_time: float, velocity: float) -> float = proper_time * lorentz_factor(velocity)
+pub fn length_contraction(proper_length: float, velocity: float) -> float = proper_length / lorentz_factor(velocity)
+pub fn relativistic_energy(mass: float, velocity: float = 0.0) -> float = mass * c * c * lorentz_factor(velocity)
+pub fn rest_energy(mass: float) -> float = mass * c * c
+pub fn relativistic_momentum(mass: float, velocity: float) -> float = mass * velocity * lorentz_factor(velocity)
+# adding speeds the way relativity does, so the result never passes c
+pub fn velocity_addition(u: float, v: float) -> float = (u + v) / (1 + u * v / (c * c))
+# how much a line in a spectrum shifts when the source moves away
+pub fn doppler_relativistic(rest_wavelength: float, velocity: float) -> float {
+  let beta = velocity / c
+  return rest_wavelength * math.sqrt((1 + beta) / (1 - beta))
+}
+# the radius at which light cannot escape a mass
+pub fn schwarzschild_radius(mass: float) -> float = 2 * G * mass / (c * c)
+
+# ============================================================================
+# Quantum mechanics
+# ============================================================================
+pub fn de_broglie_wavelength(mass: float, velocity: float) -> float {
+  need(mass > 0 and velocity != 0, "de_broglie_wavelength needs a mass and a speed above zero")
+  return h / (mass * velocity)
+}
+pub fn photon_energy(wavelength: float) -> float {
+  need(wavelength > 0, "photon_energy needs a wavelength above zero")
+  return h * c / wavelength
+}
+# the energy levels of a particle in a box of width L (joules)
+pub fn particle_in_box(n: int, length: float, mass: float = 9.1093837139e-31) -> float {
+  need(n >= 1 and length > 0, "particle_in_box needs n >= 1 and a length above zero")
+  return n * n * h * h / (8 * mass * length * length)
+}
+# the levels of a harmonic oscillator: E = (n + 1/2) hbar w
+pub fn harmonic_level(n: int, omega: float) -> float {
+  need(n >= 0 and omega > 0, "harmonic_level needs n >= 0 and omega above zero")
+  return (n + 0.5) * hbar * omega
+}
+# the levels of a hydrogen-like atom, in electronvolts (Bohr, 1913)
+pub fn hydrogen_level(n: int, z: int = 1) -> float {
+  need(n >= 1, "hydrogen_level needs n >= 1")
+  return -13.605693122994 * z * z / (n * n)
+}
+# the wavelength of the light given off when an electron falls between two levels (Rydberg)
+pub fn hydrogen_transition(n_from: int, n_to: int, z: int = 1) -> float {
+  need(n_from != n_to and n_from >= 1 and n_to >= 1, "hydrogen_transition needs two different levels of 1 or more")
+  let de = math.abs(hydrogen_level(n_from, z) - hydrogen_level(n_to, z)) * 1.602176634e-19
+  return h * c / de
+}
+# the chance that a particle passes through a barrier it could not climb
+pub fn tunneling_probability(energy: float, barrier: float, width: float, mass: float = 9.1093837139e-31) -> float {
+  need(width > 0 and energy > 0, "tunneling_probability needs a width and an energy above zero")
+  if energy >= barrier { return 1.0 }
+  let kappa = math.sqrt(2 * mass * (barrier - energy)) / hbar
+  let kw = kappa * width
+  # the exact result for a square barrier, which also holds for thin ones.
+  # sinh(kw) overflows once the barrier is wide, so a wide one takes the usual
+  # limit, 16 E (V - E) / V^2 * exp(-2 kw), which agrees to the last digits there
+  if kw > 350.0 {
+    return 16.0 * energy * (barrier - energy) / (barrier * barrier) * math.exp(-2 * kw)
+  }
+  let s = (math.exp(kw) - math.exp(-kw)) / 2
+  return 1.0 / (1 + barrier * barrier * s * s / (4 * energy * (barrier - energy)))
+}
+pub fn heisenberg_momentum(position_uncertainty: float) -> float {
+  need(position_uncertainty > 0, "heisenberg_momentum needs an uncertainty above zero")
+  return hbar / (2 * position_uncertainty)
+}
+# the energy levels and the shape of the wave for any potential, on a grid of points
+#   (the time-independent Schrodinger equation, solved as an eigenvalue problem)
+#   potential: a function of x in metres giving joules; returns the lowest `levels` energies
+pub fn schrodinger_1d(potential, x_min: float, x_max: float, points: int = 200, levels: int = 3, mass: float = 9.1093837139e-31) {
+  need(points > 10 and x_max > x_min and levels >= 1, "schrodinger_1d needs more than 10 points and x_max above x_min")
+  let n = points
+  let dx = (x_max - x_min) / (n + 1)
+  let xs = [x_min + dx * (i + 1) for i in 0..n]
+  let factor = hbar * hbar / (2 * mass * dx * dx)
+  # the second derivative as a matrix: -1, 2, -1 down the diagonal
+  let H = [[0.0 for _ in 0..n] for _ in 0..n]
+  for i in 0..n {
+    H[i][i] = 2 * factor + float(potential(xs[i]))
+    if i > 0 { H[i][i - 1] = -factor }
+    if i < n - 1 { H[i][i + 1] = -factor }
+  }
+  let e = sp.eigh(H)
+  let keep = math.min(levels, n)
+  let states = []
+  for k in 0..keep {
+    let psi = [e.vectors[i][k] for i in 0..n]
+    var norm2 = 0.0
+    for v in psi { norm2 += v * v * dx }
+    let scale = 1.0 / math.sqrt(norm2)
+    states.append({energy: e.values[k], energy_ev: e.values[k] / 1.602176634e-19, psi: psi.map(v => v * scale)})
+  }
+  return {x: xs, levels: states}
+}
+
+# ============================================================================
+# Thermodynamics and statistical mechanics
+# ============================================================================
+# how fast the molecules of a gas move (Maxwell and Boltzmann)
+pub fn maxwell_speeds(temperature: float, molar_mass_kg: float) {
+  need(temperature > 0 and molar_mass_kg > 0, "maxwell_speeds needs a temperature and a molar mass above zero")
+  let rt = sp.R * temperature / molar_mass_kg
+  return {most_probable: math.sqrt(2 * rt), mean: math.sqrt(8 * rt / math.pi), rms: math.sqrt(3 * rt)}
+}
+pub fn maxwell_distribution(speed: float, temperature: float, molar_mass_kg: float) -> float {
+  let a = molar_mass_kg / (2 * sp.R * temperature)
+  return 4 * math.pi * speed * speed * math.pow(a / math.pi, 1.5) * math.exp(-a * speed * speed)
+}
+# how the particles of a system share themselves among its energy levels
+pub fn partition_function(energies, temperature: float, degeneracies = nil) {
+  need(temperature > 0 and len(energies) > 0, "partition_function needs a temperature above zero and some levels")
+  let g = degeneracies ?? energies.map(_ => 1.0)
+  let beta = 1.0 / (sp.k * temperature)
+  let lowest = min(energies.map(e => float(e)))
+  let terms = [float(g[i]) * math.exp(-beta * (float(energies[i]) - lowest)) for i in 0..len(energies)]
+  let z = sum(terms)
+  let probabilities = terms.map(v => v / z)
+  let mean_energy = sum([probabilities[i] * float(energies[i]) for i in 0..len(energies)])
+  let mean_sq = sum([probabilities[i] * float(energies[i]) * float(energies[i]) for i in 0..len(energies)])
+  return {Z: z * math.exp(-beta * lowest), probabilities: probabilities, energy: mean_energy,
+    heat_capacity: (mean_sq - mean_energy * mean_energy) / (sp.k * temperature * temperature),
+    entropy: sp.k * (math.log(z) - beta * lowest) + mean_energy / temperature,
+    free_energy: -sp.k * temperature * (math.log(z) - beta * lowest)}
+}
+# how many particles sit in each level at a temperature
+pub fn boltzmann_fraction(energy_gap: float, temperature: float, degeneracy_ratio: float = 1.0) -> float {
+  need(temperature > 0, "boltzmann_fraction needs a temperature above zero")
+  return degeneracy_ratio * math.exp(-energy_gap / (sp.k * temperature))
+}
+# the black-body spectrum (Planck, 1900) in W m^-2 m^-1 sr^-1, and where it peaks (Wien)
+pub fn planck_spectrum(wavelength: float, temperature: float) -> float {
+  need(wavelength > 0 and temperature > 0, "planck_spectrum needs a wavelength and a temperature above zero")
+  let x = h * c / (wavelength * sp.k * temperature)
+  return 2 * h * c * c / math.pow(wavelength, 5) / (math.exp(x) - 1)
+}
+pub fn wien_peak(temperature: float) -> float {
+  need(temperature > 0, "wien_peak needs a temperature above zero")
+  return sp.physical_constant("Wien wavelength displacement law constant").value / temperature
+}
+pub fn stefan_boltzmann_power(area: float, temperature: float, emissivity: float = 1.0) -> float = emissivity * sigma_sb * area * math.pow(temperature, 4)
+# the Ising model: how a magnet orders itself as it cools (Metropolis et al., 1953).
+# Each temperature is independent, so `parallel` can send them to every core or to a cluster.
+pub fn ising_2d(size: int, temperature: float, steps: int = 200, seed: int = 1, field: float = 0.0) {
+  need(size > 1 and temperature > 0 and steps > 0, "ising_2d needs a size above 1, a temperature above zero and some steps")
+  var state = seed | 1
+  fn random() -> float {
+    state = (state * 1103515245 + 12345) % 2147483648
+    return state / 2147483648.0
+  }
+  let n = size * size
+  let spins: [int] = [random() < 0.5 ? -1 : 1 for _ in 0..n]
+  var magnet = 0.0
+  var magnet2 = 0.0
+  var measurements = 0
+  let warmup = steps // 2
+  for sweep in 0..steps {
+    for _ in 0..n {
+      let i = int(random() * n) % n
+      let x = i % size
+      let y = i // size
+      let around = spins[(x + 1) % size + y * size] + spins[(x - 1 + size) % size + y * size]
+        + spins[x + ((y + 1) % size) * size] + spins[x + ((y - 1 + size) % size) * size]
+      let cost = 2 * spins[i] * (around + field)
+      if cost <= 0 or random() < math.exp(-cost / temperature) { spins[i] = -spins[i] }
+    }
+    if sweep >= warmup {
+      var m = 0
+      for s in spins { m += s }
+      magnet += math.abs(m) / n
+      magnet2 += (m / n) * (m / n)
+      measurements += 1
+    }
+  }
+  let mean_m = magnet / measurements
+  # the energy per spin of the lattice as it ended, in units of the coupling J
+  var bonds = 0.0
+  for i in 0..n {
+    let x = i % size
+    let y = i // size
+    bonds += spins[i] * (spins[(x + 1) % size + y * size] + spins[x + ((y + 1) % size) * size])
+  }
+  var total_spin = 0
+  for s in spins { total_spin += s }
+  return {temperature: temperature, magnetization: mean_m,
+    energy: (-bonds - field * total_spin) / n,
+    susceptibility: n * (magnet2 / measurements - mean_m * mean_m) / temperature,
+    spins: spins, size: size,
+    critical_temperature: 2.0 / math.log(1.0 + math.sqrt(2.0))}   # Onsager's exact value, 2.269
+}
+
+# ============================================================================
+# Electromagnetism and waves
+# ============================================================================
+# the electric field of a point charge, and the potential around it
+pub fn electric_field(charge: float, distance: float) -> float {
+  need(distance > 0, "electric_field needs a distance above zero")
+  return k_e * charge / (distance * distance)
+}
+pub fn electric_potential(charge: float, distance: float) -> float {
+  need(distance > 0, "electric_potential needs a distance above zero")
+  return k_e * charge / distance
+}
+# the field at a point from several charges: [{charge, position: [x, y]}, ...]
+pub fn field_from_charges(charges, point) {
+  var ex = 0.0
+  var ey = 0.0
+  var potential = 0.0
+  for q in charges {
+    let dx = float(point[0]) - float(q["position"][0])
+    let dy = float(point[1]) - float(q["position"][1])
+    let r2 = dx * dx + dy * dy
+    need(r2 > 0, "field_from_charges: the point sits exactly on a charge")
+    let r = math.sqrt(r2)
+    let e = k_e * float(q["charge"]) / r2
+    ex += e * dx / r
+    ey += e * dy / r
+    potential += k_e * float(q["charge"]) / r
+  }
+  return {x: ex, y: ey, magnitude: math.sqrt(ex * ex + ey * ey), potential: potential}
+}
+# the magnetic field inside a coil, and the force on a moving charge
+pub fn solenoid_field(turns_per_metre: float, current: float, relative_permeability: float = 1.0) -> float = sp.mu_0 * relative_permeability * turns_per_metre * current
+pub fn lorentz_force(charge: float, velocity: float, magnetic_field: float, angle_deg: float = 90.0) -> float = math.abs(charge) * velocity * magnetic_field * math.sin(math.radians(angle_deg))
+# the radius a charged particle follows in a magnetic field (as in a mass spectrometer or a cyclotron)
+pub fn cyclotron_radius(mass: float, velocity: float, charge: float, magnetic_field: float) -> float {
+  need(charge != 0 and magnetic_field != 0, "cyclotron_radius needs a charge and a field that are not zero")
+  return mass * velocity / (math.abs(charge) * magnetic_field)
+}
+pub fn cyclotron_frequency(charge: float, mass: float, magnetic_field: float) -> float = math.abs(charge) * magnetic_field / (2 * math.pi * mass)
+# an RLC circuit: where it rings and how sharply
+pub fn rlc_circuit(resistance: float, inductance: float, capacitance: float) {
+  need(inductance > 0 and capacitance > 0, "rlc_circuit needs an inductance and a capacitance above zero")
+  let w0 = 1.0 / math.sqrt(inductance * capacitance)
+  return {resonant_frequency: w0 / (2 * math.pi), omega0: w0,
+    quality_factor: resistance == 0 ? inf : w0 * inductance / resistance,
+    damping: resistance / (2 * inductance),
+    bandwidth: resistance / (2 * math.pi * inductance),
+    regime: resistance * resistance * capacitance > 4 * inductance ? "overdamped" : (math.abs(resistance * resistance * capacitance - 4 * inductance) < 1e-12 ? "critically damped" : "underdamped")}
+}
+# where the light goes after a grating or a double slit, in degrees
+pub fn diffraction_angle(order: int, wavelength: float, spacing: float) {
+  let s = order * wavelength / spacing
+  if math.abs(s) > 1 { return nil }     # that order does not come out
+  return math.degrees(math.asin(s))
+}
+# the smallest detail a telescope or a microscope can see (Rayleigh's criterion)
+pub fn rayleigh_resolution(wavelength: float, aperture: float) -> float {
+  need(aperture > 0, "rayleigh_resolution needs an aperture above zero")
+  return 1.22 * wavelength / aperture
+}
+# how light splits when it passes a material of a given refractive index
+pub fn brewster_angle(n1: float, n2: float) -> float = math.degrees(math.atan(n2 / n1))
+pub fn critical_angle(n1: float, n2: float) {
+  if n2 >= n1 { return nil }
+  return math.degrees(math.asin(n2 / n1))
+}
+# how smooth or turbulent a flow is
+pub fn reynolds_number(density: float, velocity: float, length: float, viscosity: float) -> float {
+  need(viscosity > 0, "reynolds_number needs a viscosity above zero")
+  return density * velocity * length / viscosity
+}
+# the speed of sound in a gas
+pub fn speed_of_sound(temperature: float, molar_mass_kg: float = 0.0289647, gamma: float = 1.4) -> float {
+  need(temperature > 0, "speed_of_sound needs a temperature above zero")
+  return math.sqrt(gamma * sp.R * temperature / molar_mass_kg)
+}
+# how much the pitch of a passing siren changes
+pub fn doppler_sound(frequency: float, source_speed: float, observer_speed: float = 0.0, sound_speed: float = 343.0) -> float {
+  need(sound_speed > math.abs(source_speed), "doppler_sound: the source is faster than sound")
+  return frequency * (sound_speed + observer_speed) / (sound_speed - source_speed)
+}
+
+# ============================================================================
+# Measurement: uncertainty and fitting
+# ============================================================================
+# how the uncertainty of each measurement spreads into the result
+#   f: the function; values: the measurements; uncertainties: their standard uncertainties
+pub fn propagate_uncertainty(f, values, uncertainties) {
+  let n = len(values)
+  need(n == len(uncertainties), "propagate_uncertainty needs one uncertainty per value")
+  let xs = values.map(v => float(v))
+  let centre = float(f(xs))
+  var variance = 0.0
+  let parts = []
+  for i in 0..n {
+    let step = math.max(math.abs(xs[i]) * 1e-6, 1e-10)
+    let a = xs.copy()
+    let b = xs.copy()
+    a[i] += step
+    b[i] -= step
+    let slope = (float(f(a)) - float(f(b))) / (a[i] - b[i])
+    let piece = slope * float(uncertainties[i])
+    parts.append(math.abs(piece))
+    variance += piece * piece
+  }
+  return {value: centre, uncertainty: math.sqrt(variance), contributions: parts,
+    relative: centre == 0 ? inf : math.sqrt(variance) / math.abs(centre)}
+}
+# a straight line through points that have error bars (each point counts by 1/sigma^2)
+pub fn weighted_line_fit(x, y, sigma) {
+  let n = len(x)
+  need(n > 2 and n == len(y) and n == len(sigma), "weighted_line_fit needs 3 or more points with their errors")
+  need(sigma.every(s => s > 0), "weighted_line_fit: every error must be above zero")
+  let w = sigma.map(s => 1.0 / (float(s) * float(s)))
+  let sw = sum(w)
+  let sx = sum([w[i] * float(x[i]) for i in 0..n])
+  let sy = sum([w[i] * float(y[i]) for i in 0..n])
+  let sxx = sum([w[i] * float(x[i]) * float(x[i]) for i in 0..n])
+  let sxy = sum([w[i] * float(x[i]) * float(y[i]) for i in 0..n])
+  let delta = sw * sxx - sx * sx
+  need(math.abs(delta) > 0, "weighted_line_fit: every x is the same")
+  let slope = (sw * sxy - sx * sy) / delta
+  let intercept = (sxx * sy - sx * sxy) / delta
+  let chi2 = sum([w[i] * math.pow(float(y[i]) - intercept - slope * float(x[i]), 2) for i in 0..n])
+  return {slope: slope, intercept: intercept, slope_error: math.sqrt(sw / delta), intercept_error: math.sqrt(sxx / delta),
+    chi2: chi2, reduced_chi2: chi2 / (n - 2), pvalue: sp.chi2(n - 2.0).sf(chi2)}
+}

@@ -1,5 +1,12 @@
 # Changes
 
+## Unreleased
+
+- **Science libraries** (`libs/science`): `scipy`, `physics`, `chemistry`, `biology` and `medicine`, for real research work — special functions, linear algebra, integration, stiff and non-stiff ODEs, curve fitting, splines, FFT, nine distributions and the usual statistical tests; mechanics, orbits, relativity, quantum mechanics and statistical mechanics; the 118 elements, molar masses, balancing reactions, acids and bases, kinetics and enzymes; sequences, the genetic code, melting temperature, protein analysis, alignment, phylogenetics, population genetics, differential expression and networks; survival analysis (Kaplan-Meier, Nelson-Aalen, log-rank, Cox), dose-response, pharmacokinetics, epidemiology, diagnostic tests, trial design, meta-analysis and epidemic models. Nothing was invented: every formula was transcribed from SciPy, Cephes, Biopython, lifelines or chempy, each is credited in `libs/science/README.md`, and about 700 comparisons against those libraries check the answers to 1e-9 or tighter. They are research tools: they describe data, they do not diagnose anybody.
+- `use physics` moved from `libs/extra` to `libs/science` and grew (CODATA 2022 constants, orbits, relativity, quantum mechanics, statistical mechanics, electromagnetism, waves, uncertainty propagation). Everything that was there before still works the same way.
+- **A function sent to `parallel` can use the modules the file brings in with `use`**: VelloScript's own libraries (`use scipy`, `use physics`, `use qiskit`) and your own files. The worker loads the same module itself, so a parameter sweep over the science libraries runs on every core. On a cluster, VelloScript's own libraries travel too: `velo worker` compiles the ones a job names before it runs it. A function that uses one of your own files on a cluster says so, instead of failing on the other computer. Inside `velo build --exe` the workers get the source of the compiled files, which they could not import from the executable before.
+- The type checker finds a line that starts with an operator: `return a` followed by a line `+ b * c` does not continue the first line, it works out a value and throws it away. `velo check` reports it, `run` and `build` warn. The value of a block (`if x { "adult" } else { "minor" }`) is not reported.
+
 ## 1.6.9
 
 - An enum value made inside a `parallel` task comes back with its own value: with `enum W { A = i }` the tasks gave `[1, 1, 1]` for 1, 2 and 3. A value of an enum declared in a function comes back as the same value that was sent.

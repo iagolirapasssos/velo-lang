@@ -92,6 +92,19 @@ export function typecheck(program, opts = {}) {
   return new Checker(opts).run(program);
 }
 
+// an expression that only works a value out: nothing in it can change anything. A line of these
+// after a `return a` or a `let x = a` is the mistake this finds: a line that starts with an
+// operator does not continue the line above.
+function pureValue(e) {
+  if (!e || typeof e !== "object") return false;
+  switch (e.type) {
+    case "Binary": return !!e.op && !["&&", "||", "and", "or", "??"].includes(e.op) && pureValue(e.left) && pureValue(e.right);
+    case "Unary": return e.op !== "await" && pureValue(e.arg ?? e.expr ?? e.operand);
+    case "Num": case "Str": case "Bool": case "Nil": case "Name": return true;
+    default: return false;
+  }
+}
+
 class Checker {
   constructor(opts) {
     this.opts = opts;
@@ -731,7 +744,16 @@ class Checker {
   }
 
   // ---------------- pass 3: check ----------------
-  checkStmts(body) { for (const s of body) this.checkStmt(s); }
+  checkStmts(body) {
+    let ended = false;   // after a return or a throw nothing else in this block runs
+    for (let i = 0; i < body.length; i++) {
+      const s = body[i];
+      // the last statement of a block can be its value ({ "adult" }), the others cannot
+      if (s && s.type === "ExprStmt" && (ended || i < body.length - 1) && pureValue(s.expr)) this.problem(s.expr, t("tcDead"));
+      if (s && (s.type === "Return" || s.type === "Throw")) ended = true;
+      this.checkStmt(s);
+    }
+  }
   checkStmt(s) {
     if (!s) return;
     switch (s.type) {

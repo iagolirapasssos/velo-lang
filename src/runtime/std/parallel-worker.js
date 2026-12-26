@@ -8,26 +8,34 @@ const rt = await import(workerData.runtime);
 const req = module.createRequire(import.meta.url);
 const node = {};
 for (const m of ["fs", "path", "os", "url", "crypto", "child_process", "http", "module"]) Object.defineProperty(node, m, { get: () => req("node:" + m), enumerable: true });
-const v = rt.createRuntime({ node, argv: [], lang: workerData.lang, inWorker: true, workerId: workerData.id, runtimeUrl: workerData.runtime });
+const v = rt.createRuntime({ node, argv: [], lang: workerData.lang, inWorker: true, workerId: workerData.id, runtimeUrl: workerData.runtime, libBase: workerData.libBase || null, bundledSrc: workerData.bundledSrc || null });
 const cache = new Map();
 const NAMES = Object.keys(rt.STD).filter((n) => /^[A-Za-z_$][\\w$]*$/.test(n) && !["default", "function", "class", "new", "delete", "in", "do", "if", "for", "var", "let"].includes(n));
-const make = (src) => {
-  let f = cache.get(src);
+const make = async (src, mods) => {
+  // the VelloScript libraries this function uses (use scipy as sp): the worker imports them itself
+  const list = Array.isArray(mods) ? mods : [];
+  const key = src + "\u0000" + list.map((m) => m.name + "=" + m.spec).join(",");
+  let f = cache.get(key);
   if (!f) {
     // inside an executable the bundler may rename a module (math -> math2): bind those names too
     const names = [...NAMES], values = NAMES.map((n) => rt.STD[n]);
     for (const m of Array.from(src.matchAll(/\\b(([A-Za-z_]\\w*?)\\d+)\\b/g))) { const base = m[2], all = m[1];
       if (!names.includes(all) && Object.hasOwn(rt.STD, base)) { names.push(all); values.push(rt.STD[base]); }
     }
+    for (const m of list) {
+      if (names.includes(m.name)) continue;
+      names.push(m.name);
+      values.push(await v.importVelo(m.spec, m.base || undefined));
+    }
     const vName = (src.match(/\\b(__v\\d*)\\b/) || [, "__v"])[1];
     f = new Function(vName, ...names, '"use strict"; return (' + src + ");")(v, ...values);
-    cache.set(src, f);
+    cache.set(key, f);
   }
   return f;
 };
 parentPort.on("message", async (m) => {
   try {
-    const f = make(m.src);
+    const f = await make(m.src, m.mods);
     if (m.wire && v.fromWire) m = v.fromWire(m);
     let value;
     if (m.kind === "map") { value = []; for (const x of m.items) value.push(await f(x)); }

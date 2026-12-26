@@ -1,0 +1,1725 @@
+# scipy.velo — numerical methods for science, transcribed from SciPy to VelloScript
+#
+# The algorithms here are transcribed from SciPy (https://scipy.org), BSD 3-Clause License,
+# Copyright (c) 2001-2002 Enthought, Inc. 2003, SciPy Developers, and from the Cephes library by
+# Stephen L. Moshier, which SciPy uses for its special functions. Each part names its source.
+# See README.md in this folder for the licenses, the references and how the results were checked.
+use math
+
+let EPS = 2.220446049250313e-16
+let MACHEP = 1.11022302462515654042e-16
+let MAXLOG = 7.09782712893383996732e2
+let MAXGAM = 171.624376956302725
+
+fn polevl(x: float, c: [float], n: int) -> float {
+  var y = c[0]
+  for i in 1..=n { y = y * x + c[i] }
+  return y
+}
+fn p1evl(x: float, c: [float], n: int) -> float {
+  var y = x + c[0]
+  for i in 1..n { y = y * x + c[i] }
+  return y
+}
+fn need(ok, message: str) { if not ok { throw Error("scipy: " + message) } }
+
+# ============================================================================
+# Constants: CODATA 2022 recommended values (scipy.constants)
+# ============================================================================
+# value, unit, standard uncertainty
+let CODATA = {
+  "speed of light in vacuum": [299792458.0, "m s^-1", 0.0],
+  "Planck constant": [6.62607015e-34, "J Hz^-1", 0.0],
+  "reduced Planck constant": [1.0545718176461565e-34, "J s", 0.0],
+  "Newtonian constant of gravitation": [6.6743e-11, "m^3 kg^-1 s^-2", 1.5e-15],
+  "elementary charge": [1.602176634e-19, "C", 0.0],
+  "Boltzmann constant": [1.380649e-23, "J K^-1", 0.0],
+  "Avogadro constant": [6.02214076e+23, "mol^-1", 0.0],
+  "molar gas constant": [8.31446261815324, "J mol^-1 K^-1", 0.0],
+  "Faraday constant": [96485.33212331001, "C mol^-1", 0.0],
+  "electron mass": [9.1093837139e-31, "kg", 2.8e-40],
+  "proton mass": [1.67262192595e-27, "kg", 5.2e-37],
+  "neutron mass": [1.67492750056e-27, "kg", 8.5e-37],
+  "atomic mass constant": [1.66053906892e-27, "kg", 5.2e-37],
+  "Stefan-Boltzmann constant": [5.6703744191844314e-08, "W m^-2 K^-4", 0.0],
+  "vacuum electric permittivity": [8.8541878188e-12, "F m^-1", 1.4e-21],
+  "vacuum mag. permeability": [1.25663706127e-06, "N A^-2", 2e-16],
+  "fine-structure constant": [0.0072973525643, "", 1.1e-12],
+  "Rydberg constant": [10973731.568157, "m^-1", 1.2e-05],
+  "Bohr radius": [5.29177210544e-11, "m", 8.2e-21],
+  "Bohr magneton": [9.2740100657e-24, "J T^-1", 2.9e-33],
+  "nuclear magneton": [5.0507837393e-27, "J T^-1", 1.6e-36],
+  "Hartree energy": [4.359744722206e-18, "J", 4.8e-30],
+  "electron volt": [1.602176634e-19, "J", 0.0],
+  "Wien wavelength displacement law constant": [0.0028977719551851727, "m K", 0.0],
+  "Wien frequency displacement law constant": [58789257576.468254, "Hz K^-1", 0.0],
+  "magn. flux quantum": [2.0678338484619295e-15, "Wb", 0.0],
+  "von Klitzing constant": [25812.807459304513, "ohm", 0.0],
+  "Josephson constant": [483597848416983.6, "Hz V^-1", 0.0],
+  "electron g factor": [-2.00231930436092, "", 3.6e-13],
+  "muon mass": [1.883531627e-28, "kg", 4.2e-36],
+  "alpha particle mass": [6.644657345e-27, "kg", 2.1e-36],
+  "deuteron mass": [3.3435837768e-27, "kg", 1e-36],
+  "classical electron radius": [2.8179403205e-15, "m", 1.3e-24],
+  "Compton wavelength": [2.42631023538e-12, "m", 7.6e-22],
+  "Thomson cross section": [6.6524587051e-29, "m^2", 6.2e-38]
+}
+pub let c = 299792458.0              # speed of light in vacuum, m/s
+pub let h = 6.62607015e-34          # Planck constant, J s
+pub let hbar = 1.0545718176461565e-34
+pub let G = 6.6743e-11             # gravitation, m^3 kg^-1 s^-2
+pub let e = 1.602176634e-19         # elementary charge, C
+pub let k = 1.380649e-23            # Boltzmann constant, J/K
+pub let N_A = 6.02214076e+23        # Avogadro constant, 1/mol
+pub let R = 8.31446261815324      # molar gas constant, J mol^-1 K^-1
+pub let F = 96485.33212331001        # Faraday constant, C/mol
+pub let m_e = 9.1093837139e-31      # electron mass, kg
+pub let m_p = 1.67262192595e-27     # proton mass, kg
+pub let u = 1.66053906892e-27        # atomic mass constant, kg
+pub let sigma = 5.6703744191844314e-08      # Stefan-Boltzmann, W m^-2 K^-4
+pub let epsilon_0 = 8.8541878188e-12
+pub let mu_0 = 1.25663706127e-06
+pub let g = 9.80665                 # standard gravity, m/s^2
+pub let atm = 101325.0              # standard atmosphere, Pa
+pub let zero_Celsius = 273.15
+
+# physical_constant("electron mass") -> {value, unit, uncertainty}
+pub fn physical_constant(name: str) {
+  let r = CODATA[name]
+  need(r != nil, "there is no constant called '" + name + "' here. The names are: " + join(keys(CODATA), ", "))
+  return {value: r[0], unit: r[1], uncertainty: r[2]}
+}
+
+# ============================================================================
+# Special functions (Cephes: gamma.h, igam.h, incbet.h, ndtr.h, ndtri.h)
+# ============================================================================
+let GP: [float] = [0.00016011952247675185, 0.0011913514700658638, 0.010421379756176158, 0.04763678004571372, 0.20744822764843598,
+  0.4942148268014971, 1.0]
+let GQ: [float] = [-2.3158187332412014e-05, 0.0005396055804933034, -0.004456419138517973, 0.011813978522206043,
+  0.035823639860549865, -0.23459179571824335, 0.0714304917030273, 1.0]
+let GSTIR: [float] = [0.0007873113957930937, -0.00022954996161337813, -0.0026813261780578124, 0.0034722222160545866,
+  0.08333333333334822]
+let GA: [float] = [0.0008116141674705085, -0.0005950619042843014, 0.0007936503404577169, -0.002777777777300997,
+  0.08333333333333319]
+let GB: [float] = [-1378.2515256912086, -38801.631513463784, -331612.9927388712, -1162370.974927623, -1721737.0082083966,
+  -853555.6642457654]
+let GC: [float] = [-351.81570143652345, -17064.210665188115, -220528.59055385445, -1139334.4436798252, -2532523.0717758294,
+  -2018891.4143353277]
+let SQRT2PI = 2.50662827463100050242
+
+fn stirf(x: float) -> float {
+  if x >= MAXGAM { return inf }
+  var w = 1.0 / x
+  w = 1.0 + w * polevl(w, GSTIR, 4)
+  var y = Math.exp(x)
+  if x > 143.01608 {
+    let v = Math.pow(x, 0.5 * x - 0.25)
+    y = v * (v / y)
+  } else { y = Math.pow(x, x - 0.5) / y }
+  return SQRT2PI * y * w
+}
+# gamma(x)
+pub fn gamma(x: float) -> float {
+  if x == inf { return inf }
+  if x != x or x == -inf or (x <= 0 and Math.floor(x) == x) { return nan }
+  let q = Math.abs(x)
+  if q > 33.0 {
+    if x > 0 { return stirf(x) }
+    # reflection formula
+    return Math.PI / (Math.sin(Math.PI * (x - 2.0 * Math.floor(x / 2.0))) * stirf(1.0 - x))
+  }
+  var y = x
+  var z = 1.0
+  while y >= 3.0 { y -= 1.0
+    z *= y }
+  while y < 0.0 {
+    if y > -1e-9 { return z / ((1.0 + 0.5772156649015329 * y) * y) }
+    z /= y
+    y += 1.0
+  }
+  while y < 2.0 {
+    if y < 1e-9 { return z / ((1.0 + 0.5772156649015329 * y) * y) }
+    z /= y
+    y += 1.0
+  }
+  if y == 2.0 { return z }
+  y -= 2.0
+  return z * polevl(y, GP, 6) / polevl(y, GQ, 7)
+}
+# logarithm of |gamma(x)|
+pub fn gammaln(x: float) -> float {
+  if x != x { return nan }
+  if x == inf or x == -inf { return inf }
+  if x <= 0 and Math.floor(x) == x { return inf }
+  if x < -34.0 {
+    let q = -x
+    let w = gammaln(q)
+    var p = Math.floor(q)
+    var z = q - p
+    if z > 0.5 { p += 1.0
+      z = p - q }
+    z = q * Math.sin(Math.PI * z)
+    return 1.14472988584940017414 - Math.log(z) - w
+  }
+  if x < 13.0 {
+    var z = 1.0
+    var p = 0.0
+    var v = x
+    while v >= 3.0 { p -= 1.0
+      v = x + p
+      z *= v }
+    while v < 2.0 { z /= v
+      p += 1.0
+      v = x + p }
+    z = Math.abs(z)
+    if v == 2.0 { return Math.log(z) }
+    p -= 2.0
+    let y = x + p
+    return Math.log(z) + y * polevl(y, GB, 5) / p1evl(y, GC, 6)
+  }
+  let q = (x - 0.5) * Math.log(x) - x + 0.91893853320467274178
+  if x > 1.0e8 { return q }
+  let p = 1.0 / (x * x)
+  if x >= 1000.0 { return q + ((7.9365079365079365079365e-4 * p - 2.7777777777777777777778e-3) * p + 0.0833333333333333333333) / x }
+  return q + polevl(p, GA, 4) / x
+}
+pub fn betaln(a: float, b: float) -> float = gammaln(a) + gammaln(b) - gammaln(a + b)
+pub fn beta(a: float, b: float) -> float {
+  if a + b < MAXGAM and a > 0 and b > 0 {
+    let s = gamma(a + b)
+    let hi = max(a, b)
+    return gamma(hi) / s * gamma(min(a, b))
+  }
+  return Math.exp(betaln(a, b))
+}
+
+let NP: [float] = [2.461969814735305e-10, 0.5641895648310689, 7.463210564422699, 48.63719709856814, 196.5208329560771,
+  526.4451949954773, 934.5285271719576, 1027.5518868951572, 557.5353353693994]
+let NQ: [float] = [13.228195115474499, 86.70721408859897, 354.9377788878199, 975.7085017432055, 1823.9091668790973,
+  2246.3376081871097, 1656.6630919416134, 557.5353408177277]
+let NR: [float] = [0.5641895835477551, 1.275366707599781, 5.019050422511805, 6.160210979930536, 7.4097426995044895,
+  2.9788666537210022]
+let NS: [float] = [2.2605286322011726, 9.396035249380015, 12.048953980809666, 17.08144507475659, 9.608968090632859,
+  3.369076451000815]
+let NT: [float] = [9.604973739870516, 90.02601972038427, 2232.005345946843, 7003.325141128051, 55592.30130103949]
+let NU: [float] = [33.56171416475031, 521.3579497801527, 4594.323829709801, 22629.000061389095, 49267.39426086359]
+# error function, and 1 - erf(x) without losing digits for large x
+pub fn erf(x: float) -> float {
+  if x != x { return nan }
+  if x < 0.0 { return -erf(-x) }
+  if x > 1.0 { return 1.0 - erfc(x) }
+  let z = x * x
+  return x * polevl(z, NT, 4) / p1evl(z, NU, 5)
+}
+pub fn erfc(a: float) -> float {
+  if a != a { return nan }
+  let x = Math.abs(a)
+  if x < 1.0 { return 1.0 - erf(a) }
+  let z = -a * a
+  if z < -MAXLOG { return a < 0 ? 2.0 : 0.0 }
+  let r = x < 8.0 ? polevl(x, NP, 8) / p1evl(x, NQ, 8) : polevl(x, NR, 5) / p1evl(x, NS, 6)
+  let y = Math.exp(z) * r
+  return a < 0 ? 2.0 - y : y
+}
+# area under the standard normal curve up to x
+pub fn ndtr(a: float) -> float {
+  let x = a * Math.SQRT1_2
+  let z = Math.abs(x)
+  if z < 1.0 { return 0.5 + 0.5 * erf(x) }
+  let y = 0.5 * erfc(z)
+  return x > 0 ? 1.0 - y : y
+}
+let IP0: [float] = [-59.96335010141079, 98.00107541859997, -56.67628574690703, 13.931260938727968, -1.2391658386738125]
+let IQ0: [float] = [1.9544885833814176, 4.676279128988815, 86.36024213908905, -225.46268785411937, 200.26021238006066,
+  -82.03722561683334, 15.90562251262117, -1.1833162112133]
+let IP1: [float] = [4.0554489230596245, 31.525109459989388, 57.16281922464213, 44.08050738932008, 14.684956192885803,
+  2.1866330685079025, -0.1402560791713545, -0.03504246268278482, -0.0008574567851546854]
+let IQ1: [float] = [15.779988325646675, 45.39076351288792, 41.3172038254672, 15.04253856929075, 2.504649462083094,
+  -0.14218292285478779, -0.03808064076915783, -0.0009332594808954574]
+let IP2: [float] = [3.2377489177694603, 6.915228890689842, 3.9388102529247444, 1.3330346081580755, 0.20148538954917908,
+  0.012371663481782003, 0.00030158155350823543, 2.6580697468673755e-06, 6.239745391849833e-09]
+let IQ2: [float] = [6.02427039364742, 3.6798356385616087, 1.3770209948908132, 0.21623699359449663, 0.013420400608854318,
+  0.00032801446468212774, 2.8924786474538068e-06, 6.790194080099813e-09]
+# the x whose area ndtr(x) is y0
+pub fn ndtri(y0: float) -> float {
+  if y0 == 0.0 { return -inf }
+  if y0 == 1.0 { return inf }
+  if not (y0 > 0.0 and y0 < 1.0) { return nan }
+  let flip = y0 > 1.0 - 0.13533528323661269189
+  var y = flip ? 1.0 - y0 : y0
+  if y > 0.13533528323661269189 {
+    y -= 0.5
+    let y2 = y * y
+    return (y + y * (y2 * polevl(y2, IP0, 4) / p1evl(y2, IQ0, 8))) * SQRT2PI
+  }
+  let x = Math.sqrt(-2.0 * Math.log(y))
+  let z = 1.0 / x
+  let x1 = x < 8.0 ? z * polevl(z, IP1, 8) / p1evl(z, IQ1, 8) : z * polevl(z, IP2, 8) / p1evl(z, IQ2, 8)
+  let r = x - Math.log(x) / x - x1
+  return flip ? r : -r
+}
+
+let LNUM: [float] = [0.006061842346248907, 0.5098416655656676, 19.519927882476175, 449.9445569063168, 6955.999602515376,
+  75999.29304014542, 601859.6171681099, 3481712.154980646, 14605578.087685067, 43338889.32467614,
+  86363131.2881386, 103794043.11634454, 56906521.913471565]
+let LDEN: [float] = [1.0, 66.0, 1925.0, 32670.0, 357423.0, 2637558.0, 13339535.0, 45995730.0, 105258076.0, 150917976.0, 120543840.0,
+  39916800.0, 0.0]
+let LG = 6.024680040776729583740234375
+fn lanczos_scaled(x: float) -> float {
+  # a ratio of polynomials; for x > 1 it is worked out in 1/x, as Cephes' ratevl does
+  if x <= 1.0 { return polevl(x, LNUM, 12) / polevl(x, LDEN, 12) }
+  let y = 1.0 / x
+  var n = LNUM[12]
+  var d = LDEN[12]
+  for i in 11..=0 step -1 { n = n * y + LNUM[i]
+    d = d * y + LDEN[i] }
+  return n / d
+}
+fn log1pmx(x: float) -> float {
+  if Math.abs(x) >= 0.5 { return Math.log1p(x) - x }
+  var f = x
+  var r = 0.0
+  for n in 2..500 {
+    f *= -x
+    let t = f / n
+    r += t
+    if Math.abs(t) < MACHEP * Math.abs(r) { break }
+  }
+  return r
+}
+# x^a exp(-x) / gamma(a)
+fn igam_fac(a: float, x: float) -> float {
+  if Math.abs(a - x) > 0.4 * Math.abs(a) {
+    let ax = a * Math.log(x) - x - gammaln(a)
+    return ax < -MAXLOG ? 0.0 : Math.exp(ax)
+  }
+  let fac = a + LG - 0.5
+  let r = Math.sqrt(fac / Math.E) / lanczos_scaled(a)
+  if a < 200 and x < 200 { return r * Math.exp(a - x) * Math.pow(x / fac, a) }
+  let num = x - a - LG + 0.5
+  return r * Math.exp(a * log1pmx(num / fac) + x * (0.5 - LG) / fac)
+}
+fn igam_series(a: float, x: float) -> float {
+  let ax = igam_fac(a, x)
+  if ax == 0.0 { return 0.0 }
+  var r = a
+  var t = 1.0
+  var s = 1.0
+  for _ in 0..200000 {
+    r += 1.0
+    t *= x / r
+    s += t
+    if t <= MACHEP * s { break }
+  }
+  return s * ax / a
+}
+fn igamc_fraction(a: float, x: float) -> float {
+  let ax = igam_fac(a, x)
+  if ax == 0.0 { return 0.0 }
+  var y = 1.0 - a
+  var z = x - a + 2.0
+  var n = 0.0
+  var pkm2 = 1.0
+  var qkm2 = x
+  var pkm1 = x + 1.0
+  var qkm1 = z * x
+  var ans = pkm1 / qkm1
+  for _ in 0..200000 {
+    n += 1.0
+    y += 1.0
+    z += 2.0
+    let yc = y * n
+    let pk = pkm1 * z - pkm2 * yc
+    let qk = qkm1 * z - qkm2 * yc
+    var t = 1.0
+    if qk != 0 {
+      let r = pk / qk
+      t = Math.abs((ans - r) / r)
+      ans = r
+    }
+    pkm2 = pkm1
+    pkm1 = pk
+    qkm2 = qkm1
+    qkm1 = qk
+    if Math.abs(pk) > 4.503599627370496e15 {
+      pkm2 *= EPS
+      pkm1 *= EPS
+      qkm2 *= EPS
+      qkm1 *= EPS
+    }
+    if t <= MACHEP { break }
+  }
+  return ans * ax
+}
+fn igamc_series(a: float, x: float) -> float {
+  var fac = 1.0
+  var s = 0.0
+  for n in 1..2000 {
+    fac *= -x / n
+    let t = fac / (a + n)
+    s += t
+    if Math.abs(t) <= MACHEP * Math.abs(s) { break }
+  }
+  let lx = Math.log(x)
+  return -Math.expm1(a * lx - gammaln(1.0 + a)) - Math.exp(a * lx - gammaln(a)) * s
+}
+# regularized incomplete gamma functions: P(a, x) and Q(a, x) = 1 - P(a, x)
+pub fn gammainc(a: float, x: float) -> float {
+  if not (a > 0 and x >= 0) { return nan }
+  if x == 0 { return 0.0 }
+  if x == inf { return 1.0 }
+  return x > 1.0 and x > a ? 1.0 - gammaincc(a, x) : igam_series(a, x)
+}
+pub fn gammaincc(a: float, x: float) -> float {
+  if not (a > 0 and x >= 0) { return nan }
+  if x == 0 { return 1.0 }
+  if x == inf { return 0.0 }
+  if x > 1.1 { return x < a ? 1.0 - igam_series(a, x) : igamc_fraction(a, x) }
+  if x <= 0.5 { return -0.4 / Math.log(x) < a ? 1.0 - igam_series(a, x) : igamc_series(a, x) }
+  return x * 1.1 < a ? 1.0 - igam_series(a, x) : igamc_series(a, x)
+}
+
+fn incbet_pseries(a: float, b: float, x: float) -> float {
+  let ai = 1.0 / a
+  var w = (1.0 - b) * x
+  var v = w / (a + 1.0)
+  let t1 = v
+  var t = w
+  var n = 2.0
+  var s = 0.0
+  while Math.abs(v) > MACHEP * ai {
+    w = (n - b) * x / n
+    t *= w
+    v = t / (a + n)
+    s += v
+    n += 1.0
+  }
+  s += t1 + ai
+  w = a * Math.log(x)
+  if a + b < MAXGAM and Math.abs(w) < MAXLOG { return s / beta(a, b) * Math.pow(x, a) }
+  return Math.exp(-betaln(a, b) + w + Math.log(s))
+}
+# the two continued fractions of Cephes (incbcf, and incbd when `second`)
+fn incbet_fraction(a: float, b: float, x: float, second: bool) -> float {
+  let z = second ? x / (1.0 - x) : x
+  var k1 = a
+  var k2 = second ? b - 1.0 : a + b
+  var k3 = a
+  var k4 = a + 1.0
+  var k5 = 1.0
+  var k6 = second ? a + b : b - 1.0
+  var k7 = a + 1.0
+  var k8 = a + 2.0
+  let d = second ? -1.0 : 1.0
+  var pkm2 = 0.0
+  var qkm2 = 1.0
+  var pkm1 = 1.0
+  var qkm1 = 1.0
+  var ans = 1.0
+  var r = 1.0
+  for _ in 0..3000 {
+    var xk = -(z * k1 * k2) / (k3 * k4)
+    var pk = pkm1 + pkm2 * xk
+    var qk = qkm1 + qkm2 * xk
+    pkm2 = pkm1
+    pkm1 = pk
+    qkm2 = qkm1
+    qkm1 = qk
+    xk = (z * k5 * k6) / (k7 * k8)
+    pk = pkm1 + pkm2 * xk
+    qk = qkm1 + qkm2 * xk
+    pkm2 = pkm1
+    pkm1 = pk
+    qkm2 = qkm1
+    qkm1 = qk
+    if qk != 0 { r = pk / qk }
+    var t = 1.0
+    if r != 0 { t = Math.abs((ans - r) / r)
+      ans = r }
+    if t < 3.0 * MACHEP { break }
+    k1 += 1.0
+    k2 += d
+    k3 += 2.0
+    k4 += 2.0
+    k5 += 1.0
+    k6 -= d
+    k7 += 2.0
+    k8 += 2.0
+    var f = 1.0
+    if Math.abs(qk) + Math.abs(pk) > 4.503599627370496e15 { f = EPS }
+    if Math.abs(qk) < EPS or Math.abs(pk) < EPS { f = f == 1.0 ? 4.503599627370496e15 : 1.0 }
+    if f != 1.0 { pkm2 *= f
+      pkm1 *= f
+      qkm2 *= f
+      qkm1 *= f }
+  }
+  return ans
+}
+# regularized incomplete beta function I_x(a, b)
+pub fn betainc(aa: float, bb: float, xx: float) -> float {
+  if not (aa > 0 and bb > 0 and xx >= 0 and xx <= 1) { return nan }
+  if xx == 0.0 or xx == 1.0 { return xx }
+  if bb * xx <= 1.0 and xx <= 0.95 { return incbet_pseries(aa, bb, xx) }
+  let flip = xx > aa / (aa + bb)
+  let a = flip ? bb : aa
+  let b = flip ? aa : bb
+  let x = flip ? 1.0 - xx : xx
+  let xc = flip ? xx : 1.0 - xx
+  var t = 0.0
+  if flip and b * x <= 1.0 and x <= 0.95 { t = incbet_pseries(a, b, x) }
+  else {
+    let w = x * (a + b - 2.0) - (a - 1.0) < 0.0 ? incbet_fraction(a, b, x, false) : incbet_fraction(a, b, x, true) / xc
+    let y = a * Math.log(x)
+    let z = b * Math.log(xc)
+    if a + b < MAXGAM and Math.abs(y) < MAXLOG and Math.abs(z) < MAXLOG { t = Math.pow(xc, b) * Math.pow(x, a) / a * w / beta(a, b) }
+    else { t = Math.exp(y + z - betaln(a, b) + Math.log(w / a)) }
+  }
+  return flip ? 1.0 - t : t
+}
+
+# ============================================================================
+# Roots and minima (scipy.optimize)
+# ============================================================================
+# brentq: a root of f between a and b, where f changes sign
+# (scipy/optimize/Zeros/brentq.c, by Charles Harris; method of R. P. Brent, 1973)
+pub fn brentq(f, a: float, b: float, xtol: float = 2e-12, rtol: float = 8.881784197001252e-16, maxiter: int = 200) -> float {
+  var xpre = a
+  var xcur = b
+  var xblk = 0.0
+  var fpre = float(f(a))
+  var fcur = float(f(b))
+  var fblk = 0.0
+  var spre = 0.0
+  var scur = 0.0
+  if fpre == 0 { return xpre }
+  if fcur == 0 { return xcur }
+  need((fpre < 0) != (fcur < 0), "brentq needs f(a) and f(b) with different signs, got {fpre} and {fcur}")
+  for _ in 0..maxiter {
+    if fpre != 0 and fcur != 0 and (fpre < 0) != (fcur < 0) {
+      xblk = xpre
+      fblk = fpre
+      scur = xcur - xpre
+      spre = scur
+    }
+    if Math.abs(fblk) < Math.abs(fcur) {
+      xpre = xcur
+      xcur = xblk
+      xblk = xpre
+      fpre = fcur
+      fcur = fblk
+      fblk = fpre
+    }
+    let delta = (xtol + rtol * Math.abs(xcur)) / 2
+    let sbis = (xblk - xcur) / 2
+    if fcur == 0 or Math.abs(sbis) < delta { return xcur }
+    if Math.abs(spre) > delta and Math.abs(fcur) < Math.abs(fpre) {
+      var stry = 0.0
+      if xpre == xblk { stry = -fcur * (xcur - xpre) / (fcur - fpre) }
+      else {
+        let dpre = (fpre - fcur) / (xpre - xcur)
+        let dblk = (fblk - fcur) / (xblk - xcur)
+        stry = -fcur * (fblk * dblk - fpre * dpre) / (dblk * dpre * (fblk - fpre))
+      }
+      if 2 * Math.abs(stry) < Math.min(Math.abs(spre), 3 * Math.abs(sbis) - delta) {
+        spre = scur
+        scur = stry
+      } else {
+        spre = sbis
+        scur = sbis
+      }
+    } else {
+      spre = sbis
+      scur = sbis
+    }
+    xpre = xcur
+    fpre = fcur
+    xcur += Math.abs(scur) > delta ? scur : sbis > 0 ? delta : -delta
+    fcur = float(f(xcur))
+  }
+  throw Error("scipy: brentq did not converge in {maxiter} iterations")
+}
+
+# minimize: the smallest value of f(x), where x is a list of numbers
+# (_minimize_neldermead in scipy/optimize/_optimize.py; J. A. Nelder and R. Mead, 1965)
+pub fn minimize(f, x0, xatol: float = 1e-4, fatol: float = 1e-4, maxiter: int? = nil, adaptive: bool = false) {
+  let n = len(x0)
+  need(n > 0, "minimize needs a list with at least one starting value")
+  let limit = maxiter ?? n * 200
+  let chi = adaptive ? 1 + 2 / n : 2.0
+  let psi = adaptive ? 0.75 - 1 / (2 * n) : 0.5
+  let shrink = adaptive ? 1 - 1 / n : 0.5
+  var calls = 0
+  fn fun(x) { calls += 1
+    let v = float(f(x))
+    return v == v ? v : inf }
+  let first = x0.map(v => float(v))
+  var sim = [{x: first, f: fun(first)}]
+  for i in 0..n {
+    let y = first.copy()
+    y[i] = y[i] != 0 ? 1.05 * y[i] : 0.00025
+    sim.append({x: y, f: fun(y)})
+  }
+  sim = sorted(sim, s => s.f)
+  var it = 1
+  var success = false
+  while it < limit and calls < limit {
+    var dx = 0.0
+    var df = 0.0
+    for i in 1..=n {
+      for j in 0..n { dx = Math.max(dx, Math.abs(sim[i].x[j] - sim[0].x[j])) }
+      df = Math.max(df, Math.abs(sim[0].f - sim[i].f))
+    }
+    if dx <= xatol and df <= fatol { success = true
+      break }
+    let last = sim[n].x
+    let bar = [sum([sim[i].x[j] for i in 0..n]) / n for j in 0..n]
+    fn along(t) = [(1 + t) * bar[j] - t * last[j] for j in 0..n]
+    let xr = along(1.0)
+    let fr = fun(xr)
+    var small = false
+    if fr < sim[0].f {
+      let xe = along(chi)
+      let fe = fun(xe)
+      sim[n] = fe < fr ? {x: xe, f: fe} : {x: xr, f: fr}
+    } else if fr < sim[n - 1].f { sim[n] = {x: xr, f: fr} }
+    else if fr < sim[n].f {
+      let xc = along(psi)
+      let fc = fun(xc)
+      if fc <= fr { sim[n] = {x: xc, f: fc} } else { small = true }
+    } else {
+      let xc = along(-psi)
+      let fc = fun(xc)
+      if fc < sim[n].f { sim[n] = {x: xc, f: fc} } else { small = true }
+    }
+    if small {
+      for i in 1..=n {
+        let y = [sim[0].x[j] + shrink * (sim[i].x[j] - sim[0].x[j]) for j in 0..n]
+        sim[i] = {x: y, f: fun(y)}
+      }
+    }
+    sim = sorted(sim, s => s.f)
+    it += 1
+  }
+  return {x: sim[0].x, fun: sim[0].f, nit: it, nfev: calls, success: success}
+}
+
+# ============================================================================
+# Linear algebra
+# ============================================================================
+fn lu_factor(a) {
+  let n = len(a)
+  let m = a.map(r => r.map(v => float(v)))
+  let perm = [i for i in 0..n]
+  var sign = 1.0
+  for j in 0..n {
+    var p = j
+    for i in j + 1..n { if Math.abs(m[i][j]) > Math.abs(m[p][j]) { p = i } }
+    if m[p][j] == 0 { return {m: m, perm: perm, sign: 0.0} }
+    if p != j {
+      [m[p], m[j]] = [m[j], m[p]]
+      [perm[p], perm[j]] = [perm[j], perm[p]]
+      sign = -sign
+    }
+    let rj: [float] = m[j]
+    for i in j + 1..n {
+      let ri: [float] = m[i]
+      let q: float = ri[j] / rj[j]
+      ri[j] = q
+      if q != 0 { for k in j + 1..n { ri[k] -= q * rj[k] } }
+    }
+  }
+  return {m: m, perm: perm, sign: sign}
+}
+fn lu_solve(lu, b) {
+  let n = len(b)
+  let x: [float] = lu.perm.map(i => float(b[i]))
+  for i in 0..n {
+    let r: [float] = lu.m[i]
+    var s: float = x[i]
+    for k in 0..i { s -= r[k] * x[k] }
+    x[i] = s
+  }
+  for i in n - 1..=0 step -1 {
+    let r: [float] = lu.m[i]
+    var s: float = x[i]
+    for k in i + 1..n { s -= r[k] * x[k] }
+    x[i] = s / r[i]
+  }
+  return x
+}
+fn square(a, who: str) { need(len(a) > 0 and a.every(r => len(r) == len(a)), who + " needs a square matrix") }
+# x with a x = b; LU decomposition with partial pivoting (as LAPACK's gesv)
+pub fn solve(a, b) {
+  square(a, "solve")
+  need(len(b) == len(a), "solve needs one value in b for each row of a")
+  let lu = lu_factor(a)
+  need(lu.sign != 0, "solve: the matrix is singular")
+  return lu_solve(lu, b)
+}
+pub fn det(a) -> float {
+  square(a, "det")
+  let lu = lu_factor(a)
+  var d = lu.sign
+  for i in 0..len(a) { d *= lu.m[i][i] }
+  return d
+}
+pub fn inv(a) {
+  square(a, "inv")
+  let n = len(a)
+  let lu = lu_factor(a)
+  need(lu.sign != 0, "inv: the matrix is singular")
+  let cols = [lu_solve(lu, [i == j ? 1.0 : 0.0 for i in 0..n]) for j in 0..n]
+  return [[cols[j][i] for j in 0..n] for i in 0..n]
+}
+pub fn matmul(a, b) {
+  need(len(a[0]) == len(b), "matmul: the columns of a must be as many as the rows of b")
+  let m = len(b[0])
+  return a.map(fn(r) {
+    let out: [float] = [0.0 for _ in 0..m]
+    for k in 0..len(b) {
+      let t: float = r[k]
+      let bk: [float] = b[k]
+      if t != 0 { for j in 0..m { out[j] += t * bk[j] } }
+    }
+    return out
+  })
+}
+# eigenvalues (smallest first) and eigenvectors (one per column) of a symmetric matrix
+# (tred2 and tql2 of EISPACK, in the form of JAMA, a public domain library by NIST and MathWorks)
+pub fn eigh(a) {
+  square(a, "eigh")
+  let n = len(a)
+  let V = a.map(r => r.map(v => float(v)))
+  let d: [float] = V[n - 1].copy()
+  let e: [float] = [0.0 for _ in 0..n]
+  for i in n - 1..0 step -1 {
+    var scale = 0.0
+    var hh = 0.0
+    for k in 0..i { scale += Math.abs(d[k]) }
+    if scale == 0.0 {
+      e[i] = d[i - 1]
+      for j in 0..i { d[j] = V[i - 1][j]
+        V[i][j] = 0.0
+        V[j][i] = 0.0 }
+    } else {
+      for k in 0..i { d[k] /= scale
+        hh += d[k] * d[k] }
+      var f = d[i - 1]
+      var gg = f > 0 ? -Math.sqrt(hh) : Math.sqrt(hh)
+      e[i] = scale * gg
+      hh -= f * gg
+      d[i - 1] = f - gg
+      for j in 0..i { e[j] = 0.0 }
+      for j in 0..i {
+        f = d[j]
+        V[j][i] = f
+        gg = e[j] + V[j][j] * f
+        for k in j + 1..i { gg += V[k][j] * d[k]
+          e[k] += V[k][j] * f }
+        e[j] = gg
+      }
+      f = 0.0
+      for j in 0..i { e[j] /= hh
+        f += e[j] * d[j] }
+      let w = f / (hh + hh)
+      for j in 0..i { e[j] -= w * d[j] }
+      for j in 0..i {
+        f = d[j]
+        gg = e[j]
+        for k in j..i { V[k][j] -= f * e[k] + gg * d[k] }
+        d[j] = V[i - 1][j]
+        V[i][j] = 0.0
+      }
+    }
+    d[i] = hh
+  }
+  for i in 0..n - 1 {
+    V[n - 1][i] = V[i][i]
+    V[i][i] = 1.0
+    let hh = d[i + 1]
+    if hh != 0.0 {
+      for k in 0..=i { d[k] = V[k][i + 1] / hh }
+      for j in 0..=i {
+        var gg = 0.0
+        for k in 0..=i { gg += V[k][i + 1] * V[k][j] }
+        for k in 0..=i { V[k][j] -= gg * d[k] }
+      }
+    }
+    for k in 0..=i { V[k][i + 1] = 0.0 }
+  }
+  for j in 0..n { d[j] = V[n - 1][j]
+    V[n - 1][j] = 0.0 }
+  V[n - 1][n - 1] = 1.0
+  e[0] = 0.0
+  for i in 1..n { e[i - 1] = e[i] }
+  e[n - 1] = 0.0
+  var f = 0.0
+  var tst = 0.0
+  for l in 0..n {
+    tst = Math.max(tst, Math.abs(d[l]) + Math.abs(e[l]))
+    var m = l
+    while m < n - 1 and Math.abs(e[m]) > EPS * tst { m += 1 }
+    if m > l {
+      var rounds = 0
+      while true {
+        rounds += 1
+        need(rounds < 200, "eigh did not converge")
+        var gg = d[l]
+        var p = (d[l + 1] - gg) / (2.0 * e[l])
+        var r = Math.hypot(p, 1.0)
+        if p < 0 { r = -r }
+        d[l] = e[l] / (p + r)
+        d[l + 1] = e[l] * (p + r)
+        let dl1 = d[l + 1]
+        var hh = gg - d[l]
+        for i in l + 2..n { d[i] -= hh }
+        f += hh
+        p = d[m]
+        var c1 = 1.0
+        var c2 = c1
+        var c3 = c1
+        let el1 = e[l + 1]
+        var s1 = 0.0
+        var s2 = 0.0
+        for i in m - 1..=l step -1 {
+          c3 = c2
+          c2 = c1
+          s2 = s1
+          gg = c1 * e[i]
+          hh = c1 * p
+          r = Math.hypot(p, e[i])
+          e[i + 1] = s1 * r
+          s1 = e[i] / r
+          c1 = p / r
+          p = c1 * d[i] - s1 * gg
+          d[i + 1] = hh + s1 * (c1 * gg + s1 * d[i])
+          for k in 0..n {
+            let vk: [float] = V[k]
+            hh = vk[i + 1]
+            vk[i + 1] = s1 * vk[i] + c1 * hh
+            vk[i] = c1 * vk[i] - s1 * hh
+          }
+        }
+        p = -s1 * s2 * c3 * el1 * e[l] / dl1
+        e[l] = s1 * p
+        d[l] = c1 * p
+        if Math.abs(e[l]) <= EPS * tst { break }
+      }
+    }
+    d[l] += f
+    e[l] = 0.0
+  }
+  let ord = sorted([i for i in 0..n], i => d[i])
+  return {values: ord.map(i => d[i]), vectors: V.map(r => ord.map(i => r[i]))}
+}
+# x that makes the sum of squares of a x - b smallest (Householder QR, as LAPACK's gels)
+pub fn lstsq(a, b) {
+  let m = len(a)
+  let n = len(a[0])
+  need(m >= n and len(b) == m, "lstsq needs at least as many rows as columns, and one value in b for each row")
+  let q = a.map(r => r.map(v => float(v)))
+  let y = b.map(v => float(v))
+  let rd: [float] = [0.0 for _ in 0..n]
+  for k in 0..n {
+    var nrm = 0.0
+    for i in k..m { nrm = Math.hypot(nrm, q[i][k]) }
+    need(nrm > 0, "lstsq: the columns of a depend on each other")
+    if q[k][k] < 0 { nrm = -nrm }
+    for i in k..m { q[i][k] /= nrm }
+    q[k][k] += 1.0
+    for j in k + 1..n {
+      var s = 0.0
+      for i in k..m { s += q[i][k] * q[i][j] }
+      s = -s / q[k][k]
+      for i in k..m { q[i][j] += s * q[i][k] }
+    }
+    var s = 0.0
+    for i in k..m { s += q[i][k] * y[i] }
+    s = -s / q[k][k]
+    for i in k..m { y[i] += s * q[i][k] }
+    rd[k] = -nrm
+  }
+  let big = max(rd.map(v => Math.abs(v)))
+  need(rd.every(v => Math.abs(v) > 1e-13 * big * m), "lstsq: the columns of a depend on each other")
+  let x = y[0:n]
+  for k in n - 1..=0 step -1 {
+    x[k] /= rd[k]
+    for i in 0..k { x[i] -= x[k] * q[i][k] }
+  }
+  return x
+}
+
+# ============================================================================
+# Integrals (scipy.integrate)
+# ============================================================================
+let GKX: [float] = [0.9956571630258081, 0.9739065285171717, 0.9301574913557082, 0.8650633666889845, 0.7808177265864169,
+  0.6794095682990244, 0.5627571346686047, 0.4333953941292472, 0.2943928627014602, 0.14887433898163122, 0.0,
+  -0.14887433898163122, -0.2943928627014602, -0.4333953941292472, -0.5627571346686047, -0.6794095682990244,
+  -0.7808177265864169, -0.8650633666889845, -0.9301574913557082, -0.9739065285171717, -0.9956571630258081]
+let GKW: [float] = [0.06667134430868814, 0.1494513491505806, 0.21908636251598204, 0.26926671930999635, 0.29552422471475287,
+  0.29552422471475287, 0.26926671930999635, 0.21908636251598204, 0.1494513491505806, 0.06667134430868814]
+let GKV: [float] = [0.011694638867371874, 0.032558162307964725, 0.054755896574351995, 0.07503967481091996, 0.0931254545836976,
+  0.10938715880229764, 0.12349197626206584, 0.13470921731147334, 0.14277593857706009, 0.14773910490133849,
+  0.1494455540029169, 0.14773910490133849, 0.14277593857706009, 0.13470921731147334, 0.12349197626206584,
+  0.10938715880229764, 0.0931254545836976, 0.07503967481091996, 0.054755896574351995, 0.032558162307964725,
+  0.011694638867371874]
+fn gk21(f, a: float, b: float) {
+  let mid = 0.5 * (a + b)
+  let half = 0.5 * (b - a)
+  var sk = 0.0
+  var ska = 0.0
+  let fv: [float] = []
+  for i in 0..21 {
+    let v = float(f(mid + half * GKX[i]))
+    fv.append(v)
+    sk += GKV[i] * v
+    ska += GKV[i] * Math.abs(v)
+  }
+  var sg = 0.0
+  for i in 0..10 { sg += GKW[i] * fv[2 * i + 1] }
+  let y0 = sk / 2.0
+  var dabs = 0.0
+  for i in 0..21 { dabs += GKV[i] * Math.abs(fv[i] - y0) }
+  dabs = Math.abs(dabs * half)
+  var err = Math.abs((sk - sg) * half)
+  if dabs != 0 and err != 0 { err = dabs * Math.min(1.0, Math.pow(200 * err / dabs, 1.5)) }
+  let round_err = Math.abs(50 * EPS * half * ska)
+  if round_err > 2.2250738585072014e-308 { err = Math.max(err, round_err) }
+  return {a: a, b: b, v: half * sk, err: err, rnd: round_err}
+}
+# quad: the integral of f from a to b (a and b can be -inf and inf) -> {value, error, neval, success}
+# (quad_vec in scipy/integrate/_quad_vec.py: adaptive 21-point Gauss-Kronrod, as in QUADPACK)
+pub fn quad(f, a: float, b: float, epsabs: float = 1.49e-8, epsrel: float = 1.49e-8, limit: int = 1000) {
+  if a > b { let r = quad(f, b, a, epsabs, epsrel, limit)
+    return {value: -r.value, error: r.error, neval: r.neval, success: r.success} }
+  if a == b { return {value: 0.0, error: 0.0, neval: 0, success: true} }
+  var fn2 = f
+  var lo = a
+  var hi = b
+  if a == -inf and b == inf {
+    fn2 = fn(t) { let x = (1 - Math.abs(t)) / t
+      return (f(x)) / (t * t) }
+    lo = -1.0
+    hi = 1.0
+  } else if a == -inf or b == inf {
+    # x = start + (1 - t) / t
+    fn2 = a == -inf ? fn(t) = f(b - (1 - t) / t) / (t * t) : fn(t) = f(a + (1 - t) / t) / (t * t)
+    lo = 0.0
+    hi = 1.0
+  }
+  var parts = lo == -1.0 and a == -inf ? [gk21(fn2, -1.0, 0.0), gk21(fn2, 0.0, 1.0)] : [gk21(fn2, lo, hi)]
+  var calls = 21 * len(parts)
+  var ok = false
+  while len(parts) < limit {
+    # subdivide the part with the largest error
+    var w = 0
+    for i in 1..len(parts) { if parts[i].err > parts[w].err { w = i } }
+    let p = parts[w]
+    let m = 0.5 * (p.a + p.b)
+    parts[w] = gk21(fn2, p.a, m)
+    parts.append(gk21(fn2, m, p.b))
+    calls += 42
+    let err = sum(parts.map(q => q.err))
+    let rnd = sum(parts.map(q => q.rnd))
+    need(err == err and err != inf, "quad: the function gave a value that is not a finite number")
+    if err < Math.max(epsabs, epsrel * Math.abs(sum(parts.map(q => q.v)))) / 8 { ok = true
+      break }
+    if err < rnd * 1.0000001 { break }
+  }
+  return {value: sum(parts.map(q => q.v)), error: sum(parts.map(q => q.err + q.rnd)), neval: calls, success: ok}
+}
+pub fn trapezoid(y, x) -> float {
+  need(len(x) == len(y), "trapezoid needs as many x as y")
+  var s = 0.0
+  for i in 1..len(x) { s += (x[i] - x[i - 1]) * (y[i] + y[i - 1]) / 2 }
+  return s
+}
+
+# ============================================================================
+# Differential equations (scipy.integrate.solve_ivp)
+# ============================================================================
+let RKC: [float] = [0.0, 1/5, 3/10, 4/5, 8/9, 1.0]
+let RKA = [[0.0], [1/5], [3/40, 9/40], [44/45, -56/15, 32/9], [19372/6561, -25360/2187, 64448/6561, -212/729], [9017/3168, -355/33, 46732/5247, 49/176, -5103/18656]]
+let RKB: [float] = [35/384, 0.0, 500/1113, 125/192, -2187/6784, 11/84]
+let RKE: [float] = [-71/57600, 0.0, 71/16695, -71/1920, 17253/339200, -22/525, 1/40]
+let RKP = [
+  [1.0, -8048581381/2820520608, 8663915743/2820520608, -12715105075/11282082432],
+  [0.0, 0.0, 0.0, 0.0],
+  [0.0, 131558114200/32700410799, -68118460800/10900136933, 87487479700/32700410799],
+  [0.0, -1754552775/470086768, 14199869525/1410260304, -10690763975/1880347072],
+  [0.0, 127303824393/49829197408, -318862633887/49829197408, 701980252875/199316789632],
+  [0.0, -282668133/205662961, 2019193451/616988883, -1453857185/822651844],
+  [0.0, 40617522/29380423, -110615467/29380423, 69997945/29380423]]
+
+fn rms(v: [float]) -> float {
+  var s = 0.0
+  for i in 0..len(v) { s += v[i] * v[i] }
+  return Math.sqrt(s / len(v))
+}
+fn first_step(f, t0: float, y0, t1: float, f0, order: int, rtol: float, atol, dir: float) -> float {
+  let n = len(y0)
+  let span = Math.abs(t1 - t0)
+  if span == 0 { return 0.0 }
+  let sc = [atol[i] + Math.abs(y0[i]) * rtol for i in 0..n]
+  let d0 = rms([y0[i] / sc[i] for i in 0..n])
+  let d1 = rms([f0[i] / sc[i] for i in 0..n])
+  let h0 = Math.min(d0 < 1e-5 or d1 < 1e-5 ? 1e-6 : 0.01 * d0 / d1, span)
+  let f1 = f(t0 + h0 * dir, [y0[i] + h0 * dir * f0[i] for i in 0..n])
+  let d2 = rms([(f1[i] - f0[i]) / sc[i] for i in 0..n]) / h0
+  let h1 = d1 <= 1e-15 and d2 <= 1e-15 ? Math.max(1e-6, h0 * 1e-3) : Math.pow(0.01 / Math.max(d1, d2), 1 / (order + 1))
+  return Math.min(100 * h0, h1, span)
+}
+fn smallest_step(t: float) -> float = 10 * Math.max(Math.abs(t) * EPS, 5e-324)
+
+# RK45: Dormand-Prince 5(4) (scipy/integrate/_ivp/rk.py)
+fn rk45(f, t0: float, t1: float, y0, rtol: float, atol, max_step: float, out) {
+  let n = len(y0)
+  let dir = t1 >= t0 ? 1.0 : -1.0
+  var t = t0
+  var y: [float] = y0
+  var fy: [float] = f(t, y)
+  var habs = first_step(f, t0, y0, t1, fy, 4, rtol, atol, dir)
+  while dir * (t - t1) < 0 {
+    let least = smallest_step(t)
+    habs = Math.min(Math.max(habs, least), max_step)
+    var rejected = false
+    while true {
+      if habs < least { return "The step size became smaller than the space between numbers." }
+      var tn = t + habs * dir
+      if dir * (tn - t1) > 0 { tn = t1 }
+      let hs = tn - t
+      habs = Math.abs(hs)
+      let K = [fy]
+      for s in 1..6 {
+        let row: [float] = RKA[s]
+        let yy: [float] = y.copy()
+        for q in 0..s { let kq: [float] = K[q]
+          let w: float = row[q] * hs
+          if w != 0 { for i in 0..n { yy[i] += w * kq[i] } } }
+        K.append(f(t + RKC[s] * hs, yy))
+      }
+      let yn: [float] = y.copy()
+      for q in 0..6 { let kq: [float] = K[q]
+        let w: float = RKB[q] * hs
+        if w != 0 { for i in 0..n { yn[i] += w * kq[i] } } }
+      let fnew = f(tn, yn)
+      K.append(fnew)
+      let er: [float] = [0.0 for _ in 0..n]
+      for i in 0..n {
+        var s = 0.0
+        for q in 0..7 { s += K[q][i] * RKE[q] }
+        er[i] = s * hs / (atol[i] + Math.max(Math.abs(y[i]), Math.abs(yn[i])) * rtol)
+      }
+      let en = rms(er)
+      if en < 1 {
+        var fac = en == 0 ? 10.0 : Math.min(10.0, 0.9 * Math.pow(en, -0.2))
+        if rejected { fac = Math.min(1.0, fac) }
+        let y_old = y
+        let t_old = t
+        out(t_old, tn, yn, fn(x) {
+          let q = (x - t_old) / hs
+          return [y_old[i] + hs * sum([K[s][i] * (((RKP[s][3] * q + RKP[s][2]) * q + RKP[s][1]) * q + RKP[s][0]) * q for s in 0..7]) for i in 0..n]
+        })
+        t = tn
+        y = yn
+        fy = fnew
+        habs *= fac
+        break
+      }
+      habs *= en == en ? Math.max(0.2, 0.9 * Math.pow(en, -0.2)) : 0.2
+      rejected = true
+    }
+  }
+  return nil
+}
+
+# BDF: variable order, for stiff problems such as chemical reactions (scipy/integrate/_ivp/bdf.py)
+let KAPPA: [float] = [0.0, -0.1850, -1/9, -0.0823, -0.0415, 0.0]
+let BGAMMA: [float] = [0.0, 1.0, 1.5, 11/6, 25/12, 137/60]
+fn compute_R(order: int, factor: float) {
+  let M = [[1.0 for _ in 0..=order]]
+  for i in 1..=order {
+    let r = [0.0]
+    for j in 1..=order { r.append(M[i - 1][j] * (i - 1 - factor * j) / i) }
+    M.append(r)
+  }
+  return M
+}
+fn change_D(D, order: int, factor: float) {
+  let RU = matmul(compute_R(order, factor), compute_R(order, 1.0))
+  let n = len(D[0])
+  let fresh = [[sum([RU[q][j] * D[q][i] for q in 0..=order]) for i in 0..n] for j in 0..=order]
+  for j in 0..=order { D[j] = fresh[j] }
+}
+fn num_jac(f, t: float, y, fy, atol) {
+  let n = len(y)
+  let J = [[0.0 for _ in 0..n] for _ in 0..n]
+  for j in 0..n {
+    let yy = y.copy()
+    let step = (fy[j] >= 0 ? 1.0 : -1.0) * Math.max(Math.abs(y[j]), atol[j]) * 1.4901161193847656e-08
+    yy[j] = y[j] + step
+    let real = yy[j] - y[j]
+    let f1 = f(t, yy)
+    for i in 0..n { J[i][j] = (f1[i] - fy[i]) / real }
+  }
+  return J
+}
+fn bdf(f, t0: float, t1: float, y0, rtol: float, atol, max_step: float, jac, out) {
+  let n = len(y0)
+  let dir = t1 >= t0 ? 1.0 : -1.0
+  var t = t0
+  var y: [float] = y0
+  let f0: [float] = f(t, y)
+  var habs = first_step(f, t0, y0, t1, f0, 1, rtol, atol, dir)
+  let tol = Math.max(10 * EPS / rtol, Math.min(0.03, Math.sqrt(rtol)))
+  let alpha = [(1 - KAPPA[i]) * BGAMMA[i] for i in 0..6]
+  let econst = [KAPPA[i] * BGAMMA[i] + 1 / (i + 1) for i in 0..6]
+  fn jacobian(tt, yy) = jac == nil ? num_jac(f, tt, yy, f(tt, yy), atol) : jac(tt, yy)
+  var J = jacobian(t, y)
+  let D = [y0.copy(), f0.map(v => v * habs * dir)]
+  while len(D) < 8 { D.append([0.0 for _ in 0..n]) }
+  var order = 1
+  var equal = 0
+  var LU = nil
+  while dir * (t - t1) < 0 {
+    let least = smallest_step(t)
+    if habs > max_step { change_D(D, order, max_step / habs)
+      habs = max_step
+      equal = 0
+      LU = nil }
+    else if habs < least { change_D(D, order, least / habs)
+      habs = least
+      equal = 0
+      LU = nil }
+    var fresh_jac = false
+    while true {
+      if habs < least { return "The step size became smaller than the space between numbers." }
+      var tn = t + habs * dir
+      if dir * (tn - t1) > 0 {
+        tn = t1
+        change_D(D, order, Math.abs(tn - t) / habs)
+        equal = 0
+        LU = nil
+      }
+      let hs = tn - t
+      habs = Math.abs(hs)
+      let yp: [float] = [sum([D[q][i] for q in 0..=order]) for i in 0..n]
+      let sc: [float] = [atol[i] + rtol * Math.abs(yp[i]) for i in 0..n]
+      let psi: [float] = [sum([D[q][i] * BGAMMA[q] for q in 1..=order]) / alpha[order] for i in 0..n]
+      let cc = hs / alpha[order]
+      var converged = false
+      var iters = 0
+      var yn: [float] = yp
+      var d: [float] = []
+      while true {
+        if LU == nil {
+          LU = lu_factor([[(i == j ? 1.0 : 0.0) - cc * J[i][j] for j in 0..n] for i in 0..n])
+          need(LU.sign != 0, "solve_ivp: singular matrix in the BDF method")
+        }
+        yn = yp.copy()
+        d = [0.0 for _ in 0..n]
+        var old = nil
+        for q in 0..4 {
+          iters = q + 1
+          let fv: [float] = f(tn, yn)
+          if fv.some(v => not (Math.abs(v) < inf)) { break }
+          let dy: [float] = lu_solve(LU, [cc * fv[i] - psi[i] - d[i] for i in 0..n])
+          let nrm = rms([dy[i] / sc[i] for i in 0..n])
+          let rate = old == nil ? nil : nrm / old
+          if rate != nil and (rate >= 1 or Math.pow(rate, 4 - q) / (1 - rate) * nrm > tol) { break }
+          for i in 0..n { yn[i] += dy[i]
+            d[i] += dy[i] }
+          if nrm == 0 or (rate != nil and rate / (1 - rate) * nrm < tol) { converged = true
+            break }
+          old = nrm
+        }
+        if converged or fresh_jac { break }
+        J = jacobian(tn, yp)
+        LU = nil
+        fresh_jac = true
+      }
+      if not converged {
+        habs *= 0.5
+        change_D(D, order, 0.5)
+        equal = 0
+        LU = nil
+        continue
+      }
+      let safety = 0.9 * 9 / (8 + iters)
+      let s2 = [atol[i] + rtol * Math.abs(yn[i]) for i in 0..n]
+      let en = econst[order] * rms([d[i] / s2[i] for i in 0..n])
+      if en > 1 {
+        let fac = Math.max(0.2, safety * Math.pow(en, -1 / (order + 1)))
+        habs *= fac
+        change_D(D, order, fac)
+        equal = 0
+        LU = nil
+        continue
+      }
+      equal += 1
+      let t_old = t
+      t = tn
+      y = yn
+      D[order + 2] = [d[i] - D[order + 1][i] for i in 0..n]
+      D[order + 1] = d
+      for q in order..=0 step -1 { D[q] = [D[q][i] + D[q + 1][i] for i in 0..n] }
+      let D0 = [D[q].copy() for q in 0..=order]
+      out(t_old, tn, yn, fn(x) {
+        let r = D0[0].copy()
+        var p = 1.0
+        for q in 1..len(D0) {
+          p *= (x - (tn - hs * (q - 1))) / (hs * q)
+          for i in 0..n { r[i] += D0[q][i] * p }
+        }
+        return r
+      })
+      if equal < order + 1 { break }
+      let em = order > 1 ? Math.abs(econst[order - 1]) * rms([D[order][i] / s2[i] for i in 0..n]) : inf
+      let ep = order < 5 ? Math.abs(econst[order + 1]) * rms([D[order + 2][i] / s2[i] for i in 0..n]) : inf
+      let facs = [Math.pow(em, -1 / order), Math.pow(Math.abs(en), -1 / (order + 1)), Math.pow(ep, -1 / (order + 2))]
+      let best = max(facs)
+      order += facs.index_of(best) - 1
+      let fac = Math.min(10.0, safety * best)
+      habs *= fac
+      change_D(D, order, fac)
+      equal = 0
+      LU = nil
+      break
+    }
+  }
+  return nil
+}
+
+pub class OdeResult {
+  t = []          # the times
+  y = []          # y[i] is the list of values at time t[i]
+  success = true
+  message = ""
+  nfev = 0
+  fn last() = self.y[len(self.y) - 1]
+  fn series(i: int) = self.y.map(v => v[i])
+}
+# solve_ivp: the solution of y' = f(t, y) from t_span[0] to t_span[1]
+#   method: "RK45" for ordinary problems, "BDF" for stiff ones; t_eval: the times to keep (nil: every step)
+pub fn solve_ivp(f, t_span, y0, method: str = "RK45", t_eval = nil, rtol: float = 1e-3, atol = 1e-6, max_step: float = inf, jac = nil) {
+  let n = len(y0)
+  need(n > 0, "solve_ivp needs at least one starting value")
+  need(method == "RK45" or method == "BDF", "solve_ivp knows the methods RK45 and BDF")
+  let tolr = Math.max(rtol, 100 * EPS)
+  let tola: [float] = atol is list ? atol.map(v => float(v)) : [float(atol) for _ in 0..n]
+  let res = OdeResult()
+  fn fun(t, y) {
+    res.nfev += 1
+    let r = f(t, y)
+    need(len(r) == n, "solve_ivp: f gave {len(r)} values for {n} equations")
+    return r.map(v => float(v))
+  }
+  let t0 = float(t_span[0])
+  let t1 = float(t_span[1])
+  let start = y0.map(v => float(v))
+  let dir = t1 >= t0 ? 1.0 : -1.0
+  var next = 0
+  if t_eval == nil { res.t.append(t0)
+    res.y.append(start) }
+  else { need(t_eval.every(x => dir * (x - t0) >= 0 and dir * (x - t1) <= 0), "solve_ivp: t_eval has times outside t_span") }
+  fn keep(a, b, yb, dense) {
+    if t_eval == nil { res.t.append(b)
+      res.y.append(yb)
+      return nil }
+    while next < len(t_eval) and dir * (t_eval[next] - b) <= 0 {
+      res.t.append(t_eval[next])
+      res.y.append(t_eval[next] == b ? yb : t_eval[next] == t0 ? start : dense(t_eval[next]))
+      next += 1
+    }
+  }
+  if t0 == t1 { return res }
+  let problem = method == "RK45" ? rk45(fun, t0, t1, start, tolr, tola, max_step, keep) : bdf(fun, t0, t1, start, tolr, tola, max_step, jac, keep)
+  res.success = problem == nil
+  res.message = problem ?? "The solver successfully reached the end of the integration interval."
+  return res
+}
+
+# ============================================================================
+# Fitting a curve (scipy.optimize.curve_fit)
+# ============================================================================
+# curve_fit: the parameters p that make f(x, p...) closest to y, by Levenberg-Marquardt
+# (method of MINPACK's lmdif, by J. Moré, B. Garbow and K. Hillstrom) -> {params, errors, cov, chi2, success}
+pub fn curve_fit(f, xs, ys, p0, sigma = nil, maxiter: int = 500) {
+  let m = len(xs)
+  let n = len(p0)
+  need(m == len(ys), "curve_fit needs as many x as y")
+  need(m >= n, "curve_fit needs at least as many points as parameters")
+  fn resid(p) = [(f(xs[i], ...p) - ys[i]) / (sigma == nil ? 1.0 : sigma[i]) for i in 0..m]
+  fn sq(r) = sum(r.map(v => v * v))
+  var p = p0.map(v => float(v))
+  var r = resid(p)
+  var cost = sq(r)
+  need(cost == cost and cost != inf, "curve_fit: the function is not finite at the starting parameters")
+  var lam = 1e-3
+  var ok = false
+  fn jacobian(p, r) {
+    let cols = [j for j in 0..n].map(fn(j) {
+      # central differences: more digits than one-sided ones
+      let hh = Math.max(Math.abs(p[j]), 1e-8) * 6.055454452393343e-06
+      let a = p.copy()
+      let b = p.copy()
+      a[j] += hh
+      b[j] -= hh
+      let ra = resid(a)
+      let rb = resid(b)
+      return [(ra[i] - rb[i]) / (a[j] - b[j]) for i in 0..m]
+    })
+    return cols
+  }
+  fn normal(J) = [[sum([J[a][i] * J[b][i] for i in 0..m]) for b in 0..n] for a in 0..n]
+  var J = jacobian(p, r)
+  var A = normal(J)
+  for _ in 0..maxiter {
+    let grad = [sum([J[a][i] * r[i] for i in 0..m]) for a in 0..n]
+    let lu = lu_factor([[A[a][b] + (a == b ? lam * Math.max(A[a][a], 1e-300) : 0.0) for b in 0..n] for a in 0..n])
+    if lu.sign == 0 { lam *= 10
+      if lam > 1e20 { break }
+      continue }
+    let step = lu_solve(lu, grad.map(v => -v))
+    let q = [p[a] + step[a] for a in 0..n]
+    let rq = resid(q)
+    let cq = sq(rq)
+    let tiny = [a for a in 0..n].every(a => Math.abs(step[a]) <= 1.49e-10 * (Math.abs(p[a]) + 1e-10))
+    if cq <= cost {
+      let gain = cost - cq
+      p = q
+      r = rq
+      cost = cq
+      lam = Math.max(lam / 10, 1e-15)
+      J = jacobian(p, r)
+      A = normal(J)
+      if tiny or gain <= 1e-15 * cost or cost == 0 { ok = true
+        break }
+    } else {
+      if tiny { ok = true
+        break }
+      lam *= 10
+      if lam > 1e20 { break }
+    }
+  }
+  # the covariance is scaled by chi2 / (m - n), as curve_fit does when absolute_sigma is false
+  let lu = lu_factor(A)
+  let s2 = m > n ? cost / (m - n) : inf
+  let cov = lu.sign == 0 or m == n ? nil : inv(A).map(row => row.map(v => v * s2))
+  return {params: p, errors: cov == nil ? nil : [Math.sqrt(cov[i][i]) for i in 0..n], cov: cov, chi2: cost, success: ok}
+}
+
+# ============================================================================
+# Interpolation (scipy.interpolate.CubicSpline)
+# ============================================================================
+# cubic_spline(x, y): a function that passes through the points; bc: "not-a-knot" or "natural"
+pub fn cubic_spline(x, y, bc: str = "not-a-knot") {
+  let n = len(x)
+  need(n >= 2 and len(y) == n, "cubic_spline needs at least 2 points, with as many y as x")
+  need([i for i in 1..n].every(i => x[i] > x[i - 1]), "cubic_spline needs x in increasing order")
+  need(bc == "not-a-knot" or bc == "natural", "cubic_spline: bc is not-a-knot or natural")
+  let dx = [x[i + 1] - x[i] for i in 0..n - 1]
+  let sl = [(y[i + 1] - y[i]) / dx[i] for i in 0..n - 1]
+  var s = []
+  if n == 2 { s = [sl[0], sl[0]] }
+  else if n == 3 and bc == "not-a-knot" {
+    # a parabola through the three points
+    s = solve([[1.0, 1.0, 0.0], [dx[1], 2 * (dx[0] + dx[1]), dx[0]], [0.0, 1.0, 1.0]], [2 * sl[0], 3 * (dx[0] * sl[1] + dx[1] * sl[0]), 2 * sl[1]])
+  } else {
+    let lo = [0.0 for _ in 0..n]
+    let di = [0.0 for _ in 0..n]
+    let up = [0.0 for _ in 0..n]
+    let b = [0.0 for _ in 0..n]
+    for i in 1..n - 1 {
+      lo[i] = dx[i]
+      di[i] = 2 * (dx[i - 1] + dx[i])
+      up[i] = dx[i - 1]
+      b[i] = 3 * (dx[i] * sl[i - 1] + dx[i - 1] * sl[i])
+    }
+    if bc == "not-a-knot" {
+      let d0 = x[2] - x[0]
+      di[0] = dx[1]
+      up[0] = d0
+      b[0] = ((dx[0] + 2 * d0) * dx[1] * sl[0] + dx[0] * dx[0] * sl[1]) / d0
+      let d1 = x[n - 1] - x[n - 3]
+      di[n - 1] = dx[n - 3]
+      lo[n - 1] = d1
+      b[n - 1] = (dx[n - 2] * dx[n - 2] * sl[n - 3] + (2 * d1 + dx[n - 2]) * dx[n - 3] * sl[n - 2]) / d1
+    } else {
+      di[0] = 2.0
+      up[0] = 1.0
+      b[0] = 3 * sl[0]
+      di[n - 1] = 2.0
+      lo[n - 1] = 1.0
+      b[n - 1] = 3 * sl[n - 2]
+    }
+    for i in 1..n { let q = lo[i] / di[i - 1]
+      di[i] -= q * up[i - 1]
+      b[i] -= q * b[i - 1] }
+    s = b
+    s[n - 1] /= di[n - 1]
+    for i in n - 2..=0 step -1 { s[i] = (s[i] - up[i] * s[i + 1]) / di[i] }
+  }
+  return fn(at) {
+    var a = 0
+    var z = n - 2
+    while a < z { let m = (a + z + 1) // 2
+      if x[m] <= at { a = m } else { z = m - 1 } }
+    let q = at - x[a]
+    let t3 = (s[a] + s[a + 1] - 2 * sl[a]) / dx[a]
+    return ((t3 / dx[a] * q + (sl[a] - s[a]) / dx[a] - t3) * q + s[a]) * q + y[a]
+  }
+}
+
+# ============================================================================
+# Fourier transform (scipy.fft)
+# ============================================================================
+fn fft2(re: [float], im: [float]) {
+  let n = len(re)
+  var j = 0
+  for i in 1..n {
+    var bit = n // 2
+    while j >= bit and bit > 0 { j -= bit
+      bit = bit // 2 }
+    j += bit
+    if i < j { [re[i], re[j]] = [re[j], re[i]]
+      [im[i], im[j]] = [im[j], im[i]] }
+  }
+  var size = 2
+  while size <= n {
+    let half = size // 2
+    for q in 0..half {
+      let ang = -2 * Math.PI * q / size
+      let wr = Math.cos(ang)
+      let wi = Math.sin(ang)
+      var i = q
+      while i < n {
+        let b = i + half
+        let tr = re[b] * wr - im[b] * wi
+        let ti = re[b] * wi + im[b] * wr
+        re[b] = re[i] - tr
+        im[b] = im[i] - ti
+        re[i] += tr
+        im[i] += ti
+        i += size
+      }
+    }
+    size *= 2
+  }
+}
+# fft(re, im) -> {re, im}: the discrete Fourier transform, of any length
+# (Cooley-Tukey, and Bluestein's algorithm for lengths that are not powers of 2, as pocketfft in SciPy)
+pub fn fft(re, im = nil) {
+  let n = len(re)
+  let a: [float] = re.map(v => float(v))
+  let b: [float] = im == nil ? [0.0 for _ in 0..n] : im.map(v => float(v))
+  if n < 2 { return {re: a, im: b} }
+  var m = 1
+  while m < n { m *= 2 }
+  if m == n { fft2(a, b)
+    return {re: a, im: b} }
+  m = 1
+  while m < 2 * n - 1 { m *= 2 }
+  let cr = [Math.cos(Math.PI * (i * i % (2 * n)) / n) for i in 0..n]
+  let ci = [Math.sin(Math.PI * (i * i % (2 * n)) / n) for i in 0..n]
+  let xr: [float] = [0.0 for _ in 0..m]
+  let xi: [float] = [0.0 for _ in 0..m]
+  let yr: [float] = [0.0 for _ in 0..m]
+  let yi: [float] = [0.0 for _ in 0..m]
+  for i in 0..n {
+    xr[i] = a[i] * cr[i] + b[i] * ci[i]
+    xi[i] = b[i] * cr[i] - a[i] * ci[i]
+    yr[i] = cr[i]
+    yi[i] = ci[i]
+    if i > 0 { yr[m - i] = cr[i]
+      yi[m - i] = ci[i] }
+  }
+  fft2(xr, xi)
+  fft2(yr, yi)
+  for i in 0..m {
+    let tr = xr[i] * yr[i] - xi[i] * yi[i]
+    xi[i] = -(xr[i] * yi[i] + xi[i] * yr[i])
+    xr[i] = tr
+  }
+  fft2(xr, xi)
+  return {
+    re: [(xr[i] * cr[i] - xi[i] * ci[i]) / m for i in 0..n],
+    im: [(-xi[i] * cr[i] - xr[i] * ci[i]) / m for i in 0..n]
+  }
+}
+pub fn ifft(re, im) {
+  let r = fft(im, re)
+  let n = len(re)
+  return {re: r.im.map(v => v / n), im: r.re.map(v => v / n)}
+}
+# the frequency of each item of fft, for samples taken every d seconds
+pub fn fftfreq(n: int, d: float = 1.0) = [(i < (n + 1) // 2 ? i : i - n) / (n * d) for i in 0..n]
+
+# ============================================================================
+# Probability distributions and statistical tests (scipy.stats)
+# ============================================================================
+pub class Distribution {
+  name = ""
+  lo = 0.0
+  hi = inf
+  discrete = false
+  pdf_ = nil
+  cdf_ = nil
+  sf_ = nil
+  ppf_ = nil
+  mean = nan
+  var_ = nan
+  fn pdf(x: float) -> float = x < self.lo or x > self.hi ? 0.0 : self.pdf_(x)
+  fn pmf(x: float) -> float = x < self.lo or x > self.hi or Math.floor(x) != x ? 0.0 : self.pdf_(x)
+  fn cdf(x: float) -> float { let v = self.discrete ? Math.floor(x) : x
+    return v < self.lo ? 0.0 : v >= self.hi ? 1.0 : self.cdf_(v) }
+  # 1 - cdf(x), without losing digits when it is very small
+  fn sf(x: float) -> float { let v = self.discrete ? Math.floor(x) : x
+    return v < self.lo ? 1.0 : v >= self.hi ? 0.0 : self.sf_(v) }
+  # the x whose cdf is q
+  fn ppf(q: float) -> float {
+    if not (q >= 0 and q <= 1) { return nan }
+    if self.ppf_ != nil { return self.ppf_(q) }
+    if q == 1 { return self.hi }
+    if self.discrete {
+      var a = self.lo - 1
+      var b = Math.max(1.0, Math.ceil(self.mean))
+      while self.cdf(b) < q { a = b
+        b *= 2 }
+      while b - a > 1 { let m = Math.floor((a + b) / 2)
+        if self.cdf(m) >= q { b = m } else { a = m } }
+      return b
+    }
+    if q == 0 { return self.lo }
+    # work with the smaller tail, so small probabilities keep their digits
+    let up = q > 0.5
+    let g = up ? (x => (1 - q) - self.sf(x)) : (x => self.cdf(x) - q)
+    var b = self.hi == inf ? 1.0 : self.hi
+    if self.hi == inf { while g(b) < 0 { b *= 2 } }
+    var a = self.lo
+    if a == -inf { a = -1.0
+      while g(a) > 0 { a *= 2 } }
+    else if self.hi == inf { while b > 1e-300 and g(b / 2) > 0 { b /= 2 } }
+    return brentq(g, a, b, 1e-300, 4 * EPS, 2000)
+  }
+  fn isf(q: float) -> float = self.ppf(1 - q)
+  fn std() -> float = Math.sqrt(self.var_)
+  fn variance() -> float = self.var_
+}
+fn dist(o) { let d = Distribution()
+  for key, v in o { d[key] = v }
+  return d }
+
+pub fn norm(loc: float = 0.0, scale: float = 1.0) {
+  need(scale > 0, "norm needs scale > 0")
+  return dist({name: "norm", lo: -inf, mean: loc, var_: scale * scale,
+    pdf_: fn(x) { let z = (x - loc) / scale
+      return Math.exp(-z * z / 2) / (SQRT2PI * scale) },
+    cdf_: x => ndtr((x - loc) / scale), sf_: x => ndtr((loc - x) / scale), ppf_: q => loc + scale * ndtri(q)})
+}
+pub fn t(df: float) {
+  need(df > 0, "t needs df > 0")
+  let tail = fn(x) { let v = df + x * x
+    # I_x(a, b) = 1 - I_{1-x}(b, a), with the side that keeps the digits
+    return x * x < df ? 0.5 - 0.5 * betainc(0.5, df / 2, x * x / v) : 0.5 * betainc(df / 2, 0.5, df / v) }
+  return dist({name: "t", lo: -inf, mean: df > 1 ? 0.0 : nan, var_: df > 2 ? df / (df - 2) : inf,
+    pdf_: x => Math.exp(gammaln((df + 1) / 2) - gammaln(df / 2) - (df + 1) / 2 * Math.log1p(x * x / df)) / Math.sqrt(df * Math.PI),
+    cdf_: x => x < 0 ? tail(-x) : 1 - tail(x), sf_: x => x > 0 ? tail(x) : 1 - tail(-x)})
+}
+pub fn chi2(df: float) {
+  need(df > 0, "chi2 needs df > 0")
+  return dist({name: "chi2", mean: df, var_: 2 * df,
+    pdf_: x => x == 0 ? (df < 2 ? inf : df == 2 ? 0.5 : 0.0) : Math.exp((df / 2 - 1) * Math.log(x) - x / 2 - gammaln(df / 2) - df / 2 * Math.LN2),
+    cdf_: x => gammainc(df / 2, x / 2), sf_: x => gammaincc(df / 2, x / 2)})
+}
+pub fn f(dfn: float, dfd: float) {
+  need(dfn > 0 and dfd > 0, "f needs positive degrees of freedom")
+  return dist({name: "f", mean: dfd > 2 ? dfd / (dfd - 2) : inf, var_: dfd > 4 ? 2 * dfd * dfd * (dfn + dfd - 2) / (dfn * (dfd - 2) * (dfd - 2) * (dfd - 4)) : nan,
+    pdf_: x => x == 0 ? (dfn < 2 ? inf : dfn == 2 ? 1.0 : 0.0) : Math.exp(dfn / 2 * Math.log(dfn * x / (dfn * x + dfd)) + dfd / 2 * Math.log(dfd / (dfn * x + dfd)) - betaln(dfn / 2, dfd / 2)) / x,
+    cdf_: x => betainc(dfn / 2, dfd / 2, dfn * x / (dfn * x + dfd)), sf_: x => betainc(dfd / 2, dfn / 2, dfd / (dfn * x + dfd))})
+}
+pub fn gamma_dist(a: float, scale: float = 1.0) {
+  need(a > 0 and scale > 0, "gamma_dist needs a > 0 and scale > 0")
+  return dist({name: "gamma", mean: a * scale, var_: a * scale * scale,
+    pdf_: x => x == 0 ? (a < 1 ? inf : a == 1 ? 1 / scale : 0.0) : Math.exp((a - 1) * Math.log(x / scale) - x / scale - gammaln(a)) / scale,
+    cdf_: x => gammainc(a, x / scale), sf_: x => gammaincc(a, x / scale)})
+}
+pub fn expon(scale: float = 1.0) {
+  need(scale > 0, "expon needs scale > 0")
+  return dist({name: "expon", mean: scale, var_: scale * scale, pdf_: x => Math.exp(-x / scale) / scale,
+    cdf_: x => -Math.expm1(-x / scale), sf_: x => Math.exp(-x / scale), ppf_: q => -scale * Math.log1p(-q)})
+}
+pub fn beta_dist(a: float, b: float) {
+  need(a > 0 and b > 0, "beta_dist needs a > 0 and b > 0")
+  return dist({name: "beta", hi: 1.0, mean: a / (a + b), var_: a * b / ((a + b) * (a + b) * (a + b + 1)),
+    pdf_: x => Math.exp((a - 1) * Math.log(x) + (b - 1) * Math.log1p(-x) - betaln(a, b)), cdf_: x => betainc(a, b, x), sf_: x => betainc(b, a, 1 - x)})
+}
+pub fn binom(n: int, p: float) {
+  need(n >= 0 and p >= 0 and p <= 1, "binom needs n >= 0 and p from 0 to 1")
+  return dist({name: "binom", hi: float(n), discrete: true, mean: n * p, var_: n * p * (1 - p),
+    pdf_: q => p == 0 ? (q == 0 ? 1.0 : 0.0) : p == 1 ? (q == n ? 1.0 : 0.0) : Math.exp(gammaln(n + 1) - gammaln(q + 1) - gammaln(n - q + 1) + q * Math.log(p) + (n - q) * Math.log1p(-p)),
+    cdf_: q => p == 0 ? 1.0 : p == 1 ? 0.0 : betainc(n - q, q + 1, 1 - p), sf_: q => p == 0 ? 0.0 : p == 1 ? 1.0 : betainc(q + 1, n - q, p)})
+}
+pub fn poisson(mu: float) {
+  need(mu > 0, "poisson needs mu > 0")
+  return dist({name: "poisson", discrete: true, mean: mu, var_: mu,
+    pdf_: q => Math.exp(q * Math.log(mu) - mu - gammaln(q + 1)), cdf_: q => gammaincc(q + 1, mu), sf_: q => gammainc(q + 1, mu)})
+}
+
+fn mean_of(a) -> float = sum(a) / len(a)
+fn ss_of(a) -> float { let m = mean_of(a)
+  return sum(a.map(v => (v - m) * (v - m))) }
+fn t_result(stat: float, df: float) = {statistic: stat, df: df, pvalue: stat != stat ? nan : 2 * t(df).sf(Math.abs(stat))}
+# do two groups have the same mean? equal_var: false uses Welch's test
+pub fn ttest_ind(a, b, equal_var: bool = true) {
+  let n = len(a)
+  let m = len(b)
+  need(n > 1 and m > 1, "ttest_ind needs at least 2 values in each group")
+  let va = ss_of(a) / (n - 1)
+  let vb = ss_of(b) / (m - 1)
+  let d = mean_of(a) - mean_of(b)
+  if equal_var {
+    let sp = ((n - 1) * va + (m - 1) * vb) / (n + m - 2)
+    return t_result(d / Math.sqrt(sp * (1 / n + 1 / m)), n + m - 2.0)
+  }
+  let qa = va / n
+  let qb = vb / m
+  return t_result(d / Math.sqrt(qa + qb), (qa + qb) * (qa + qb) / (qa * qa / (n - 1) + qb * qb / (m - 1)))
+}
+pub fn ttest_1samp(a, popmean: float) {
+  need(len(a) > 1, "ttest_1samp needs at least 2 values")
+  return t_result((mean_of(a) - popmean) / Math.sqrt(ss_of(a) / (len(a) - 1) / len(a)), len(a) - 1.0)
+}
+# the same people measured twice
+pub fn ttest_rel(a, b) {
+  need(len(a) == len(b), "ttest_rel needs as many values in a as in b")
+  return ttest_1samp([a[i] - b[i] for i in 0..len(a)], 0.0)
+}
+# analysis of variance: do several groups have the same mean?
+pub fn f_oneway(...groups) {
+  need(len(groups) > 1 and groups.every(q => len(q) > 0), "f_oneway needs two or more groups")
+  let all_ = groups.flat()
+  let m = mean_of(all_)
+  let between = sum(groups.map(q => len(q) * (mean_of(q) - m) * (mean_of(q) - m)))
+  let inside = sum(groups.map(q => ss_of(q)))
+  let a = len(groups) - 1.0
+  let b = float(len(all_) - len(groups))
+  need(b > 0, "f_oneway needs more values than groups")
+  let stat = between / a / (inside / b)
+  return {statistic: stat, pvalue: f(a, b).sf(stat)}
+}
+# ranks from 1; equal values share the mean of their ranks
+pub fn rankdata(a) {
+  let ord = sorted([i for i in 0..len(a)], i => a[i])
+  let r = [0.0 for _ in 0..len(a)]
+  var i = 0
+  while i < len(ord) {
+    var j = i
+    while j + 1 < len(ord) and a[ord[j + 1]] == a[ord[i]] { j += 1 }
+    for q in i..=j { r[ord[q]] = (i + j) / 2 + 1 }
+    i = j + 1
+  }
+  return r
+}
+fn tie_term(r) {
+  let counts = {}
+  for v in r { counts[str(v)] = (counts[str(v)] ?? 0) + 1 }
+  return sum(values(counts).map(q => q * q * q - q))
+}
+# do two groups come from the same distribution? (exact for small groups with no ties, as SciPy's method "auto")
+pub fn mannwhitneyu(a, b) {
+  let n = len(a)
+  let m = len(b)
+  need(n > 0 and m > 0, "mannwhitneyu needs two groups")
+  let r = rankdata(a.concat(b))
+  let U1 = sum(r[0:n]) - n * (n + 1) / 2
+  let U = Math.max(U1, n * m - U1)
+  let ties = tie_term(r)
+  if ties == 0 and (n <= 8 or m <= 8) {
+    # how many orders give each U: the recurrence of Mann and Whitney
+    var w: [float] = [1.0]
+    for i in 1..=n {
+      # multiply by (1 - q^(m+i)) / (1 - q^i)
+      let top = n * m
+      let next: [float] = [0.0 for _ in 0..=top]
+      for q in 0..=top {
+        var v = q < len(w) ? w[q] : 0.0
+        if q - (m + i) >= 0 and q - (m + i) < len(w) { v -= w[q - (m + i)] }
+        next[q] = v + (q >= i ? next[q - i] : 0.0)
+      }
+      w = next
+    }
+    let tail = sum(w[int(U):]) / sum(w)
+    return {statistic: U1, pvalue: Math.min(1.0, 2 * tail)}
+  }
+  let N = n + m
+  let s = Math.sqrt(n * m / 12 * (N + 1 - ties / (N * (N - 1))))
+  return {statistic: U1, pvalue: Math.min(1.0, 2 * norm().sf((U - n * m / 2 - 0.5) / s))}
+}
+pub fn kruskal(...groups) {
+  let all_ = groups.flat()
+  let N = len(all_)
+  let r = rankdata(all_)
+  var at = 0
+  var s = 0.0
+  for q in groups { let x = sum(r[at:at + len(q)])
+    s += x * x / len(q)
+    at += len(q) }
+  let H = (12 / (N * (N + 1)) * s - 3 * (N + 1)) / (1 - tie_term(r) / (N * N * N - N))
+  return {statistic: H, pvalue: chi2(len(groups) - 1.0).sf(H)}
+}
+# are the rows and the columns of a table of counts independent? (with Yates' correction in 2x2 tables, as SciPy)
+pub fn chi2_contingency(table, correction: bool = true) {
+  let rows = table.map(r => sum(r))
+  let cols = [sum(table.map(r => r[j])) for j in 0..len(table[0])]
+  let n = sum(rows)
+  need(rows.every(v => v > 0) and cols.every(v => v > 0), "chi2_contingency: a row or a column has only zeros")
+  let expected = rows.map(a => cols.map(b => a * b / n))
+  let df = (len(rows) - 1) * (len(cols) - 1)
+  var s = 0.0
+  for i in 0..len(rows) { for j in 0..len(cols) {
+    var d = Math.abs(table[i][j] - expected[i][j])
+    if df == 1 and correction { d -= Math.min(0.5, d) }
+    s += d * d / expected[i][j]
+  } }
+  return {statistic: s, pvalue: df == 0 ? 1.0 : chi2(float(df)).sf(s), dof: df, expected: expected}
+}
+# exact test for a 2x2 table [[a, b], [c, d]] -> {statistic: odds ratio, pvalue}
+pub fn fisher_exact(table) {
+  let a = table[0][0]
+  let b = table[0][1]
+  let c1 = table[1][0]
+  let d = table[1][1]
+  let r1 = a + b
+  let r2 = c1 + d
+  let c0 = a + c1
+  fn logc(n, q) = gammaln(n + 1.0) - gammaln(q + 1.0) - gammaln(n - q + 1.0)
+  let total = logc(r1 + r2, c0)
+  fn prob(x) = Math.exp(logc(r1, x) + logc(r2, c0 - x) - total)
+  let here = prob(a)
+  var p = 0.0
+  for x in max(0, c0 - r2)..=min(r1, c0) { let q = prob(x)
+    if q <= here * (1 + 1e-7) { p += q } }
+  let odds = b * c1 == 0 ? (a * d == 0 ? nan : inf) : a * d / (b * c1)
+  return {statistic: odds, pvalue: Math.min(1.0, p)}
+}
+# slope, intercept, correlation and p-value of the line that is closest to the points
+pub fn linregress(x, y) {
+  let n = len(x)
+  need(n == len(y) and n > 2, "linregress needs 3 or more points, with as many x as y")
+  let mx = mean_of(x)
+  let my = mean_of(y)
+  let sxx = ss_of(x)
+  let syy = ss_of(y)
+  need(sxx > 0, "linregress: every x is the same")
+  let sxy = sum([(x[i] - mx) * (y[i] - my) for i in 0..n])
+  let r = syy == 0 ? 0.0 : Math.max(-1.0, Math.min(1.0, sxy / Math.sqrt(sxx * syy)))
+  let slope = sxy / sxx
+  let df = n - 2.0
+  let se = Math.sqrt((1 - r * r) * syy / sxx / df)
+  let p = r == 1 or r == -1 ? 0.0 : 2 * t(df).sf(Math.abs(r) * Math.sqrt(df / ((1 - r) * (1 + r))))
+  return {slope: slope, intercept: my - slope * mx, rvalue: r, pvalue: p, stderr: se, intercept_stderr: se * Math.sqrt(sxx / n + mx * mx)}
+}
+pub fn pearsonr(x, y) { let q = linregress(x, y)
+  return {statistic: q.rvalue, pvalue: q.pvalue} }
+pub fn spearmanr(x, y) = pearsonr(rankdata(x), rankdata(y))

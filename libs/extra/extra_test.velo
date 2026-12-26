@@ -9,7 +9,7 @@ use "./complex" as complex
 use "./cache" as cache
 use "./markdown" as markdown
 use "./cli" as cli
-use "./physics" as physics
+use "../science/physics" as physics
 use "./trie" as trie
 
 test.run("validate: basic formats and Brazilian documents", fn() {

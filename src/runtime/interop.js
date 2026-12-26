@@ -50,11 +50,22 @@ export async function importVelo(rel, base) {
 }
 // Inside an executable the compiled files are bundled in it: the launcher lists them in R.bundled
 function importOut(href) {
-  if (R.bundled && R.libBase && href.startsWith(R.libBase)) {
-    const f = R.bundled[decodeURIComponent(href.slice(R.libBase.length))];
-    if (f) return f();
+  if (R.libBase && href.startsWith(R.libBase)) {
+    const rel = decodeURIComponent(href.slice(R.libBase.length));
+    if (R.bundled) { const f = R.bundled[rel]; if (f) return f(); }
+    // a parallel worker runs outside the executable and cannot import its files: it gets their source
+    // from the launcher (R.bundledSrc) and loads it as a module of its own
+    if (R.bundledSrc && R.bundledSrc[rel] !== undefined) return importSource(rel, R.bundledSrc[rel]);
   }
   return import(href);
+}
+const sourceModules = new Map();
+function importSource(rel, src) {
+  if (!sourceModules.has(rel)) {
+    const b64 = typeof Buffer !== "undefined" ? Buffer.from(src, "utf8").toString("base64") : btoa(unescape(encodeURIComponent(src)));
+    sourceModules.set(rel, import("data:text/javascript;base64," + b64));
+  }
+  return sourceModules.get(rel);
 }
 
 // ---------- Python ----------

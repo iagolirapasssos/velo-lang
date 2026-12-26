@@ -7,7 +7,7 @@
 //
 // A function sent to workers must be self-contained: it can use its parameters, the standard
 // modules (math, random, ...) and functions defined inside it, but not variables from outside.
-import { R, rt, Named, veloMaps, toWire, fromWire } from "../core.js";
+import { R, rt, Named, veloMaps, toWire, fromWire, modsOf } from "../core.js";
 // only data with an enum in it is converted, and the worker only undoes what was converted
 function wireMsg(msg, id) { const w = toWire(msg); return w === msg ? { ...msg, id } : { ...w, id, wire: true }; }
 import { privateDir, writeAtomic } from "../tmpdir.js";
@@ -55,6 +55,10 @@ async function workerFiles() {
   return (files = { runtime, worker });
 }
 
+// velo worker: the modules named by the job it was sent, used while that job runs
+let jobMods = null;
+const modsFor = (src) => (jobMods ? jobMods : modsOf(src));
+
 const sourceOf = (f) => {
   if (typeof f === "string") return f; // already source (velo worker)
   if (typeof f !== "function") throw new TypeError(rt("parallelFn"));
@@ -97,7 +101,7 @@ class Pool {
     const { Worker } = builtin("node:worker_threads");
     const { runtime, worker } = await workerFiles();
     for (let i = 0; i < this.size; i++) {
-      const w = new Worker(worker, { workerData: { runtime, id: i, lang: R.lang, messages: { outside: rt("parallelOutside", "{0}") } } });
+      const w = new Worker(worker, { workerData: { runtime, id: i, lang: R.lang, libBase: R.libBase || null, bundledSrc: R.bundledSrc || null, messages: { outside: rt("parallelOutside", "{0}") } } });
       w.on("message", (m) => {
         const p = this.pending.get(m.id);
         if (!p) return;
@@ -142,7 +146,8 @@ class Pool {
     const src = sourceOf(f);
     await this.start();
     const parts = splitList(list, this.size);
-    const results = await Promise.all(parts.map((p, i) => this.send(i, { kind: "map", src, items: p })));
+    const mods = modsFor(src);
+    const results = await Promise.all(parts.map((p, i) => this.send(i, { kind: "map", src, items: p, mods })));
     return results.flat();
   }
   // split start..end among the workers: each one runs f(part_start, part_end, ...args) and gives one result
@@ -151,14 +156,16 @@ class Pool {
     if (this.local) { const out = []; for (const [a, b] of parts) out.push(await f(a, b, ...args)); return out; }
     const src = sourceOf(f);
     await this.start();
-    return Promise.all(parts.map(([a, b], i) => this.send(i, { kind: "ranges", src, start: a, end: b, args })));
+    const mods = modsFor(src);
+    return Promise.all(parts.map(([a, b], i) => this.send(i, { kind: "ranges", src, start: a, end: b, args, mods })));
   }
   // run f(worker_number, workers, ...args) once on every worker
   async each(f, ...args) {
     if (this.local) return [await f(0, 1, ...args)];
     const src = sourceOf(f);
     await this.start();
-    return Promise.all(this.workers.map((_, i) => this.send(i, { kind: "ranges", src, start: i, end: this.size, args })));
+    const mods = modsFor(src);
+    return Promise.all(this.workers.map((_, i) => this.send(i, { kind: "ranges", src, start: i, end: this.size, args, mods })));
   }
   failAll(e) {
     const waiting = [...this.pending.values()];
@@ -177,6 +184,14 @@ class Pool {
   to_str() { return `Pool(${this.size} workers)`; }
 }
 
+// Another computer has VelloScript's own libraries (use scipy), but not the files of this program.
+function clusterMods(src) {
+  const mods = modsOf(src);
+  const own = mods.filter((m) => !m.spec.startsWith("velo-lib:"));
+  if (own.length) throw new Error(rt("clusterLocalMod", own.map((m) => m.name).join(", ")));
+  return mods.map((m) => ({ name: m.name, spec: m.spec, base: null }));
+}
+
 // ---------- many computers: `velo worker` on each one ----------
 class Cluster {
   constructor(hosts, token) {
@@ -193,15 +208,17 @@ class Cluster {
   async info() { return Promise.all(this.hosts.map(async (h) => { const r = await fetch(h + "/info", { headers: { authorization: "Bearer " + (this.token || "") } }); return { host: h, ...(await r.json()) }; })); }
   async map(f, items) {
     const src = sourceOf(f);
+    const mods = clusterMods(src);
     const parts = splitList(Array.from(items), this.hosts.length);
-    const results = await Promise.all(parts.map((p, i) => this.call(this.hosts[i], { kind: "map", src, items: p })));
+    const results = await Promise.all(parts.map((p, i) => this.call(this.hosts[i], { kind: "map", src, items: p, mods })));
     return results.flat();
   }
   async ranges(start, end, f, ...args) {
     const src = sourceOf(f);
+    const mods = clusterMods(src);
     const plain = args.map((a) => (ArrayBuffer.isView(a) ? Array.from(a) : a)); // memory is not shared between computers
     const parts = splitRange(start, end, this.hosts.length);
-    const results = await Promise.all(parts.map(([a, b], i) => this.call(this.hosts[i], { kind: "ranges", src, start: a, end: b, args: plain })));
+    const results = await Promise.all(parts.map(([a, b], i) => this.call(this.hosts[i], { kind: "ranges", src, start: a, end: b, args: plain, mods })));
     return results.flat();
   }
   to_str() { return `Cluster(${this.hosts.join(", ")})`; }
@@ -220,6 +237,8 @@ const shared = (Kind, n, fill) => {
 
 export const parallel = {
   cpus,
+  // used by `velo worker`: the modules the job it was sent names, while that job runs
+  __mods: (list) => { jobMods = Array.isArray(list) && list.length ? list : null; return null; },
   pool: (n = null) => { if (n instanceof Named) n = n.o.workers ?? n.o.n ?? null; return new Pool(n || cpus()); },
   map: (f, items) => pool0().map(f, items),
   ranges: (start, end, f, ...args) => pool0().ranges(start, end, f, ...args),
