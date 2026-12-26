@@ -278,6 +278,38 @@ await timed("files: XYZ, POSCAR, CIF, Wannier90, DFT bands, YAML", fn() {
   let c = tb.complete({name: "x: y # z", terms: {soc: true}})
   test.equal(JSON.stringify(tb.from_yaml(tb.to_yaml(c))), JSON.stringify(c))
 })
+await timed("opened fullerenes: cells of PRB 95, 195124 and their gaps", async fn() {
+  let pi = {use: "graphene-pz", pairs: {"C-C": {type: "constant", values: {"pp_pi": [-3.0]}}}, range: {cutoff: 1.7}}
+  # formula, and the gap this model gives; the paper has 1.27 and 1.30 (DFT) for l-AB, 0.89 (DFT) for l-BB
+  let want = {"l-AB": ["C20H8", 1.247], "l-BB": ["C30H12", 0.891], "t-AB": ["C60H24", 1.118], "o-AA": ["C30H8", 0.678], "o-AB": ["C60H24", 1.468], "sheet-1": ["C20", 0.0], "sheet-2": ["C30H8", 0.605], "sheet-3": ["C60H20", 0.831], "molecule-A": ["C30H16", nil], "molecule-B": ["C30H16", nil]}
+  for kind, w in want { let s = tb.build({kind: "unfolded", assembly: kind})
+    test.equal(s.formula(), w[0])
+    if w[1] == nil { continue }
+    let p = await tb.sweep_point({model: pi, structure: {build: {kind: "unfolded", assembly: kind}}}, "structure.build.width", 1, 24)
+    close(kind, p.gap, w[1], 0.003) }
+  close("wider l-AB", (await tb.sweep_point({model: pi, structure: {build: {kind: "unfolded"}}}, "structure.build.width", 3, "auto")).gap, 0.226, 0.003)
+})
+await timed("states on the atoms, the map of the zone, a sweep, SIESTA bands", async fn() {
+  let r = await tb.study({structure: {build: SHEET, steps: []}, study: {optics: false, phonons: false, elastic: false, eos: false, energy: false, map: {on: true, mesh: 24}, sweep: {on: true, what: "strain.x", from: 0, to: 2, step: 1}}}, tb.local_pool())
+  for x in r.states { close("a state is whole", x.w.reduce((a, b) => a + b, 0), 1.0, 1e-9) }
+  close("the edges of graphene are at zero", r.states.find(x => x.name == "VB").e, 0.0, 1e-3)
+  test.equal(r.map.zone.corners.length, 6)
+  # E = t |f(k)| on the map, and between its points
+  close("at G", tb.map_at(r.map.size, r.map.zone, r.map.bands[1].e, 0.0, 0.0), 3 * 2.7, 0.05)
+  let k = r.map.points.find(p => p.name == "K").at
+  close("at K", tb.map_at(r.map.size, r.map.zone, r.map.bands[1].e, k[0], k[1]), 0.0, 1e-6)
+  test.equal(r.sweep.points.map(p => p.v), [0, 1, 2])
+  # benzene: the two highest filled states are one level, shared by all six atoms alike
+  let ring = {atoms: Array.from({length: 6}, (_, i) => ["C", 1.42 * Math.cos(i * Math.PI / 3), 1.42 * Math.sin(i * Math.PI / 3), 0.0]), cell: [[20, 0, 0], [0, 20, 0], [0, 0, 20]], pbc: [false, false, false]}
+  let b = await tb.study({structure: ring, study: {energy: false}}, tb.local_pool())
+  let top = b.states.find(x => x.name == "VB")
+  test.equal(top.together, 2)
+  for w in top.w { close("benzene", w, 1 / 6, 1e-9) }
+  let bs = tb.read_reference("  -4.5\n  0.0  0.3\n -9.0  2.0\n  3  1  2\n  0.0  -9.0 -5.0\n  2.0\n  0.3 -8.0 -4.8\n  1.0\n  2\n  0.0 'G'\n  0.3 'X'\n", "x.bands")
+  test.equal(bs.source, "SIESTA")
+  test.equal(bs.bands[0], [[-9, -8], [-5, -4.8], [2, 1]])
+  test.equal(bs.fermi, -4.5)
+})
 await timed("a whole study, its files and its paper", async fn() {
   let config = {name: "doped sheet", structure: {build: SHEET, steps: [{op: "supercell", n: [3, 3, 1]}, {op: "substitute", with: "N", atoms: [4]}]}, terms: {scc: true}, study: {optics: false}}
   let r = tb.unpack(JSON.parse(JSON.stringify(tb.pack(await tb.study(config, tb.local_pool())))))

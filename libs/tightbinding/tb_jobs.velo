@@ -7,7 +7,7 @@
 #     map(task, id, args, on_done)     does the jobs, gives their results in order
 # `local_pool` does them one after the other, here. The IDE has one made of web workers, and one for a cluster: both
 # call `run_task` on the other side. Contexts, arguments and results are plain data: no code travels.
-use "./tb_config" { complete, model_of, structure_of, mechanics_model, has_energy, mesh_of, fine_factor, check }
+use "./tb_config" { complete, model_of, structure_of, mechanics_model, has_energy, mesh_of, fine_factor, check, sweep_values }
 use "./tb_lattice" { from_json, supercell, recell, norm3, add3, dot3, neighbors, Structure }
 use "./tb_hamiltonian" { assemble, sparse_at }
 use "./tb_kspace" { path, mesh, special_points, occupation, fermi_level, broad_delta }
@@ -18,6 +18,7 @@ use "./tb_kpm" { scaling, trace_moments, local_moments, density, filling, resolu
 use "./tb_mechanics" { energy, relax, elastic_plan, elastic_point, elastic_result, birch_fit, phonon_plan, phonon_point, phonon_matrix, phonons_at, thermal, stress_of, GPA, CM1 }
 use "./tb_transport" { wire_blocks, lead_copies, transmission, device_of, thermoelectric }
 use "./tb_defects" { apply, apply_all }
+use "./tb_maps" { states_at, zone_of, zone_points, map_size, find_edge, sweep_point }
 
 # ---------- the side that works ----------
 let KNOWN = Map()
@@ -68,6 +69,13 @@ pub async fn run_task(task: str, id: str, a, hooks = nil, on_step = nil) {
       let d = dos(sys, list, E, a.width, a.groups)
       return {total: [d.total, d.down], parts: [values(d.parts), d.parts_down == nil ? nil : values(d.parts_down)], edges: list.map(r => ({k: r.k, channel: r.channel, e: r.e}))}
     }
+    "states" => {
+      # {ks: [{k, channel, bands}], v}
+      let sys = system_of(entry, hooks)
+      set_v(sys, a.v)
+      return a.ks.map(x => states_at(sys, x.k, x.channel, x.bands))
+    }
+    "sweep" => { return await sweep_point(c.config, a.what, a.value, a.points, hooks) }
     "optics" => {
       let sys = system_of(entry, hooks)
       set_v(sys, a.v)
@@ -222,6 +230,9 @@ fn plan_of(c, model, s) {
   decide("dos", true, "", true)
   decide("charges", dense, "dense", true)
   decide("masses", dense and dims > 0, dims == 0 ? "molecule" : "dense", size <= SMALL.masses)
+  decide("states", dense, "dense", size <= 700)
+  decide("map", dense and dims == 2, dims != 2 ? "sheet" : "dense", size <= 200)
+  decide("sweep", true, "", false)
   decide("optics", dense and model.wannier != true, dense ? "wannier" : "dense", size <= SMALL.optics)
   decide("topology", dense and dims == 2 and model.orthogonal != false, dims != 2 ? "sheet" : "orthogonal", size <= 60)
   decide("transport", dims == 1, "wire", size <= SMALL.transport)
@@ -250,7 +261,7 @@ fn pieces_for(count: int, size: float, pool) -> int {
   let per = Math.max(1, Math.round(0.25 / each))
   return Math.max(Math.min(count, pool.size), Math.ceil(count / per))
 }
-let STAGES = ["structure", "relax", "ground", "bands", "dos", "masses", "optics", "topology", "transport", "energy", "eos", "elastic", "phonons"]
+let STAGES = ["structure", "relax", "ground", "bands", "dos", "masses", "states", "map", "optics", "topology", "transport", "energy", "eos", "elastic", "phonons", "sweep"]
 
 # The whole study. report({stage, done, total, text}) is called as it goes; hooks may change the structure and the
 # Hamiltonian (they run on this side and on every local worker, never on a cluster).
@@ -452,6 +463,72 @@ pub async fn study(config, pool, report = nil, hooks = nil) {
     await timed("masses", async () => { band_edges(R, sys, s) })
   }
 
+  # ---------- where the states near the gap sit on the atoms ----------
+  # the number of filled bands, when every k has the same
+  let filled = sys.spin == "polarized" or Math.abs(sys.electrons / sys.weight() - Math.round(sys.electrons / sys.weight())) > 1e-6 ? nil : Math.round(sys.electrons / sys.weight())
+  let filled_at = (channel, k) => { let near = (R.edges ?? []).filter(l => l.channel == channel)
+    let l = near.find(l => l.k.every((x, a) => Math.abs(x - k[a]) < 1e-9)) ?? near[0]
+    return filled ?? l.e.filter(e => e <= R.fermi).length }
+  if run.states {
+    await timed("states", async () => {
+      let o = c.study.states
+      let zero = [0.0, 0.0, 0.0]
+      let edge = s.dims() > 0 and o.at == "edges" and R.gap != nil
+      # the highest point of the last filled band and the lowest of the first empty one, also when they touch
+      let extreme = (index, sign) => { var pick = nil
+        for l in R.edges { if index >= 0 and index < l.e.length and (pick == nil or sign * l.e[index] > sign * pick.e[index] + 1e-9) { pick = l } }
+        return pick?.k ?? zero }
+      let open_gap = R.gap?.metal == false and R.gap.k_top != nil
+      let kv = o.at is list ? o.at : not edge ? zero : open_gap or filled == nil ? R.gap.k_top ?? zero : extreme(filled - 1, 1)
+      let kc = o.at is list ? o.at : not edge ? zero : open_gap or filled == nil ? R.gap.k_bottom ?? zero : extreme(filled, -1)
+      let many: int = Math.max(1, Math.min(12, o.count))
+      R.states = []
+      for ch in sys.channels() {
+        let nv = filled_at(ch, kv)
+        let nc = filled_at(ch, kc)
+        let r = await send("states", id, [{ks: [{k: kv, channel: ch, bands: Array.from({length: many}, (_, i) => nv - many + i)}], v: v}, {ks: [{k: kc, channel: ch, bands: Array.from({length: many}, (_, i) => nc + i)}], v: v}], "states")
+        for q, x in r[0][0] { R.states.push(x + {name: x.band + 1 == nv ? "VB" : "VB-{nv - 1 - x.band}", k: kv, channel: ch}) }
+        for q, x in r[1][0] { R.states.push(x + {name: x.band == nc ? "CB" : "CB+{x.band - nc}", k: kc, channel: ch}) }
+      }
+    })
+  }
+
+  # ---------- bands over the whole zone ----------
+  if run.map {
+    await timed("map", async () => {
+      let o = c.study.map
+      let side: int = o.mesh == "auto" or o.mesh == nil ? map_size(sys.size()) : Math.max(6, Math.min(240, o.mesh))
+      let zone = zone_of(s)
+      let G = zone.G.map(g => Math.hypot(...g))
+      # the same distance between points both ways
+      let m = G.map(g => Math.max(6, 2 * Math.round(side * g / Math.max(...G) / 2)))
+      let ks = []
+      let place = []
+      let seen = Map()
+      for i in 0..m[0] { for j in 0..m[1] {
+        let mirror = seen.get((m[0] - i) % m[0] * m[1] + (m[1] - j) % m[1])
+        if both_ways and mirror != nil { place.push(mirror)
+          continue }
+        seen.set(i * m[1] + j, ks.length)
+        place.push(ks.length)
+        let k = [0.0, 0.0, 0.0]
+        k[zone.axes[0]] = i / m[0]
+        k[zone.axes[1]] = j / m[1]
+        ks.push([k, 0])
+      } }
+      let r = (await send("levels", id, chunks(ks, pieces_for(ks.length, sys.size(), pool)).map(p => ({ks: p, mode: "values", v: v})), "map")).flat()
+      let n = filled ?? filled_at(0, [0.0, 0.0, 0.0])
+      let many: int = Math.max(1, Math.min(8, o.bands))
+      let bands = []
+      for b in n - many..n + many { if b >= 0 and b < r[0].e.length { bands.push({band: b, name: b < n ? (b + 1 == n ? "VB" : "VB-{n - 1 - b}") : b == n ? "CB" : "CB+{b - n}", e: Float64Array.from(place, q => r[q].e[b])}) } }
+      R.map = {size: m, zone: {axes: zone.axes, G: zone.G, corners: zone.corners}, points: zone_points(zone, special_points(s, c.kspace.points).points), bands: bands}
+      # the map may pass closer to the edges than the lines and the mesh did
+      let all = r.map((x, q) => ({k: ks[q][0], channel: 0, e: x.e}))
+      if R.gap != nil and R.gap.metal != true and sys.channels().length == 1 { let g = gap_of(all, R.fermi, sys.electrons, sys.weight())
+        if g.value < R.gap.value - 1e-4 { R.gap = g } }
+    })
+  }
+
   # ---------- light ----------
   if run.optics {
     await timed("optics", async () => {
@@ -588,6 +665,19 @@ pub async fn study(config, pool, report = nil, hooks = nil) {
       })
     }
   }
+  # ---------- the same thing, for many values of one number ----------
+  if run.sweep {
+    await timed("sweep", async () => {
+      let o = c.study.sweep
+      let list = sweep_values(o)
+      # the large ones first: they decide how long it takes
+      let order = list.map((x, i) => i).reverse()
+      pool.put(tag + "w", {config: {structure: config.structure, model: config.model, terms: config.terms, fields: config.fields, kspace: config.kspace, smearing: config.smearing, elements: config.elements}})
+      let r = await send("sweep", tag + "w", order.map(i => ({what: o.what, value: list[i], points: o.points})), "sweep")
+      R.sweep = {what: o.what, points: r.reverse()}
+      if o.what.startsWith("strain") and values(model.pairs ?? {}).length > 0 and values(model.pairs).every(p => p.type == "constant") { notes.push("The hoppings of this model do not depend on the distance, so a strain only turns the bonds. Choose a model with a distance law to see the whole effect.") }
+    })
+  }
   # the levels of every k-point were only needed on the way
   Reflect.deleteProperty(R, "edges")
   times.total = (Date.now() - started) / 1000
@@ -661,39 +751,11 @@ fn scaled(s, f: float) {
 # From the best point seen so far, small steps in k find the true edge; then the masses, or the velocity of a cone
 fn band_edges(R, sys, s) {
   let full = sys.weight()
-  let on = [0, 1, 2].filter(a => s.pbc[a])
-  let find = (k0, channel, index, sign) => {
-    var k = k0.slice()
-    var best = sign * levels_at(sys, k, channel, false).e[index]
-    var step = 0.04
-    while step > 2e-5 {
-      var better = false
-      for a in on { for d in [1, -1] {
-        let t = k.slice()
-        t[a] += d * step
-        let e = sign * levels_at(sys, t, channel, false).e[index]
-        if e < best - 1e-10 { best = e
-          k = t
-          better = true }
-      } }
-      # the corners too: in slanted axes the valley may lie between them
-      for a in 0..on.length { for b in a + 1..on.length { for d in [[1, 1], [1, -1], [-1, 1], [-1, -1]] {
-        let t = k.slice()
-        t[on[a]] += d[0] * step
-        t[on[b]] += d[1] * step
-        let e = sign * levels_at(sys, t, channel, false).e[index]
-        if e < best - 1e-10 { best = e
-          k = t
-          better = true }
-      } } }
-      if not better { step /= 2.5 }
-    }
-    return {k: k.map(x => Math.abs(x) < 1e-4 ? 0.0 : x), e: sign * best, index: index, channel: channel}
-  }
+  let find = (k0, channel, index, sign) => find_edge(sys, s, k0, channel, index, sign)
   let count = R.edges.filter(l => l.channel == R.edges[0].channel)[0].e.filter(e => e <= R.fermi).length
   let edge = (sign, offset) => {
     var pick = nil
-    for l in R.edges { let i = l.e.filter(e => e <= R.fermi).length - 1 + offset
+    for l in R.edges { let i = (R.gap.filled ?? l.e.filter(e => e <= R.fermi).length) - 1 + offset
       if i < 0 or i >= l.e.length { continue }
       if pick == nil or sign * l.e[i] < sign * pick.e { pick = {k: l.k, channel: l.channel, index: i, e: l.e[i]} } }
     return pick == nil ? nil : find(pick.k, pick.channel, pick.index, sign)

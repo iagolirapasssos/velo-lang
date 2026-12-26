@@ -407,6 +407,26 @@ pub fn gap_of(levels, mu: float, electrons: float, full: int) {
     by.set(key, x)
   }
   for x in Array.from(by.values()) { direct = Math.min(direct, x.c - x.v) }
+  # with one kind of spin and whole pairs of electrons the last filled band is known: no Fermi level is needed, which
+  # matters when the gap is not much larger than the smearing
+  let whole = electrons / full
+  if levels.every(r => r.channel == levels[0].channel) and Math.abs(whole - Math.round(whole)) < 1e-6 {
+    let n = Math.round(whole)
+    if n > 0 and levels.every(r => r.e.length > n) {
+      top = -inf
+      bottom = inf
+      direct = inf
+      for r in levels {
+        if r.e[n - 1] > top + 1e-12 { top = r.e[n - 1]
+          kv = r.k }
+        if r.e[n] < bottom - 1e-12 { bottom = r.e[n]
+          kc = r.k }
+        direct = Math.min(direct, r.e[n] - r.e[n - 1])
+      }
+      let gap = Math.max(0.0, bottom - top)
+      return {value: gap, top: top, bottom: bottom, k_top: kv, k_bottom: kc, direct_value: direct, direct: Math.abs(direct - gap) < 1e-4, metal: gap < 1e-3, filled: n}
+    }
+  }
   # count: in an insulator every k has the same number of filled levels
   let filled = levels.map(r => r.e.filter(e => e <= mu).length)
   let same = filled.every((x, i) => levels[i].channel != levels[0].channel or x == filled[0])

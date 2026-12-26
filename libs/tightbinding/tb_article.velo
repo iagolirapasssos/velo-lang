@@ -6,6 +6,7 @@
 use "./tb_config" { complete, model_of, has_energy }
 use "./tb_models" { MODELS, REFS }
 use "./tb_orbitals" { LETTERS }
+use "./tb_maps" { map_at }
 
 pub let SECTIONS = ["abstract", "introduction", "methods", "details", "results", "approximations", "dft", "conclusion"]
 let TITLES = {
@@ -254,6 +255,10 @@ fn details(f, R, t, cite) {
   let scf = R.scf == nil or (f.scc ? c.terms.scc.mixing : c.terms.hubbard.mixing) != "broyden" ? "" : " " + t("Charges were mixed with the modified Broyden method{cite(["johnson1988"])}.", "As cargas foram misturadas com o método de Broyden modificado{cite(["johnson1988"])}.", "Las cargas se mezclaron con el método de Broyden modificado{cite(["johnson1988"])}.")
   return (intro + scf + " " + t("The parameters are in the table below. The calculations were made with VelloTB, written in VelloScript.", "Os parâmetros estão na tabela abaixo. Os cálculos foram feitos com o VelloTB, escrito em VelloScript.", "Los parámetros están en la tabla siguiente. Los cálculos se hicieron con VelloTB, escrito en VelloScript.")).trim() + "\n\n" + rows.join("\n")
 }
+fn sweep_words(what, t) = match what {
+  "structure.build.width" => t("width", "a largura", "el ancho"), "strain.x" => t("strain along x (%)", "a deformação em x (%)", "la deformación en x (%)"), "strain.y" => t("strain along y (%)", "a deformação em y (%)", "la deformación en y (%)"), "strain.xy" => t("strain in the plane (%)", "a deformação no plano (%)", "la deformación en el plano (%)"),
+  _ => what.startsWith("fields.electric") ? t("electric field (V/Å)", "o campo elétrico (V/Å)", "el campo eléctrico (V/Å)") : what == "terms.hubbard.u" ? t("Hubbard U (eV)", "o U de Hubbard (eV)", "la U de Hubbard (eV)") : t("parameter {what.split(".").slice(-1)[0]}", "o parâmetro {what.split(".").slice(-1)[0]}", "el parámetro {what.split(".").slice(-1)[0]}")
+}
 fn results(f, R, t, cite, name) {
   let out = ["### " + t("Electronic structure", "Estrutura eletrônica", "Estructura electrónica")]
   var first = t("The Fermi level is at ${num_(near0(R.fermi), 3)}$ eV.", "O nível de Fermi está em ${num_(near0(R.fermi), 3)}$ eV.", "El nivel de Fermi está en ${num_(near0(R.fermi), 3)}$ eV.") + " " + gap_text(R, t)
@@ -261,6 +266,19 @@ fn results(f, R, t, cite, name) {
   out.push(first.trim())
   if R.bands != nil { out.push("![" + t("Bands along the high-symmetry path, with the Fermi level at zero{R.bands.groups.length > 1 ? "; colors show the weight of each group of orbitals" : ""}.", "Bandas ao longo do caminho de alta simetria, com o nível de Fermi no zero{R.bands.groups.length > 1 ? "; as cores mostram o peso de cada grupo de orbitais" : ""}.", "Bandas a lo largo del camino de alta simetría, con el nivel de Fermi en cero{R.bands.groups.length > 1 ? "; los colores muestran el peso de cada grupo de orbitales" : ""}.") + "](fig:bands)") }
   if R.dos != nil { out.push("![" + t("Total and projected density of states.", "Densidade de estados total e projetada.", "Densidad de estados total y proyectada.") + "](fig:dos)") }
+  if R.states != nil and R.states.length > 0 {
+    let v = R.states.find(x => x.name == "VB")
+    let c = R.states.find(x => x.name == "CB")
+    let spread = x => num_(1 / x.ipr, 1)
+    if v != nil and c != nil { out.push(t("The highest filled state spreads over about ${spread(v)}$ atoms of the cell and the lowest empty one over ${spread(c)}$, counted by the inverse participation ratio.", "O último estado ocupado se espalha por cerca de ${spread(v)}$ átomos da célula e o primeiro vazio por ${spread(c)}$, contados pela razão de participação inversa.", "El último estado ocupado se extiende por unos ${spread(v)}$ átomos de la celda y el primero vacío por ${spread(c)}$, contados por la razón de participación inversa.")) }
+    out.push("![" + t("States next to the gap: the area of each circle is the share of the state on that atom.", "Estados junto ao gap: a área de cada círculo é a parte do estado naquele átomo.", "Estados junto al gap: el área de cada círculo es la parte del estado en ese átomo.") + "](fig:states)") }
+  if R.map != nil { out.push("![" + t("Valence and conduction bands over the whole Brillouin zone.", "Bandas de valência e de condução em toda a zona de Brillouin.", "Bandas de valencia y de conducción en toda la zona de Brillouin.") + "](fig:zone)") }
+  if R.sweep != nil and R.sweep.points.length > 1 { let p = R.sweep.points
+    let a = p[0]
+    let b = p[p.length - 1]
+    let what = sweep_words(R.sweep.what, t)
+    out.push(t("When the {what} goes from ${num_(a.v, 3)}$ to ${num_(b.v, 3)}$, the gap goes from ${num_(a.gap, 3)}$ to ${num_(b.gap, 3)}$ eV.", "Quando {what} vai de ${num_(a.v, 3)}$ a ${num_(b.v, 3)}$, o gap vai de ${num_(a.gap, 3)}$ a ${num_(b.gap, 3)}$ eV.", "Cuando {what} va de ${num_(a.v, 3)}$ a ${num_(b.v, 3)}$, el gap va de ${num_(a.gap, 3)}$ a ${num_(b.gap, 3)}$ eV."))
+    out.push("![" + t("Gap against the {what}.", "Gap em função de {what}.", "Gap en función de {what}.") + "](fig:sweep)") }
   if R.masses != nil {
     let rows = ["| {t("Band edge", "Borda de banda", "Borde de banda")} | {t("Band", "Banda", "Banda")} | {t("Effective masses ($m_e$)", "Massas efetivas ($m_e$)", "Masas efectivas ($m_e$)")} |", "|---|---|---|"]
     for x in R.masses.valence { rows.push("| {t("valence", "valência", "valencia")} | {x.index} | {x.masses.map((m, i) => "${num_(m, 3)}$" + (x.directions == nil ? "" : " [{x.directions[i]}]")).join(", ")} |") }
@@ -577,6 +595,32 @@ pub fn tex_figures(R, comparison = nil) {
   }
   let line = (id, x, y, xl, yl, extra = "") => { out[id] = plot("xlabel=\{{xl}\},ylabel=\{{yl}\}{extra}", "\\addplot[blue!70!black,no marks] coordinates \{{thin(Array.from(x), Array.from(y), 300)}\};") }
   if R.dos != nil { line("dos", Array.from(R.dos.energies).map(e => e - R.fermi), R.dos.total, "$E-E_F$ (eV)", "DOS (states/eV)", ",ymin=0") }
+  if R.sweep != nil and R.sweep.points.length > 1 { let p = R.sweep.points
+    out.sweep = plot("xlabel=\{{tex_line(R.sweep.what.split(".").slice(-1)[0])}\},ylabel=\{Gap (eV)\},ymin=0", "\\addplot[blue!70!black,mark=*,mark size=1.6pt] coordinates \{{thin(p.map(q => q.v), p.map(q => q.gap))}\};") }
+  if R.states != nil and R.states.length > 0 and R.structure != nil { let a = R.structure.atoms
+    let v = R.states.find(x => x.name == "VB") ?? R.states[0]
+    let c = R.states.find(x => x.name == "CB") ?? R.states[R.states.length - 1]
+    # seen along the thinnest direction
+    let size = [1, 2, 3].map(k => Math.max(...a.map(x => x[k])) - Math.min(...a.map(x => x[k])))
+    let seen = [1, 2, 3].filter(k => k != size.indexOf(Math.min(...size)) + 1)
+    if a.length <= 400 { let part = x => { let top = Math.max(1e-12, ...Array.from(x.w))
+      # atoms with about the same share go together: one size for each group
+      let groups = Array.from({length: 10}, _ => [])
+      for i, q in a { let f = Math.sqrt(x.w[i] / top)
+        if f > 0.05 { groups[Math.min(9, Math.floor(f * 10))].push("({q[seen[0]].toFixed(3)},{q[seen[1]].toFixed(3)})") } }
+      return "\\addplot[only marks,mark=o,gray,mark size=0.6pt] coordinates \{{a.map(q => "({q[seen[0]].toFixed(3)},{q[seen[1]].toFixed(3)})").join("")}\};\n" + groups.map((g, i) => g.length == 0 ? "" : "\\addplot[only marks,mark=*,blue!70!black,mark size={((i + 0.5) * 0.45).toFixed(2)}pt] coordinates \{{g.join("")}\};").filter(z => z != "").join("\n") }
+      out.states = [v, c].map(x => plot("axis equal image,xlabel=\{\\AA\},title=\{{x.name}, ${(x.e - R.fermi).toFixed(3)}$ eV\},title style=\{font=\\footnotesize\}", part(x))).join("\n\n") } }
+  if R.map != nil { let m = R.map
+    let N = 26
+    let G = m.zone.G
+    let c = m.zone.corners
+    let range = q => [Math.min(...c.map(p => p[q])), Math.max(...c.map(p => p[q]))]
+    let [X, Y] = [range(0), range(1)]
+    out.zone = ["VB", "CB"].map(n => m.bands.find(b => b.name == n)).filter(b => b != nil).map(b => { let list = []
+      for j in 0..=N { for i in 0..=N { let x = X[0] + (X[1] - X[0]) * i / N
+        let y = Y[0] + (Y[1] - Y[0]) * j / N
+        list.push("({x.toFixed(3)},{y.toFixed(3)}) [{(map_at(m.size, m.zone, b.e, x, y) - R.fermi).toFixed(3)}]") } }
+      return plot("axis equal image,colorbar,colormap/{b.name == "VB" ? "hot" : "cool"},point meta=explicit,xlabel=\{$k_x$ (\\AA$^\{-1\}$)\},ylabel=\{$k_y$\},title=\{{b.name}\},width=0.8\\columnwidth", "\\addplot[matrix plot*,mesh/cols={N + 1},point meta=explicit] coordinates \{{list.join("")}\};\n\\addplot[black,thick,no marks] coordinates \{{(c + [c[0]]).map(p => "({p[0].toFixed(3)},{p[1].toFixed(3)})").join("")}\};") }).join("\n\n") }
   if R.optics != nil { let a = R.optics.axes[0]
     line("optics", a.omegas, a.sigma, "Photon energy (eV)", a.unit == "S/m" ? "$\\sigma$ (S/m)" : a.unit == "arb. units" ? "$\\sigma$ (arb. units)" : "$\\sigma / (e^2/4\\hbar)$", ",ymin=0") }
   if R.transport != nil { line("transport", Array.from(R.transport.energies).map(e => e - R.fermi), R.transport.total, "$E-E_F$ (eV)", "$G / G_0$", ",ymin=0") }

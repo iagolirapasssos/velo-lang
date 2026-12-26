@@ -27,12 +27,13 @@ print(r.gap, r.fermi)
 | File | |
 |---|---|
 | `tb_elements`, `tb_orbitals` | elements; bases s, pz, sp2, sp3, sp3s\*, sp3d5, sp3d5s\*, sp3d5f7 or written by hand; Slater-Koster rules for any l up to 3 |
-| `tb_lattice`, `tb_build`, `tb_defects` | cells and neighbours; crystals, ribbons, flakes, nanotubes, tori, coils, cones, C60, scrolls, twisted layers, slabs, wires, dots; doping, vacancies, adatoms, strain |
+| `tb_lattice`, `tb_build`, `tb_defects` | cells and neighbours; crystals, ribbons, flakes, nanotubes, tori, coils, cones, C60, ribbons and sheets of opened C60, scrolls, twisted layers, slabs, wires, dots; doping, vacancies, adatoms, strain |
 | `tb_hamiltonian` | H(k) and S(k); constant, Harrison, exponential, Goodwin-Skinner-Pettifor, polynomial, NRL and tabulated hoppings; screening, crystal fields, electric and magnetic fields, spin-orbit coupling; `add_hoppings` and `edit_hoppings` for anything else |
 | `tb_linalg`, `tb_kspace`, `tb_scf`, `tb_kpm` | eigenvalues, meshes and paths, self-consistent charges and Hubbard U with Broyden mixing, Chebyshev expansion for thousands of atoms |
 | `tb_analysis`, `tb_transport`, `tb_mechanics` | densities, masses, optics, Chern numbers; Landauer conductance and thermopower; energies, forces, relaxation, elastic constants, phonons |
+| `tb_maps` | states on the atoms, bands over the whole zone, sweeps of the gap |
 | `tb_models` | 23 parameter sets, each with its paper |
-| `tb_io`, `tb_export`, `tb_compare`, `tb_article` | XYZ, CIF, POSCAR, Wannier90, SKF, Quantum ESPRESSO and VASP bands; CSV, JSON, HDF5; errors against DFT; papers |
+| `tb_io`, `tb_export`, `tb_compare`, `tb_article` | XYZ, CIF, POSCAR, Wannier90, SKF, Quantum ESPRESSO, VASP and SIESTA bands; CSV, JSON, HDF5; errors against DFT; papers |
 | `tb_config`, `tb_jobs` | configuration files in YAML or JSON; studies cut into jobs for many cores |
 
 `tb.study(config, pool)` takes the same configuration as the [VelloTB IDE](https://github.com/iagolirapasssos/vello-tb), where [every option is described](https://github.com/iagolirapasssos/vello-tb/blob/main/docs/configuration.md).

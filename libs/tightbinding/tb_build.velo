@@ -3,6 +3,7 @@
 #
 # Curved shapes are made by bending a flat sheet, so any two-dimensional crystal can be rolled, not only graphene.
 # Saito, Dresselhaus and Dresselhaus, Physical Properties of Carbon Nanotubes (1998): chiral and translation vectors.
+# Lira Passos and others, Phys. Rev. B 95, 195124 (2017): ribbons and sheets of opened fullerenes.
 # Lopes dos Santos, Peres and Castro Neto, Phys. Rev. Lett. 99, 256802 (2007): cells of twisted bilayers.
 use "./tb_elements" { element }
 use "./tb_lattice" { Structure, dot3, cross3, norm3, unit3, add3, inverse3, frac_to_xyz, xyz_to_frac, neighbors, bonds, supercell, recell, rotate, rotation_about, rotation_between, merge, pi_normals, strain }
@@ -610,6 +611,121 @@ pub fn c60(o = {}) {
   return vacuum_box(out)
 }
 
+# ---------- opened fullerenes ----------
+# Ribbons and sheets made by joining the two molecules that a C60 gives when it opens, A and B, of three naphthalene
+# units each: Lira Passos, Silva Filho, Saraiva-Souza, Souza Filho, Meunier and Girao, Phys. Rev. B 95, 195124 (2017).
+#
+# Each unit lies crosswise to its neighbours, so they fit a square grid like a chessboard: "H" is long along x, "V" along
+# y. The end of one unit on the side of the next closes a pentagon (alpha-beta link); side on side closes a hexagon
+# (beta-beta). Everything below is a list of units [x, y, H or V] in a cell.
+pub let UNFOLDED = {
+  "l-AB": "Ribbon l-AB: A and B molecules in a line", "l-BB": "Ribbon l-BB: only B molecules in a line",
+  "t-AB": "Ribbon t-AB: crossed molecules, extra units on the ends", "t-BA": "Ribbon t-BA: crossed molecules, extra units on the sides",
+  "o-AA": "Ribbon o-AA: slanted A molecules", "o-AB": "Ribbon o-AB: slanted A and B molecules",
+  "sheet-1": "Sheet-1: pentagons, hexagons and octagons", "sheet-2": "Sheet-2: square pores", "sheet-3": "Sheet-3: rectangular pores",
+  "molecule-A": "Molecule A, one part of an opened C60", "molecule-B": "Molecule B, the other part"
+}
+pub fn unfolded(o) {
+  let kind = o.assembly ?? "l-AB"
+  if not (kind in UNFOLDED) { throw Error("there is no assembly '{kind}'. The ones of the paper are {join(keys(UNFOLDED), ", ")}") }
+  let n: int = o.width ?? 1
+  if n < 1 { throw Error("the ribbon needs a width of at least 1") }
+  let cc: float = o.bond ?? 1.42
+  let link: float = o.link ?? 1.46
+  let side = cc * S3 / 2
+  # distance between crossed units, and between two units side on side
+  let d = 3 * cc / 2 + cc / 2 + 2 * side - cc + Math.sqrt(link * link - (side - cc / 2) * (side - cc / 2))
+  let p = 2 * cc + link
+  let units = []
+  let put = (x, y) => { units.push([x * d, y * d, (x + y) % 2 == 0 ? "H" : "V"]) }
+  let row = (from, count, y) => { for x in from..(from + count) { put(x, y) } }
+  let across = [0.0, 1.0, 0.0]
+  var a = [2 * d, 0.0, 0.0]
+  var b = nil
+  match kind {
+    "molecule-A" => { a = nil
+      row(0, 3, 0) }
+    "molecule-B" => { a = nil
+      row(1, 3, 0) }
+    "l-AB" => { for j in 0..n { row(0, 2, j) } }
+    "l-BB" => {
+      if n > 1 { throw Error("the l-BB ribbon of the paper has only one width") }
+      a = [2 * d + p, 0.0, 0.0]
+      row(1, 3, 0)
+    }
+    "t-AB" | "t-BA" => {
+      a = [4 * d, 0.0, 0.0]
+      let first = kind == "t-AB" ? 1 : 0
+      let sides = kind == "t-AB" and (o.join ?? "alpha-beta") == "beta-beta"
+      for j in 0..n {
+        # side on side the ribbons are copies; end on side each one moves half a cell to fit the one before
+        let x = first + (sides ? 0 : 2 * (j % 2))
+        let y0 = units.length
+        row(0, 4, 0)
+        put(x, 1)
+        put(x, -1)
+        for u in units.slice(y0) { u[1] += j * (sides ? 2 * d + p : 2 * d) }
+      }
+    }
+    "o-AA" => { a = [d, d, 0.0]
+      row(0, 3 * n, 0) }
+    "o-AB" => { a = [4 * d, 2 * d, 0.0]
+      row(0, 3 * n, 0)
+      row(2, 3 * n, 1) }
+    "sheet-1" => { a = [d, d, 0.0]
+      b = [-d, d, 0.0]
+      row(0, 2, 0) }
+    "sheet-2" => { b = [0.0, 2 * d, 0.0]
+      row(0, 2, 0)
+      put(1, 1) }
+    "sheet-3" => { a = [4 * d, 0.0, 0.0]
+      b = [0.0, 2 * d + p, 0.0]
+      row(0, 4, 0)
+      put(1, 1)
+      put(1, -1) }
+  }
+  # the ten atoms of a unit, and where the hydrogen of each one goes if nothing binds there
+  let atoms = [[0.0, cc / 2, 0, 0], [0.0, -cc / 2, 0, 0]]
+  for sx in [1, -1] { for sy in [1, -1] {
+    atoms.push([sx * side, sy * cc, 0, sy], [sx * 2 * side, sy * cc / 2, sx * S3 / 2, sy * 0.5])
+  } }
+  let flat = Structure([a ?? [60.0, 0.0, 0.0], b ?? [0.0, 60.0, 0.0], [0.0, 0.0, o.vacuum ?? 20.0]], [a != nil, b != nil, false])
+  let ways = []
+  for u in units { for q in atoms {
+    let turn = (x, y) => u[2] == "H" ? [x, y] : [-y, x]
+    let at = turn(q[0], q[1])
+    flat.add(o.element ?? "C", [u[0] + at[0], u[1] + at[1], 0.0])
+    ways.push(turn(q[2], q[3]))
+  } }
+  # a ribbon repeats along an axis that is turned to x; its box is only as tall as the ribbon and some empty space
+  if b == nil {
+    let probe = a == nil ? [1.0, 0.0, 0.0] : unit3(a)
+    let ys = Array.from({length: flat.count()}, (_, i) => flat.xyz[3 * i + 1] * probe[0] - flat.xyz[3 * i] * probe[1])
+    let tall = Math.max(...ys) - Math.min(...ys) + 20.0
+    flat.cell[1] = [-probe[1] * tall, probe[0] * tall, 0.0]
+    if a == nil { flat.cell[0] = [6 * d, 0.0, 0.0] }
+  }
+  let degree = Array(flat.count()).fill(0)
+  let nl = bonds(flat)
+  for k in 0..nl.size() { degree[nl.i[k]] += 1 }
+  let carbon = flat.count()
+  if (o.cap ?? "H") != "" {
+    for i in 0..carbon { if degree[i] == 2 { flat.add(o.cap ?? "H", add3(flat.at(i), [ways[i][0], ways[i][1], 0.0], 1.09)) } }
+  }
+  let out = a == nil ? flat : rotate(flat, rotation_between(unit3(flat.cell[0]), [1.0, 0.0, 0.0]))
+  out.title = kind.startsWith("sheet") or kind.startsWith("mol") ? kind[0].toUpperCase() + kind.slice(1) : "GNR-{kind}" + (n > 1 ? "-{n}" : "")
+  return a == nil ? vacuum_box(out) : b == nil ? centered(out) : out
+}
+fn centered(s) {
+  var low = inf
+  var high = -inf
+  for i in 0..s.count() { low = Math.min(low, s.xyz[3 * i + 1])
+    high = Math.max(high, s.xyz[3 * i + 1]) }
+  s.shift([0.0, s.cell[1][1] / 2 - (low + high) / 2, 0.0])
+  s.units = 1
+  return s
+}
+
 # ---------- layers ----------
 # Layers on top of each other. stacking: "AA", "AB", "ABA"..., where each letter moves the layer by a third of the cell
 pub fn stack(s, o) {
@@ -683,10 +799,10 @@ pub fn build(o) {
     "slab" => slab(sheet(), {a: (o.sheet ?? o.crystal ?? {}).a} + o), "wire" => wire(sheet(), {a: (o.sheet ?? o.crystal ?? {}).a} + o),
     "nanotube" => nanotube(sheet(), o), "torus" => torus(sheet(), o), "coil" => torus(sheet(), {turns: 1.5, pitch: 20.0} + o),
     "cone" => cone(sheet(), o), "scroll" => scroll(sheet(), o), "mobius" => mobius(sheet(), o), "ripple" => ripple(supercell(sheet(), o.n ?? 10, o.m ?? 1), o),
-    "c60" => c60(o), "stack" => stack(sheet(), o), "twisted" => twisted(sheet(), o),
+    "c60" => c60(o), "unfolded" => unfolded(o), "stack" => stack(sheet(), o), "twisted" => twisted(sheet(), o),
     "hetero" => hetero(sheet(), crystal(o.other), o),
     _ => throw_kind(o.kind)
   }
 }
-pub let KINDS = ["crystal", "ribbon", "flake", "dot", "slab", "wire", "nanotube", "torus", "coil", "cone", "scroll", "mobius", "ripple", "c60", "stack", "twisted", "hetero"]
+pub let KINDS = ["crystal", "ribbon", "flake", "dot", "slab", "wire", "nanotube", "torus", "coil", "cone", "scroll", "mobius", "ripple", "c60", "unfolded", "stack", "twisted", "hetero"]
 fn throw_kind(k) { throw Error("there is no structure called '{k}'. The ready ones are {join(KINDS, ", ")}") }

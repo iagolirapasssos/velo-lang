@@ -38,6 +38,17 @@ pub fn tables(R) {
     for g, v in (d.parts ?? {}) { c[g] = list(v) }
     for g, v in (d.parts_down ?? {}) { c[g + " down"] = list(v) }
     put("dos", "Density of states (states/eV)", c) }
+  if R.states != nil and R.structure != nil { let c = {"atom": R.structure.atoms.map((_, i) => i + 1), "element": R.structure.atoms.map(x => x[0])}
+    for x in R.states { c["{x.name}{x.channel == 1 ? "_down" : ""}_{Number(x.e.toFixed(4))}_eV"] = list(x.w) }
+    put("states", "States on the atoms", c) }
+  if R.map != nil { let m = R.map
+    let c = {"k1": [], "k2": []}
+    for i in 0..m.size[0] { for j in 0..m.size[1] { c["k1"].push(i / m.size[0])
+      c["k2"].push(j / m.size[1]) } }
+    for b in m.bands { c["{b.name}_eV"] = list(b.e) }
+    put("zone-map", "Bands over the zone", c) }
+  if R.sweep != nil { let p = R.sweep.points
+    put("sweep", "Gap against {R.sweep.what}", {"value": p.map(x => x.v), "atoms": p.map(x => x.atoms), "gap_eV": p.map(x => x.gap), "vertical_gap_eV": p.map(x => x.vertical), "valence_top_eV": p.map(x => x.top), "conduction_bottom_eV": p.map(x => x.bottom)}) }
   if R.optics != nil { for a in R.optics.axes { let c = {"photon_energy_eV": list(a.omegas), "conductivity": list(a.sigma)}
     if a.absorption != nil { c["absorption"] = list(a.absorption) }
     if a.epsilon2 != nil { c["epsilon_2"] = list(a.epsilon2) }

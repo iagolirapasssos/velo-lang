@@ -3,7 +3,7 @@
 #   structures   XYZ (plain and extended), POSCAR / CONTCAR, CIF, the JSON of this library
 #   Wannier90    seedname_hr.dat, seedname_centres.xyz, seedname.win
 #   tables       .skf of DFTB+
-#   references   Quantum ESPRESSO (bands.x .dat and .gnu, dos.x), VASP (EIGENVAL, DOSCAR, vasprun.xml), CSV, DAT, JSON
+#   references   Quantum ESPRESSO (bands.x .dat and .gnu, dos.x), VASP (EIGENVAL, DOSCAR, vasprun.xml), SIESTA (.bands), CSV, DAT, JSON
 use "./tb_lattice" { Structure, frac_to_xyz, xyz_to_frac, inverse3, from_json, norm3, dot3, proper_cell }
 use "./tb_elements" { element, ELEMENTS }
 
@@ -398,6 +398,7 @@ pub fn read_bands(text: str, name = "") {
   if text.includes("<modeling>") or low.endsWith(".xml") { return read_vasprun(text) }
   if l[0].includes("&plot") { return read_qe_dat(l) }
   if low.includes("eigenval") or looks_eigenval(l) { return read_eigenval(l) }
+  if looks_siesta(l) { return read_siesta(l) }
   return read_columns(l, low)
 }
 fn finish(o) {
@@ -439,6 +440,21 @@ fn read_eigenval(l) {
       at += 1 }
   }
   return finish({bands: bands, k: k, source: "VASP EIGENVAL"})
+}
+# SIESTA .bands: the Fermi level; the range of k; the range of energies; bands, spins and points; then each k (a
+# length along the lines) with its energies, wrapped over as many rows as they need; then the names of the corners
+fn looks_siesta(l) = l.length > 5 and numbers(l[0]).length == 1 and numbers(l[1]).length == 2 and numbers(l[2]).length == 2 and numbers(l[3]).length == 3 and [l[0], l[1], l[2], l[3]].every(all_numbers) and numbers(l[3]).every(x => Number.isInteger(x) and x > 0) and numbers(l[3])[1] <= 4
+fn read_siesta(l) {
+  let [nb, ns, nk] = numbers(l[3])
+  let v = []
+  var row = 4
+  while row < l.length and v.length < nk * (nb * ns + 1) { for x in numbers(l[row]) { v.push(x) }
+    row += 1 }
+  if v.length < nk * (nb * ns + 1) or v.some(x => not Number.isFinite(x)) { throw Error("this SIESTA file of bands ends too soon") }
+  let step = nb * ns + 1
+  let k = Array.from({length: nk}, (_, q) => v[q * step])
+  let bands = Array.from({length: Math.min(ns, 2)}, (_, s) => Array.from({length: nb}, (_, b) => Array.from({length: nk}, (_, q) => v[q * step + 1 + s * nb + b])))
+  return {kind: "bands", bands: bands, x: k, fermi: numbers(l[0])[0], source: "SIESTA"}
 }
 fn read_vasprun(text) {
   let fermi = text.match(RegExp("<i name=\"efermi\">\\s*([-\\d.Ee+]+)"))

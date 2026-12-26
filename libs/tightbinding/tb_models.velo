@@ -136,6 +136,7 @@ pub let MODELS = {
 # ---------- references ----------
 # key: {type, authors, title, journal, volume, pages, year, doi}. The article page and its .bib come from here.
 pub let REFS = {
+  "lira2017": {authors: ["F. I. Lira Passos", "J. G. da Silva Filho", "A. Saraiva-Souza", "A. G. Souza Filho", "V. Meunier", "E. C. Girão"], title: "One- and two-dimensional carbon nanostructures based on unfolded buckyballs: An ab initio investigation of their electronic properties", journal: "Phys. Rev. B", volume: "95", pages: "195124", year: 2017, doi: "10.1103/PhysRevB.95.195124"},
   "slater1954": {authors: ["J. C. Slater", "G. F. Koster"], title: "Simplified LCAO Method for the Periodic Potential Problem", journal: "Phys. Rev.", volume: "94", pages: "1498", year: 1954, doi: "10.1103/PhysRev.94.1498"},
   "vogl1983": {authors: ["P. Vogl", "H. P. Hjalmarson", "J. D. Dow"], title: "A Semi-empirical tight-binding theory of the electronic structure of semiconductors", journal: "J. Phys. Chem. Solids", volume: "44", pages: "365", year: 1983, doi: "10.1016/0022-3697(83)90064-1"},
   "boykin2004": {authors: ["T. B. Boykin", "G. Klimeck", "F. Oyafuso"], title: "Valence band effective-mass expressions in the sp3d5s* empirical tight-binding model applied to a Si and Ge parametrization", journal: "Phys. Rev. B", volume: "69", pages: "115201", year: 2004, doi: "10.1103/PhysRevB.69.115201"},

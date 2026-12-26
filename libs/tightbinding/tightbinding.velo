@@ -19,6 +19,7 @@
 #   tb_analysis   DOS, masses, optics     tb_transport    Landauer conductance
 #   tb_mechanics  forces, elasticity, phonons            tb_models  published parameters with their references
 #   tb_io         XYZ, CIF, POSCAR, Wannier90, SKF, DFT  tb_config  configuration files
+#   tb_maps       states on the atoms, zone maps, sweeps
 #   tb_jobs       whole studies on many cores            tb_export  CSV, JSON, HDF5
 #   tb_compare    errors against DFT      tb_article      papers in LaTeX, Markdown and HTML
 use "./tb_elements" as el
@@ -33,6 +34,7 @@ use "./tb_scf" as scf
 use "./tb_kpm" as kpm
 use "./tb_analysis" as ana
 use "./tb_transport" as tra
+use "./tb_maps" as map_
 use "./tb_mechanics" as mec
 use "./tb_models" as mod_
 use "./tb_io" as io
@@ -250,6 +252,16 @@ pub let compare_bands = cmp.compare_bands
 pub let compare_dos = cmp.compare_dos
 pub let SECTIONS = art.SECTIONS
 pub let section_title = art.section_title
+pub let states_at = map_.states_at
+pub let zone_of = map_.zone_of
+pub let zone_points = map_.zone_points
+pub let map_at = map_.map_at
+pub let find_edge = map_.find_edge
+pub let sweep_point = map_.sweep_point
+pub let sweep_values = cfg.sweep_values
+pub let swept = cfg.swept
+pub let UNFOLDED = bld.UNFOLDED
+pub let unfolded = bld.unfolded
 pub let draft = art.draft
 pub let blocks = art.blocks
 pub let inline = art.inline

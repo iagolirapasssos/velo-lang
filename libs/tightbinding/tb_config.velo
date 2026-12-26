@@ -28,6 +28,8 @@ pub let DEFAULTS = {
     bands: {on: true, fat: "shell"},
     dos: {on: true, width: 0.08, points: 900, range: "auto", groups: "shell", mesh_factor: "auto"},
     masses: {on: "auto"},
+    states: {on: "auto", at: "edges", count: 2},
+    map: {on: "auto", mesh: "auto", bands: 1},
     charges: {on: true},
     optics: {on: "auto", max: 8.0, points: 240, width: 0.08, mesh_factor: "auto", axes: [0]},
     topology: {on: false, mesh: 18},
@@ -36,7 +38,8 @@ pub let DEFAULTS = {
     relax: {on: false, cell: true, fmax: 0.01, steps: 300, use: true},
     eos: {on: "auto", span: 0.04, points: 9},
     elastic: {on: "auto", strain: 0.005, thickness: 3.35},
-    phonons: {on: "auto", supercell: "auto", step: 0.01, dos: true, temperatures: [0, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000]}
+    phonons: {on: "auto", supercell: "auto", step: 0.01, dos: true, temperatures: [0, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000]},
+    sweep: {on: false, what: "structure.build.width", from: 1, to: 6, step: 1, points: "auto"}
   },
   elements: {}, script: ""
 }
@@ -126,6 +129,40 @@ pub fn fine_factor(config, s, want, width: float, size: float, cost = 1.0) -> fl
   return Math.max(3.0, Math.min(need, able))
 }
 
+# ---------- a study repeated for many values of one thing ----------
+pub fn sweep_values(o) {
+  if o.values is list and o.values.length > 0 { return o.values }
+  let step: float = o.step ?? 1
+  if not (step > 0) or not (o.to >= o.from) { throw Error("the values should go up: from {o.from} to {o.to} in steps above zero") }
+  let n = Math.floor((o.to - o.from) / step + 1e-9) + 1
+  if n > 200 { throw Error("{n} values are too many for one sweep: the most is 200") }
+  return Array.from({length: n}, (_, i) => Number((o.from + i * step).toPrecision(12)))
+}
+# The configuration with one number changed. what: a path such as "structure.build.width" or "fields.electric.2", or
+# "strain.x", "strain.y", "strain.xy" for a stretch in per cent on top of the other changes
+pub fn swept(config, what: str, v) {
+  let next = JSON.parse(JSON.stringify(config))
+  if what.startsWith("strain.") {
+    if next.structure == nil { next.structure = JSON.parse(JSON.stringify(DEFAULTS.structure)) }
+    let to = what.slice(7)
+    if not ["x", "y", "xy"].includes(to) { throw Error("a strain goes along x, y or xy") }
+    let step = {op: "strain", e: [to.includes("x") ? v / 100 : 0.0, to.includes("y") ? v / 100 : 0.0, 0.0]}
+    next.structure.steps = (next.structure.steps ?? []) + [step]
+    return next
+  }
+  let parts = what.split(".")
+  if parts.length < 2 or not ["structure", "fields", "terms", "model", "smearing"].includes(parts[0]) { throw Error("'{what}' cannot change in a sweep. Use a part of the structure, the model, the fields or the terms, such as structure.build.width") }
+  if next[parts[0]] == nil { next[parts[0]] = JSON.parse(JSON.stringify(DEFAULTS[parts[0]])) }
+  if parts[0] == "model" and next.model is str { next.model = {use: next.model} }
+  var at = next
+  for i, p in parts.slice(0, -1) {
+    if at[p] == nil { at[p] = Number.isInteger(Number(parts[i + 1])) ? [0.0, 0.0, 0.0] : {} }
+    at = at[p]
+  }
+  at[parts[parts.length - 1]] = v
+  return next
+}
+
 # ---------- mistakes ----------
 # Problems in words, each {where, text}. An empty list means that the study can run.
 pub fn check(config) {
@@ -137,6 +174,9 @@ pub fn check(config) {
   if not ["fermi", "gaussian", "mp", "none"].includes(c.smearing.kind) { bad("smearing.kind", "use fermi, gaussian, mp (Methfessel-Paxton) or none") }
   if not (c.smearing.width is num) or c.smearing.width < 0 { bad("smearing.width", "the width is a number of eV, zero or more") }
   if not ["auto", "dense", "sparse", "kpm"].includes(c.solver.kind) { bad("solver.kind", "use auto, dense, sparse or kpm") }
+  if not (c.study.states.at is list) and not ["edges", "gamma"].includes(c.study.states.at) { bad("study.states.at", "use edges, gamma, or a point [k1, k2, k3]") }
+  if c.study.sweep.on == true { try { let v = sweep_values(c.study.sweep)
+    swept(config, c.study.sweep.what, v[0]) } catch e { bad("study.sweep", e.message) } }
   var model = nil
   try { model = model_of(c.model) } catch e { bad("model", e.message) }
   var s = nil
