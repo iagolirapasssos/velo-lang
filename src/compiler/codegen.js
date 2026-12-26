@@ -46,6 +46,13 @@ function literalType(e) {
   }
   return null;
 }
+// a type made only of int, str, list, map, ... (no class, enum, alias or module type): a literal is checked now
+function builtinAnn(ann) {
+  if (!ann) return true;
+  if (ann.kind === "union") return ann.of.every(builtinAnn);
+  if (ann.kind === "list" || ann.kind === "map") return true;
+  return TYPE_NAMES.includes(ann.name);
+}
 function typeAccepts(ann, lit) {
   if (!ann || !lit) return true;
   if (ann.kind === "union") return ann.of.some((a) => typeAccepts(a, lit));
@@ -329,7 +336,7 @@ export class CodeGen {
       case "ClassDecl": return this.classDecl(s);
       case "EnumDecl": {
         const members = s.members.map((m, i) => `[${JSON.stringify(m.name)}, ${m.value ? this.expr(m.value) : i}]`).join(", ");
-        this.emit(`${s.isPub && this.opts.target !== "web" ? "export " : ""}const ${this.id(s.name)} = __v.enumOf(${JSON.stringify(s.name)}, [${members}]);`);
+        this.emit(`${s.isPub && this.opts.target !== "web" ? "export " : ""}const ${this.id(s.name)} = __v.enumOf(${JSON.stringify(s.name)}, [${members}], ${JSON.stringify((this.opts.libPath ? "lib:" + this.opts.libPath : this.opts.file || "") + ":" + (s.line || 0) + ":" + (s.col || 0))});`);
         return;
       }
       case "TypeDecl": {
@@ -550,6 +557,7 @@ export class CodeGen {
 
   varDecl(s) {
     const kw = s.kind === "let" ? "const" : "let";
+    if (s.ann) this.typeSpec(s.ann); // an unknown type name, or t.Nada, is an error even with no check at run time
     const exp = s.isPub && this.ctx.scope.kind === "top" && this.opts.target !== "web" ? "export " : "";
     if (s.ann && s.value) {
       const lt = literalType(s.value);
@@ -572,7 +580,7 @@ export class CodeGen {
       if (info && s.value && ["List", "Comprehension"].includes(s.value.type) && (s.kind === "let" || !(this.assigns.get(s.target.name) || []).length)) info.isList = true;
       let v = s.value ? this.expr(s.value) : (s.kind === "let" ? "null" : "null");
       // no check when the type is already known (let xt: float = x * x - y * y), except an int, which can pass 2^53
-      if (s.ann && this.opts.checks && s.value && !literalType(s.value) && !(this.knownType(s.value, s.ann) && !(s.ann.kind === "name" && s.ann.name === "int"))) v = this.checkWrap(v, s.ann, s.target.name);
+      if (s.ann && this.opts.checks && s.value && !(literalType(s.value) && builtinAnn(s.ann)) && !(this.knownType(s.value, s.ann) && !(s.ann.kind === "name" && s.ann.name === "int"))) v = this.checkWrap(v, s.ann, s.target.name);
       this.emit(`${exp}${kw} ${this.id(s.target.name)} = ${v};`);
     } else if (s.target.type === "ListPattern") {
       const pat = (xs) => `[${xs.map((n) => (typeof n === "string" ? this.id(n) : pat(n.list))).join(", ")}]`;
@@ -654,7 +662,7 @@ export class CodeGen {
       base = this.typeRefs.get(n);
     } else {
       const v = this.ctx.scope.lookup(n);
-      if (!v) return null;
+      if (!v) this.err(t("unknownType", n), { line: ann.line || this.curLine, col: ann.col || 1 });
       if (v.kind === "type") {
         // type Id = int | str: check the type it stands for
         const depth = (this.aliasDepth = (this.aliasDepth || 0) + 1);
@@ -1255,6 +1263,10 @@ export class CodeGen {
     for (const a of e.args) this.resolve(a, e);
     return `{ ${e.args.map((a) => `${JSON.stringify(a)}: ${this.id(a)}`).join(", ")} }`;
   }
+  // extern py and extern cpp wait for another program, so (like await) only an async fn or the top level can use them
+  needAsync(e) {
+    if (!this.ctx.isAsync && this.ctx.fn && !this.ctx.fn.iife) this.err(t("externAsync", e.lang), e);
+  }
   externStmt(e) {
     if (e.lang === "js") {
       // in a method, `self` in the JavaScript means the object (not the browser's window.self)
@@ -1265,6 +1277,7 @@ export class CodeGen {
       return;
     }
     const fn = e.lang === "py" ? "py" : "cpp";
+    this.needAsync(e);
     this.emit(`await __v.${fn}(${JSON.stringify(e.code)}, ${this.externArgs(e)}, true);`);
   }
   externExpr(e) {
@@ -1276,6 +1289,7 @@ export class CodeGen {
       return `(() => { ${selfFix ? "const self = this; " : ""}${code} })()`;
     }
     const fn = e.lang === "py" ? "py" : "cpp";
+    this.needAsync(e);
     return `(await __v.${fn}(${JSON.stringify(e.code)}, ${this.externArgs(e)}, false))`;
   }
 

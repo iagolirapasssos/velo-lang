@@ -55,3 +55,12 @@ print(await parallel.map(fn(l) => len(l), [ring]))
 enum Shape { Circle, Square }
 let shapes = await parallel.map(same, [geo.Shape.Square, Shape.Square])
 print(shapes[0] is geo.Shape, shapes[0] is Shape, shapes[1] is Shape)
+# 1.6.7: an enum made inside the task comes back as itself, and == and sets work inside the task
+fn inner_enum(x) {
+  enum W { A, B }
+  return W.A
+}
+let w = await parallel.map(inner_enum, [1])
+print(str(w[0]), w[0] == Suit.Hearts)
+fn same_twice(pair) = [pair[0] == pair[1], len(set(pair))]
+print(await parallel.map(same_twice, [[Suit.Hearts, Suit.Hearts]]))

@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { compile, setLang, detectLang, VeloError, BUILTINS, STD_MODULES } from "../src/compiler/index.js";
 import { createRuntime } from "../src/runtime/runtime.js";
+import { ENUMS, enumOf } from "../src/runtime/core.js";
 
 let n = 0;
 const ok = (name, f) => { f(); n++; console.log("ok  ", name); };
@@ -151,6 +152,27 @@ ok("deepcopy of a Buffer or a typed array never shares memory with the original"
   assert.equal(d.getUint8(0), 0);
   const nums = [1, 2, null, "x"], copy = v.deepcopy(nums);
   assert.deepEqual(copy, nums); assert.notEqual(copy, nums);
+});
+ok("extern py and extern cpp need an async fn", () => {
+  assert.match(err("fn f(x) {\n  return extern py(x) { result = x }\n}").message, /async fn/);
+  assert.doesNotThrow(() => compile("async fn f(x) {\n  return extern py(x) { result = x }\n}"));
+});
+ok("a very long expression is a clear error, not a crash of the compiler", () => {
+  const sum = (n) => "let x = " + Array.from({ length: n }, (_, i) => i).join(" + ");
+  assert.doesNotThrow(() => compile(sum(1000)));
+  assert.match(err(sum(3000)).message, /too long or too deeply nested/);
+  assert.match(err("let x = " + "(".repeat(3000) + "1" + ")".repeat(3000)).message, /too long or too deeply nested/);
+});
+ok("an unknown type name is an error, and a literal given to a class type is checked", () => {
+  assert.match(err("let x: Nada = 1").message, /'Nada' is not a type/);
+  assert.match(err("fn f(x: Nada) = x").message, /'Nada' is not a type/);
+  assert.doesNotThrow(() => compile("fn g(x: Later) = x\nclass Later {}"));
+  assert.match(compile("class Box {}\nlet b: Box = 1").code, /check/);
+});
+ok("an enum declared in a function is not kept for ever", () => {
+  const before = ENUMS.size;
+  for (let i = 0; i < 1000; i++) enumOf("L", [["X", 0]], "f.velo:2:3");
+  assert.equal(ENUMS.size, before + 1);
 });
 ok("there are dozens of standard modules", () => assert.ok(STD_MODULES.length >= 40));
 console.log(`\n${n} unit tests passed`);

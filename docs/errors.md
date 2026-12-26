@@ -12,6 +12,12 @@ error: 'totl' is not defined (did you mean 'total'?)
      |       ^
 ```
 
+Some other compile errors:
+
+- **A type that does not exist:** `let x: Nada = 1` or `fn f(x: t.Nada)` (the file of `t` has no pub `Nada`).
+- **`extern py` or `extern cpp` in a plain `fn`:** they wait for another program, so they need an `async fn` or the top level.
+- **An expression too long or too deep:** more than 1 200 levels, like a sum of thousands of terms on one line. Split it: `var total = 0`, then `total += ...` on several lines.
+
 ## Type problems
 
 Before a program runs, VelloScript also looks for type problems: places where a value can never fit, whatever the program does. It only reports what is sure to go wrong when that line runs, so a working program gets no warnings. It finds:

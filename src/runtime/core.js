@@ -658,11 +658,13 @@ export function makeClass(C, name, fields, types = null) {
   Object.defineProperty(P, "name", { value: name });
   return P;
 }
-// enum values sent to parallel workers and back keep being the same values. Each enum has its own number,
-// so two enums with one name in two files stay apart. Data with no enum in it goes as it is (fast, and lists
-// that hold themselves or one list twice keep that shape).
-export const ENUMS = new Map(), ENUM_IDS = new Map();
-let enumCount = 0;
+// enum values sent to parallel workers and back keep being the same values. Each enum is known by its name
+// and the place in the code where it is declared, the same in every thread, so two enums with one name stay
+// apart. Only the newest enum of each place is kept (an enum declared in a function is made again at every
+// call, and the old ones are not kept for ever). Data with no enum in it goes as it is.
+export const ENUMS = new Map();
+// a value of an enum that this thread does not have: one object for each value, so == and sets work
+const FOREIGN = new Map();
 // index of the first item that is an object (a list of numbers or text gives its length)
 export function firstObject(x, n) {
   for (let i = 0; i < n; i++) if (typeof x[i] === "object") return i;
@@ -686,7 +688,7 @@ export function toWire(x) {
   const done = new Map();
   const conv = (y) => {
     if (y === null || typeof y !== "object") return y;
-    if (typeof y.__enum === "string") return { __veloEnumRef: y.__enum, __eid: y.__eid, name: y.name, value: y.value };
+    if (typeof y.__enum === "string") return { __veloEnumRef: y.__enum, key: y.__ekey || y.__enum, name: y.name, value: y.value };
     if (done.has(y)) return done.get(y);
     if (Array.isArray(y)) { const out = []; done.set(y, out); for (const z of y) out.push(conv(z)); return out; }
     if (isPlainObject(y)) { const out = {}; done.set(y, out); for (const k of Object.keys(y)) out[k] = conv(y[k]); return out; }
@@ -700,10 +702,16 @@ export function fromWire(x) {
   const conv = (y) => {
     if (y === null || typeof y !== "object") return y;
     if (y.__veloEnumRef) {
-      const E = (y.__eid !== undefined && ENUM_IDS.get(y.__eid)) || ENUMS.get(y.__veloEnumRef);
-      if (E && E[y.name] && (y.__eid === undefined || E.__veloEnumId === y.__eid || !ENUM_IDS.size)) return E[y.name];
-      const n = y.__veloEnumRef, m = y.name;
-      return Object.freeze(Object.defineProperty({ name: m, value: y.value, __enum: n, toString() { return `${n}.${m}`; } }, "__eid", { value: y.__eid }));
+      const key = y.key || y.__veloEnumRef, E = ENUMS.get(key);
+      if (E && E[y.name] && E[y.name].value === y.value) return E[y.name];
+      const fk = key + "\u0000" + y.name;
+      let m = FOREIGN.get(fk);
+      if (!m) {
+        const n = y.__veloEnumRef, nm = y.name;
+        m = Object.freeze(Object.defineProperty({ name: nm, value: y.value, __enum: n, toString() { return `${n}.${nm}`; } }, "__ekey", { value: key }));
+        FOREIGN.set(fk, m);
+      }
+      return m;
     }
     if (done.has(y)) return y;
     done.add(y);
@@ -717,21 +725,19 @@ export function fromWire(x) {
   };
   return conv(x);
 }
-export function enumOf(name, pairs) {
-  const E = {}, id = ++enumCount;
+export function enumOf(name, pairs, site) {
+  const E = {}, key = site ? name + "@" + site : name;
   const all = [];
   for (const [n, v] of pairs) {
-    const m = Object.freeze(Object.defineProperty({ name: n, value: v, __enum: name, toString() { return `${name}.${n}`; } }, "__eid", { value: id }));
+    const m = Object.freeze(Object.defineProperty({ name: n, value: v, __enum: name, toString() { return `${name}.${n}`; } }, "__ekey", { value: key }));
     E[n] = m;
     all.push(m);
   }
   Object.defineProperty(E, "values", { value: () => all.slice() });
   Object.defineProperty(E, "from", { value: (v) => all.find((m) => m.value === v || m.name === v) ?? null });
   Object.defineProperty(E, "__veloEnum", { value: name });
-  Object.defineProperty(E, "__veloEnumId", { value: id });
   Object.freeze(E);
-  if (!ENUMS.has(name)) ENUMS.set(name, E);
-  ENUM_IDS.set(id, E);
+  ENUMS.set(key, E);
   return E;
 }
 export function toError(x) {

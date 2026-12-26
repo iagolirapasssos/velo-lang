@@ -29,7 +29,7 @@ The value that `extern js` gives is the JavaScript value itself, not a copy: cha
 
 ## Python
 
-`extern py(a, b) { ... }` runs real Python code. The names in parentheses are passed into Python. If the code sets a variable called `result`, that becomes the value of the block. Anything the code prints is shown.
+`extern py(a, b) { ... }` runs real Python code. The names in parentheses are passed into Python. If the code sets a variable called `result`, that becomes the value of the block. Anything the code prints is shown. The program waits for Python, so `extern py` (and `extern cpp`) can be used at the top level or inside an `async fn`; in a plain `fn` it is an error when the program is compiled.
 
 ```velo
 let words = ["velo", "python", "cpp"]

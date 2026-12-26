@@ -1,5 +1,13 @@
 # Changes
 
+## 1.6.7
+
+- An enum declared inside a function is no longer kept in memory for ever at each call (300 000 calls: 269 MB in 1.6.6, under 4 MB now).
+- An enum made inside a `parallel` task comes back as itself (`W.A` came back as another enum's `A`), and inside a task `C.A == C.A` is `true` and a set of two `C.A` has one item. Each enum is known by its name and the place where it is declared.
+- `extern py` and `extern cpp` outside an `async fn` are a clear error when the program is compiled and in `velo check` (they gave "Unexpected reserved word" when the program ran).
+- A very long expression, like a sum of thousands of terms on one line, is a clear error that says how to split it, instead of "Maximum call stack size exceeded". Up to 1 200 levels work.
+- A type name that does not exist (`let x: Nada = 1`, `fn f(x: Nada)`) is an error when the program is compiled, `let x: t.Nada` too, and `let x: t.Box = 1` is checked when the program runs.
+
 ## 1.6.6
 
 - `deepcopy` of a `Buffer` makes a real copy: in 1.6.5 a change to the copy changed the original.

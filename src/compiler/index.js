@@ -3,11 +3,12 @@ import { parse } from "./parser.js";
 import { CodeGen } from "./codegen.js";
 import { tokenize, VeloError } from "./lexer.js";
 import { typecheck } from "./typecheck.js";
+import { t } from "./i18n.js";
 export { setLang, getLang, detectLang, t, LANGS } from "./i18n.js";
 export { BUILTINS, STD_MODULES, VELO_LIBS } from "./names.js";
 export { VeloError, tokenize, parse, typecheck };
 
-export const VERSION = "1.6.6";
+export const VERSION = "1.6.7";
 
 /**
  * Compile VelloScript source to JavaScript.
@@ -16,10 +17,41 @@ export const VERSION = "1.6.6";
  * opts.typecheck: false skips the type checker; its findings are in `warnings` (VeloError objects)
  * @returns {{code: string, map: number[], deps: string[], warnings: VeloError[]}}
  */
+// The compiler walks the program with recursion, so a very deep expression (a sum of thousands of terms on one
+// line, or thousands of nested lists) would end with "Maximum call stack size exceeded". It is a clear
+// VelloScript error instead, at the place where the program gets too deep.
+const MAX_DEPTH = 1200;
+function tooDeep(ast, file) {
+  const stack = [[ast, 0]];
+  let line = 1, col = 1;
+  while (stack.length) {
+    const [n, d] = stack.pop();
+    if (n.line) { line = n.line; col = n.col || 1; }
+    if (d > MAX_DEPTH) throw new VeloError(t("tooDeep", MAX_DEPTH), line, col, file);
+    for (const k in n) {
+      const v = n[k];
+      if (v && typeof v === "object") {
+        if (Array.isArray(v)) { for (const x of v) if (x && typeof x === "object" && typeof x.type === "string") stack.push([x, d + 1]); }
+        else if (typeof v.type === "string") stack.push([v, d + 1]);
+      }
+    }
+  }
+}
 export function compile(src, opts = {}) {
-  const ast = parse(src, opts.file || "<input>");
-  const gen = new CodeGen(opts);
-  const res = gen.compile(ast);
+  let ast, res;
+  try {
+    ast = parse(src, opts.file || "<input>");
+    tooDeep(ast, opts.file || "<input>");
+    const gen = new CodeGen(opts);
+    res = gen.compile(ast);
+  } catch (e) {
+    if (!(e instanceof RangeError) || !/call stack/i.test(e.message)) throw e;
+    // too deep for the parser itself: point at the line with the most brackets and operators
+    const lines = src.split("\n");
+    let best = 0, score = -1;
+    lines.forEach((l, i) => { const n = (l.match(/[-+*\/%([{<>=&|]/g) || []).length; if (n > score) { score = n; best = i; } });
+    throw new VeloError(t("tooDeep", MAX_DEPTH), best + 1, 1, opts.file || "<input>");
+  }
   let warnings = [];
   if (opts.typecheck !== false) {
     try { warnings = typecheck(ast, { file: opts.file || "<input>" }); }
