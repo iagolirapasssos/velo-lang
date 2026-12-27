@@ -144,6 +144,11 @@ kbd { font: 11px var(--mono); padding: 1px 5px; border: 1px solid var(--border);
 .breadcrumbs .crumb { cursor: pointer; padding: 1px 4px; border-radius: 4px; display: inline-flex; align-items: center; gap: 4px; }
 .breadcrumbs .crumb:hover { background: var(--hover); color: var(--fg); }
 .breadcrumbs .icon { font-size: 15px; }
+.group-close { display: none; position: absolute; top: 6px; right: 6px; z-index: 6; width: 24px; height: 24px; place-items: center; padding: 0; border: 0; border-radius: 6px; background: var(--tab-inactive); color: var(--muted); cursor: pointer; }
+.group-close:hover { background: var(--active); color: var(--fg); }
+.group:has(~ .group) > .group-close, .group ~ .group > .group-close { display: grid; }
+.group:has(~ .group) > .tabs, .group ~ .group > .tabs { padding-right: 34px; }
+.zen .group > .group-close { display: none; }
 .group .body { flex: 1; min-height: 0; position: relative; }
 .group .monaco-host, .group .html-host { position: absolute; inset: 0; }
 .group .html-host { overflow: auto; display: none; }

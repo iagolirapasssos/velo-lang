@@ -140,7 +140,8 @@ function createGroup() {
         h("span", t("Run")), h("span", h("kbd", cmd.keyLabel("build.run") || "Ctrl+B")),
         h("span", t("Find in Files")), h("span", h("kbd", cmd.keyLabel("search.findInFiles") || "Ctrl+Shift+F")))));
   const body = h("div.body", monacoHost, htmlHost, emptyHint, h("div.drop-zone"));
-  const el = h("div.group.empty-group", { dataset: { group: id } }, tabs, crumbs, body);
+  const closeGroupBtn = h("button.group-close", { title: t("Close Group"), "aria-label": t("Close Group") }, icon("close", "small"));
+  const el = h("div.group.empty-group", { dataset: { group: id } }, tabs, crumbs, body, closeGroupBtn);
   const editor = monaco.editor.create(monacoHost, { ...editorOptions(), model: null, theme: "velo-theme", ariaLabel: "Editor" });
   const g = { id, el, tabs, crumbs, monacoHost, htmlHost, emptyHint, editor, docs: [], active: null, viewStates: new Map() };
   editor.onDidFocusEditorText(() => { setActiveGroup(g); cmd.setContext("editorTextFocus", true); cmd.setContext("editorFocus", true); });
@@ -169,6 +170,7 @@ function createGroup() {
       for (const f of e.dataTransfer.files) { const fp = window.studio.pathForFile(f); if (fp) host.openPath(fp, { group: g }); }
     }
   });
+  closeGroupBtn.addEventListener("click", () => { closeGroup(g); focusActive(); });
   tabs.addEventListener("dblclick", (e) => { if (e.target === tabs || e.target.classList.contains("tabs-fill")) newUntitled({ group: g }); });
   return g;
 }
@@ -208,6 +210,23 @@ export function setLayout(name) {
   for (const x of groups) x.el.classList.toggle("focused", x === activeGroup);
   for (const g of groups) g.editor.layout();
   host && host.saveSession();
+}
+
+/** Removes one group of a split layout. Files still open in it move to the group next to it. */
+export function closeGroup(g = activeGroup) {
+  const i = groups.indexOf(g);
+  if (i < 0 || groups.length < 2) return;
+  const wasActive = g === activeGroup;
+  const target = groups[i - 1] || groups[i + 1];
+  const shown = target.active;
+  for (const d of [...g.docs]) moveDoc(d, g, target, { focus: false });
+  if (shown && !wasActive) show(target, shown);
+  groups.splice(i, 1);
+  g.editor.dispose();
+  g.el.remove();
+  if (wasActive) activeGroup = target;
+  setLayout({ 1: "single", 2: "columns2", 3: "columns3" }[groups.length]);
+  if (wasActive) onDidChangeActive.fire(target.active);
 }
 
 export function focusGroup(n) {
@@ -574,13 +593,15 @@ export async function closeDoc(d, g = groupOf(d), opts = {}) {
     if (d.onClose) d.onClose();
     onDidClose.fire(d);
   }
-  if (g === activeGroup) setTimeout(focusActive, 0);
+  // closing the last file of a split closes the split too, so no empty column stays behind
+  if (!g.docs.length && layout !== "grid4") closeGroup(g);
+  if (g === activeGroup || !groups.includes(g)) setTimeout(focusActive, 0);
   host && host.saveSession();
   return true;
 }
 async function closeMany(list, g) { for (const d of list) if (!(await closeDoc(d, g))) return false; return true; }
-export const closeActive = () => activeDoc() && closeDoc(activeDoc(), activeGroup);
-export const closeAll = async () => { for (const g of groups) if (!(await closeMany([...g.docs], g))) return false; return true; };
+export const closeActive = () => (activeDoc() ? closeDoc(activeDoc(), activeGroup) : closeGroup());
+export const closeAll = async () => { for (const g of [...groups]) if (!(await closeMany([...g.docs], g))) return false; return true; };
 export async function reopenClosed() { const p = closedStack.pop(); if (p) await openFile(p); }
 
 // ---------- tabs navigation ----------
@@ -708,6 +729,8 @@ export async function restoreSession(s, openSpecial) {
   }
   const ag = groups[s.active] || groups[0];
   setActiveGroup(ag);
+  // files that cannot come back (generated JavaScript, default settings...) must not leave an empty column
+  for (const g of [...groups]) if (!g.docs.length) closeGroup(g);
 }
 
 // ---------- start ----------

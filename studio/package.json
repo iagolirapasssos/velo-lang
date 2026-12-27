@@ -1,7 +1,7 @@
 {
   "name": "velo-studio",
   "productName": "VelloScript Studio",
-  "version": "1.0.12",
+  "version": "1.0.34",
   "description": "VelloScript Studio: a fast, modern code editor made only for the VelloScript programming language, with an extension API.",
   "main": "app/main.js",
   "author": {
@@ -67,7 +67,9 @@
       {
         "from": "vendor/velo/node_modules",
         "to": "velo/node_modules",
-        "filter": ["**/*"]
+        "filter": [
+          "**/*"
+        ]
       },
       {
         "from": "extensions",

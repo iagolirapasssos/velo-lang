@@ -164,6 +164,35 @@ try {
     await until(() => evalIn(() => window.__veloStudio.editors.getGroups().length === 1), "one group again");
   });
 
+  await test("an empty column can be closed, and closing its last file closes it", async () => {
+    const groups = () => evalIn(() => window.__veloStudio.editors.getGroups().length);
+    const before = await evalIn(() => window.__veloStudio.editors.allDocs().length);
+    assert.equal(await win.locator(".group-close:visible").count(), 0, "no close button with one group");
+    await win.keyboard.press("Alt+Shift+2");
+    await until(async () => (await groups()) === 2, "two groups");
+    await shot("07-empty-column");
+    await win.locator(".group-close").nth(1).click();
+    await until(async () => (await groups()) === 1, "the empty column to close");
+    // Ctrl+W on an empty column
+    await win.keyboard.press("Alt+Shift+2");
+    await evalIn(() => window.__veloStudio.editors.focusGroup(2));
+    await win.keyboard.press(`${primary}+w`);
+    await until(async () => (await groups()) === 1, "Ctrl+W to close the empty column");
+    assert.equal(await evalIn(() => window.__veloStudio.editors.allDocs().length), before, "no file was closed");
+    // the left group: its files move to the group that stays
+    await win.keyboard.press("Alt+Shift+2");
+    await until(async () => (await groups()) === 2, "two groups");
+    await win.locator(".group-close").nth(0).click();
+    await until(async () => (await groups()) === 1, "the left column to close");
+    assert.equal(await evalIn(() => window.__veloStudio.editors.getGroups()[0].docs.length), before, "the files moved");
+    // the settings open in two columns; closing the file of the right one closes the column
+    await evalIn(() => window.__veloStudio.commands.execute("preferences.settings"));
+    await until(async () => (await groups()) === 2 && (await evalIn(() => !!window.__veloStudio.editors.getGroups()[1].active)), "the settings in two columns");
+    await evalIn(() => { const e = window.__veloStudio.editors; e.focusGroup(2); return e.closeActive(); });
+    await until(async () => (await groups()) === 1, "the column to close with its last file");
+    await evalIn(() => { const e = window.__veloStudio.editors; return e.closeDoc(e.allDocs().find((d) => d.key === "default-settings")); });
+  });
+
   await test("Find in Files finds matches in the folder", async () => {
     await win.keyboard.press(`${primary}+Shift+f`);
     await win.keyboard.type("area");
@@ -278,11 +307,13 @@ try {
     await wait(2500); // the session is written after a short pause
     await evalIn(() => window.__veloStudio.commands.execute("view.extensions"));
     await app.evaluate(({ BrowserWindow }) => { for (const w of BrowserWindow.getAllWindows()) w.__allowClose = true; });
+    await evalIn(() => window.__veloStudio.editors.setLayout("columns2")); // an empty column does not come back
     await evalIn(() => window.studio.call("store:read", "session.json"));
     await app.close();
     await launch([]);
     await until(() => evalIn(() => window.__veloStudio.editors.allDocs().some((d) => d.model && d.model.getValue().includes("kept after restart"))), "the unsaved text");
     assert.equal(await evalIn(() => window.__veloStudio.root()), project);
+    await until(() => evalIn(() => window.__veloStudio.editors.getGroups().length === 1), "the empty column to be gone");
     await shot("15-restored");
   });
 

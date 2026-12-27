@@ -411,6 +411,7 @@ export default {
   "{0} results in {1} files": ["{0} resultados em {1} arquivos", "{0} resultados en {1} archivos"],
   "{0} selected": ["{0} selecionados", "{0} seleccionados"],
   "{0} was pressed. Waiting for the second key…": ["{0} foi pressionado. Esperando a segunda tecla…", "Se pulsó {0}. Esperando la segunda tecla…"],
+  "Close Group": ["Fechar grupo", "Cerrar grupo"],
   "Download File": ["Baixar arquivo", "Descargar archivo"],
   "Download Folder as .zip": ["Baixar pasta como .zip", "Descargar carpeta como .zip"],
   "Upload Files…": ["Enviar arquivos…", "Subir archivos…"],
