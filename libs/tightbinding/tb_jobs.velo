@@ -9,7 +9,7 @@
 # call `run_task` on the other side. Contexts, arguments and results are plain data: no code travels.
 use "./tb_config" { complete, model_of, structure_of, mechanics_model, has_energy, mesh_of, fine_factor, check, sweep_values }
 use "./tb_lattice" { from_json, supercell, recell, norm3, add3, dot3, neighbors, Structure }
-use "./tb_hamiltonian" { assemble, sparse_at }
+use "./tb_hamiltonian" { assemble, sparse_at, E_OVER_HBAR }
 use "./tb_kspace" { path, mesh, special_points, occupation, fermi_level, broad_delta }
 use "./tb_scf" { levels_at, ground, gap_of }
 use "./tb_analysis" { dos, groups_by, shares, effective_mass, mass_along, fermi_velocity, optical_at, optical_result, chern }
@@ -19,6 +19,7 @@ use "./tb_mechanics" { energy, relax, elastic_plan, elastic_point, elastic_resul
 use "./tb_transport" { wire_blocks, lead_copies, transmission, device_of, thermoelectric }
 use "./tb_defects" { apply, apply_all }
 use "./tb_elements" { element }
+use "./tb_kp" { tube_of, fields_on, kp_bands, kp_levels, kp_edge, kp_strained }
 use "./tb_maps" { states_at, zone_of, zone_points, map_size, find_edge, sweep_point }
 
 # ---------- the side that works ----------
@@ -77,6 +78,12 @@ pub async fn run_task(task: str, id: str, a, hooks = nil, on_step = nil) {
       return a.ks.map(x => states_at(sys, x.k, x.channel, x.bands))
     }
     "sweep" => { return await sweep_point(c.config, a.what, a.value, a.points, hooks) }
+    "fan" => {
+      # the same k for many magnetic fields: {k, fields: [tesla]}
+      let s = from_json(c.structure)
+      return a.fields.map(B => { let sys = assemble(s, c.model, c.terms, c.fields + {magnetic: B}, hooks)
+        return sys.channels().map(ch => levels_at(sys, a.k, ch, false).e) })
+    }
     "optics" => {
       let sys = system_of(entry, hooks)
       set_v(sys, a.v)
@@ -234,6 +241,9 @@ fn plan_of(c, model, s) {
   decide("states", dense, "dense", size <= 700)
   decide("map", dense and dims == 2, dims != 2 ? "sheet" : "dense", size <= 200)
   decide("sweep", true, "", false)
+  decide("fan", dense and dims < 2, dims < 2 ? "dense" : "wire-or-molecule", false)
+  let tube = tube_of(c.structure)
+  decide("kp", dense and dims == 1 and tube != nil and orbitals == s.count() and (c.structure.build.cells ?? 1) == 1 and not (c.structure.steps ?? []).some(x => x.off != true), tube != nil and orbitals != s.count() ? "one-pi" : "carbon-tube", false)
   decide("optics", dense and model.wannier != true, dense ? "wannier" : "dense", size <= SMALL.optics)
   decide("topology", dense and dims == 2 and model.orthogonal != false, dims != 2 ? "sheet" : "orthogonal", size <= 60)
   decide("transport", dims == 1, "wire", size <= SMALL.transport)
@@ -262,7 +272,7 @@ fn pieces_for(count: int, size: float, pool) -> int {
   let per = Math.max(1, Math.round(0.25 / each))
   return Math.max(Math.min(count, pool.size), Math.ceil(count / per))
 }
-let STAGES = ["structure", "relax", "ground", "bands", "dos", "masses", "states", "map", "optics", "topology", "transport", "energy", "eos", "elastic", "phonons", "sweep"]
+let STAGES = ["structure", "relax", "ground", "bands", "dos", "masses", "states", "map", "optics", "topology", "transport", "energy", "eos", "elastic", "phonons", "fan", "kp", "sweep"]
 
 # The whole study. report({stage, done, total, text}) is called as it goes; hooks may change the structure and the
 # Hamiltonian (they run on this side and on every local worker, never on a cluster).
@@ -686,6 +696,49 @@ pub async fn study(config, pool, report = nil, hooks = nil) {
       })
     }
   }
+  # ---------- the levels at one point while the magnetic field grows ----------
+  let tube = tube_of(c.structure)
+  let one_pi = sys.n == s.count() and tube != nil and s.dims() == 1
+  # gamma0 of the k.p theory: the mean hopping between neighbours
+  var gamma0 = 0.0
+  if one_pi { var many = 0
+    for k in 0..sys.count { if sys.bd[4 * k + 3] > 0 { gamma0 += Math.hypot(sys.h[sys.at[k]], sys.hi == nil ? 0.0 : sys.hi[sys.at[k]])
+      many += 1 } }
+    gamma0 /= many
+    R.tube = tube + {gamma0: gamma0} + fields_on(tube, s, c.fields) }
+  if run.fan {
+    await timed("fan", async () => {
+      let o = c.study.fan
+      # by itself it stops where the orbits are well inside the tube, L / 2 pi l = 2.5
+      let half = tube?.radius ?? Math.max(...[0, 1, 2].filter(a => not s.pbc[a]).map(a => { let q = Array.from({length: s.count()}, (_, i) => s.xyz[3 * i + a])
+        return (Math.max(...q) - Math.min(...q)) / 2 }), 2.0)
+      let to = o.to is num ? o.to : Number((6.25 / (half * half * E_OVER_HBAR)).toPrecision(2))
+      let many: int = Math.max(2, Math.min(2001, o.points))
+      let B = Float64Array.from({length: many}, (_, i) => o.from + (to - o.from) * i / (many - 1))
+      let at = o.at == "gamma" ? [0.0, 0.0, 0.0] : o.at == "valley" and tube != nil ? [0.0, 0.0, tube.valley] : o.at is list ? o.at : [0.0, 0.0, 0.0]
+      let r = (await send("fan", id, chunks(Array.from(B), pieces_for(many, sys.size() * 1.3, pool)).map(p => ({k: at, fields: p})), "fan")).flat()
+      if R.scf != nil { notes.push("The levels against the field use the hoppings without the self-consistent potentials.") }
+      R.fan = {k: at, fields: B, channels: r[0].map((_, ch) => ({bands: Array.from({length: r[0][ch].length}, (_, b) => Float64Array.from(r, x => x[ch][b]))}))}
+      if one_pi { let u = fields_on(tube, s, c.fields, 1.0)
+        R.fan += {across: u.across, hexagon: u.hexagon, flux: u.flux} }
+      if run.kp { let list = Array.from(B).map(b => [1, -1].map(v => { let on = fields_on(tube, s, c.fields, b)
+          let d = at[2] - v * tube.valley
+          return kp_levels(tube, gamma0, (d - Math.round(d)) * 2 * Math.PI / tube.T, {across: on.across, flux: on.flux, order: c.study.kp.order, valley: v, waves: Math.floor(Math.min(14 + 4 * fields_on(tube, s, c.fields, B[many - 1]).across, c.study.kp.order == 1 ? 160 : 0.55 * tube.L / tube.a))}).map(e => c.study.kp.order != 1 and kp_strained(tube, on.across) ? nan : e) }))
+        R.fan.kp = [0, 1].flatMap(q => list[0][q].map((_, b) => Float64Array.from(list, x => x[q][b])).filter(y => y.some(e => Math.abs(e) < gamma0))) }
+    })
+  }
+  # ---------- the k.p theory of the same tube ----------
+  if run.kp and R.bands != nil {
+    await timed("kp", async () => {
+      let order: int = c.study.kp.order == 1 ? 1 : 2
+      let axis = s.pbc.indexOf(true)
+      let on = fields_on(tube, s, c.fields)
+      let bands = kp_bands(tube, gamma0, R.bands.k.map(k => k[axis]), on, {order: order, waves: c.study.kp.waves, top: gamma0})
+      let edge = kp_edge(tube, gamma0, {across: on.across, flux: on.flux, order: order})
+      R.kp = {order: order, gamma0: gamma0, bands: bands, gap: edge.gap < 1e-6 ? 0.0 : edge.gap, k: edge.k}
+      if order == 2 and kp_strained(tube, on.across) { notes.push("This field is too strong for the second order of the k.p theory in a tube of this size: trust the tight-binding bands, or use the first order.") }
+    })
+  }
   # ---------- the same thing, for many values of one number ----------
   if run.sweep {
     await timed("sweep", async () => {
@@ -795,6 +848,9 @@ fn band_edges(R, sys, s) {
   let v = edge(-1, 0)
   let c = edge(1, 1)
   if v == nil or c == nil { return nil }
+  # two bands that touch between the points already seen
+  if c.e - v.e < 5e-5 and s.dims() == 1 { R.gap += {metal: true, value: 0.0, direct_value: 0.0, top: v.e, bottom: c.e, k_top: v.k, k_bottom: c.k}
+    return nil }
   let edges = {valence: [], conduction: []}
   # bands that meet at the edge have one mass each: heavy and light holes
   for x in [["valence", v, -1], ["conduction", c, 1]] {

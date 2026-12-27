@@ -1,0 +1,177 @@
+# tb_kp.velo - carbon nanotubes in the k.p (effective-mass) approximation, with a magnetic field: a second opinion on
+# the tight-binding bands near the Fermi level, and the scales that rule them.
+#
+# The method is the one of H. Ajiki and T. Ando, "Energy Bands of Carbon Nanotubes in Magnetic Fields",
+# J. Phys. Soc. Jpn. 65, 505 (1996). Near the corners K and K' of the zone of graphene an electron obeys
+#
+#   gamma [ (kx - i ky) + (a / 4 sqrt 3) exp(3 i eta) (kx + i ky)^2 ] F_B = E F_A     and its conjugate for F_B,
+#
+# with gamma = sqrt(3) a gamma0 / 2, k = -i grad + (e/hbar) A, x around the tube and y along it. The first part gives
+# straight cones (order 1); the second one, small as a / L, bends them into triangles (order 2) and is what opens a gap
+# in a zigzag tube. eta is the chiral angle: 0 for zigzag, 30 degrees for armchair.
+#
+#   H across the tube  A = (0, (L H / 2 pi) sin(2 pi x / L)): it couples the waves n and n +- 1
+#   H along the tube   the flux phi, in quanta h / e, shifts every wave: n -> n + phi - nu / 3
+#
+# The envelope is a sum of the waves exp(2 pi i n x / L), so each k needs one small matrix, whatever the tube.
+use "./tb_linalg" { dense, eigh, zeros }
+use "./tb_hamiltonian" { E_OVER_HBAR, FLUX_QUANTUM, field_direction }
+
+fn gcd(a: int, b: int) -> int { var x = Math.abs(a)
+  var y = Math.abs(b)
+  while y != 0 { let r = x % y
+    x = y
+    y = r }
+  return x }
+# The numbers of an (n, m) tube of a sheet with lattice constant a, in angstroms
+pub fn tube(n: int, m: int, a: float = 2.46) {
+  let L = a * Math.sqrt(n * n + n * m + m * m)
+  let d = gcd(2 * n + m, 2 * m + n)
+  let r = ((n - m) % 3 + 3) % 3
+  let t1 = (2 * m + n) / d
+  let t2 = -(2 * n + m) / d
+  # where the valley K falls in the zone of the tube, as a fraction of 2 pi / T
+  let f = (2 * t1 + t2) / 3
+  return {
+    n: n, m: m, a: a, L: L, radius: L / (2 * Math.PI), T: Math.sqrt(3) * L / d,
+    nu: r == 2 ? -1 : r, metal: r == 0,
+    eta: Math.atan2(Math.sqrt(3) * m, 2 * n + m),
+    valley: f - Math.round(f), atoms: 4 * (n * n + n * m + m * m) / d
+  }
+}
+# The tube of a configuration, or nil when the structure is not a single-walled carbon tube
+pub fn tube_of(structure) {
+  let b = structure?.build
+  if b == nil or b.kind != "nanotube" or b.open == true or (b.walls != nil and b.walls.length != 1) { return nil }
+  let sheet = b.sheet ?? {}
+  if (sheet.prototype ?? "honeycomb") != "honeycomb" or (sheet.elements ?? ["C"]).some(e => e != "C") { return nil }
+  let w = b.walls == nil ? [b.n ?? 10, b.m ?? 0] : b.walls[0]
+  return tube(w[0], w[1], sheet.a ?? 2.46)
+}
+# How strong a field is for this tube. across: L / 2 pi l, with l = sqrt(hbar / e H) the magnetic length: above 1 the
+# orbits fit in the tube. hexagon: flux through one hexagon in quanta. along: flux through the tube in quanta
+pub fn field_numbers(t, B: float, along: float = 0.0) {
+  let l = B == 0 ? inf : 1 / Math.sqrt(E_OVER_HBAR * Math.abs(B))
+  return {length: l, across: t.radius / l, hexagon: Math.abs(B) * Math.sqrt(3) / 2 * t.a * t.a / FLUX_QUANTUM, flux: along * Math.PI * t.radius * t.radius / FLUX_QUANTUM}
+}
+# The field, in tesla, that makes L / 2 pi l equal to x, and the one that puts f quanta in each hexagon
+pub fn field_for(t, x: float) -> float = x * x / (t.radius * t.radius * E_OVER_HBAR)
+pub fn field_for_hexagon(t, f: float) -> float = f * FLUX_QUANTUM / (Math.sqrt(3) / 2 * t.a * t.a)
+
+# How many waves on each side of the middle one: those with less energy than `top` (in units of 2 pi gamma / L), and the
+# tails of the orbits. The second order holds fewer: past 4 sqrt 3 / a it would invent levels at zero energy
+pub fn waves_for(t, x: float, order: int, top: float = 8.0) -> int {
+  let need = Math.ceil(6 + top + 4 * x)
+  return order == 1 ? Math.min(160, need) : Math.max(4, Math.min(need, Math.floor(0.55 * t.L / t.a)))
+}
+# The matrix of one valley at k (1/angstrom, from the valley, along the tube), in units of 2 pi gamma / L.
+# o: {across: L / 2 pi l, flux, order: 1 | 2, valley: 1 for K, -1 for K', waves or top: how many}
+pub fn kp_matrix(t, k: float, o = {}) {
+  let order: int = o.order ?? 2
+  let v: int = o.valley ?? 1
+  let x: float = o.across ?? 0.0
+  let N: int = o.waves is num ? o.waves : waves_for(t, x, order, o.top ?? 8.0)
+  let many = 2 * N + 1
+  let h = x * x / 2
+  # the sine of the field takes each wave to its two neighbours with this strength
+  let q = k * t.L / (2 * Math.PI)
+  let wave = i => i - N + (o.flux ?? 0.0) - v * t.nu / 3
+  # the size of the triangles: a / 4 sqrt 3 in units of L / 2 pi, turned by three times the chiral angle
+  let g = v * Math.PI / (2 * Math.sqrt(3)) * t.a / t.L
+  let g_re = order == 1 ? 0.0 : g * Math.cos(3 * t.eta)
+  let g_im = order == 1 ? 0.0 : g * v * Math.sin(3 * t.eta)
+  let H = dense(2 * many, true)
+  # one number of the block from B to A, and its conjugate in the block from A to B
+  let put = (i, j, re, im) => {
+    let at = i * 2 * many + many + j
+    H.re[at] += re
+    H.im[at] += im
+    let to = (many + j) * 2 * many + i
+    H.re[to] += re
+    H.im[to] -= im
+  }
+  let bent = (i, j, re, im) => put(i, j, re * g_re - im * g_im, re * g_im + im * g_re)
+  # Q(+1) = kx + i ky and Q(-1) = kx - i ky. The valley K has Q(-1) + g Q(+1)^2, and K' has Q(+1) + g Q(-1)^2
+  for i in 0..many {
+    let w = wave(i)
+    put(i, i, w, -v * q)
+    if i + 1 < many { put(i + 1, i, -v * h, 0.0) }
+    if i > 0 { put(i - 1, i, v * h, 0.0) }
+    bent(i, i, w * w - q * q - 2 * h * h, 2 * v * w * q)
+    if i + 1 < many { bent(i + 1, i, v * h * (w + wave(i + 1)), 2 * h * q) }
+    if i > 0 { bent(i - 1, i, -v * h * (w + wave(i - 1)), -2 * h * q) }
+    if i + 2 < many { bent(i + 2, i, h * h, 0.0) }
+    if i > 1 { bent(i - 2, i, h * h, 0.0) }
+  }
+  return H
+}
+# The levels of one valley at k, in eV when gamma0 is
+pub fn kp_levels(t, gamma0: float, k: float, o = {}) {
+  let unit = Math.PI * Math.sqrt(3) * t.a * gamma0 / t.L
+  return Array.from(eigh(kp_matrix(t, k, o), nil, false).values, e => e * unit)
+}
+# Without a field across there is a formula: E = +- gamma |k| corrected by the triangles
+pub fn kp_formula(t, gamma0: float, k: float, n: int, o = {}) -> float {
+  let v: int = o.valley ?? 1
+  let kx = 2 * Math.PI / t.L * (n + (o.flux ?? 0.0) - v * t.nu / 3)
+  let e3 = 3 * t.eta + (v > 0 ? 0.0 : Math.PI)
+  let k2 = kx * kx + k * k
+  let bend = (kx * kx - 3 * k * k) * kx * Math.cos(e3) + (k * k - 3 * kx * kx) * k * Math.sin(e3)
+  let more = (o.order ?? 2) == 1 ? 0.0 : t.a / (2 * Math.sqrt(3)) * bend + t.a * t.a / 48 * k2 * k2
+  return Math.sqrt(3) / 2 * t.a * gamma0 * Math.sqrt(Math.max(0.0, k2 + more))
+}
+# The same two levels of one valley
+pub fn kp_gap_of(t, gamma0: float, k: float, o = {}) -> float { let e = kp_levels(t, gamma0, k, o)
+  return e[e.length / 2] - e[e.length / 2 - 1] }
+# The first level above zero minus the last one below it, over both valleys
+pub fn kp_gap(t, gamma0: float, k: float, o = {}) -> float {
+  var top = -inf
+  var bottom = inf
+  for v in [1, -1] { let e = kp_levels(t, gamma0, k, o + {valley: v})
+    top = Math.max(top, e[e.length / 2 - 1])
+    bottom = Math.min(bottom, e[e.length / 2]) }
+  return Math.max(0.0, bottom - top)
+}
+
+# The smallest distance between the two middle levels, wherever it is: a field moves the crossing of an armchair tube away
+# from the valley. {k, gap}
+pub fn kp_edge(t, gamma0: float, o = {}) {
+  let step = 2 * Math.PI / t.L / 20
+  let gap = k => kp_gap_of(t, gamma0, k, o)
+  var best = {k: 0.0, gap: gap(0.0)}
+  for i in -30..=30 { let g = gap(i * step)
+    if g < best.gap - 1e-12 { best = {k: i * step, gap: g} } }
+  var a = best.k - step
+  var b = best.k + step
+  let r = (Math.sqrt(5) - 1) / 2
+  while b - a > 1e-10 { let c = b - r * (b - a)
+    let d = a + r * (b - a)
+    if gap(c) < gap(d) { b = d } else { a = c } }
+  let last = gap((a + b) / 2)
+  return last < best.gap ? {k: (a + b) / 2, gap: last} : best
+}
+
+# ---------- beside the bands of a study ----------
+# What the fields of a configuration are for the tube s: {across, flux, hexagon, tesla}
+pub fn fields_on(t, s, fields, tesla = nil) {
+  let B: float = tesla ?? fields.magnetic ?? 0.0
+  let d = B == 0 ? [0.0, 0.0, 1.0] : field_direction(s, fields.direction, fields.turn)
+  let n = field_numbers(t, B * Math.hypot(d[0], d[1]), B * d[2])
+  return {across: n.across, flux: n.flux, hexagon: n.hexagon, length: n.length, tesla: B}
+}
+# The bands of both valleys at points given as fractions of the reciprocal vector of the tube. Only those that come
+# closer to zero than `top` eV
+pub fn kp_bands(t, gamma0: float, ks, on, o = {}) {
+  let unit = Math.PI * Math.sqrt(3) * t.a * gamma0 / t.L
+  let top = o.top ?? gamma0
+  let out = []
+  for v in [1, -1] {
+    let rows = ks.map(k => { let d = k - v * t.valley
+      return kp_levels(t, gamma0, (d - Math.round(d)) * 2 * Math.PI / t.T, {across: on.across, flux: on.flux, order: o.order, valley: v, waves: o.waves is num ? o.waves : nil, top: top / unit + 4}) })
+    for b in 0..rows[0].length { let y = Float64Array.from(rows, r => r[b])
+      if Math.min(...y.map(e => Math.abs(e))) < top { out.push({valley: v, e: y}) } }
+  }
+  return out
+}
+# Is the field too strong for the second order in this tube? Its waves would have to go where the expansion fails
+pub fn kp_strained(t, across: float) -> bool = across * across > 0.3 * t.L / t.a

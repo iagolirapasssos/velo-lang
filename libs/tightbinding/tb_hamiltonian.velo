@@ -14,11 +14,11 @@
 #   Peierls, Z. Phys. 80, 763 (1933): magnetic field as a phase of the hoppings
 use "./tb_elements" { element }
 use "./tb_orbitals" { make_orbitals, species_of, sk_block, read_key, key_of, swap_sign, angular_momentum, rotations }
-use "./tb_lattice" { Neighbors, neighbors, shells_of, shell_index, pi_normals, dot3, norm3, unit3, cross3, inverse3, xyz_to_frac, proper_cell, bonds }
+use "./tb_lattice" { Neighbors, neighbors, shells_of, shell_index, pi_normals, dot3, add3, norm3, unit3, cross3, inverse3, xyz_to_frac, proper_cell, bonds }
 use "./tb_linalg" { Dense, dense, zeros, Sparse }
 
-let E_OVER_HBAR = 1.519267447e-5    # e / hbar in 1 / (T angstrom^2)
-let FLUX_QUANTUM = 413566.7697      # h / e in T angstrom^2
+pub let E_OVER_HBAR = 1.519267447e-5    # e / hbar in 1 / (T angstrom^2)
+pub let FLUX_QUANTUM = 413566.7697      # h / e in T angstrom^2
 pub let MU_B = 5.7883817982e-5      # Bohr magneton, eV / T
 
 # ---------- how a hopping depends on distance ----------
@@ -238,15 +238,17 @@ pub fn assemble(s, model, terms = {}, fields = {}, hooks = nil) {
   let frames_kind = model.frames ?? "auto"
   let only_pi = kinds.every(e => species[e] == nil or species[e].orbs.every(o => o.l == 1 and o.m == 0))
   let flat = is_flat(live)
-  let use_normals = frames_kind == "normal" or (frames_kind == "auto" and only_pi and (not flat or s.normals != nil))
+  let scalar = frames_kind == "scalar"
+  let use_normals = frames_kind == "normal" or ((frames_kind == "auto" or scalar) and only_pi and (not flat or s.normals != nil))
   var frames = nil
   if use_normals {
     let normals = s.normals ?? pi_normals(s)
     frames = normals.map(v => normal_frame(v))
-    if not flat { notes.push("The pz orbitals point along the normal of the surface at each atom.") }
+    if not flat and not scalar { notes.push("The pz orbitals point along the normal of the surface at each atom.") }
   }
   sys.frames = frames
-  let scalar = frames_kind == "scalar"
+  # hoppings without angles: the orbitals still point along the normals in the drawings, and nothing else
+  if scalar { frames = nil }
 
   # ---------- blocks ----------
   let laws = {}
@@ -415,7 +417,8 @@ pub fn assemble(s, model, terms = {}, fields = {}, hooks = nil) {
   let E = fields.electric
   if E != nil and norm3(E) > 0 { add_electric(sys, E) }
   let B: float = fields.magnetic ?? 0.0
-  if B != 0.0 or (fields.flux ?? 0) != 0 { add_magnetic(sys, B, fields.flux) }
+  let way = B != 0.0 ? field_direction(s, fields.direction, fields.turn) : [0.0, 0.0, 1.0]
+  if B != 0.0 or (fields.flux ?? 0) != 0 { add_magnetic(sys, B, fields.flux, way) }
 
   # ---------- spin ----------
   let magnetic_orbs = orbs.some(o => o.e_up != nil and o.e_down != nil)
@@ -424,9 +427,11 @@ pub fn assemble(s, model, terms = {}, fields = {}, hooks = nil) {
   let soc = terms.soc != nil and terms.soc != false and terms.soc.on != false
   if soc { sys.spin = "spinor" } else if hubbard or magnetic_orbs or zeeman or terms.spin == "polarized" { sys.spin = "polarized" }
   if magnetic_orbs or zeeman {
-    sys.split = Float64Array.from(orbs, o => (o.e_up != nil and o.e_down != nil ? (o.e_up - o.e_down) / 2 : 0.0) + (zeeman ? MU_B * B : 0.0))
+    sys.split = Float64Array.from(orbs, o => (o.e_up != nil and o.e_down != nil ? (o.e_up - o.e_down) / 2 : 0.0) + (zeeman ? MU_B * B * (soc ? way[2] : 1.0) : 0.0))
   }
-  if soc { add_soc(sys, frames, notes) }
+  if soc { add_soc(sys, frames, notes)
+    # a field that leans away from z also mixes the two spins
+    if zeeman and Math.hypot(way[0], way[1]) > 1e-12 { for i in 0..sys.n { sys.soc.push([i, i + sys.n, MU_B * B * way[0], -MU_B * B * way[1]], [i + sys.n, i, MU_B * B * way[0], MU_B * B * way[1]]) } } }
   return sys
 }
 pub fn valence(k, name: str, extra = nil) -> float {
@@ -584,9 +589,26 @@ fn add_electric(sys, E) {
   let c = s.center()
   sys.v0 = Float64Array.from(sys.site, i => E[0] * (s.xyz[3 * i] - c[0]) + E[1] * (s.xyz[3 * i + 1] - c[1]) + E[2] * (s.xyz[3 * i + 2] - c[2]))
 }
-# Field along z, in tesla. When the plane repeats both ways the flux through the cell has to be a whole number of
+# The direction of the magnetic field, as a unit vector: "z" (the usual one), "x", "y", a vector, or "across", at right
+# angles to the wire or tube and turned around it by `turn` degrees. A tube starts at x when the turn is zero.
+pub fn field_direction(s, direction = nil, turn = 0.0) {
+  if direction == nil or direction == "z" { return [0.0, 0.0, 1.0] }
+  if direction == "x" { return [1.0, 0.0, 0.0] }
+  if direction == "y" { return [0.0, 1.0, 0.0] }
+  if direction is list { if direction.length != 3 or not (norm3(direction) > 0) { throw Error("the direction of the magnetic field is x, y, z, across, or a vector of three numbers") }
+    return unit3(direction) }
+  if direction != "across" { throw Error("the direction of the magnetic field is x, y, z, across, or a vector of three numbers") }
+  if s.dims() != 1 { throw Error("a field across needs a structure that repeats in one direction, such as a tube or a ribbon") }
+  let u = unit3(s.cell[s.pbc.indexOf(true)])
+  let first = Math.abs(u[2]) > 0.9 ? [1.0, 0.0, 0.0] : [0.0, 0.0, 1.0]
+  let a = unit3(add3(first, u, -dot3(first, u)))
+  let b = cross3(u, a)
+  let t = (turn ?? 0.0) * Math.PI / 180
+  return add3(a.map(x => x * Math.cos(t)), b, Math.sin(t))
+}
+# Field in tesla. When the plane repeats both ways the flux through the cell has to be a whole number of
 # flux quanta h/e, so the field is rounded to the nearest one that is, and `sys.field` says which.
-fn add_magnetic(sys, B, flux) {
+fn add_magnetic(sys, B, flux, dir = [0.0, 0.0, 1.0]) {
   let s = sys.s
   let c = s.cell
   let across = [0, 1, 2].filter(a => s.pbc[a] and Math.hypot(c[a][0], c[a][1]) > 1e-9)
@@ -596,8 +618,10 @@ fn add_magnetic(sys, B, flux) {
   let old = sys.hi
   let phase = zeros(sys.count)
   var used = B
+  if s.dims() > 1 and across.length != 2 { throw Error("a magnetic field needs a sheet in the xy plane, a wire, a tube or a molecule") }
   if across.length == 2 {
     let [a, b] = across
+    if Math.abs(dir[2]) < 1 - 1e-9 { throw Error("in a sheet the magnetic field points along z") }
     if Math.abs(c[a][2]) > 1e-9 or Math.abs(c[b][2]) > 1e-9 { throw Error("the magnetic field points along z: turn the sheet so that it lies in the xy plane") }
     let area = c[a][0] * c[b][1] - c[a][1] * c[b][0]
     let p = flux ?? Math.round(B * area / FLUX_QUANTUM)
@@ -613,16 +637,21 @@ fn add_magnetic(sys, B, flux) {
       phase[k] = 2 * Math.PI * p * (R1 * f[j][b] - (f[j][b] + R2 - f[i][b]) * (f[i][a] + f[j][a] + R1) / 2)
     }
   } else {
-    # Landau gauge along the direction that repeats, if any
-    let u = across.length == 1 ? unit3([c[across[0]][0], c[across[0]][1], 0.0]) : [1.0, 0.0, 0.0]
-    if across.length == 1 and Math.abs(c[across[0]][2]) > 1e-9 { throw Error("the magnetic field points along z: turn the wire so that it lies in the xy plane, or along z") }
+    # A wire, a ribbon, a tube or a molecule: the field may point anywhere. The part across the wire enters in the Landau
+    # gauge, A = (B x u . r) u with u along the wire, so A does not change along the wire and the cell stays the same for
+    # any field. The part along it enters as A = B x r / 2. Both are linear in r: the middle of the bond gives the exact
+    # integral, and each phase is exp(i e/hbar A . d) for a charge -e.
+    let side = Math.abs(dir[2]) < 0.9 ? [0.0, 0.0, 1.0] : [0.0, 1.0, 0.0]
+    let u = unit3(s.dims() == 1 ? c[s.pbc.indexOf(true)] : cross3(side, dir))
+    let F = dir.map(x => x * B)
+    let along = dot3(F, u)
+    let W = cross3(F, u)
     let mid = s.center()
     for k in 0..sys.count {
       let i = sys.bi[k]
-      let wi = u[0] * (s.xyz[3 * i + 1] - mid[1]) - u[1] * (s.xyz[3 * i] - mid[0])
-      let du = u[0] * sys.bd[4 * k] + u[1] * sys.bd[4 * k + 1]
-      let dw = u[0] * sys.bd[4 * k + 1] - u[1] * sys.bd[4 * k]
-      phase[k] = E_OVER_HBAR * B * du * (wi + dw / 2)
+      let d = [sys.bd[4 * k], sys.bd[4 * k + 1], sys.bd[4 * k + 2]]
+      let r = [0, 1, 2].map(q => s.xyz[3 * i + q] - mid[q] + d[q] / 2)
+      phase[k] = E_OVER_HBAR * (dot3(W, r) * dot3(u, d) - along * dot3(cross3(u, r), d) / 2)
     }
   }
   for k in 0..sys.count {

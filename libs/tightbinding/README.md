@@ -32,6 +32,7 @@ print(r.gap, r.fermi)
 | `tb_linalg`, `tb_kspace`, `tb_scf`, `tb_kpm` | eigenvalues, meshes and paths, self-consistent charges and Hubbard U with Broyden mixing, Chebyshev expansion for thousands of atoms |
 | `tb_analysis`, `tb_transport`, `tb_mechanics` | densities, masses, optics, Chern numbers; Landauer conductance and thermopower; energies, forces, relaxation, elastic constants, phonons |
 | `tb_maps` | states on the atoms, bands over the whole zone, sweeps of the gap |
+| `tb_kp` | carbon nanotubes in the k·p theory, with a magnetic field across or along them |
 | `tb_models` | 23 parameter sets, each with its paper |
 | `tb_dft` | input files for SIESTA, Quantum ESPRESSO and VASP, in one zip |
 | `tb_io`, `tb_export`, `tb_compare`, `tb_article` | XYZ, CIF, POSCAR, Wannier90, SKF, Quantum ESPRESSO, VASP and SIESTA bands; CSV, JSON, HDF5; errors against DFT; papers |

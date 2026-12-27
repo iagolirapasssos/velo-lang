@@ -458,4 +458,59 @@ await timed("a whole study, its files and its paper", async fn() {
   let same = tb.compare_bands(own, r.fermi, {bands: [own.channels[0].bands.map(b => Array.from(b).map(e => e + 2.0))], x: own.x, k: own.k, fermi: r.fermi + 2.0}, {align: "fermi"})
   close("a set of bands against itself", same.rmse, 0.0, 1e-9)
 })
+# ---------- carbon nanotubes in magnetic fields: Ajiki and Ando, J. Phys. Soc. Jpn. 65, 505 (1996) ----------
+let IDEAL = {use: "graphene-pz", pairs: {"C-C": {type: "constant", values: {"pp_pi": [-1.0]}}}, frames: "scalar"}
+fn tube_in(n, m, B, o = {}) = tb.assemble(tb.build({kind: "nanotube", n: n, m: m, sheet: SHEET}), tb.model_of(IDEAL), {}, {magnetic: B, direction: "across", zeeman: false} + o)
+fn near_zero(e, many) { let z = Array.from(e)
+  return z.slice(z.length / 2, z.length / 2 + many) }
+await timed("a field across a tube opens a small gap, and the k.p theory gives the same one", fn() {
+  let t = tb.tube(24, 0)
+  let B = tb.field_for(t, 1.15)
+  close("flux", tb.field_numbers(t, tb.field_for(t, 1.2)).hexagon, 1.4e-2, 5e-4)
+  let gap = 2 * near_zero(tb.levels_at(tube_in(24, 0, B), [0.0, 0.0, 0.0], 0, false).e, 1)[0]
+  close("peak of Fig. 5", gap * 24 * 24, 9.4, 0.05)
+  close("second order", tb.kp_gap(t, 1.0, 0.0, {across: 1.15}), gap, 2e-4)
+  close("first order", tb.kp_gap(t, 1.0, 0.0, {across: 1.15, order: 1}), 0.0, 1e-5)
+})
+await timed("the k.p theory of chiral tubes, both valleys and both signs of nu", fn() {
+  for x in [[12, 3], [10, 4], [13, 0], [14, 0], [9, 9]] { let t = tb.tube(x[0], x[1])
+    let s = tb.build({kind: "nanotube", n: x[0], m: x[1], sheet: SHEET})
+    test.equal(s.count(), t.atoms)
+    close("length", s.cell[2][2], t.T, 1e-9)
+    for b in [0.0, 1.0] { let sys = tube_in(x[0], x[1], tb.field_for(t, b))
+      for d in [0.0, 0.02, -0.02] {
+        let want = near_zero(tb.levels_at(sys, [0.0, 0.0, t.valley + d], 0, false).e, 1)[0]
+        let of = v => near_zero(tb.kp_levels(t, 1.0, d * 2 * Math.PI / t.T, {across: b, valley: v}), 1)[0]
+        # both valleys of these zigzag tubes sit at k = 0
+        close("({x.join(",")}) b {b} dk {d}", x[1] == 0 ? Math.min(of(1), of(-1)) : of(1), want, 1.5e-3)
+        if b == 0.0 { close("formula", tb.kp_formula(t, 1.0, d * 2 * Math.PI / t.T, 0), of(1), 1e-9) }
+      } } }
+})
+await timed("a field along a tube: one flux quantum brings the bands back", fn() {
+  let t = tb.tube(14, 14)
+  let one = 1 / tb.field_numbers(t, 0.0, 1.0).flux
+  let e = f => 2 * near_zero(tb.levels_at(tube_in(14, 14, f * one, {direction: "z"}), [0.0, 0.0, t.valley], 0, false).e, 1)[0]
+  close("half a quantum", e(0.5), Math.PI * Math.sqrt(3) * t.a / t.L, 4e-3)
+  close("k.p", tb.kp_gap(t, 1.0, 0.0, {flux: 0.5}), e(0.5), 1e-3)
+  close("one quantum", e(1.0), 0.0, 3e-3)
+})
+await timed("the direction of a magnetic field", fn() {
+  # turning the field and the molecule together changes nothing, with spin-orbit coupling too
+  let s = tb.build({kind: "flake", shape: "hexagon", size: 4.0, sheet: SHEET, cap: nil})
+  let m = {species: {C: {basis: "p", onsite: {"p": 0.0}, electrons: 3, soc: {"p": 0.3}}}, pairs: {"C-C": {type: "constant", values: {"pp_pi": [-2.0], "pp_sigma": [4.0]}}}}
+  let levels = (st, way) => Array.from(tb.levels_at(tb.assemble(st, m, {soc: {on: true}}, {magnetic: 3000.0, direction: way, zeeman: true}), [0.0, 0.0, 0.0], 0, false).e)
+  let a = levels(s, "z")
+  let b = levels(tb.rotate(s, [[0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0]]), "x")
+  for i in 0..a.length { close("level {i}", b[i], a[i], 1e-6) }
+  test.throws(() => tb.assemble(tb.build(SHEET), PZ, {}, {magnetic: 1e5, direction: "x"}))
+})
+await timed("levels against the field and the k.p theory in a study", async fn() {
+  let r = await tb.study({model: IDEAL, structure: {build: {kind: "nanotube", n: 12, m: 0, sheet: SHEET}}, fields: {magnetic: 4000, direction: "across", zeeman: false}, study: {dos: false, transport: false, energy: false, optics: false, states: false, kp: {on: true, order: 2}, fan: {on: true, points: 11}}}, tb.local_pool())
+  close("gap of the bands and of the theory", r.kp.gap, r.gap.direct_value, 4e-3)
+  test.equal([r.fan.fields.length, r.fan.channels[0].bands.length], [11, 48])
+  test.ok(r.kp.bands.length > 4 and r.fan.kp.length > 4)
+  let paper = tb.draft(r.config, r, {lang: "en"})
+  test.ok(paper.sections.methods.includes("the magnetic length"), "the paper should give L / 2 pi l")
+  test.ok(tb.tables(r).some(x => x.name == "bands-kp") and tb.tables(r).some(x => x.name == "levels-field"))
+})
 test.summary()

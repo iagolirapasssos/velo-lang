@@ -21,6 +21,7 @@
 #   tb_mechanics  forces, elasticity, phonons            tb_models  published parameters with their references
 #   tb_io         XYZ, CIF, POSCAR, Wannier90, SKF, DFT  tb_config  configuration files
 #   tb_maps       states on the atoms, zone maps, sweeps
+#   tb_kp         nanotubes in the k.p approximation, with a magnetic field
 #   tb_jobs       whole studies on many cores            tb_export  CSV, JSON, HDF5
 #   tb_cloud      orbitals, spin and charge in space, surfaces, cube files
 #   tb_dft        input files for SIESTA, Quantum ESPRESSO, VASP
@@ -49,6 +50,7 @@ use "./tb_compare" as cmp
 use "./tb_article" as art
 use "./tb_dft" as dft
 use "./tb_cloud" as cld
+use "./tb_kp" as kp_
 
 pub let ELEMENTS = el.ELEMENTS
 pub let element = el.element
@@ -282,6 +284,18 @@ pub let level_for = cld.level_for
 pub let to_cube = cld.to_cube
 pub let dipole = cld.dipole
 pub let largest = cld.largest
+pub let field_direction = ham.field_direction
+pub let tube = kp_.tube
+pub let tube_of = kp_.tube_of
+pub let field_numbers = kp_.field_numbers
+pub let field_for = kp_.field_for
+pub let field_for_hexagon = kp_.field_for_hexagon
+pub let kp_matrix = kp_.kp_matrix
+pub let kp_levels = kp_.kp_levels
+pub let kp_formula = kp_.kp_formula
+pub let kp_gap = kp_.kp_gap
+pub let kp_edge = kp_.kp_edge
+pub let kp_gap_of = kp_.kp_gap_of
 pub let zip_of = dft.zip_of
 pub let zip_parts = dft.zip_parts
 pub let UNFOLDED = bld.UNFOLDED

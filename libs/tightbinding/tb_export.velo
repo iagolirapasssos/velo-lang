@@ -49,6 +49,17 @@ pub fn tables(R) {
     put("zone-map", "Bands over the zone", c) }
   if R.sweep != nil { let p = R.sweep.points
     put("sweep", "Gap against {R.sweep.what}", {"value": p.map(x => x.v), "atoms": p.map(x => x.atoms), "gap_eV": p.map(x => x.gap), "vertical_gap_eV": p.map(x => x.vertical), "valence_top_eV": p.map(x => x.top), "conduction_bottom_eV": p.map(x => x.bottom)}) }
+  if R.fan != nil { let c = {"field_T": list(R.fan.fields)}
+    if R.fan.across != nil { c["L_over_2_pi_l"] = Array.from(R.fan.fields, B => R.fan.across * Math.sqrt(Math.abs(B)))
+      c["flux_per_hexagon"] = Array.from(R.fan.fields, B => R.fan.hexagon * Math.abs(B)) }
+    for q, ch in R.fan.channels { for b, y in ch.bands { c["level_{b + 1}{q == 1 ? "_down" : ""}_eV"] = list(y) } }
+    put("levels-field", "Levels against the magnetic field", c)
+    if R.fan.kp != nil { let d = {"field_T": list(R.fan.fields)}
+      for b, y in R.fan.kp { d["kp_{b + 1}_eV"] = list(y) }
+      put("levels-field-kp", "Levels against the magnetic field, k.p theory", d) } }
+  if R.kp != nil and R.bands != nil { let c = {"k_distance": list(R.bands.x)}
+    for b, y in R.kp.bands { c["kp_{b + 1}_{y.valley > 0 ? "K" : "K_prime"}_eV"] = list(y.e) }
+    put("bands-kp", "Bands of the k.p theory", c) }
   if R.optics != nil { for a in R.optics.axes { let c = {"photon_energy_eV": list(a.omegas), "conductivity": list(a.sigma)}
     if a.absorption != nil { c["absorption"] = list(a.absorption) }
     if a.epsilon2 != nil { c["epsilon_2"] = list(a.epsilon2) }

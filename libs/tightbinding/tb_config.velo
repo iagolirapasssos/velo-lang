@@ -20,7 +20,7 @@ pub let DEFAULTS = {
     soc: {on: false},
     hubbard: {on: false, u: nil, start: "antiferro", moment: 0.3, mixing: "broyden", alpha: 0.3, tolerance: 1e-6, steps: 300}
   },
-  fields: {electric: [0.0, 0.0, 0.0], magnetic: 0.0, zeeman: true, doping: 0.0},
+  fields: {electric: [0.0, 0.0, 0.0], magnetic: 0.0, direction: "z", turn: 0.0, zeeman: true, doping: 0.0},
   kspace: {mesh: "auto", spacing: "auto", shift: [0, 0, 0], path: "auto", points_per_segment: 50, points: {}},
   smearing: {kind: "fermi", width: 0.025, order: 1},
   solver: {kind: "auto", dense_up_to: 700, levels: 24, near: "fermi", moments: 512, vectors: 8, seed: 1},
@@ -39,7 +39,9 @@ pub let DEFAULTS = {
     eos: {on: "auto", span: 0.04, points: 9},
     elastic: {on: "auto", strain: 0.005, thickness: 3.35},
     phonons: {on: "auto", supercell: "auto", step: 0.01, dos: true, temperatures: [0, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000]},
-    sweep: {on: false, what: "structure.build.width", from: 1, to: 6, step: 1, points: "auto"}
+    sweep: {on: false, what: "structure.build.width", from: 1, to: 6, step: 1, points: "auto"},
+    fan: {on: false, at: [0.0, 0.0, 0.0], from: 0.0, to: "auto", points: 61},
+    kp: {on: false, order: 2, waves: "auto"}
   },
   elements: {}, script: ""
 }
@@ -175,6 +177,9 @@ pub fn check(config) {
   if not (c.smearing.width is num) or c.smearing.width < 0 { bad("smearing.width", "the width is a number of eV, zero or more") }
   if not ["auto", "dense", "sparse", "kpm"].includes(c.solver.kind) { bad("solver.kind", "use auto, dense, sparse or kpm") }
   if not (c.study.states.at is list) and not ["edges", "gamma"].includes(c.study.states.at) { bad("study.states.at", "use edges, gamma, or a point [k1, k2, k3]") }
+  if not ["z", "x", "y", "across"].includes(c.fields.direction) and not (c.fields.direction is list and c.fields.direction.length == 3 and c.fields.direction.some(x => x != 0)) { bad("fields.direction", "the direction of the magnetic field is x, y, z, across, or a vector of three numbers") }
+  if c.study.kp.on == true and not [1, 2].includes(c.study.kp.order) { bad("study.kp.order", "the k.p theory has order 1 or 2") }
+  if c.study.fan.on == true and (not (c.study.fan.points is num) or c.study.fan.points < 2 or c.study.fan.points > 2001 or (c.study.fan.to is num and c.study.fan.to <= c.study.fan.from)) { bad("study.fan", "the magnetic field should go up, in 2 to 2001 points") }
   if c.study.sweep.on == true { try { let v = sweep_values(c.study.sweep)
     swept(config, c.study.sweep.what, v[0]) } catch e { bad("study.sweep", e.message) } }
   var model = nil
