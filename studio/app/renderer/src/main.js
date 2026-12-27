@@ -550,7 +550,8 @@ function menus() {
       { label: t("Layout: Two Columns"), keys: cmd.keyLabel("layout.columns2"), checked: editors.getLayout() === "columns2", run: () => cmd.execute("layout.columns2") },
       { label: t("Layout: Three Columns"), keys: cmd.keyLabel("layout.columns3"), checked: editors.getLayout() === "columns3", run: () => cmd.execute("layout.columns3") },
       { label: t("Layout: Two Rows"), keys: cmd.keyLabel("layout.rows2"), checked: editors.getLayout() === "rows2", run: () => cmd.execute("layout.rows2") },
-      { label: t("Layout: Grid of Four"), keys: cmd.keyLabel("layout.grid4"), checked: editors.getLayout() === "grid4", run: () => cmd.execute("layout.grid4") }, "-",
+      { label: t("Layout: Grid of Four"), keys: cmd.keyLabel("layout.grid4"), checked: editors.getLayout() === "grid4", run: () => cmd.execute("layout.grid4") },
+      item("layout.closeGroup", "Close Group"), "-",
       item("view.fullScreen", "Full Screen"), item("view.distractionFree", "Distraction Free Mode"), item("view.zoomIn", "Zoom In"), item("view.zoomOut", "Zoom Out"), item("view.zoomReset", "Reset Zoom"),
     ]],
     [t("Go"), () => [
@@ -768,6 +769,7 @@ function registerCommands() {
   R("view.zoomOut", "Zoom Out", () => setZoom(zoom - 1), { category: V });
   R("view.zoomReset", "Reset Zoom", () => setZoom(0), { category: V });
   for (const [k, v] of Object.entries({ single: "Single", columns2: "Two Columns", columns3: "Three Columns", rows2: "Two Rows", grid4: "Grid of Four" })) R("layout." + k, v, () => editors.setLayout(k), { category: L, icon: "view_column" });
+  R("layout.closeGroup", "Close Group", () => { editors.closeGroup(); editors.focusActive(); }, { category: L });
   R("layout.splitRight", "Split Editor Right", () => {
     const d = editors.activeDoc();
     const cur = editors.getActiveGroup();
