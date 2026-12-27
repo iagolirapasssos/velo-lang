@@ -18,6 +18,7 @@ use "./tb_kpm" { scaling, trace_moments, local_moments, density, filling, resolu
 use "./tb_mechanics" { energy, relax, elastic_plan, elastic_point, elastic_result, birch_fit, phonon_plan, phonon_point, phonon_matrix, phonons_at, thermal, stress_of, GPA, CM1 }
 use "./tb_transport" { wire_blocks, lead_copies, transmission, device_of, thermoelectric }
 use "./tb_defects" { apply, apply_all }
+use "./tb_elements" { element }
 use "./tb_maps" { states_at, zone_of, zone_points, map_size, find_edge, sweep_point }
 
 # ---------- the side that works ----------
@@ -139,7 +140,7 @@ pub async fn run_task(task: str, id: str, a, hooks = nil, on_step = nil) {
     "phonon" => { return await phonon_point(from_json(c.structure), c.model, a.opt, a.move) }
     "phonon-modes" => {
       if entry.built.phonons == nil { entry.built.phonons = phonon_matrix(from_json(c.structure), c.supercell, c.points) }
-      return a.qs.map(q => phonons_at(entry.built.phonons, q).f)
+      return a.qs.map(q => a.moves == true ? phonons_at(entry.built.phonons, q, true) : phonons_at(entry.built.phonons, q).f)
     }
     _ => { throw Error("there is no job called {task}") }
   }
@@ -242,7 +243,7 @@ fn plan_of(c, model, s) {
   decide("energy", mech != nil, no_model, atoms <= 200)
   decide("eos", mech != nil and dims > 0, dims == 0 ? "molecule" : no_model, atoms <= SMALL.mechanics)
   decide("elastic", mech != nil and dims > 0, dims == 0 ? "molecule" : no_model, atoms <= SMALL.mechanics)
-  decide("phonons", mech != nil and dims > 0, dims == 0 ? "molecule" : no_model, atoms <= SMALL.phonons)
+  decide("phonons", mech != nil, no_model, atoms <= SMALL.phonons and dims > 0)
   return {atoms: atoms, orbitals: orbitals, size: size, dims: dims, solver: kind, runs: runs, why: why, mechanics: mech == nil ? nil : mech.name ?? mech.title ?? "own", formula: s.formula(), kinds: kinds, mesh: mesh_of(c, s)}
 }
 let COUNTS = {"s": 1, "pz": 1, "p": 3, "sp2": 3, "sp3": 4, "sp3s*": 5, "d5": 5, "sp3d5": 9, "sp3d5s*": 10, "sp3d5f7": 16}
@@ -483,6 +484,8 @@ pub async fn study(config, pool, report = nil, hooks = nil) {
       let kc = o.at is list ? o.at : not edge ? zero : open_gap or filled == nil ? R.gap.k_bottom ?? zero : extreme(filled, -1)
       let many: int = Math.max(1, Math.min(12, o.count))
       R.states = []
+      R.orbitals = {atom: Int32Array.from(sys.site), l: Int32Array.from(sys.orbs, q => q.l), m: Int32Array.from(sys.orbs, q => q.m)}
+      if sys.frames != nil { R.frames = sys.frames }
       for ch in sys.channels() {
         let nv = filled_at(ch, kv)
         let nc = filled_at(ch, kc)
@@ -643,9 +646,27 @@ pub async fn study(config, pool, report = nil, hooks = nil) {
         let points = await send("phonon", mid, phonon_plan(base).map(m => ({move: m, opt: mech_opt + {supercell: size, step: o.step}})), "phonons")
         let pid = tag + "p"
         pool.put(pid, {structure: settled.structure, supercell: size, points: points})
+        # how the atoms move in each vibration, at the centre of the zone and at its special points
+        let spots = {"G": [0.0, 0.0, 0.0]}
+        if base.dims() > 0 { for name, k in special_points(base, c.kspace.points) { if keys(spots).length < 5 and k is list and not values(spots).some(q => q.every((x, a) => Math.abs(x - k[a]) < 1e-6)) { spots[name] = k } } }
+        let seen = (await pool.map("phonon-modes", pid, values(spots).map(q => ({qs: [q], moves: true})))).flat()
+        let masses = base.el.map(e => element(e).mass)
+        let modes = keys(spots).map((name, i) => { let r = seen[i]
+          let n = r.f.length
+          let [ur, ui] = [zeros(n * n), zeros(n * n)]
+          for b in 0..n { var top = 0.0
+            for q in 0..n { let w = 1 / Math.sqrt(masses[q // 3])
+              ur[b * n + q] = r.re[b * n + q] * w
+              ui[b * n + q] = (r.im == nil ? 0.0 : r.im[b * n + q]) * w }
+            for a in 0..n // 3 { top = Math.max(top, Math.hypot(ur[b * n + 3 * a], ur[b * n + 3 * a + 1], ur[b * n + 3 * a + 2], ui[b * n + 3 * a], ui[b * n + 3 * a + 1], ui[b * n + 3 * a + 2])) }
+            for q in 0..n { ur[b * n + q] /= top
+              ui[b * n + q] /= top } }
+          return {name: name, q: r.q, f: r.f, re: ur, im: ui} })
+        if base.dims() == 0 { R.phonons = {x: [0.0], marks: [], supercell: size, bands: Array.from(modes[0].f, x => Float64Array([x])), unit: "THz", lowest: modes[0].f[0], modes: modes, molecule: true}
+          return nil }
         let route = path(base, c.kspace.path, Math.min(60, c.kspace.points_per_segment), c.kspace.points)
         let f = (await pool.map("phonon-modes", pid, chunks(route.k, pool.size * 2).map(q => ({qs: q})))).flat()
-        R.phonons = {x: route.x, marks: route.marks, route: route.route, supercell: size, bands: Array.from({length: f[0].length}, (_, b) => Float64Array.from(f, r => r[b])), unit: "THz"}
+        R.phonons = {x: route.x, marks: route.marks, route: route.route, supercell: size, bands: Array.from({length: f[0].length}, (_, b) => Float64Array.from(f, r => r[b])), unit: "THz", modes: modes}
         R.phonons.lowest = Math.min(...f.map(r => r[0]))
         if R.phonons.lowest < -0.3 and R.phonons.lowest > -1.5 { notes.push("Some vibrations near q = 0 come out slightly imaginary (down to {R.phonons.lowest.toFixed(2)} THz). That is usually the size of the phonon supercell: make it larger to check.") }
         if R.phonons.lowest <= -1.5 { notes.push("Some vibrations have imaginary frequencies (down to {R.phonons.lowest.toFixed(2)} THz): the structure is not stable in this model, or the phonon supercell is too small.") }

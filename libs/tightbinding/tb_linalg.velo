@@ -17,6 +17,8 @@
 # A matrix is written row by row in one block of numbers. Inside the loops every index is a plain
 # variable, because that is what the compiler turns into the fastest code.
 
+use "./tb_fast" { fast }
+
 let EPS = 2.220446049250313e-16
 
 pub fn zeros(n: int) = Float64Array(n)
@@ -48,7 +50,8 @@ fn really_complex(H) {
 
 # ---------- tridiagonal eigenproblem ----------
 # d: diagonal, e: the element below d[i] in e[i] (e[n-1] unused). z holds one vector per ROW, or is nil.
-fn tql(d: [float], e: [float], n: int, z, m: int) {
+# turned(l, k, cs, sn) applies the plane rotations of one sweep to the vectors; nil when only the energies matter
+fn tql(d: [float], e: [float], n: int, turned, cs: [float], sn: [float]) {
   var f = 0.0
   var tst = 0.0
   for l in 0..n {
@@ -93,9 +96,11 @@ fn tql(d: [float], e: [float], n: int, z, m: int) {
           c = p / r
           p = c * d[i] - s * g
           d[j] = h + s * (c * g + s * d[i])
-          if z != nil { turn(z, i * m, j * m, m, c, s) }
+          cs[i] = c
+          sn[i] = s
           i -= 1
         }
+        if turned != nil { turned(l, k) }
         p = -s * s2 * c3 * el1 * e[l] / dl1
         e[l] = s * p
         d[l] = c * p
@@ -105,6 +110,11 @@ fn tql(d: [float], e: [float], n: int, z, m: int) {
     d[l] = d[l] + f
     e[l] = 0.0
   }
+}
+fn sweep(z: [float], n: int, l: int, k: int, cs: [float], sn: [float]) {
+  var i = k - 1
+  while i >= l { turn(z, i * n, (i + 1) * n, n, cs[i], sn[i])
+    i -= 1 }
 }
 fn turn(z: [float], a: int, b: int, m: int, c: float, s: float) {
   for t in 0..m {
@@ -221,13 +231,17 @@ fn back_real(a: [float], n: int, tau: [float], z: [float], count: int) {
 }
 fn eigh_real(H, vectors) {
   let n: int = H.n
+  let quick = n >= 24 ? fast() : nil
+  if quick != nil { return eigh_fast(quick, H, n, vectors, false) }
   let a = H.re.slice()
   let d = zeros(n)
   let e = zeros(n)
   let tau = zeros(n)
+  let cs = zeros(n)
+  let sn = zeros(n)
   tridiag_real(a, n, d, e, tau)
   if not vectors {
-    tql(d, e, n, nil, 0)
+    tql(d, e, n, nil, cs, sn)
     d.sort()
     return {values: d, re: nil, im: nil, n: n}
   }
@@ -236,7 +250,7 @@ fn eigh_real(H, vectors) {
     let q = i * n + i
     z[q] = 1.0
   }
-  tql(d, e, n, z, n)
+  tql(d, e, n, (l, k) => sweep(z, n, l, k, cs, sn), cs, sn)
   let idx = order(d, n)
   back_real(a, n, tau, z, n)
   return {values: Float64Array.from(idx, i => d[i]), re: rows_in(z, n, idx), im: nil, n: n}
@@ -411,6 +425,10 @@ fn back_complex(ar: [float], ai: [float], n: int, tr: [float], ti: [float], zr: 
 }
 fn eigh_complex(H, vectors) {
   let n: int = H.n
+  let quick = n >= 24 ? fast() : nil
+  if quick != nil { return eigh_fast(quick, H, n, vectors, true) }
+  let cs = zeros(n)
+  let sn = zeros(n)
   let ar = H.re.slice()
   let ai = H.im.slice()
   let d = zeros(n)
@@ -419,7 +437,7 @@ fn eigh_complex(H, vectors) {
   let ti = zeros(n)
   tridiag_complex(ar, ai, n, d, e, tr, ti)
   if not vectors {
-    tql(d, e, n, nil, 0)
+    tql(d, e, n, nil, cs, sn)
     d.sort()
     return {values: d, re: nil, im: nil, n: n}
   }
@@ -429,10 +447,187 @@ fn eigh_complex(H, vectors) {
     let q = i * n + i
     zr[q] = 1.0
   }
-  tql(d, e, n, zr, n)
+  tql(d, e, n, (l, k) => sweep(zr, n, l, k, cs, sn), cs, sn)
   let idx = order(d, n)
   back_complex(ar, ai, n, tr, ti, zr, zi, n)
   return {values: Float64Array.from(idx, i => d[i]), re: rows_in(zr, n, idx), im: rows_in(zi, n, idx), n: n}
+}
+
+# ---------- the same with the pairs of tb_fast.velo ----------
+# Everything lives in the memory of the module: the matrix, one row for each reflector, the vectors, a few columns.
+fn eigh_fast(run, H, n: int, vectors, twice) {
+  let row = n * 8
+  let square = n * row
+  let parts = twice ? 2 : 1
+  # a: matrix, w: reflectors, z: vectors, then columns v p tau
+  let W = parts * square
+  let Z = 2 * parts * square
+  let C = vectors ? 3 * parts * square : 2 * parts * square
+  let memory = run.room(C + 10 * row)
+  let view = (from, many) => Float64Array(memory, from, many)
+  let column = k => view(C + k * row, n)
+  let ar: [float] = view(0, n * n)
+  ar.set(H.re)
+  let wr: [float] = view(W, n * n)
+  let v: [float] = column(0)
+  let p: [float] = column(1)
+  let t: [float] = column(2)
+  let cs: [float] = column(3)
+  let sn: [float] = column(4)
+  let d = zeros(n)
+  let e = zeros(n)
+  t.fill(0.0)
+  let col = k => C + k * row
+  if twice {
+    let ai: [float] = view(square, n * n)
+    ai.set(H.im)
+    let wi: [float] = view(W + square, n * n)
+    let vi: [float] = column(5)
+    let q: [float] = column(6)
+    let t2: [float] = column(7)
+    t2.fill(0.0)
+    let head = [0.0, 0.0, 0.0]
+    for i in 0..n - 1 {
+      if not reflector_c(ar, ai, wr, wi, v, vi, n, i, head) { e[i] = head[0]
+        continue }
+      e[i] = head[0]
+      t[i] = -head[1]
+      t2[i] = -head[2]
+      let i1 = i + 1
+      run.product_c(i1 * row, square + i1 * row, i1 * 8, row, col(0), col(5), col(1), col(6))
+      half_c(v, vi, p, q, i1, n, head[1], head[2])
+      run.update_c(i1 * row, square + i1 * row, i1 * 8, row, col(0), col(5), col(1), col(6))
+    }
+  } else {
+    let head = [0.0, 0.0]
+    for i in 0..n - 1 {
+      if not reflector(ar, wr, v, n, i, head) { e[i] = head[0]
+        continue }
+      e[i] = head[0]
+      t[i] = -head[1]
+      let i1 = i + 1
+      run.product(i1 * row, i1 * 8, row, col(0), col(1))
+      half(v, p, i1, n, head[1])
+      run.update(i1 * row, i1 * 8, row, col(0), col(1))
+    }
+  }
+  for i in 0..n { let q = i * n + i
+    d[i] = ar[q] }
+  if not vectors { tql(d, e, n, nil, cs, sn)
+    d.sort()
+    return {values: d, re: nil, im: nil, n: n} }
+  let z: [float] = view(Z, n * n)
+  z.fill(0.0)
+  for i in 0..n { let q = i * n + i
+    z[q] = 1.0 }
+  # pieces of a row that stay in the first cache
+  let piece = 1024
+  tql(d, e, n, (l, k) => { var from = 0
+    while from < row { run.turns(Z, row, l, k, col(3), col(4), from, Math.min(row, from + piece))
+      from += piece } }, cs, sn)
+  let idx = order(d, n)
+  let last = (n - 2) * row
+  if twice {
+    let y: [float] = view(Z + square, n * n)
+    y.fill(0.0)
+    run.mirror_c(W + last, W + square + last, row, col(2), col(7), Z, Z + square, n)
+    return {values: Float64Array.from(idx, i => d[i]), re: rows_in(z, n, idx), im: rows_in(y, n, idx), n: n}
+  }
+  run.mirror(W + last, row, col(2), Z, n)
+  return {values: Float64Array.from(idx, i => d[i]), re: rows_in(z, n, idx), im: nil, n: n}
+}
+# The vector that clears column i below its diagonal, in v and in row i of w. out: the new element beside the diagonal
+# and the factor. false when there is nothing to clear
+fn reflector(a: [float], w: [float], v: [float], n: int, i: int, out) {
+  let i1 = i + 1
+  let q0 = i1 * n + i
+  let alpha = a[q0]
+  var norm = 0.0
+  for r in i + 2..n { let q = r * n + i
+    let x = a[q]
+    v[r] = x
+    norm += x * x }
+  if norm == 0.0 { out[0] = alpha
+    return false }
+  var beta = Math.sqrt(alpha * alpha + norm)
+  if alpha > 0 { beta = -beta }
+  let scale = 1.0 / (alpha - beta)
+  let row = i * n
+  v[i1] = 1.0
+  let q1 = row + i1
+  w[q1] = 1.0
+  for r in i + 2..n { let x = v[r] * scale
+    v[r] = x
+    let q = row + r
+    w[q] = x }
+  out[0] = beta
+  out[1] = (beta - alpha) / beta
+  return true
+}
+fn half(v: [float], p: [float], i1: int, n: int, t: float) {
+  var pv = 0.0
+  for r in i1..n { pv += p[r] * v[r] }
+  let f = -0.5 * t * t * pv
+  for r in i1..n { p[r] = t * p[r] + f * v[r] }
+}
+fn reflector_c(a: [float], b: [float], w: [float], u: [float], v: [float], vi: [float], n: int, i: int, out) {
+  let i1 = i + 1
+  let q0 = i1 * n + i
+  let ar0 = a[q0]
+  let ai0 = b[q0]
+  var norm = 0.0
+  for r in i + 2..n { let q = r * n + i
+    let x = a[q]
+    let y = b[q]
+    v[r] = x
+    vi[r] = y
+    norm += x * x + y * y }
+  if norm == 0.0 and ai0 == 0.0 { out[0] = ar0
+    return false }
+  var beta = Math.sqrt(ar0 * ar0 + ai0 * ai0 + norm)
+  if ar0 > 0 { beta = -beta }
+  let gr = ar0 - beta
+  let gg = gr * gr + ai0 * ai0
+  let sr = gr / gg
+  let si = -ai0 / gg
+  let row = i * n
+  v[i1] = 1.0
+  vi[i1] = 0.0
+  let q1 = row + i1
+  w[q1] = 1.0
+  u[q1] = 0.0
+  for r in i + 2..n { let x = v[r]
+    let y = vi[r]
+    let wr = x * sr - y * si
+    let wi = x * si + y * sr
+    v[r] = wr
+    vi[r] = wi
+    let q = row + r
+    w[q] = wr
+    u[q] = wi }
+  out[0] = beta
+  out[1] = (beta - ar0) / beta
+  out[2] = -ai0 / beta
+  return true
+}
+# p = tau p, then p - tau/2 (p^H v) v
+fn half_c(vr: [float], vi: [float], pr: [float], pi_: [float], i1: int, n: int, taur: float, taui: float) {
+  var hr = 0.0
+  var hi = 0.0
+  for r in i1..n {
+    let x = taur * pr[r] - taui * pi_[r]
+    let y = taur * pi_[r] + taui * pr[r]
+    pr[r] = x
+    pi_[r] = y
+    hr += x * vr[r] + y * vi[r]
+    hi += x * vi[r] - y * vr[r]
+  }
+  let kr = -0.5 * (taur * hr - taui * hi)
+  let ki = -0.5 * (taur * hi + taui * hr)
+  for r in i1..n { let x = vr[r]
+    let y = vi[r]
+    pr[r] += kr * x - ki * y
+    pi_[r] += kr * y + ki * x }
 }
 
 # ---------- generalized problem ----------
@@ -656,16 +851,24 @@ pub fn eigh_with(H, L, vectors = true) {
 # ---------- complex inverse (Gauss-Jordan with row pivots) ----------
 pub fn inverse(A) {
   let n: int = A.n
-  let a = A.re.slice()
-  let b = A.im == nil ? zeros(n * n) : A.im.slice()
-  let x: [float] = zeros(n * n)
-  let y = zeros(n * n)
+  let run = n >= 16 ? fast() : nil
+  let size = n * n
+  let memory = run == nil ? nil : run.room(4 * size * 8)
+  let part = k => run == nil ? zeros(size) : Float64Array(memory, k * size * 8, size)
+  let a: [float] = part(0)
+  let b: [float] = part(1)
+  let x: [float] = part(2)
+  let y: [float] = part(3)
+  a.set(A.re)
+  if A.im != nil { b.set(A.im) } else { b.fill(0.0) }
+  x.fill(0.0)
+  y.fill(0.0)
   for i in 0..n {
     let q = i * n + i
     x[q] = 1.0
   }
-  invert_into(a, b, x, y, n)
-  return Dense(n, x, y)
+  invert_into(a, b, x, y, n, run)
+  return run == nil ? Dense(n, x, y) : Dense(n, x.slice(), y.slice())
 }
 fn swap_rows(a: [float], p: int, q: int, n: int) {
   for c in 0..n {
@@ -695,7 +898,9 @@ fn minus_row(a: [float], b: [float], p: int, q: int, n: int, fr: float, fi: floa
     b[u] += -(fr * y + fi * x)
   }
 }
-fn invert_into(a: [float], b: [float], x: [float], y: [float], n: int) {
+fn invert_into(a: [float], b: [float], x: [float], y: [float], n: int, run) {
+  let row = n * 8
+  let square = n * row
   for i in 0..n {
     var best = -1.0
     var at = i
@@ -726,6 +931,12 @@ fn invert_into(a: [float], b: [float], x: [float], y: [float], n: int) {
         let cr = a[w]
         let ci = b[w]
         if cr != 0.0 or ci != 0.0 {
+          if run != nil {
+            # what is left of the diagonal is already zero
+            run.add_row(r * row, square + r * row, i * row, square + i * row, i * 8, row, -cr, -ci)
+            run.add_row(2 * square + r * row, 3 * square + r * row, 2 * square + i * row, 3 * square + i * row, 0, row, -cr, -ci)
+            continue
+          }
           minus_row(a, b, r * n, i * n, n, cr, ci)
           minus_row(x, y, r * n, i * n, n, cr, ci)
         }
@@ -736,9 +947,36 @@ fn invert_into(a: [float], b: [float], x: [float], y: [float], n: int) {
 # C = A B
 pub fn matmul(A, B) {
   let n: int = A.n
+  let run = n >= 16 ? fast() : nil
+  if run != nil { return mul_fast(run, A, B, n) }
   let C = dense(n, true)
   mul_into(A.re, A.im == nil ? zeros(n * n) : A.im, B.re, B.im == nil ? zeros(n * n) : B.im, C.re, C.im, n)
   return C
+}
+fn mul_fast(run, A, B, n: int) {
+  let row = n * 8
+  let square = n * row
+  let memory = run.room(4 * square)
+  let part = k => Float64Array(memory, k * square, n * n)
+  part(0).set(B.re)
+  if B.im != nil { part(1).set(B.im) } else { part(1).fill(0.0) }
+  let cr = part(2)
+  let ci = part(3)
+  cr.fill(0.0)
+  ci.fill(0.0)
+  let ar: [float] = A.re
+  let ai: [float] = A.im ?? zeros(n * n)
+  # a few rows of B at a time stay near the processor
+  var from = 0
+  while from < n {
+    let to = Math.min(n, from + 32)
+    for i in 0..n { for k in from..to { let q = i * n + k
+      let x = ar[q]
+      let y = ai[q]
+      if x != 0.0 or y != 0.0 { run.add_row(2 * square + i * row, 3 * square + i * row, k * row, square + k * row, 0, row, x, y) } } }
+    from = to
+  }
+  return Dense(n, cr.slice(), ci.slice())
 }
 fn mul_into(ar: [float], ai: [float], br: [float], bi: [float], cr: [float], ci: [float], n: int) {
   for i in 0..n {

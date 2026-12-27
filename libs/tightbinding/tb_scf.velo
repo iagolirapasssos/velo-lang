@@ -284,9 +284,8 @@ pub async fn ground(sys, opt) {
   }
   let u = zeros(n)
   if hub != nil { for a, o in sys.orbs {
-    let spec = sys.species[s.el[sys.site[a]]].spec
-    let own = o.u ?? (spec.hubbard ?? {})[o.shell]
-    u[a] = own ?? hub.u ?? 0.0
+    # the U of the study, when there is one, is for every element; otherwise each element has the one of its model
+    u[a] = hub.u ?? o.u ?? 0.0
   } }
   let history = []
   var result = nil

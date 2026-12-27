@@ -51,6 +51,8 @@ fn harrison() {
   }
 }
 let CC = {type: "constant", values: {"pp_pi": [-2.7]}}
+# Pereira, Castro Neto and Peres (2009): t(d) = t0 exp(-3.37 (d / d0 - 1))
+let SOFT = {radial: {type: "exponential", r0: 1.42, delta: 1.42 / 3.37}, values: {"pp_pi": -2.7}}
 let SHEET = {kind: "crystal", prototype: "honeycomb", a: 2.46, elements: ["C"], title: "graphene"}
 
 pub let MODELS = {
@@ -58,6 +60,11 @@ pub let MODELS = {
     title: "Graphene pz, first neighbours", about: "The pi bands of graphene, ribbons, tubes and flakes. Nitrogen and boron as dopants", ref: "castroneto2009", more_refs: ["brun2016"], good_for: ["bands", "transport", "optics", "doping", "magnetism"], structure: SHEET,
     species: {C: {basis: "pz", onsite: {"p": 0.0}, electrons: 1, hubbard: {"p": 2.7}, gamma_u: 9.92}, N: {basis: "pz", onsite: {"p": -0.88}, electrons: 2, hubbard: {"p": 2.7}, gamma_u: 11.72}, B: {basis: "pz", onsite: {"p": 3.22}, electrons: 0, hubbard: {"p": 2.7}, gamma_u: 8.0}},
     pairs: {"C-C": CC, "C-N": CC, "C-B": CC, "B-N": CC, "N-N": CC, "B-B": CC}, range: {shells: 1}
+  },
+  "graphene-pz-strain": {
+    title: "Graphene pz, hoppings that follow the distance", about: "First neighbours, and each hopping changes with the length of its bond: strain, stretched bonds, distances set with the ruler", ref: "pereira2009", more_refs: ["castroneto2009", "brun2016"], good_for: ["bands", "transport", "optics", "doping", "magnetism"], structure: SHEET,
+    species: {C: {basis: "pz", onsite: {"p": 0.0}, electrons: 1, hubbard: {"p": 2.7}, gamma_u: 9.92}, N: {basis: "pz", onsite: {"p": -0.88}, electrons: 2, hubbard: {"p": 2.7}, gamma_u: 11.72}, B: {basis: "pz", onsite: {"p": 3.22}, electrons: 0, hubbard: {"p": 2.7}, gamma_u: 8.0}},
+    pairs: {"C-C": SOFT, "C-N": SOFT, "C-B": SOFT, "B-N": SOFT, "N-N": SOFT, "B-B": SOFT}, range: {shells: 1}
   },
   "graphene-pz-3nn": {
     title: "Graphene pz, third neighbours and overlap", about: "Pi bands fitted to DFT over the whole zone, in a basis that is not orthogonal", ref: "kundu2011", good_for: ["bands"], structure: SHEET,
@@ -142,6 +149,7 @@ pub let REFS = {
   "boykin2004": {authors: ["T. B. Boykin", "G. Klimeck", "F. Oyafuso"], title: "Valence band effective-mass expressions in the sp3d5s* empirical tight-binding model applied to a Si and Ge parametrization", journal: "Phys. Rev. B", volume: "69", pages: "115201", year: 2004, doi: "10.1103/PhysRevB.69.115201"},
   "xu1992": {authors: ["C. H. Xu", "C. Z. Wang", "C. T. Chan", "K. M. Ho"], title: "A transferable tight-binding potential for carbon", journal: "J. Phys.: Condens. Matter", volume: "4", pages: "6047", year: 1992, doi: "10.1088/0953-8984/4/28/006"},
   "bernstein2000": {authors: ["N. Bernstein", "M. J. Mehl", "D. A. Papaconstantopoulos", "N. I. Papanicolaou", "M. Z. Bazant", "E. Kaxiras"], title: "Energetic, vibrational, and electronic properties of silicon using a nonorthogonal tight-binding model", journal: "Phys. Rev. B", volume: "62", pages: "4477", year: 2000, doi: "10.1103/PhysRevB.62.4477"},
+  "pereira2009": {authors: ["V. M. Pereira", "A. H. Castro Neto", "N. M. R. Peres"], title: "Tight-binding approach to uniaxial strain in graphene", journal: "Phys. Rev. B", volume: "80", pages: "045401", year: 2009, doi: "10.1103/PhysRevB.80.045401"},
   "castroneto2009": {authors: ["A. H. Castro Neto", "F. Guinea", "N. M. R. Peres", "K. S. Novoselov", "A. K. Geim"], title: "The electronic properties of graphene", journal: "Rev. Mod. Phys.", volume: "81", pages: "109", year: 2009, doi: "10.1103/RevModPhys.81.109"},
   "brun2016": {authors: ["S. J. Brun", "V. M. Pereira", "T. G. Pedersen"], title: "Boron and nitrogen doping in graphene antidot lattices", journal: "Phys. Rev. B", volume: "93", pages: "245420", year: 2016, doi: "10.1103/PhysRevB.93.245420", arxiv: "1607.08056"},
   "kundu2011": {authors: ["R. Kundu"], title: "Tight-binding parameters for graphene", journal: "Mod. Phys. Lett. B", volume: "25", pages: "163", year: 2011, doi: "10.1142/S0217984911025663", arxiv: "0907.4264"},

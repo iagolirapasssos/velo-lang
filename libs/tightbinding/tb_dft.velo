@@ -104,14 +104,16 @@ fn vasp(q) {
   return {files: files, notes: ["potcar:" + q.kinds.join(" "), "run:vasp_std"]}
 }
 
-# ---------- several files in one: a zip without compression ----------
+# ---------- several files in one: a zip ----------
+# {name, text or bytes, mode, packed}. mode: the permissions on Linux and Mac, 0o755 for a program. packed: {crc, size}
+# when the bytes are already compressed (deflate); the others go as they are
 let CRC = Array.from({length: 256}, (_, n) => { var c = n
   for _ in 0..8 { c = (c & 1) == 1 ? -306674912 ^ ((c >> 1) & 0x7FFFFFFF) : (c >> 1) & 0x7FFFFFFF }
   return c })
 fn crc_of(b) { var c = -1
   for x in b { c = CRC[(c ^ x) & 255] ^ ((c >> 8) & 0xFFFFFF) }
   return c ^ -1 }
-pub fn zip_of(files) {
+pub fn zip_parts(files) {
   let enc = TextEncoder()
   let parts = []
   let list = []
@@ -123,19 +125,23 @@ pub fn zip_of(files) {
     at += b.length }
   for f in files {
     let name = enc.encode(f.name)
-    let data = enc.encode(f.text)
-    let crc = crc_of(data)
+    let data = f.bytes ?? enc.encode(f.text)
+    let crc = f.packed == nil ? crc_of(data) : f.packed.crc
+    let whole = f.packed == nil ? data.length : f.packed.size
     let fill = (v, o) => { v.setUint16(o, 20, true)
       v.setUint16(o + 2, 0x0800, true)
+      v.setUint16(o + 4, f.packed == nil ? 0 : 8, true)
       v.setUint16(o + 8, 0x5C21, true)
       v.setUint32(o + 10, crc, true)
       v.setUint32(o + 14, data.length, true)
-      v.setUint32(o + 18, data.length, true)
+      v.setUint32(o + 18, whole, true)
       v.setUint16(o + 22, name.length, true) }
     let a = head(0x04034b50, 30)
     fill(a, 4)
     let c = head(0x02014b50, 46)
-    c.setUint16(4, 20, true)
+    # made on Unix, so that the permissions count
+    c.setUint16(4, 0x0314, true)
+    c.setUint32(38, (0o100000 + (f.mode ?? 0o644)) * 65536, true)
     fill(c, 6)
     c.setUint32(42, at, true)
     list.push(Uint8Array(c.buffer), name)
@@ -151,7 +157,11 @@ pub fn zip_of(files) {
   e.setUint32(12, at - start, true)
   e.setUint32(16, start, true)
   put(Uint8Array(e.buffer))
-  let out = Uint8Array(at)
+  return parts
+}
+pub fn zip_of(files) {
+  let parts = zip_parts(files)
+  let out = Uint8Array(parts.reduce((n, b) => n + b.length, 0))
   var p = 0
   for b in parts { out.set(b, p)
     p += b.length }

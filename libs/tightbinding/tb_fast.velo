@@ -1,0 +1,355 @@
+# tb_fast.velo - the inner loops of the eigenvalue solver, two numbers at a time.
+#
+# Browsers, Node.js and Bun run WebAssembly with instructions that work on pairs of doubles (SIMD). The small assembler
+# below, written in VelloScript, turns the loops that take nearly all the time of a study into such a module when the
+# program starts. Where WebAssembly or SIMD is missing, `fast()` answers nil and tb_linalg uses its ordinary loops: the
+# numbers are the same to the last few digits.
+
+# ---------- a small assembler ----------
+fn leb(n: int) { let out = []
+  var x = n
+  loop { let b = x % 128
+    x = Math.floor(x / 128)
+    if x == 0 { out.push(b)
+      return out }
+    out.push(b + 128) } }
+fn signed(n: int) { let out = []
+  var x = n
+  loop { let b = ((x % 128) + 128) % 128
+    x = Math.floor(x / 128)
+    if (x == 0 and b < 64) or (x == -1 and b >= 64) { out.push(b)
+      return out }
+    out.push(b + 128) } }
+let KIND = {i: 0x7f, s: 0x7c, v: 0x7b}          # i32, f64, a pair of f64
+let OP = {i: {"+": [0x6a], "-": [0x6b], "*": [0x6c]}, s: {"+": [0xa0], "-": [0xa1], "*": [0xa2]}, v: {"+": [0xfd, 0xf0, 0x01], "-": [0xfd, 0xf1, 0x01], "*": [0xfd, 0xf2, 0x01]}}
+# One function: params are [name, kind], and names met for the first time become locals
+fn routine(name, params, build) {
+  let kinds = {}
+  let order = []
+  for p in params { kinds[p[0]] = p[1]
+    order.push(p[0]) }
+  let code = []
+  let me = {code: code, has: kinds}
+  let local = (x, k) => { if kinds[x] == nil { kinds[x] = k
+      order.push(x) }
+    return leb(order.indexOf(x)) }
+  let put = (...b) => { for x in b { code.push(x) } }
+  # an expression goes on the stack; the answer is its kind
+  let push_ = e => {
+    if e is str { put(0x20, ...local(e, "i"))
+      return kinds[e] }
+    if e is num { put(0x41, ...signed(e))
+      return "i" }
+    let op = e[0]
+    if op == "f64" { put(0x44, ...Array.from(Uint8Array(Float64Array([e[1]]).buffer)))
+      return "s" }
+    if op == "load" { push_(e[2])
+      if e[3] != nil { push_(e[3])
+        put(0x6a) }
+      if e[1] == "v" { put(0xfd, 0x00, 3, ...leb(e[4] ?? 0)) } else { put(0x2b, 3, ...leb(e[4] ?? 0)) }
+      return e[1] }
+    if op == "pair" { push_(e[1])
+      put(0xfd, 0x14)
+      return "v" }
+    if op == "sum" { push_(e[1])
+      put(0xfd, 0x21, 0)
+      push_(e[1])
+      put(0xfd, 0x21, 1, 0xa0)
+      return "s" }
+    let k = push_(e[1])
+    push_(e[2])
+    put(...OP[k][op])
+    return k
+  }
+  me.set = (x, e) => { let k = push_(e)
+    put(0x21, ...local(x, k)) }
+  me.store = (k, base, o, e, at = 0) => { push_(base)
+    push_(o)
+    put(0x6a)
+    push_(e)
+    if k == "v" { put(0xfd, 0x0b, 3, ...leb(at)) } else { put(0x39, 3, ...leb(at)) } }
+  # while a <= b (signed)
+  me.whilst = (a, b, body) => { put(0x02, 0x40, 0x03, 0x40)
+    push_(a)
+    push_(b)
+    put(0x4a, 0x0d, 1)
+    body()
+    put(0x0c, 0, 0x0b, 0x0b) }
+  me.when = (a, b, body) => { push_(a)
+    push_(b)
+    put(0x4c, 0x04, 0x40)
+    body()
+    put(0x0b) }
+  me.unless_zero = (x, body) => { push_(x)
+    put(0x44, 0, 0, 0, 0, 0, 0, 0, 0, 0x62, 0x04, 0x40)
+    body()
+    put(0x0b) }
+  # o goes over the bytes from..to: four pairs at a time, then pairs, then the last number alone
+  me.scan = (o, from, to, body) => {
+    me.set(o, from)
+    me.whilst(["+", o, 64], to, () => { for u in 0..4 { body("v", u, u * 16) }
+      me.set(o, ["+", o, 64]) })
+    me.whilst(["+", o, 16], to, () => { body("v", 0, 0)
+      me.set(o, ["+", o, 16]) })
+    me.when(["+", o, 8], to, () => { body("s", 0, 0) })
+  }
+  # sums kept apart so that one addition does not wait for the other
+  me.clear = (...names) => { for x in names { me.set(x, ["f64", 0.0])
+    for u in 0..4 { me.set(x + str(u), ["pair", ["f64", 0.0]]) } } }
+  me.gather = (...names) => { for x in names { me.set(x, ["+", x, ["sum", ["+", ["+", x + "0", x + "1"], ["+", x + "2", x + "3"]]]]) } }
+  me.add = (x, k, u, e) => { let n = k == "v" ? x + str(u) : x
+    me.set(n, ["+", n, e]) }
+  build(me)
+  let own = order.slice(params.length)
+  let body = leb(own.length) + own.flatMap(x => [1, KIND[kinds[x]]]) + code + [0x0b]
+  return {name: name, params: params.map(p => KIND[p[1]]), body: leb(body.length) + body}
+}
+fn module_of(list) {
+  let text = s => leb(s.length) + Array.from(s).map(c => c.charCodeAt(0))
+  let part = (id, bytes) => [id] + leb(bytes.length) + bytes
+  return Uint8Array.from([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]
+    + part(1, leb(list.length) + list.flatMap(f => [0x60] + leb(f.params.length) + f.params + [0]))
+    + part(2, [1] + text("m") + text("m") + [2, 0, 1])
+    + part(3, leb(list.length) + list.map((_, i) => i))
+    + part(7, leb(list.length) + list.flatMap((f, i) => text(f.name) + [0, i]))
+    + part(10, leb(list.length) + list.flatMap(f => f.body)))
+}
+
+# ---------- the loops ----------
+let I = x => [x, "i"]
+let at = (k, base, o, u = 0) => ["load", k, base, o, u]
+fn both(f, x) { f.set(x + "v", ["pair", x]) }
+let pick = (k, x) => k == "v" ? x + "v" : x
+
+# plane rotations of the rows l..k of z, two rows at a time, over the bytes t0..t1 of each row
+fn turns() = routine("turns", [I("z"), I("m"), I("l"), I("k"), I("cs"), I("sn"), I("t0"), I("t1")], f => {
+  f.set("i", ["-", "k", 1])
+  let take = (c, s, i) => { f.set(c, at("s", "cs", ["*", i, 8]))
+    f.set(s, at("s", "sn", ["*", i, 8]))
+    both(f, c)
+    both(f, s) }
+  f.whilst(["+", "l", 1], "i", () => {
+    take("c", "s", "i")
+    take("d", "q", ["-", "i", 1])
+    f.set("a", ["+", "z", ["*", "i", "m"]])
+    f.set("b", ["+", "a", "m"])
+    f.set("g", ["-", "a", "m"])
+    f.scan("o", "t0", "t1", (k, _, u) => {
+      let [h, w, x, y] = ["h", "w", "x", "y"].map(n => n + k)
+      f.set(h, at(k, "b", "o", u))
+      f.set(w, at(k, "a", "o", u))
+      f.set(x, at(k, "g", "o", u))
+      f.set(y, ["-", ["*", pick(k, "c"), w], ["*", pick(k, "s"), h]])
+      f.store(k, "b", "o", ["+", ["*", pick(k, "s"), w], ["*", pick(k, "c"), h]], u)
+      f.store(k, "a", "o", ["+", ["*", pick(k, "q"), x], ["*", pick(k, "d"), y]], u)
+      f.store(k, "g", "o", ["-", ["*", pick(k, "d"), x], ["*", pick(k, "q"), y]], u)
+    })
+    f.set("i", ["-", "i", 2])
+  })
+  f.when("l", "i", () => {
+    take("c", "s", "i")
+    f.set("a", ["+", "z", ["*", "i", "m"]])
+    f.set("b", ["+", "a", "m"])
+    f.scan("o", "t0", "t1", (k, _, u) => {
+      let [h, w] = ["h" + k, "w" + k]
+      f.set(h, at(k, "b", "o", u))
+      f.set(w, at(k, "a", "o", u))
+      f.store(k, "b", "o", ["+", ["*", pick(k, "s"), w], ["*", pick(k, "c"), h]], u)
+      f.store(k, "a", "o", ["-", ["*", pick(k, "c"), w], ["*", pick(k, "s"), h]], u)
+    })
+  })
+})
+# Offsets and lengths are in bytes: a row of a matrix is n bytes long, i is where the part at work starts, and a points
+# at its first row.
+let ZERO = k => k == "v" ? ["pair", ["f64", 0.0]] : ["f64", 0.0]
+fn rows(f, body) { f.set("r", "i")
+  f.set("row", "a")
+  if "b" in f.has { f.set("rowi", "b") }
+  f.whilst(["+", "r", 8], "n", () => { body()
+    f.set("row", ["+", "row", "n"])
+    if "b" in f.has { f.set("rowi", ["+", "rowi", "n"]) }
+    f.set("r", ["+", "r", 8]) }) }
+# p = A v from the lower triangle
+fn product() = routine("product", [I("a"), I("i"), I("n"), I("v"), I("p")], f => {
+  f.scan("o", "i", "n", (k, _, u) => { f.store(k, "p", "o", ZERO(k), u) })
+  rows(f, () => {
+    f.set("x", at("s", "v", "r"))
+    both(f, "x")
+    f.clear("s")
+    f.scan("o", "i", "r", (k, n, u) => {
+      f.set("e" + k, at(k, "row", "o", u))
+      f.add("s", k, n, ["*", "e" + k, at(k, "v", "o", u)])
+      f.store(k, "p", "o", ["+", at(k, "p", "o", u), ["*", "e" + k, pick(k, "x")]], u)
+    })
+    f.gather("s")
+    f.store("s", "p", "r", ["+", at("s", "p", "r"), ["+", "s", ["*", at("s", "row", "r"), "x"]]])
+  })
+})
+# A = A - v p' - p v', lower triangle
+fn update() = routine("update", [I("a"), I("i"), I("n"), I("v"), I("p")], f => {
+  rows(f, () => {
+    f.set("x", at("s", "v", "r"))
+    f.set("y", at("s", "p", "r"))
+    both(f, "x")
+    both(f, "y")
+    f.scan("o", "i", ["+", "r", 8], (k, _, u) => { f.store(k, "row", "o", ["-", at(k, "row", "o", u), ["+", ["*", pick(k, "x"), at(k, "p", "o", u)], ["*", pick(k, "y"), at(k, "v", "o", u)]]], u) })
+  })
+})
+# the reflectors, kept in the rows of w, on `many` rows of z, two rows at a time; t holds minus their factors
+fn mirror() = routine("mirror", [I("w"), I("n"), I("t"), I("z"), I("many")], f => {
+  let pass = two => {
+    f.set("i", ["-", "n", 16])
+    f.set("row", "w")
+    f.whilst(0, "i", () => {
+      f.set("f", at("s", "t", "i"))
+      f.unless_zero("f", () => {
+        if two { f.clear("s", "q") } else { f.clear("s") }
+        f.scan("o", ["+", "i", 8], "n", (k, n, u) => {
+          f.set("e" + k, at(k, "row", "o", u))
+          f.add("s", k, n, ["*", "e" + k, at(k, "z", "o", u)])
+          if two { f.add("q", k, n, ["*", "e" + k, at(k, "z2", "o", u)]) }
+        })
+        if two { f.gather("s", "q")
+          f.set("q", ["*", "q", "f"])
+          both(f, "q") } else { f.gather("s") }
+        f.set("s", ["*", "s", "f"])
+        both(f, "s")
+        f.scan("o", ["+", "i", 8], "n", (k, _, u) => {
+          f.set("e" + k, at(k, "row", "o", u))
+          f.store(k, "z", "o", ["+", at(k, "z", "o", u), ["*", "e" + k, pick(k, "s")]], u)
+          if two { f.store(k, "z2", "o", ["+", at(k, "z2", "o", u), ["*", "e" + k, pick(k, "q")]], u) }
+        })
+      })
+      f.set("row", ["-", "row", "n"])
+      f.set("i", ["-", "i", 8])
+    })
+  }
+  f.whilst(2, "many", () => {
+    f.set("z2", ["+", "z", "n"])
+    pass(true)
+    f.set("z", ["+", "z2", "n"])
+    f.set("many", ["-", "many", 2])
+  })
+  f.when(1, "many", () => { pass(false) })
+})
+# the same three with complex numbers: a and b, v and w, p and q are real and imaginary parts
+fn product_c() = routine("product_c", [I("a"), I("b"), I("i"), I("n"), I("v"), I("w"), I("p"), I("q")], f => {
+  f.scan("o", "i", "n", (k, _, u) => { f.store(k, "p", "o", ZERO(k), u)
+    f.store(k, "q", "o", ZERO(k), u) })
+  rows(f, () => {
+    f.set("x", at("s", "v", "r"))
+    f.set("y", at("s", "w", "r"))
+    both(f, "x")
+    both(f, "y")
+    f.clear("s", "t")
+    f.scan("o", "i", "r", (k, n, u) => {
+      let [e, g, c, d, x, y] = ["e" + k, "g" + k, "c" + k, "d" + k, pick(k, "x"), pick(k, "y")]
+      f.set(e, at(k, "row", "o", u))
+      f.set(g, at(k, "rowi", "o", u))
+      f.set(c, at(k, "v", "o", u))
+      f.set(d, at(k, "w", "o", u))
+      f.add("s", k, n, ["-", ["*", e, c], ["*", g, d]])
+      f.add("t", k, n, ["+", ["*", e, d], ["*", g, c]])
+      f.store(k, "p", "o", ["+", at(k, "p", "o", u), ["+", ["*", e, x], ["*", g, y]]], u)
+      f.store(k, "q", "o", ["+", at(k, "q", "o", u), ["-", ["*", e, y], ["*", g, x]]], u)
+    })
+    f.gather("s", "t")
+    f.set("m", at("s", "row", "r"))
+    f.store("s", "p", "r", ["+", at("s", "p", "r"), ["+", "s", ["*", "m", "x"]]])
+    f.store("s", "q", "r", ["+", at("s", "q", "r"), ["+", "t", ["*", "m", "y"]]])
+  })
+})
+fn update_c() = routine("update_c", [I("a"), I("b"), I("i"), I("n"), I("v"), I("w"), I("p"), I("q")], f => {
+  rows(f, () => {
+    for x in [["x", "v"], ["y", "w"], ["c", "p"], ["d", "q"]] { f.set(x[0], at("s", x[1], "r"))
+      both(f, x[0]) }
+    f.scan("o", "i", ["+", "r", 8], (k, _, u) => {
+      let [x, y, c, d] = ["x", "y", "c", "d"].map(z => pick(k, z))
+      let [wr, wi, ur, ui] = ["wr", "wi", "ur", "ui"].map(z => z + k)
+      f.set(wr, at(k, "p", "o", u))
+      f.set(wi, at(k, "q", "o", u))
+      f.set(ur, at(k, "v", "o", u))
+      f.set(ui, at(k, "w", "o", u))
+      f.store(k, "row", "o", ["-", at(k, "row", "o", u), ["+", ["+", ["*", x, wr], ["*", y, wi]], ["+", ["*", c, ur], ["*", d, ui]]]], u)
+      f.store(k, "rowi", "o", ["-", at(k, "rowi", "o", u), ["+", ["-", ["*", y, wr], ["*", x, wi]], ["-", ["*", d, ur], ["*", c, ui]]]], u)
+    })
+  })
+})
+fn mirror_c() = routine("mirror_c", [I("a"), I("b"), I("n"), I("t"), I("e"), I("z"), I("y"), I("many")], f => {
+  f.whilst(1, "many", () => {
+    f.set("i", ["-", "n", 16])
+    f.set("row", "a")
+    f.set("rowi", "b")
+    f.whilst(0, "i", () => {
+      f.set("f", at("s", "t", "i"))
+      f.unless_zero("f", () => {
+        f.set("g", at("s", "e", "i"))
+        f.clear("s", "q")
+        f.scan("o", ["+", "i", 8], "n", (k, n, u) => {
+          let [vr, vi, x, h] = ["vr", "vi", "x", "h"].map(z => z + k)
+          f.set(vr, at(k, "row", "o", u))
+          f.set(vi, at(k, "rowi", "o", u))
+          f.set(x, at(k, "z", "o", u))
+          f.set(h, at(k, "y", "o", u))
+          f.add("s", k, n, ["+", ["*", vr, x], ["*", vi, h]])
+          f.add("q", k, n, ["-", ["*", vr, h], ["*", vi, x]])
+        })
+        f.gather("s", "q")
+        f.set("c", ["-", ["*", "f", "s"], ["*", "g", "q"]])
+        f.set("d", ["+", ["*", "f", "q"], ["*", "g", "s"]])
+        both(f, "c")
+        both(f, "d")
+        f.scan("o", ["+", "i", 8], "n", (k, _, u) => {
+          let [vr, vi, c, d] = ["vr" + k, "vi" + k, pick(k, "c"), pick(k, "d")]
+          f.set(vr, at(k, "row", "o", u))
+          f.set(vi, at(k, "rowi", "o", u))
+          f.store(k, "z", "o", ["+", at(k, "z", "o", u), ["-", ["*", c, vr], ["*", d, vi]]], u)
+          f.store(k, "y", "o", ["+", at(k, "y", "o", u), ["+", ["*", c, vi], ["*", d, vr]]], u)
+        })
+      })
+      f.set("row", ["-", "row", "n"])
+      f.set("rowi", ["-", "rowi", "n"])
+      f.set("i", ["-", "i", 8])
+    })
+    f.set("z", ["+", "z", "n"])
+    f.set("y", ["+", "y", "n"])
+    f.set("many", ["-", "many", 1])
+  })
+})
+
+# (p, q) += (x, y) (c, d), complex numbers over the bytes from..n
+fn add_row() = routine("add_row", [I("p"), I("q"), I("x"), I("y"), I("from"), I("n"), ["c", "s"], ["d", "s"]], f => {
+  both(f, "c")
+  both(f, "d")
+  f.scan("o", "from", "n", (k, _, u) => {
+    let [e, g, c, d] = ["e" + k, "g" + k, pick(k, "c"), pick(k, "d")]
+    f.set(e, at(k, "x", "o", u))
+    f.set(g, at(k, "y", "o", u))
+    f.store(k, "p", "o", ["+", at(k, "p", "o", u), ["-", ["*", c, e], ["*", d, g]]], u)
+    f.store(k, "q", "o", ["+", at(k, "q", "o", u), ["+", ["*", c, g], ["*", d, e]]], u)
+  })
+})
+
+# ---------- the module, once for each worker ----------
+var ready = nil
+var off = false
+pub fn no_fast(x = true) { off = x }
+# {memory(bytes): makes room and answers a view of all the numbers, and the routines}
+pub fn fast() {
+  if off { return nil }
+  if ready != nil { return ready == false ? nil : ready }
+  ready = false
+  try {
+    let W = globalThis.WebAssembly
+    if W == nil { return nil }
+    let bytes = module_of([turns(), product(), update(), mirror(), product_c(), update_c(), mirror_c(), add_row()])
+    let start = extern js { return (W, bytes) => { const memory = new W.Memory({initial: 16, maximum: 65536}); return {memory, run: {...new W.Instance(new W.Module(bytes), {m: {m: memory}}).exports}}; }; }
+    let it = start(W, bytes)
+    ready = it.run + {room: size => {
+      let have = it.memory.buffer.byteLength
+      if size > have { it.memory.grow(Math.ceil((size - have) / 65536)) }
+      return it.memory.buffer
+    }}
+  } catch e { ready = false }
+  return ready == false ? nil : ready
+}

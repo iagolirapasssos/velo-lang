@@ -99,6 +99,7 @@ fn step_text(o, t) {
     "strain" => t("a homogeneous strain", "uma deformação homogênea", "una deformación homogénea"),
     "passivate" => t("hydrogen on the cut bonds", "hidrogênio nas ligações cortadas", "hidrógeno en los enlaces cortados"),
     "layers" => t("layers set {(o.gaps ?? [o.gap]).filter(x => x != nil).map(x => Number(x).toFixed(2)).join(", ")} Å apart", "camadas afastadas de {(o.gaps ?? [o.gap]).filter(x => x != nil).map(x => Number(x).toFixed(2)).join(", ")} Å", "capas separadas {(o.gaps ?? [o.gap]).filter(x => x != nil).map(x => Number(x).toFixed(2)).join(", ")} Å"),
+    "distance" => o.move == "scale" ? t("the whole material scaled so that atoms {o.atoms.join(" and ")} are {num_(o.to, 3)} Å apart", "o material inteiro escalado para que os átomos {o.atoms.join(" e ")} fiquem a {num_(o.to, 3)} Å", "todo el material escalado para que los átomos {o.atoms.join(" y ")} queden a {num_(o.to, 3)} Å") : t("atoms {o.atoms.join(" and ")} set {num_(o.to, 3)} Å apart", "átomos {o.atoms.join(" e ")} colocados a {num_(o.to, 3)} Å", "átomos {o.atoms.join(" y ")} colocados a {num_(o.to, 3)} Å"),
     "shake" => t("random displacements of the atoms", "deslocamentos aleatórios dos átomos", "desplazamientos aleatorios de los átomos"),
     _ => o.op
   }
@@ -258,7 +259,7 @@ fn details(f, R, t, cite) {
 }
 fn sweep_words(what, t) = match what {
   "structure.build.width" => t("width", "a largura", "el ancho"), "strain.x" => t("strain along x (%)", "a deformação em x (%)", "la deformación en x (%)"), "strain.y" => t("strain along y (%)", "a deformação em y (%)", "la deformación en y (%)"), "strain.xy" => t("strain in the plane (%)", "a deformação no plano (%)", "la deformación en el plano (%)"),
-  _ => what.startsWith("fields.electric") ? t("electric field (V/Å)", "o campo elétrico (V/Å)", "el campo eléctrico (V/Å)") : what == "terms.hubbard.u" ? t("Hubbard U (eV)", "o U de Hubbard (eV)", "la U de Hubbard (eV)") : t("parameter {what.split(".").slice(-1)[0]}", "o parâmetro {what.split(".").slice(-1)[0]}", "el parámetro {what.split(".").slice(-1)[0]}")
+  _ => what.startsWith("fields.electric") ? t("electric field (V/Å)", "o campo elétrico (V/Å)", "el campo eléctrico (V/Å)") : what == "terms.hubbard.u" ? t("Hubbard U (eV)", "o U de Hubbard (eV)", "la U de Hubbard (eV)") : what.startsWith("structure.steps.") and what.endsWith(".to") ? t("distance between two atoms (Å)", "a distância entre dois átomos (Å)", "la distancia entre dos átomos (Å)") : t("parameter {what.split(".").slice(-1)[0]}", "o parâmetro {what.split(".").slice(-1)[0]}", "el parámetro {what.split(".").slice(-1)[0]}")
 }
 fn results(f, R, t, cite, name) {
   let out = ["### " + t("Electronic structure", "Estrutura eletrônica", "Estructura electrónica")]

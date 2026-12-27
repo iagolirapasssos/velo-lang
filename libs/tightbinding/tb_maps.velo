@@ -42,10 +42,26 @@ pub fn states_at(sys, k, channel, bands) {
         sign[i] = Math.abs(top) < 1e-6 ? 0.0 : Math.sign(top)
       }
     }
+    # its orbitals, turned so that the largest one is real: what a picture in space needs
+    var re = nil
+    var im = nil
+    if size == n {
+      var big = 0
+      let part = o => r.im == nil ? 0.0 : r.im[b * size + o]
+      for o in 0..n { if Math.hypot(r.re[b * size + o], part(o)) > Math.hypot(r.re[b * size + big], part(big)) + 1e-9 { big = o } }
+      let u = Math.hypot(r.re[b * size + big], part(big))
+      let c = r.re[b * size + big] / u
+      let d = -part(big) / u
+      re = zeros(n)
+      im = zeros(n)
+      for o in 0..n { re[o] = r.re[b * size + o] * c - part(o) * d
+        im[o] = r.re[b * size + o] * d + part(o) * c }
+      if im.every(x => Math.abs(x) < 1e-9) { im = nil }
+    }
     # 1 for a state on a single atom, 1/N for one spread evenly over N
     let sum = w.reduce((x, y) => x + y, 0.0)
     let ipr = sum > 0 ? w.reduce((x, y) => x + y * y, 0.0) / sum / sum : 0.0
-    return {band: b, e: r.e[b], w: w, sign: sign, together: twins.length, ipr: ipr}
+    return {band: b, e: r.e[b], w: w, sign: sign, together: twins.length, ipr: ipr, re: re, im: im}
   })
 }
 

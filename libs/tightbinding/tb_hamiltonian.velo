@@ -138,6 +138,7 @@ pub class System {
   offset = nil            # first orbital of each atom
   site = nil              # the atom of each orbital
   orbs = []               # the orbital of each index
+  frames = nil            # the axes of the orbitals of each atom, when they are not x, y, z
   species = {}
   # blocks: atoms i and j, cell R, vector d (dx, dy, dz, r), and where the numbers start
   count: int = 0
@@ -244,6 +245,7 @@ pub fn assemble(s, model, terms = {}, fields = {}, hooks = nil) {
     frames = normals.map(v => normal_frame(v))
     if not flat { notes.push("The pz orbitals point along the normal of the surface at each atom.") }
   }
+  sys.frames = frames
   let scalar = frames_kind == "scalar"
 
   # ---------- blocks ----------

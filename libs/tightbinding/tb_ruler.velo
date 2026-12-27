@@ -1,0 +1,96 @@
+# tb_ruler.velo - distances between atoms: measuring them, and setting one to an exact value.
+#
+#   {op: "distance", atoms: [1, 2], to: 1.45}                       the second atom moves, with all that hangs on it
+#   {op: "distance", atoms: [1, 2], to: 1.45, move: "second"}       only the second atom moves
+#   {op: "distance", atoms: [1, 2], to: 1.45, move: "both"}         the two move, half each
+#   {op: "distance", atoms: [1, 2], to: 1.45, move: "scale"}        the whole material grows, its cell included
+#   {op: "distance", atoms: [2, 5], cell: [1, 0, 0], to: 1.45}      up to the copy of atom 5 in the next cell
+use "./tb_lattice" { bonds, add3, norm3, dot3, cross3 }
+
+pub let MOVES = ["side", "second", "first", "both", "scale"]
+
+fn image(s, R) = add3(add3(s.cell[0].map(x => x * R[0]), s.cell[1], R[1]), s.cell[2], R[2])
+# From atom i to atom j, or to the copy of j in the cell R. Numbers from 0
+pub fn vector(s, i: int, j: int, R = [0, 0, 0]) = add3(add3(s.at(j), image(s, R)), s.at(i), -1.0)
+pub fn distance(s, i: int, j: int, R = [0, 0, 0]) -> float = norm3(vector(s, i, j, R))
+# The angle at atom b, in degrees, between a and c; each end is [atom, R]
+pub fn angle(s, a, b: int, c) -> float {
+  let u = vector(s, b, a[0], a[1])
+  let v = vector(s, b, c[0], c[1])
+  return Math.acos(Math.max(-1, Math.min(1, dot3(u, v) / norm3(u) / norm3(v)))) * 180 / Math.PI
+}
+# The dihedral angle of four atoms, in degrees, from -180 to 180; each one is [atom, R]
+pub fn dihedral(s, a, b, c, d) -> float {
+  let at = p => add3(s.at(p[0]), image(s, p[1]))
+  let u = add3(at(b), at(a), -1.0)
+  let v = add3(at(c), at(b), -1.0)
+  let w = add3(at(d), at(c), -1.0)
+  let m = cross3(u, v)
+  let n = cross3(v, w)
+  return Math.atan2(dot3(cross3(m, n), v) / norm3(v), dot3(m, n)) * 180 / Math.PI
+}
+# Every bond, once, with its length: [{i, j, R, d}], shortest first
+pub fn bond_lengths(s, factor: float = 1.25, own = nil) {
+  let nb = bonds(s, factor, own)
+  let out = []
+  for k in 0..nb.size() {
+    let [i, j] = [nb.i[k], nb.j[k]]
+    let R = [nb.R[3 * k], nb.R[3 * k + 1], nb.R[3 * k + 2]]
+    let ahead = R[0] != 0 ? R[0] > 0 : R[1] != 0 ? R[1] > 0 : R[2] > 0
+    if i < j or (i == j and ahead) { out.push({i: i, j: j, R: R, d: nb.d[4 * k + 3]}) }
+  }
+  return out.sort((a, b) => a.d - b.d)
+}
+# The atoms that hang on j when its bond with i is cut, j included. nil when another way leads back to i, as in a ring
+# or along a direction that repeats.
+pub fn side_of(s, i: int, j: int, R = [0, 0, 0]) {
+  let nb = bonds(s, 1.25)
+  let seen = set([j])
+  let queue = [j]
+  while queue.length > 0 {
+    let a = queue.pop()
+    for k in nb.first[a]..nb.first[a + 1] {
+      let b = nb.j[k]
+      if a == j and b == i and nb.R[3 * k] == -R[0] and nb.R[3 * k + 1] == -R[1] and nb.R[3 * k + 2] == -R[2] { continue }
+      if b == i { return nil }
+      if not (b in seen) { seen.add(b)
+        queue.push(b) }
+    }
+  }
+  return Array.from(seen)
+}
+# The change itself
+pub fn set_distance(s, o) {
+  let n = s.count()
+  if o.atoms == nil or o.atoms.length != 2 { throw Error("a distance needs two atoms: atoms: [1, 2]") }
+  let [i, j] = o.atoms.map(x => x - 1)
+  for x in [i, j] { if not Number.isInteger(x) or x < 0 or x >= n { throw Error("atom {x + 1} does not exist: this structure has {n} atoms") } }
+  let R = o.cell ?? [0, 0, 0]
+  for a in 0..3 { if R[a] != 0 and not s.pbc[a] { throw Error("the structure does not repeat along {["a", "b", "c"][a]}, so there is no copy of atom {j + 1} there") } }
+  if not (Number.isFinite(o.to) and o.to >= 0.2) { throw Error("a distance between atoms should be 0.2 Å or more") }
+  let how = o.move ?? "side"
+  if not MOVES.includes(how) { throw Error("'{how}' is not a way to move. Use {join(MOVES, ", ")}") }
+  let u = vector(s, i, j, R)
+  let now = norm3(u)
+  if now < 1e-6 { throw Error("the two atoms are at the same place") }
+  let out = s.copy()
+  if how == "scale" {
+    let f = o.to / now
+    # from the first atom; directions that do not repeat keep their empty space
+    let base = s.at(i)
+    for k in 0..n { out.place(k, add3(base, add3(s.at(k), base, -1.0), f)) }
+    for a in 0..3 { if s.pbc[a] { out.cell[a] = s.cell[a].map(x => x * f) } }
+    return out
+  }
+  if i == j { throw Error("these are copies of the same atom, and only the cell can change their distance: use move: scale") }
+  let step = u.map(x => x / now * (o.to - now))
+  let shift = (list, f) => { for k in list { out.place(k, add3(s.at(k), step, f)) } }
+  if how == "first" { shift([i], -1.0) }
+  else if how == "both" { shift([i], -0.5)
+    shift([j], 0.5) }
+  else if how == "second" { shift([j], 1.0) }
+  else { let list = side_of(s, i, j, R)
+    if list == nil { throw Error("atoms {i + 1} and {j + 1} are also joined by another way, so neither side can move alone. Use move: second, both or scale") }
+    shift(list, 1.0) }
+  return out
+}

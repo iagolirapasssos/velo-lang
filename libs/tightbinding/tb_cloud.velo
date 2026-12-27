@@ -1,0 +1,306 @@
+# tb_cloud.velo - the electrons in space: orbitals of the atoms added on a grid, and the surfaces that hold them.
+#
+#   let g = tb.wave_cloud(R, R.states[0], {copies: [2, 2, 1]})     a state, with its sign or its phase
+#   let g = tb.atom_cloud(R, R.moment, {copies: [1, 1, 1]})        spin or charge, a density on each atom
+#   let s = tb.surface(g.re, g, 0.2)                               the points where it has 20% of its largest value
+#   tb.to_cube(g, R)                                               a cube file for VESTA, VMD or XCrySDen
+#
+# A tight-binding study knows how much of each orbital a state has, not the shape of the orbitals. The shape used here is
+# Slater's: r^(n-1) exp(-Z r / n), with the screened charge Z of his rules, Phys. Rev. 36, 57 (1930).
+# The surfaces come from the "surface nets" of S. F. F. Gibson, MERL TR99-24 (1999).
+use "./tb_elements" { element }
+use "./tb_lattice" { from_json }
+
+let BOHR = 0.529177210544
+let FILL = [["1s", 1, 0, 2], ["2s", 2, 0, 2], ["2p", 2, 1, 6], ["3s", 3, 0, 2], ["3p", 3, 1, 6], ["4s", 4, 0, 2], ["3d", 3, 2, 10], ["4p", 4, 1, 6], ["5s", 5, 0, 2], ["4d", 4, 2, 10], ["5p", 5, 1, 6], ["6s", 6, 0, 2], ["4f", 4, 3, 14], ["5d", 5, 2, 10], ["6p", 6, 1, 6], ["7s", 7, 0, 2], ["5f", 5, 3, 14], ["6d", 6, 2, 10], ["7p", 7, 1, 6]]
+let STAR = [0.0, 1.0, 2.0, 3.0, 3.7, 4.0, 4.2, 4.3]
+# {n, zeta} of the outer orbital of kind l, zeta in 1/angstrom
+pub fn slater(el: str, l: int, own = nil) {
+  let Z = element(el, own ?? {}).z ?? 6
+  var left = Z
+  let shells = []
+  for f in FILL { if left <= 0 { break }
+    let q = Math.min(left, f[3])
+    shells.push({n: f[1], l: f[2], q: q})
+    left -= q }
+  let top = Math.max(...shells.map(x => x.n))
+  let mine = shells.filter(x => x.l == l).pop() ?? {n: Math.max(top, l + 1), l: l, q: 0}
+  var screen = 0.0
+  for x in shells {
+    let inner = x == mine ? x.q - 1 : x.q
+    if inner <= 0 { continue }
+    if l <= 1 { screen += inner * (x.n == mine.n and x.l <= 1 ? 0.35 : x.n == mine.n - 1 ? 0.85 : x.n < mine.n ? 1.0 : 0.0) }
+    else { screen += inner * (x.n == mine.n and x.l == l ? 0.35 : x.n <= mine.n and not (x.n == mine.n and x.l > l) ? 1.0 : 0.0) }
+  }
+  let star = STAR[mine.n]
+  return {n: star, zeta: Math.max(0.6, Z - screen) / star / BOHR}
+}
+# r^l times the real harmonic (l, m), without its constant beyond what makes the shells comparable
+fn angular(l: int, m: int, x: float, y: float, z: float) -> float {
+  if l == 0 { return 0.28209479 }
+  if l == 1 { return 0.48860251 * (m == -1 ? y : m == 0 ? z : x) }
+  let rr = x * x + y * y + z * z
+  if l == 2 {
+    if m == -2 { return 1.09254843 * x * y }
+    if m == -1 { return 1.09254843 * y * z }
+    if m == 0 { return 0.31539157 * (3 * z * z - rr) }
+    if m == 1 { return 1.09254843 * x * z }
+    return 0.54627422 * (x * x - y * y)
+  }
+  if m == -3 { return 0.59004359 * y * (3 * x * x - y * y) }
+  if m == -2 { return 2.89061144 * x * y * z }
+  if m == -1 { return 0.45702205 * y * (5 * z * z - rr) }
+  if m == 0 { return 0.37317633 * z * (5 * z * z - 3 * rr) }
+  if m == 1 { return 0.45702205 * x * (5 * z * z - rr) }
+  if m == 2 { return 1.44530572 * z * (x * x - y * y) }
+  return 0.59004359 * x * (x * x - 3 * y * y)
+}
+fn factor(n: float, zeta: float) -> float {
+  # N r^(n-1) e^(-zeta r): the integral of its square over r^2 dr is 1. The gamma function by Stirling's series
+  let x = 2 * n + 1
+  let log_gamma = (x - 0.5) * Math.log(x) - x + 0.91893853 + 1 / (12 * x) - 1 / (360 * x ** 3)
+  return Math.exp(0.5 * (x * Math.log(2 * zeta) - log_gamma))
+}
+
+# ---------- the box ----------
+fn cells_of(s, copies) {
+  let c = (copies ?? [1, 1, 1]).map((x, a) => s.pbc[a] ? Math.max(1, x) : 1)
+  let out = []
+  let from = c.map(x => -Math.floor((x - 1) / 2))
+  for i in 0..c[0] { for j in 0..c[1] { for k in 0..c[2] { out.push([from[0] + i, from[1] + j, from[2] + k]) } } }
+  return out
+}
+fn box(points, o) {
+  let pad: float = o.pad ?? 2.6
+  let lo = [0, 1, 2].map(k => Math.min(...points.map(p => p[k])) - pad)
+  let hi = [0, 1, 2].map(k => Math.max(...points.map(p => p[k])) + pad)
+  let volume = [0, 1, 2].reduce((v, k) => v * (hi[k] - lo[k]), 1)
+  let h = Math.max(o.step ?? 0.1, Math.cbrt(volume / (o.points ?? 2.5e6)))
+  let size = [0, 1, 2].map(k => Math.ceil((hi[k] - lo[k]) / h) + 1)
+  return {origin: lo, step: h, size: size}
+}
+fn far_of(n: float, zeta: float) -> float {
+  # where the orbital is below a thousandth of its largest value
+  let top = (n - 1) / zeta
+  let f = r => (n - 1) * Math.log(Math.max(1e-9, r)) - zeta * r
+  var r = top + 0.2
+  while f(r) > f(Math.max(top, 1e-3)) - 6.5 and r < 9 { r += 0.1 }
+  return r
+}
+# adds an orbital to the grid: out += value(r-vector)
+fn stamp(g, p, reach: float, value) {
+  let [nx, ny, nz] = g.size
+  let h: float = g.step
+  let from = [0, 1, 2].map(k => Math.max(0, Math.ceil((p[k] - reach - g.origin[k]) / h)))
+  let to = [0, 1, 2].map(k => Math.min(g.size[k] - 1, Math.floor((p[k] + reach - g.origin[k]) / h)))
+  for k in from[2]..=to[2] { let z = g.origin[2] + k * h - p[2]
+    for j in from[1]..=to[1] { let y = g.origin[1] + j * h - p[1]
+      let left = reach * reach - z * z - y * y
+      if left <= 0 { continue }
+      let row = (k * ny + j) * nx
+      for i in from[0]..=to[0] { let x = g.origin[0] + i * h - p[0]
+        if x * x < left { value(row + i, x, y, z) } } } }
+}
+fn frame_of(R, i) = R.frames == nil ? nil : R.frames[i]
+fn turn(F, x: float, y: float, z: float, a: int) -> float = F[0][a] * x + F[1][a] * y + F[2][a] * z
+
+# ---------- a state ----------
+# x: one of R.states, with its orbitals (re, im). {re, im, origin, step, size}; im is nil when the state is real
+pub fn wave_cloud(R, x, o = {}) {
+  if x.re == nil or R.orbitals == nil { throw Error("this state came without its orbitals: run the study again") }
+  let s = from_json(R.structure)
+  let cells = cells_of(s, o.copies)
+  let live = new_set(R.orbitals.atom)
+  let places = cells.flatMap(c => live.map(i => shift(s, i, c)))
+  let g = box(places, o)
+  let n = g.size[0] * g.size[1] * g.size[2]
+  let re: [float] = Float64Array(n)
+  let im: [float] = Float64Array(n)
+  let O = R.orbitals
+  var complex_ = false
+  for q in 0..O.atom.length {
+    let i = O.atom[q]
+    let own = slater(s.el[i], O.l[q])
+    let k0 = factor(own.n, own.zeta)
+    let F = frame_of(R, i)
+    let l = O.l[q]
+    let m = O.m[q]
+    let reach = far_of(own.n, own.zeta)
+    let zeta: float = own.zeta
+    let power: float = own.n - 1 - l
+    for c in cells {
+      let t = 2 * Math.PI * (x.k[0] * c[0] + x.k[1] * c[1] + x.k[2] * c[2])
+      let a = (x.re[q] * Math.cos(t) - (x.im == nil ? 0.0 : x.im[q]) * Math.sin(t)) * k0
+      let b = (x.re[q] * Math.sin(t) + (x.im == nil ? 0.0 : x.im[q]) * Math.cos(t)) * k0
+      if Math.abs(a) + Math.abs(b) < 1e-5 * k0 { continue }
+      if Math.abs(b) > 1e-6 * k0 { complex_ = true }
+      stamp(g, shift(s, i, c), reach, (at, dx, dy, dz) => {
+        let r = Math.sqrt(dx * dx + dy * dy + dz * dz)
+        let v = Math.exp(-zeta * r) * (power == 0 ? 1.0 : Math.pow(Math.max(r, 1e-6), power)) * (F == nil ? angular(l, m, dx, dy, dz) : angular(l, m, turn(F, dx, dy, dz, 0), turn(F, dx, dy, dz, 1), turn(F, dx, dy, dz, 2)))
+        re[at] += a * v
+        im[at] += b * v
+      })
+    }
+  }
+  return g + {re: re, im: complex_ ? im : nil}
+}
+fn new_set(list) = Array.from(set(Array.from(list)))
+fn shift(s, i, c) { let p = s.at(i)
+  return [0, 1, 2].map(k => p[k] + c[0] * s.cell[0][k] + c[1] * s.cell[1][k] + c[2] * s.cell[2][k]) }
+
+# ---------- a number on each atom ----------
+# values: R.moment or R.charge. Each atom spreads its number over the shape of its outer orbitals: for pi electrons the two
+# lobes on the sides of the sheet, a ball for the others
+pub fn atom_cloud(R, values, o = {}) {
+  let s = from_json(R.structure)
+  let cells = cells_of(s, o.copies)
+  let O = R.orbitals
+  # which orbitals each atom has: {l, m} of the highest l
+  let kind = Array.from({length: s.count()}, _ => [])
+  if O != nil { for q in 0..O.atom.length { kind[O.atom[q]].push([O.l[q], O.m[q]]) } }
+  let live = Array.from({length: s.count()}, (_, i) => i).filter(i => Math.abs(values[i]) > 1e-7)
+  if live.length == 0 { return nil }
+  let g = box(cells.flatMap(c => live.map(i => shift(s, i, c))), o)
+  let out: [float] = Float64Array(g.size[0] * g.size[1] * g.size[2])
+  for i in live {
+    let only_pi = kind[i].length == 1 and kind[i][0][0] == 1
+    let l = kind[i].length == 0 ? 0 : Math.max(...kind[i].map(x => x[0]))
+    let own = slater(s.el[i], l)
+    let k0 = factor(own.n, own.zeta)
+    let F = frame_of(R, i)
+    let zeta: float = own.zeta
+    let e: float = own.n - 1
+    let w = values[i] * k0 * k0
+    let reach = far_of(own.n, own.zeta)
+    for c in cells { stamp(g, shift(s, i, c), reach, (at, dx, dy, dz) => {
+      let r = Math.sqrt(dx * dx + dy * dy + dz * dz)
+      let z = F == nil ? dz : turn(F, dx, dy, dz, 2)
+      let shape = only_pi ? 0.2387324 * z * z / Math.max(1e-9, r * r) : 0.07957747
+      out[at] += w * shape * Math.exp(-2 * zeta * r) * Math.pow(Math.max(r, 1e-6), 2 * e)
+    }) }
+  }
+  return g + {re: out, im: nil}
+}
+
+# ---------- the surface ----------
+pub fn largest(v: [float]) -> float { var top = 0.0
+  for x in v { let a = Math.abs(x)
+    if a > top { top = a } }
+  return top }
+# The surface where v = level, one point in each small cube that it crosses, with its slope as the normal.
+# level: a number as large as the values; negative for the side below zero. {points, normals, faces}
+pub fn surface(v: [float], g, level: float) {
+  let [nx, ny, nz] = g.size
+  let sign = level < 0 ? -1.0 : 1.0
+  let cut = Math.abs(level)
+  let points = []
+  let normals = []
+  let faces = []
+  let row = nx
+  let sheet = nx * ny
+  # the point of each cube, for the present layer and the one before
+  var now = Int32Array(sheet).fill(-1)
+  var before = Int32Array(sheet).fill(-1)
+  let corner = [0, 1, row, row + 1, sheet, sheet + 1, sheet + row, sheet + row + 1]
+  let edges = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]]
+  let c = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+  let h: float = g.step
+  let quad = (a, b, d, e, flip) => { if a < 0 or b < 0 or d < 0 or e < 0 { return nil }
+    if flip { faces.push(a, d, b, b, d, e) } else { faces.push(a, b, d, b, e, d) } }
+  for k in 0..nz - 1 {
+    now.fill(-1)
+    for j in 0..ny - 1 { for i in 0..nx - 1 {
+      let at = k * sheet + j * row + i
+      var inside = 0
+      for q in 0..8 { let x = v[at + corner[q]] * sign - cut
+        c[q] = x
+        if x > 0 { inside += 1 } }
+      if inside == 0 or inside == 8 { continue }
+      var px = 0.0
+      var py = 0.0
+      var pz = 0.0
+      var many = 0
+      for e in edges { let a = c[e[0]]
+        let b = c[e[1]]
+        if (a > 0) == (b > 0) { continue }
+        let t = a / (a - b)
+        let [x0, y0, z0] = [e[0] & 1, (e[0] >> 1) & 1, e[0] >> 2]
+        let [x1, y1, z1] = [e[1] & 1, (e[1] >> 1) & 1, e[1] >> 2]
+        px += x0 + t * (x1 - x0)
+        py += y0 + t * (y1 - y0)
+        pz += z0 + t * (z1 - z0)
+        many += 1 }
+      px /= many
+      py /= many
+      pz /= many
+      # the slope inside the cube, from its corners
+      let mix = (a, b, d, e, s, t) => (a * (1 - s) + b * s) * (1 - t) + (d * (1 - s) + e * s) * t
+      let gx = mix(c[1] - c[0], c[3] - c[2], c[5] - c[4], c[7] - c[6], py, pz)
+      let gy = mix(c[2] - c[0], c[3] - c[1], c[6] - c[4], c[7] - c[5], px, pz)
+      let gz = mix(c[4] - c[0], c[5] - c[1], c[6] - c[2], c[7] - c[3], px, py)
+      let u = Math.max(1e-30, Math.hypot(gx, gy, gz))
+      now[j * row + i] = points.length // 3
+      points.push(g.origin[0] + (i + px) * h, g.origin[1] + (j + py) * h, g.origin[2] + (k + pz) * h)
+      normals.push(-gx / u, -gy / u, -gz / u)
+      # faces across the three edges that meet at the first corner
+      let first = c[0] > 0
+      let me = j * row + i
+      if j > 0 and k > 0 and first != (c[1] > 0) { quad(before[me - row], before[me], now[me - row], now[me], not first) }
+      if i > 0 and k > 0 and first != (c[2] > 0) { quad(before[me - 1], before[me], now[me - 1], now[me], first) }
+      if i > 0 and j > 0 and first != (c[4] > 0) { quad(now[me - row - 1], now[me - row], now[me - 1], now[me], not first) }
+    } }
+    let t = before
+    before = now
+    now = t
+  }
+  return {points: Float32Array.from(points), normals: Float32Array.from(normals), faces: globalThis.Uint32Array.from(faces)}
+}
+# The part of the charge inside: which level holds `share` of everything
+pub fn level_for(v: [float], share: float, squared = true) -> float {
+  let top = largest(v)
+  if top == 0 { return 0.0 }
+  let bins = Float64Array(2000)
+  var all = 0.0
+  for x in v { let a = Math.abs(x)
+    let w = squared ? a * a : a
+    bins[Math.min(1999, Math.floor(a / top * 2000))] += w
+    all += w }
+  var sum = 0.0
+  var i = 1999
+  while i > 0 { sum += bins[i]
+    if sum >= share * all { break }
+    i -= 1 }
+  return (i + 0.5) / 2000 * top
+}
+# Gaussian's cube format, in bohr
+pub fn to_cube(g, R, title = "VelloTB") {
+  let s = from_json(R.structure)
+  let b = x => (x / BOHR).toFixed(6).padStart(12)
+  let out = [title, "values on a grid", "{str(s.count()).padStart(5)}{g.origin.map(b).join("")}"]
+  for k in 0..3 { out.push("{str(g.size[k]).padStart(5)}{[0, 1, 2].map(a => b(a == k ? g.step : 0.0)).join("")}") }
+  for i in 0..s.count() { let z = element(s.el[i]).z ?? 0
+    out.push("{str(z).padStart(5)}{b(z * BOHR)}{s.at(i).map(b).join("")}") }
+  let [nx, ny, nz] = g.size
+  for i in 0..nx { for j in 0..ny { let line = []
+    for k in 0..nz { line.push(g.re[(k * ny + j) * nx + i].toExponential(5).padStart(13)) }
+    for q in 0..Math.ceil(nz / 6) { out.push(line.slice(6 * q, 6 * q + 6).join("")) } } }
+  return out.join("\n") + "\n"
+}
+# Sum of charge times position, in e angstrom and in debye. Only along directions that do not repeat
+pub fn dipole(R) {
+  if R.charge == nil { return nil }
+  let s = R.structure
+  let p = [0.0, 0.0, 0.0]
+  let total = Array.from(R.charge).reduce((a, b) => a + b, 0)
+  for i, a in s.atoms { for k in 0..3 { p[k] += (R.charge[i] - total / s.atoms.length) * a[k + 1] } }
+  # what lies along a direction that repeats, or in the plane of two of them, has no meaning
+  let flat = []
+  for a in 0..3 { if s.pbc[a] { let u = s.cell[a].slice()
+    for w in flat { let d = u[0] * w[0] + u[1] * w[1] + u[2] * w[2]
+      for k in 0..3 { u[k] -= d * w[k] } }
+    let n = Math.hypot(...u)
+    if n > 1e-9 { flat.push(u.map(x => x / n)) } } }
+  for w in flat { let d = p[0] * w[0] + p[1] * w[1] + p[2] * w[2]
+    for k in 0..3 { p[k] -= d * w[k] } }
+  return {vector: p, size: Math.hypot(...p), debye: Math.hypot(...p) * 4.80320471}
+}

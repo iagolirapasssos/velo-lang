@@ -13,6 +13,7 @@
 # YAML, and changed. The parts of the library, by file:
 #   tb_elements   the elements            tb_orbitals     bases, rotations, Slater-Koster rules up to f
 #   tb_lattice    cells, neighbours       tb_build        crystals, ribbons, tubes, tori, cones, twisted layers...
+#   tb_ruler      distances and angles, and setting them
 #   tb_defects    doping, vacancies...    tb_hamiltonian  H and S, hopping laws, fields, spin-orbit coupling
 #   tb_linalg     eigenvalues, sparse     tb_kspace       meshes, paths, occupations
 #   tb_scf        SCC charges, Hubbard    tb_kpm          Chebyshev expansion for large systems
@@ -21,6 +22,7 @@
 #   tb_io         XYZ, CIF, POSCAR, Wannier90, SKF, DFT  tb_config  configuration files
 #   tb_maps       states on the atoms, zone maps, sweeps
 #   tb_jobs       whole studies on many cores            tb_export  CSV, JSON, HDF5
+#   tb_cloud      orbitals, spin and charge in space, surfaces, cube files
 #   tb_dft        input files for SIESTA, Quantum ESPRESSO, VASP
 #   tb_compare    errors against DFT      tb_article      papers in LaTeX, Markdown and HTML
 use "./tb_elements" as el
@@ -28,6 +30,7 @@ use "./tb_orbitals" as orb
 use "./tb_lattice" as lat
 use "./tb_build" as bld
 use "./tb_defects" as def
+use "./tb_ruler" as rul
 use "./tb_hamiltonian" as ham
 use "./tb_linalg" as lin
 use "./tb_kspace" as ks
@@ -45,6 +48,7 @@ use "./tb_export" as exp
 use "./tb_compare" as cmp
 use "./tb_article" as art
 use "./tb_dft" as dft
+use "./tb_cloud" as cld
 
 pub let ELEMENTS = el.ELEMENTS
 pub let element = el.element
@@ -118,6 +122,11 @@ pub let OPS = def.OPS
 pub let apply = def.apply
 pub let apply_all = def.apply_all
 pub let layers_of = def.layers_of
+pub let distance = rul.distance
+pub let angle = rul.angle
+pub let dihedral = rul.dihedral
+pub let bond_lengths = rul.bond_lengths
+pub let side_of = rul.side_of
 pub let MU_B = ham.MU_B
 pub let smooth_cut = ham.smooth_cut
 pub let ending = ham.ending
@@ -265,7 +274,16 @@ pub let sweep_values = cfg.sweep_values
 pub let swept = cfg.swept
 pub let DFT = dft.DFT
 pub let dft_files = dft.dft_files
+pub let slater = cld.slater
+pub let wave_cloud = cld.wave_cloud
+pub let atom_cloud = cld.atom_cloud
+pub let surface = cld.surface
+pub let level_for = cld.level_for
+pub let to_cube = cld.to_cube
+pub let dipole = cld.dipole
+pub let largest = cld.largest
 pub let zip_of = dft.zip_of
+pub let zip_parts = dft.zip_parts
 pub let UNFOLDED = bld.UNFOLDED
 pub let unfolded = bld.unfolded
 pub let draft = art.draft
