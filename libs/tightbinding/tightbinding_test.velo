@@ -263,6 +263,33 @@ await timed("self-consistent charges: neutral, and with exact forces", async fn(
   let down = (await tb.energy(s, m, o + {forces: false})).total
   close("force", F, -(up - down) / 2e-3, 2e-3)
 })
+await timed("gold: the bulk of Mehl and Papaconstantopoulos (1996), and ribbons one atom thick beside DFT", async fn() {
+  let m = tb.MODELS["gold-nrl"]
+  let points = []
+  for a in [3.98, 4.04, 4.10, 4.16] { let s = tb.build(m.structure + {a: a})
+    points.push({v: s.measure(), e: (await tb.energy(s, m, {mesh: [6, 6, 6], shift: [1, 1, 1], smearing: {kind: "fermi", width: 0.05}, forces: false})).total}) }
+  close("lattice constant", Math.cbrt(4 * tb.birch_fit(points, 3).v0), 4.06, 0.02)
+  let a = 2.59381
+  let zigzag = n => tb.build({kind: "crystal", cell: [[a * Math.sqrt(3), 0, 0], [0, 60, 0], [0, 0, 20]], pbc: [true, false, false], atoms: Array.from({length: n}, (_, i) => ({el: "Au", pos: [i % 2 * a * Math.sqrt(3) / 2, i * a / 2, 0]}))})
+  let flat = tb.model_of("goldene")
+  let sm = {kind: "fermi", width: 0.01}
+  let gap = async (s, model) => (await tb.ground(tb.assemble(s, model), {mesh: tb.mesh(s, [48, 1, 1]), smearing: sm, terms: {}, weights: false})).gap.value
+  # 0.77 eV in arXiv:2610.30010; the first model was not fitted to it
+  close("gap of 4-Z, bulk parameters", await gap(zigzag(4), tb.model_of("gold-nrl")), 0.75, 0.02)
+  close("gap of 4-Z", await gap(zigzag(4), flat), 0.61, 0.02)
+  # the exchange inside each atom
+  let s = zigzag(5)
+  let terms = {hubbard: {on: true, kind: "stoner", u: 1.62, start: "ferro", tolerance: 1e-4}}
+  let mesh = tb.mesh(s, [48, 1, 1])
+  let plain = await tb.ground(tb.assemble(s, flat), {mesh: mesh, smearing: sm, terms: {}})
+  let g = await tb.ground(tb.assemble(s, flat, terms), {mesh: mesh, smearing: sm, terms: terms})
+  test.ok(g.converged, "not converged")
+  close("moment", g.moment.reduce((x, y) => x + y, 0.0), 1.0, 0.01)
+  close("magnetic energy (meV)", (g.energy.free - plain.energy.free) * 1000, -33.4, 1.5)
+  # with no moment to start from it does nothing at all
+  let off = {hubbard: terms.hubbard + {start: "none"}}
+  close("without moments", (await tb.ground(tb.assemble(s, flat, off), {mesh: mesh, smearing: sm, terms: off})).energy.free, plain.energy.free, 1e-6)
+})
 await timed("Hubbard term: magnetic edges of a zigzag ribbon", async fn() {
   let s = tb.build({kind: "ribbon", edge: "zigzag", width: 8, sheet: SHEET})
   let sys = tb.assemble(s, PZ, {hubbard: {on: true}})

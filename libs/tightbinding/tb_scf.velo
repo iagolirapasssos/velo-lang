@@ -287,6 +287,9 @@ pub async fn ground(sys, opt) {
     # the U of the study, when there is one, is for every element; otherwise each element has the one of its model
     u[a] = hub.u ?? o.u ?? 0.0
   } }
+  # "stoner": the exchange acts between all the orbitals of the atom, on its whole moment, and does nothing to the atom
+  # without a moment. "orbital": the usual U n_up n_down inside each orbital
+  let stoner = hub != nil and hub.kind == "stoner"
   let history = []
   var result = nil
   var up = start.map(x => x / 2)
@@ -316,7 +319,7 @@ pub async fn ground(sys, opt) {
     var x = pack(up, down)
     var done = false
     for step in 1..=most {
-      set_potentials(sys, x, hub != nil, gamma, q0, u, start)
+      set_potentials(sys, x, hub != nil, gamma, q0, u, start, stoner)
       result = await run(true)
       let p = populations(result)
       let y = pack(p.up, p.down)
@@ -344,7 +347,9 @@ pub async fn ground(sys, opt) {
   var twice = 0.0
   let charge = atom_charges(sys, up, down)
   if gamma != nil { for i in 0..s.count() { for j in 0..s.count() { twice -= 0.5 * gamma[i * s.count() + j] * (charge[i] - q0[i]) * (charge[j] + q0[j]) } } }
-  if hub != nil { for a in 0..n { twice -= u[a] * up[a] * down[a] } }
+  if stoner { let m = shell_moments(sys, u, up, down)
+    for a in 0..n { if u[a] != 0 { twice += 0.25 * u[a] * m[sys.site[a]] * (up[a] - down[a]) } } }
+  else if hub != nil { for a in 0..n { twice -= u[a] * up[a] * down[a] } }
   let gap = gap_of(result.levels, result.mu, sys.electrons, full)
   return {
     levels: result.levels, mu: result.mu, gap: gap, up: up, down: down, neutral: q0,
@@ -363,7 +368,13 @@ pub fn atom_charges(sys, up, down) {
   for a in 0..sys.n { out[sys.site[a]] += up[a] + down[a] }
   return out
 }
-fn set_potentials(sys, x, by_orbital, gamma, q0, u, start) {
+# The moment of each atom, counting only the orbitals that carry an exchange
+fn shell_moments(sys, u, up, down) {
+  let out = zeros(sys.s.count())
+  for a in 0..sys.n { if u[a] != 0 { out[sys.site[a]] += up[a] - down[a] } }
+  return out
+}
+fn set_potentials(sys, x, by_orbital, gamma, q0, u, start, stoner = false) {
   let n = sys.n
   let na = sys.s.count()
   let v = zeros(na)
@@ -375,6 +386,15 @@ fn set_potentials(sys, x, by_orbital, gamma, q0, u, start) {
   }
   sys.vup = zeros(n)
   sys.vdown = zeros(n)
+  if stoner {
+    let m = shell_moments(sys, u, x.slice(0, n), x.slice(n))
+    for a in 0..n {
+      let i = sys.site[a]
+      sys.vup[a] = v[i] - 0.5 * u[a] * m[i]
+      sys.vdown[a] = v[i] + 0.5 * u[a] * m[i]
+    }
+    return nil
+  }
   for a in 0..n {
     let base = v[sys.site[a]]
     sys.vup[a] = base + (by_orbital ? u[a] * (x[n + a] - start[a] / 2) : 0.0)

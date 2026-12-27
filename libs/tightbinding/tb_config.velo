@@ -19,7 +19,7 @@ pub let DEFAULTS = {
   terms: {
     scc: {on: false, gamma: "dftb", mixing: "broyden", alpha: 0.3, tolerance: 1e-6, steps: 200},
     soc: {on: false},
-    hubbard: {on: false, u: nil, start: "antiferro", moment: 0.3, mixing: "broyden", alpha: 0.3, tolerance: 1e-6, steps: 300}
+    hubbard: {on: false, kind: "orbital", u: nil, start: "antiferro", moment: 0.3, mixing: "broyden", alpha: 0.3, tolerance: 1e-6, steps: 300}
   },
   fields: {electric: [0.0, 0.0, 0.0], magnetic: 0.0, direction: "z", turn: 0.0, zeeman: true, doping: 0.0},
   kspace: {mesh: "auto", spacing: "auto", shift: [0, 0, 0], path: "auto", points_per_segment: 50, points: {}},
@@ -107,7 +107,7 @@ pub fn mechanics_model(config, model, s) {
   if has_energy(model) { return model }
   if want == "none" { return nil }
   let kinds = Array.from(set(s.el)).filter(e => e != "H")
-  for name in ["carbon-sp3", "silicon-nrl"] { if kinds.every(e => MODELS[name].species[e] != nil) { return MODELS[name] + {name: name} } }
+  for name in ["carbon-sp3", "silicon-nrl", "gold-nrl"] { if kinds.every(e => MODELS[name].species[e] != nil) { return MODELS[name] + {name: name} } }
   return nil
 }
 pub fn mesh_of(config, s, factor = 1) {

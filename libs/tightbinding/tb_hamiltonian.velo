@@ -30,10 +30,12 @@ pub fn smooth_cut(r: float, rc: float, width: float) -> float {
   let x = (r - rc + width) / width
   return 1 - x * x * x * (10 - 15 * x + 6 * x * x)
 }
-# The same with a choice: `fermi` ends the interactions like 1 / (1 + exp((r - rc) / l)), as the NRL models do
+# The same with a choice: `fermi` ends the interactions like 1 / (1 + exp((r - rc) / l)), as the NRL models do.
+# {at, width} puts the middle of that fall somewhere before the end
 pub fn ending(r: float, rc: float, smooth: float, fermi) -> float {
   if fermi == nil { return smooth_cut(r, rc, smooth) }
-  return r >= rc ? 0.0 : 1 / (1 + Math.exp((r - rc) / fermi))
+  if r >= rc { return 0.0 }
+  return fermi is num ? 1 / (1 + Math.exp((r - rc) / fermi)) : 1 / (1 + Math.exp((r - fermi.at) / fermi.width))
 }
 # The factor (or, for polynomial, nrl and table, the value itself) at distance r
 pub fn radial(p, r: float) -> float {
