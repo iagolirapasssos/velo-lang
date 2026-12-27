@@ -3,6 +3,7 @@
 # A set is an ordinary model: a configuration can take one and change any part of it, or bring its own.
 # energies in eV, distances in angstrom.
 
+use "./tb_huckel" { ORBITALS }
 let RY = 13.605693123
 let BOHR = 0.529177210544
 let K3 = Math.sqrt(3) / 4
@@ -50,10 +51,23 @@ fn harrison() {
     range: {shells: 1}
   }
 }
+let SHEET = {kind: "crystal", prototype: "honeycomb", a: 2.46, elements: ["C"], title: "graphene"}
+# The extended Hueckel method: every hopping is an integral between the orbitals of the two atoms
+fn huckel() {
+  let species = {}
+  for el, row in ORBITALS {
+    let onsite = {}
+    for k in ["s", "p", "d"] { if row[k] != nil { onsite[k] = row[k][1] } }
+    species[el] = {basis: row.p == nil ? "s" : row.d == nil ? "sp3" : "sp3d5", onsite: onsite, electrons: row.electrons}
+  }
+  return {
+    title: "Any element, from its orbitals (extended Hückel)", about: "No published hoppings needed: they are worked out from the shape and the energy of the orbitals of {keys(species).length} elements. Shapes of bands and trends; gaps can be off by 1 eV or more", ref: "hoffmann1963", good_for: ["bands", "doping"],
+    structure: SHEET, species: species, ignore: [], integrals: {from: "orbitals", K: 1.75, weighted: true}, pairs: {}, range: {cutoff: 8.0, smooth: 0.5}, orthogonal: false
+  }
+}
 let CC = {type: "constant", values: {"pp_pi": [-2.7]}}
 # Pereira, Castro Neto and Peres (2009): t(d) = t0 exp(-3.37 (d / d0 - 1))
 let SOFT = {radial: {type: "exponential", r0: 1.42, delta: 1.42 / 3.37}, values: {"pp_pi": -2.7}}
-let SHEET = {kind: "crystal", prototype: "honeycomb", a: 2.46, elements: ["C"], title: "graphene"}
 
 pub let MODELS = {
   "graphene-pz": {
@@ -125,6 +139,13 @@ pub let MODELS = {
     range: {shells: 2}
   },
   "harrison": harrison(),
+  "extended-huckel": huckel(),
+  "carbon-huckel": {
+    title: "Carbon from its orbitals (Kienle)", about: "Graphene and nanotubes, sigma and pi bands, with the curvature of narrow tubes. Hoppings come from the shapes of the orbitals, fitted to DFT", ref: "kienle2006", good_for: ["bands", "transport"],
+    structure: {kind: "nanotube", n: 10, m: 0, cells: 1, sheet: {kind: "crystal", prototype: "honeycomb", a: 1.44 * Math.sqrt(3), elements: ["C"]}, title: "nanotube (10,0)"},
+    species: {C: {basis: "sp3", onsite: {"s": -20.316, "p": -13.670}, electrons: 4, radial: {"s": {n: 2, zeta: 2.037, c: 0.741}, "p": {n: 2, zeta: [1.777, 3.249], c: [0.640, 0.412]}}}},
+    integrals: {from: "orbitals", K: 2.8, weighted: false}, pairs: {}, range: {cutoff: 9.0}, orthogonal: false, ignore: ["H"]
+  },
   "one-orbital": {
     title: "One orbital per site", about: "The simplest model, for any lattice: chains, squares, kagome, Lieb, your own. Any element name works", ref: "ashcroft1976", good_for: ["bands", "transport", "magnetism"],
     structure: {kind: "crystal", prototype: "square", a: 1.0, elements: ["X"], title: "square lattice"},
@@ -173,6 +194,10 @@ pub let REFS = {
   "johnson1988": {authors: ["D. D. Johnson"], title: "Modified Broyden's method for accelerating convergence in self-consistent calculations", journal: "Phys. Rev. B", volume: "38", pages: "12807", year: 1988, doi: "10.1103/PhysRevB.38.12807"},
   "hubbard1963": {authors: ["J. Hubbard"], title: "Electron correlations in narrow energy bands", journal: "Proc. R. Soc. Lond. A", volume: "276", pages: "238", year: 1963, doi: "10.1098/rspa.1963.0204"},
   "fujita1996": {authors: ["M. Fujita", "K. Wakabayashi", "K. Nakada", "K. Kusakabe"], title: "Peculiar Localized State at Zigzag Graphite Edge", journal: "J. Phys. Soc. Jpn.", volume: "65", pages: "1920", year: 1996, doi: "10.1143/JPSJ.65.1920"},
+  "hoffmann1963": {authors: ["R. Hoffmann"], title: "An Extended Hückel Theory. I. Hydrocarbons", journal: "J. Chem. Phys.", volume: "39", pages: "1397", year: 1963, doi: "10.1063/1.1734456"},
+  "mulliken1949": {authors: ["R. S. Mulliken", "C. A. Rieke", "D. Orloff", "H. Orloff"], title: "Formulas and Numerical Tables for Overlap Integrals", journal: "J. Chem. Phys.", volume: "17", pages: "1248", year: 1949, doi: "10.1063/1.1747150"},
+  "ammeter1978": {authors: ["J. H. Ammeter", "H.-B. Bürgi", "J. C. Thibeault", "R. Hoffmann"], title: "Counterintuitive Orbital Mixing in Semiempirical and ab Initio Molecular Orbital Calculations", journal: "J. Am. Chem. Soc.", volume: "100", pages: "3686", year: 1978},
+  "kienle2006": {authors: ["D. Kienle", "J. I. Cerda", "A. W. Ghosh"], title: "Extended Hückel theory for band structure, chemistry, and transport. I. Carbon nanotubes", journal: "J. Appl. Phys.", volume: "100", pages: "043714", year: 2006, doi: "10.1063/1.2259818", arxiv: "cond-mat/0603329"},
   "ajiki1996": {authors: ["H. Ajiki", "T. Ando"], title: "Energy Bands of Carbon Nanotubes in Magnetic Fields", journal: "J. Phys. Soc. Jpn.", volume: "65", pages: "505", year: 1996, doi: "10.1143/JPSJ.65.505"},
   "peierls1933": {authors: ["R. Peierls"], title: "Zur Theorie des Diamagnetismus von Leitungselektronen", journal: "Z. Phys.", volume: "80", pages: "763", year: 1933, doi: "10.1007/BF01342591"},
   "weisse2006": {authors: ["A. Weisse", "G. Wellein", "A. Alvermann", "H. Fehske"], title: "The kernel polynomial method", journal: "Rev. Mod. Phys.", volume: "78", pages: "275", year: 2006, doi: "10.1103/RevModPhys.78.275"},

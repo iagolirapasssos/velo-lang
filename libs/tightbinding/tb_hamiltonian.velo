@@ -16,6 +16,7 @@ use "./tb_elements" { element }
 use "./tb_orbitals" { make_orbitals, species_of, sk_block, read_key, key_of, swap_sign, angular_momentum, rotations }
 use "./tb_lattice" { Neighbors, neighbors, shells_of, shell_index, pi_normals, dot3, add3, norm3, unit3, cross3, inverse3, xyz_to_frac, proper_cell, bonds }
 use "./tb_linalg" { Dense, dense, zeros, Sparse }
+use "./tb_huckel" { from_orbitals, pair_from_orbitals, with_table }
 
 pub let E_OVER_HBAR = 1.519267447e-5    # e / hbar in 1 / (T angstrom^2)
 pub let FLUX_QUANTUM = 413566.7697      # h / e in T angstrom^2
@@ -93,6 +94,7 @@ fn compile_values(values, shared, reversed: bool) {
   return table
 }
 fn ask(table, a: str, b: str, m: int, r: float, shell: int, same: bool) -> float {
+  if table is fn { return table(a, b, m, r) }
   # same: both atoms are of one species, so V(p, s) is V(s, p) and may be given only once
   let e = table[key_of(a, b, m)] ?? (same ? table[key_of(b, a, m)] : nil)
   if e == nil { return 0.0 }
@@ -106,8 +108,9 @@ class PairLaw {
   s = nil
   same = false
   cutoff = nil
+  smooth = nil
 }
-fn pair_law(model, a: str, b: str, notes) {
+fn pair_law(model, a: str, b: str, notes, species = {}) {
   let pairs = model.pairs ?? {}
   let find = (x, y) => pairs["{x}-{y}"]
   var spec = find(a, b)
@@ -115,10 +118,15 @@ fn pair_law(model, a: str, b: str, notes) {
   if spec == nil { spec = find(b, a)
     reversed = spec != nil and a != b }
   if spec == nil { spec = pairs["*"] }
+  # nobody wrote this pair, and the model may work it out from the orbitals of the two atoms
+  if spec == nil and from_orbitals(model) {
+    let law = pair_from_orbitals(model.integrals, a, b, species[a], species[b])
+    return [PairLaw(law.h, law.s, a == b, nil, nil)]
+  }
   let make = (spec, reversed, same) => {
     let shared = spec.radial ?? {type: spec.type ?? "constant"}
     let over = spec.overlap
-    return PairLaw(compile_values(spec.values ?? {}, shared, reversed), over == nil ? nil : compile_values(over, spec.overlap_radial ?? shared, reversed), same, spec.cutoff)
+    return PairLaw(compile_values(spec.values ?? {}, shared, reversed), over == nil ? nil : compile_values(over, spec.overlap_radial ?? shared, reversed), same, spec.cutoff, spec.smooth)
   }
   if spec != nil { return [make(spec, reversed, a == b)] }
   # a pair nobody described: the mean of the two pure pairs, or the only one there is
@@ -174,7 +182,8 @@ pub fn assemble(s, model, terms = {}, fields = {}, hooks = nil) {
   let species = {}
   let kinds = Array.from(set(s.el))
   for e in kinds {
-    let spec = (model.species ?? {})[e]
+    var spec = (model.species ?? {})[e]
+    if spec != nil and from_orbitals(model) { spec = with_table(spec, e) }
     if spec == nil {
       if (model.ignore ?? ["H"]).includes(e) { notes.push("{e} atoms have no orbitals in this model: they only close the edges in the drawing.")
         continue }
@@ -254,7 +263,7 @@ pub fn assemble(s, model, terms = {}, fields = {}, hooks = nil) {
   let laws = {}
   let law_of = (a, b) => {
     let key = a + "-" + b
-    if laws[key] == nil { laws[key] = pair_law(model, a, b, notes) }
+    if laws[key] == nil { laws[key] = pair_law(model, a, b, notes, species) }
     return laws[key]
   }
   let env = model.environment ?? {}
@@ -265,7 +274,7 @@ pub fn assemble(s, model, terms = {}, fields = {}, hooks = nil) {
   let at: [int] = []
   let h: [float] = []
   let ov: [float] = []
-  let with_s = model.orthogonal == false
+  let with_s = model.orthogonal == false or from_orbitals(model)
   let start = (i, j, a, b, c, dx, dy, dz, r) => {
     let p = h.length
     bi.push(i)
@@ -317,7 +326,8 @@ pub fn assemble(s, model, terms = {}, fields = {}, hooks = nil) {
     let list = law_of(s.el[i], s.el[j])
     for law in list {
       if law.cutoff != nil and r > law.cutoff { continue }
-      let f = ending(r, law.cutoff ?? cutoff, smooth, range.fermi) / list.length
+      # a pair with a cutoff of its own ends there, sharply unless it says otherwise
+      let f = ending(r, law.cutoff ?? cutoff, law.cutoff == nil ? smooth : law.smooth ?? 0.0, range.fermi) / list.length
       if f == 0.0 { continue }
       if scalar {
         for x, oa in a.orbs { for y, ob in b.orbs {

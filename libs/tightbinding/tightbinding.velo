@@ -50,6 +50,8 @@ use "./tb_compare" as cmp
 use "./tb_article" as art
 use "./tb_dft" as dft
 use "./tb_cloud" as cld
+use "./tb_huckel" as huc
+use "./tb_values" as val_
 use "./tb_kp" as kp_
 
 pub let ELEMENTS = el.ELEMENTS
@@ -277,6 +279,13 @@ pub let swept = cfg.swept
 pub let DFT = dft.DFT
 pub let dft_files = dft.dft_files
 pub let slater = cld.slater
+# overlaps and hoppings from the orbitals: extended Hueckel
+pub let slater_overlap = huc.slater_overlap
+pub let ORBITALS = huc.ORBITALS
+pub let integrals_at = huc.integrals_at
+# hoppings already worked out, as lines of text
+pub let read_values = val_.read_values
+pub let write_values = val_.write_values
 pub let wave_cloud = cld.wave_cloud
 pub let atom_cloud = cld.atom_cloud
 pub let surface = cld.surface

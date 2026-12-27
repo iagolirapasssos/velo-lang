@@ -1,0 +1,97 @@
+# tb_values.velo - hoppings that somebody already worked out: a table of a paper, or the output of another program.
+#
+# One value to a line, in any order. A line with a pair of elements is a hopping, and one with a single element is an
+# on-site energy:
+#   C-C  pp_pi  1.42  -2.78  0.117      pair, integral, distance (angstrom), hopping (eV), and the overlap if there is one
+#   C    p      -0.45                   element, shell or orbital, energy (eV)
+# Spaces, tabs, commas or semicolons may separate the columns, and # begins a comment.
+use "./tb_orbitals" { read_key, l_of, NAMES }
+
+let SHELL = RegExp(r"^[spdf][*0-9']*$")
+# The parts of a model that the text gives: {species, pairs, range, orthogonal}. Distances closer than `tolerance` are
+# one shell of neighbours.
+pub fn read_values(text: str, tolerance = 0.05) {
+  let onsite = {}
+  let rows = []
+  for n, raw in text.replaceAll("\r", "").split("\n") {
+    let line = raw.split("#")[0].trim()
+    if line == "" { continue }
+    let w = line.split(RegExp("[\\s,;]+")).filter(x => x != "")
+    let bad = why => { throw Error("line {n + 1}: '{line}' {why}") }
+    let number = x => { let v = Number(x)
+      if x == nil or not Number.isFinite(v) { bad("needs numbers in its last columns, with a point for the decimals") }
+      return v }
+    if w[0].includes("-") {
+      let two = w[0].split("-")
+      if two.length != 2 or two.some(x => not RegExp("^[A-Z][a-z]?\\d*$").test(x)) { bad("should begin with a pair such as C-C or B-N") }
+      if w.length < 4 or w.length > 5 { bad("should be: pair, integral, distance, hopping and, if there is one, overlap") }
+      try { read_key(w[1]) } catch e { bad("has an integral that does not exist: write it like ss_sigma, sp_sigma, pp_pi or dd_delta") }
+      let d = number(w[2])
+      if d <= 0 { bad("needs a distance above zero") }
+      rows.push({pair: w[0], a: two[0], b: two[1], key: w[1], d: d, h: number(w[3]), s: w.length < 5 ? nil : number(w[4])})
+    } else {
+      if w.length != 3 { bad("should be: element, shell, energy; or pair, integral, distance, hopping") }
+      let known = SHELL.test(w[1]) or NAMES.some(l => l.includes(w[1]))
+      if not known { bad("has a shell that does not exist: write s, p, d, f, or one orbital such as dz2") }
+      if onsite[w[0]] == nil { onsite[w[0]] = {} }
+      onsite[w[0]][w[1]] = number(w[2])
+    }
+  }
+  if rows.length == 0 and keys(onsite).length == 0 { throw Error("there are no values here. A line looks like: C-C pp_pi 1.42 -2.7") }
+  # the shells of neighbours
+  let shells = []
+  for d in rows.map(r => r.d).sort((a, b) => a - b) {
+    let last = shells.length == 0 ? nil : shells[shells.length - 1]
+    if last != nil and d - last[0] <= tolerance { last.push(d) } else { shells.push([d]) }
+  }
+  let distances = shells.map(x => Number((x.reduce((a, b) => a + b, 0) / x.length).toFixed(4)))
+  let pairs = {}
+  let seen = set()
+  for r in rows {
+    let i = shells.findIndex(x => x.includes(r.d))
+    let turned = pairs["{r.b}-{r.a}"] != nil and r.a != r.b
+    if turned { throw Error("{r.a}-{r.b} and {r.b}-{r.a} are the same pair: write all of its values under one name") }
+    if seen.has("{r.pair} {r.key} {i}") { throw Error("{r.pair} has two values of {r.key} at {distances[i]} Å") }
+    seen.add("{r.pair} {r.key} {i}")
+    if pairs[r.pair] == nil { pairs[r.pair] = {type: "constant", values: {}, replace: true} }
+    let put = (field, v) => { let p = pairs[r.pair]
+      if p[field] == nil { p[field] = {} }
+      if p[field][r.key] == nil { p[field][r.key] = distances.map(_ => 0.0) }
+      p[field][r.key][i] = v }
+    put("values", r.h)
+    if r.s != nil { put("overlap", r.s) }
+  }
+  let out = {}
+  if rows.length > 0 { out.pairs = pairs
+    # a shell ends halfway to the next one, and never takes neighbours that the text did not list
+    let near = distances.slice(1).map((d, i) => (d - distances[i]) / 2)
+    out.range = {distances: distances, tolerance: Number(Math.min(0.15, ...near).toFixed(4))}
+    out.orthogonal = not rows.some(r => r.s != nil) }
+  # the shells that each element needs
+  let need = {}
+  for r in rows { let k = read_key(r.key)
+    for x in [[r.a, k.a], [r.b, k.b]] { if need[x[0]] == nil { need[x[0]] = set() }
+      need[x[0]].add(x[1]) } }
+  for el in keys(onsite) { if need[el] == nil { need[el] = set() }
+    for q in keys(onsite[el]) { need[el].add(SHELL.test(q) ? q : ["s", "p", "d", "f"][NAMES.findIndex(l => l.includes(q))]) } }
+  out.species = {}
+  for el, shells in need {
+    let list = Array.from(shells).sort((x, y) => l_of(x) - l_of(y))
+    let only_pi = list.length == 1 and list[0] == "p" and rows.filter(r => r.a == el or r.b == el).every(r => r.key == "pp_pi")
+    let energies = {}
+    for q in list { energies[q] = 0.0 }
+    out.species[el] = (only_pi ? {basis: "pz"} : {shells: list}) + {onsite: energies + (onsite[el] ?? {}), electrons: only_pi ? 1 : nil}
+    if out.species[el].electrons == nil { Reflect.deleteProperty(out.species[el], "electrons") }
+  }
+  return out
+}
+# The same text for a model that is already there, so that it can be saved, changed and read again
+pub fn write_values(model) -> str {
+  let out = ["# element, shell, energy (eV)"]
+  for el, s in (model.species ?? {}) { for q, e in (s.onsite ?? {}) { out.push("{el}  {q}  {e}") } }
+  out.push("# pair, integral, distance (angstrom), hopping (eV), overlap")
+  let d = model.range?.distances ?? []
+  for p, spec in (model.pairs ?? {}) { for k, v in (spec.values ?? {}) { if v is list { for i, x in v { if d[i] != nil and x != 0 { let s = (spec.overlap ?? {})[k]
+    out.push("{p}  {k}  {d[i]}  {x}" + (s is list and s[i] != nil ? "  {s[i]}" : "")) } } } } }
+  return out.join("\n") + "\n"
+}

@@ -130,6 +130,11 @@ fn hopping_table(f, t) {
 }
 fn radial_text(f, t, cite) {
   let out = []
+  let o = f.model.integrals
+  if o != nil and o.on != false {
+    out.push(t("The overlaps and the hoppings are worked out from the orbitals, by the extended Hückel method{cite(["hoffmann1963", "mulliken1949"])}. Each orbital is a Slater function, or a sum of two, times a spherical harmonic, and its on-site energy is that of the table:", "As sobreposições e os hoppings são calculados a partir dos orbitais, pelo método de Hückel estendido{cite(["hoffmann1963", "mulliken1949"])}. Cada orbital é uma função de Slater, ou a soma de duas, vezes um harmônico esférico, e a energia on-site é a da tabela:", "Los solapamientos y los hoppings se calculan a partir de los orbitales, con el método de Hückel extendido{cite(["hoffmann1963", "mulliken1949"])}. Cada orbital es una función de Slater, o la suma de dos, por un armónico esférico, y su energía on-site es la de la tabla:") + "\n\n$$S_\{ij\} = \\int \\phi_i(\\mathbf\{r\})\\,\\phi_j(\\mathbf\{r\})\\, d^3r, \\qquad \\phi(\\mathbf\{r\}) = \\sum_\{q\} c_q N_q\\, r^\{n-1\} e^\{-\\zeta_q r\}\\, Y_\{\\ell m\}, \\qquad H_\{ij\} = K\\, S_\{ij\}\\, \\frac\{\\epsilon_i + \\epsilon_j\}\{2\}.$$")
+    out.push(o.weighted == false ? "$K = {num_(o.K ?? 1.75, 3)}$." : t("$K$ grows with the difference of the two energies{cite(["ammeter1978"])},", "$K$ cresce com a diferença das duas energias{cite(["ammeter1978"])},", "$K$ crece con la diferencia de las dos energías{cite(["ammeter1978"])},") + "\n\n$$K = \\kappa + \\Delta^2 + \\Delta^4(1-\\kappa), \\qquad \\Delta = \\frac\{\\epsilon_i-\\epsilon_j\}\{\\epsilon_i+\\epsilon_j\}, \\qquad \\kappa = {num_(o.K ?? 1.75, 3)}.$$")
+  }
   for kind in f.types { match kind {
     "constant" => { out.push(t("Hoppings are constants for each shell of neighbours.", "Os hoppings são constantes em cada camada de vizinhos.", "Los hoppings son constantes en cada capa de vecinos.")) }
     "harrison" => { out.push(t("Hoppings follow Harrison's power law{cite(["harrison1999"])},", "Os hoppings seguem a lei de potência de Harrison{cite(["harrison1999"])},", "Los hoppings siguen la ley de potencias de Harrison{cite(["harrison1999"])},") + "\n\n$$V_\{\\ell\\ell'm\}(r) = V_\{\\ell\\ell'm\}(r_0)\\left(\\frac\{r_0\}\{r\}\\right)^\{n\}.$$") }

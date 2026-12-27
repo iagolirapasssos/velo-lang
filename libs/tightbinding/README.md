@@ -33,7 +33,9 @@ print(r.gap, r.fermi)
 | `tb_analysis`, `tb_transport`, `tb_mechanics` | densities, masses, optics, Chern numbers; Landauer conductance and thermopower; energies, forces, relaxation, elastic constants, phonons |
 | `tb_maps` | states on the atoms, bands over the whole zone, sweeps of the gap |
 | `tb_kp` | carbon nanotubes in the k·p theory, with a magnetic field across or along them |
-| `tb_models` | 23 parameter sets, each with its paper |
+| `tb_huckel` | hoppings and overlaps worked out from the orbitals of 62 elements (extended Hückel), off in every model of a paper |
+| `tb_values` | reads and writes hoppings that were calculated elsewhere, one to a line |
+| `tb_models` | 24 parameter sets, each with its paper, and any element from its orbitals |
 | `tb_dft` | input files for SIESTA, Quantum ESPRESSO and VASP, in one zip |
 | `tb_io`, `tb_export`, `tb_compare`, `tb_article` | XYZ, CIF, POSCAR, Wannier90, SKF, Quantum ESPRESSO, VASP and SIESTA bands; CSV, JSON, HDF5; errors against DFT; papers |
 | `tb_config`, `tb_jobs` | configuration files in YAML or JSON; studies cut into jobs for many cores |

@@ -3,6 +3,7 @@
 # A configuration is a plain map, read from JSON or YAML, and everything it leaves out has a default. `complete` fills
 # the defaults, `check` finds mistakes, and `resolve` builds the structure and the model it asks for.
 use "./tb_models" { MODELS }
+use "./tb_huckel" { from_orbitals }
 use "./tb_build" { build }
 use "./tb_defects" { apply_all }
 use "./tb_lattice" { from_json, Structure }
@@ -74,7 +75,7 @@ pub fn model_of(m) {
     if MODELS[m] == nil { throw Error("there is no model called '{m}'. The ready ones are {join(keys(MODELS), ", ")}") }
     return MODELS[m] + {name: m}
   }
-  if m.use == nil { return m }
+  if m.use == nil { return overlapping(m) }
   let base = model_of(m.use)
   let changes = m + {}
   delete_key(changes, "use")
@@ -84,8 +85,10 @@ pub fn model_of(m) {
     if old != nil and (spec.basis != nil and spec.basis != old.basis or spec.orbitals != nil or spec.shells != nil) { out.species[e] = spec } }
   for p, spec in (changes.pairs ?? {}) { if spec.replace == true or spec.radial != nil or spec.type != nil { out.pairs[p] = spec } }
   out.name = m.use
-  return out
+  return overlapping(out)
 }
+# hoppings worked out from the orbitals come with their overlaps
+fn overlapping(m) = from_orbitals(m) and m.orthogonal != false ? m + {orthogonal: false} : m
 fn delete_key(m, k) { Reflect.deleteProperty(m, k) }
 
 pub fn structure_of(o, model = nil) {

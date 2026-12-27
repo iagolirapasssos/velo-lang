@@ -74,6 +74,47 @@ await timed("graphene: levels at G, K and M, and the Fermi velocity", fn() {
   # v = 3 t a / 2 hbar
   close("velocity", tb.fermi_velocity(sys, [1 / 3, 2 / 3, 0], 1), 1.5 * 2.7 * 2.46 / Math.sqrt(3) / 6.582119569e-16 * 1e-10, 2e3)
 })
+await timed("hoppings from the orbitals: overlaps, another program, and the tubes of Kienle and others (2006)", fn() {
+  # closed formulas of Mulliken, Rieke, Orloff and Orloff (1949)
+  let p = 1.625 * 1.42 / 0.529177210544
+  close("2p pi", tb.slater_overlap(2, 1, 1.625, 2, 1, 1.625, 1, 1.42 / 0.529177210544), Math.exp(-p) * (1 + p + 2 * p * p / 5 + p ** 3 / 15), 1e-13)
+  close("1s", tb.slater_overlap(1, 0, 1.0, 1, 0, 1.0, 0, 1.4), Math.exp(-1.4) * (1 + 1.4 + 1.4 ** 2 / 3), 1e-13)
+  close("the same shell on one atom", tb.slater_overlap(3, 2, 4.35, 3, 2, 1.7, 1, 0.0), tb.slater_overlap(3, 2, 4.35, 3, 2, 1.7, 1, 1e-4), 1e-6)
+  let H = tb.MODELS["extended-huckel"]
+  # the levels that YAeHMOP (through RDKit) gives for the same atoms, with its bohr of 0.5292 angstrom
+  let f = 0.529177210544 / 0.5292
+  let molecule = (atoms, want) => {
+    let s = tb.from_json({atoms: atoms.map(a => [a[0], a[1] * f, a[2] * f, a[3] * f]), cell: [[60, 0, 0], [0, 60, 0], [0, 0, 60]], pbc: [false, false, false]})
+    let e = tb.levels_at(tb.assemble(s, H + {range: {cutoff: 30.0}}), [0, 0, 0], 0, false).e
+    for i, x in want { close("level {i} of {join(atoms.map(a => a[0]), "")}", e[i], x, 1e-5) }
+  }
+  molecule([["C", 0.6738, 0.047, 0.0995], ["C", -0.6363, -0.0271, -0.0941], ["H", 1.1417, 1.0251, 0.158], ["H", 1.2188, -0.8875, 0.1907], ["H", -1.2757, 0.8543, -0.1988], ["H", -1.1223, -1.0119, -0.1553]], [-27.108670, -20.830326, -16.488835, -14.866717, -14.596202, -13.249691, -8.139620, 3.430148, 7.498615, 12.991657, 19.060471, 56.992287])
+  molecule([["Si", -0.8641, 0.0768, -0.0034], ["P", 1.2606, -0.0512, 0.024], ["H", -1.4528, -0.6943, -1.1231], ["H", -1.4385, 1.4093, -0.0611], ["H", -1.4368, -0.5606, 1.2063], ["H", 1.883, -1.299, -0.0959], ["H", 2.0485, 1.119, 0.0532]], [-22.741204, -20.009348, -17.933520, -15.579643, -15.252895, -14.825134, -13.062135, 1.187023, 5.417279, 8.051474, 13.212138, 19.952601, 46.444794])
+  molecule([["Mo", 0, 0, 0], ["S", 1.6, 0.9, 1.5], ["S", -1.5, 1, -1.6]], [-20.517745, -20.393372, -12.011673, -11.803687, -11.704776, -11.480254, -11.317459, -11.176180, -10.347415, -10.252109, -9.618710, -9.511358, -9.241244, -5.456308])
+  molecule([["Fe", 0, 0, 0], ["C", 0.3, 0.2, 1.8], ["O", 0.5, 0.3, 2.93], ["Ni", 2.2, 0.4, -0.3]], [-35.007702, -19.922623, -15.642824, -15.633567, -14.678804, -14.403136, -14.292872, -14.260509, -14.203805, -14.193959, -12.832856, -12.771216, -12.659343, -12.506733])
+  # Table II of J. Appl. Phys. 100, 043714: gaps of zigzag tubes in eV
+  let C = tb.MODELS["carbon-huckel"]
+  for x in [[6, 0.12, 0.005], [9, 0.075, 0.005], [12, 0.045, 0.005], [15, 0.026, 0.005], [10, 0.91, 0.01], [13, 0.71, 0.01], [16, 0.59, 0.01]] {
+    let s = tb.build(C.structure + {n: x[0]})
+    let e = tb.levels_at(tb.assemble(s, C), [0, 0, 0], 0, false).e
+    close("gap of ({x[0]},0)", e[2 * s.count()] - e[2 * s.count() - 1], x[1], x[2])
+  }
+})
+await timed("values already calculated: a pasted table, and a pair of its own among the calculated ones", fn() {
+  let v = tb.read_values("""
+C p -0.45     # Kundu, Mod. Phys. Lett. B 25, 163
+C-C  pp_pi  1.42  -2.78  0.117
+C-C, pp_pi, 2.46, -0.15, 0.004
+C-C; pp_pi; 2.84; -0.095; 0.002
+""")
+  let mine = tb.assemble(sheet, v)
+  let ready = tb.assemble(sheet, tb.MODELS["graphene-pz-3nn"])
+  for k in [[0.0, 0.0, 0.0], [0.13, 0.41, 0.0], [0.5, 0.0, 0.0]] { for i in 0..2 { close("level", band(mine, k, i), band(ready, k, i), 1e-12) } }
+  test.equal(JSON.stringify(tb.read_values(tb.write_values(v))), JSON.stringify(v))
+  let mixed = tb.model_of({use: "extended-huckel", species: {C: {basis: "pz"}}, pairs: {"C-C": {type: "constant", values: {"pp_pi": -2.7}, cutoff: 1.6}}})
+  close("the pair written by hand wins", band(tb.assemble(sheet, mixed), [0, 0, 0], 1) - band(tb.assemble(sheet, mixed), [0, 0, 0], 0), 6 * 2.7, 1e-9)
+  for bad in ["C-C pp_pi 1.42", "C-C zz_pi 1.42 -2.7", "C q 1", "", "C-C pp_pi 1.42 -2,7x"] { test.throws(() => tb.read_values(bad)) }
+})
 await timed("silicon and germanium: Boykin, Klimeck and Oyafuso (2004)", fn() {
   let m = tb.MODELS["silicon-spds"]
   let sys = tb.assemble(tb.build(m.structure), m, m.terms)

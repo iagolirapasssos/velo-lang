@@ -1,0 +1,247 @@
+# tb_huckel.velo - overlaps and hoppings worked out from the orbitals themselves: the extended Hueckel method.
+#
+# The other models of this library read their hoppings from papers. Here each atom brings its orbitals, written with
+# Slater functions r^(n-1) exp(-zeta r), and the energy of an electron in each of them. Then
+#   S_ij = <i|j>                      the overlap, an integral over the space around the two atoms
+#   H_ij = K S_ij (E_i + E_j) / 2     the hopping, by the rule of Wolfsberg and Helmholz
+#
+# Mulliken, Rieke, Orloff and Orloff, J. Chem. Phys. 17, 1248 (1949): overlaps in the coordinates of two centers
+# Wolfsberg and Helmholz, J. Chem. Phys. 20, 837 (1952): the hopping from the overlap
+# Hoffmann, J. Chem. Phys. 39, 1397 (1963): the method, with K = 1.75
+# Ammeter, Burgi, Thibeault and Hoffmann, J. Am. Chem. Soc. 100, 3686 (1978): a K that grows with E_i - E_j
+use "./tb_orbitals" { l_of, LETTERS, make_orbitals, species_of, key_of }
+
+let BOHR = 0.529177210544
+
+# The usual parameters of the method, one set per element: electrons, and for each shell
+# [n, energy in eV, zeta] or [n, energy, zeta 1, c1, zeta 2, c2], with zeta in 1/bohr. They are the ones collected
+# by Hoffmann's group, as listed in the program YAeHMOP by G. Landrum.
+pub let ORBITALS = {
+  H: {electrons: 1, s: [1, -13.6, 1.3]},
+  He: {electrons: 2, s: [1, -23.4, 1.688]},
+  Li: {electrons: 1, s: [2, -5.4, 0.65], p: [2, -3.5, 0.65]},
+  Be: {electrons: 2, s: [2, -10, 0.975], p: [2, -6, 0.975]},
+  B: {electrons: 3, s: [2, -15.2, 1.3], p: [2, -8.5, 1.3]},
+  C: {electrons: 4, s: [2, -21.4, 1.625], p: [2, -11.4, 1.625]},
+  N: {electrons: 5, s: [2, -26, 1.95], p: [2, -13.4, 1.95]},
+  O: {electrons: 6, s: [2, -32.3, 2.275], p: [2, -14.8, 2.275]},
+  F: {electrons: 7, s: [2, -40, 2.425], p: [2, -18.1, 2.425]},
+  Ne: {electrons: 8, s: [2, -43.2, 2.879], p: [2, -20, 2.879]},
+  Na: {electrons: 1, s: [3, -5.1, 0.733], p: [3, -3, 0.733]},
+  Mg: {electrons: 2, s: [3, -9, 1.1], p: [3, -4.5, 1.1]},
+  Al: {electrons: 3, s: [3, -12.3, 1.167], p: [3, -6.5, 1.167]},
+  Si: {electrons: 4, s: [3, -17.3, 1.383], p: [3, -9.2, 1.383]},
+  P: {electrons: 5, s: [3, -18.6, 1.75], p: [3, -14, 1.3]},
+  S: {electrons: 6, s: [3, -20, 2.122], p: [3, -11, 1.827]},
+  Cl: {electrons: 7, s: [3, -26.3, 2.183], p: [3, -14.2, 1.733]},
+  K: {electrons: 1, s: [4, -4.34, 0.874], p: [4, -2.73, 0.874]},
+  Ca: {electrons: 2, s: [4, -7, 1.2], p: [4, -4, 1.2]},
+  Sc: {electrons: 3, s: [4, -8.87, 1.3], p: [4, -2.75, 1.3], d: [3, -8.51, 4.35, 0.4228, 1.7, 0.7276]},
+  Ti: {electrons: 4, s: [4, -8.97, 1.075], p: [4, -5.44, 1.075], d: [3, -10.81, 4.55, 0.4206, 1.4, 0.7839]},
+  V: {electrons: 5, s: [4, -8.81, 1.3], p: [4, -5.52, 1.3], d: [3, -11, 4.75, 0.4755, 1.7, 0.7052]},
+  Cr: {electrons: 6, s: [4, -8.66, 1.7], p: [4, -5.24, 1.7], d: [3, -11.22, 4.95, 0.506, 1.8, 0.675]},
+  Mn: {electrons: 7, s: [4, -9.75, 0.97], p: [4, -5.89, 0.97], d: [3, -11.67, 5.15, 0.5139, 1.7, 0.6929]},
+  Fe: {electrons: 8, s: [4, -9.1, 1.9], p: [4, -5.32, 1.9], d: [3, -12.6, 5.35, 0.5505, 2, 0.626]},
+  Co: {electrons: 9, s: [4, -9.21, 2], p: [4, -5.29, 2], d: [3, -13.18, 5.55, 0.568, 2.1, 0.606]},
+  Ni: {electrons: 10, s: [4, -10.95, 2.1], p: [4, -6.27, 2.1], d: [3, -14.2, 5.75, 0.5683, 2.3, 0.6292]},
+  Cu: {electrons: 11, s: [4, -11.4, 2.2], p: [4, -6.06, 2.2], d: [3, -14, 5.95, 0.5933, 2.3, 0.5744]},
+  Zn: {electrons: 2, s: [4, -12.41, 2.01], p: [4, -6.53, 1.7]},
+  Ga: {electrons: 3, s: [4, -14.58, 1.77], p: [4, -6.75, 1.55]},
+  Ge: {electrons: 4, s: [4, -16, 2.16], p: [4, -9, 1.85]},
+  As: {electrons: 5, s: [4, -16.22, 2.23], p: [4, -12.16, 1.89]},
+  Se: {electrons: 6, s: [4, -20.5, 2.44], p: [4, -14.4, 2.07]},
+  Br: {electrons: 7, s: [4, -22.07, 2.588], p: [4, -13.1, 2.131]},
+  Rb: {electrons: 1, s: [5, -4.18, 0.997], p: [5, -2.6, 0.997]},
+  Sr: {electrons: 2, s: [5, -6.62, 1.214], p: [5, -3.92, 1.214]},
+  Zr: {electrons: 4, s: [5, -9.87, 1.817], p: [5, -6.76, 1.776], d: [4, -11.18, 3.835, 0.621, 1.505, 0.5769]},
+  Nb: {electrons: 5, s: [5, -10.1, 1.89], p: [5, -6.86, 1.85], d: [4, -12.1, 4.08, 0.6401, 1.64, 0.5516]},
+  Mo: {electrons: 6, s: [5, -8.34, 1.96], p: [5, -5.24, 1.9], d: [4, -10.5, 4.54, 0.6097, 1.9, 0.6097]},
+  Tc: {electrons: 7, s: [5, -10.07, 2.018], p: [5, -5.4, 1.984], d: [4, -12.82, 4.9, 0.5715, 2.094, 0.6012]},
+  Ru: {electrons: 8, s: [5, -10.4, 2.08], p: [5, -6.87, 2.04], d: [4, -14.9, 5.38, 0.534, 2.3, 0.6365]},
+  Rh: {electrons: 9, s: [5, -8.09, 2.135], p: [5, -4.57, 2.1], d: [4, -12.5, 4.29, 0.5807, 1.97, 0.5685]},
+  Pd: {electrons: 10, s: [5, -7.32, 2.19], p: [5, -3.75, 2.152], d: [4, -12.02, 5.983, 0.5535, 2.613, 0.6701]},
+  Cd: {electrons: 2, s: [5, -11.8, 1.64], p: [5, -8.2, 1.6]},
+  In: {electrons: 3, s: [5, -12.6, 1.903], p: [5, -6.19, 1.677]},
+  Sn: {electrons: 4, s: [5, -16.16, 2.12], p: [5, -8.32, 1.82]},
+  Sb: {electrons: 5, s: [5, -18.8, 2.323], p: [5, -11.7, 1.999]},
+  Te: {electrons: 6, s: [5, -20.8, 2.51], p: [5, -14.8, 2.16]},
+  I: {electrons: 7, s: [5, -18, 2.679], p: [5, -12.7, 2.322]},
+  Cs: {electrons: 1, s: [6, -3.88, 1.06], p: [6, -2.49, 1.06]},
+  La: {electrons: 3, s: [6, -7.67, 2.14], p: [6, -5.01, 2.08], d: [5, -8.21, 3.78, 0.7765, 1.381, 0.4586]},
+  Ta: {electrons: 5, s: [6, -10.1, 2.28], p: [6, -6.86, 2.241], d: [5, -12.1, 4.762, 0.6815, 1.938, 0.6815]},
+  W: {electrons: 6, s: [6, -8.26, 2.341], p: [6, -5.17, 2.309], d: [5, -10.37, 4.982, 0.694, 2.068, 0.5631]},
+  Re: {electrons: 7, s: [6, -9.36, 2.398], p: [6, -5.96, 2.372], d: [5, -12.66, 5.343, 0.6662, 2.277, 0.591]},
+  Os: {electrons: 8, s: [6, -8.17, 2.452], p: [6, -4.81, 2.429], d: [5, -11.84, 5.571, 0.6372, 2.416, 0.5598]},
+  Ir: {electrons: 9, s: [6, -11.36, 2.5], p: [6, -4.5, 2.2], d: [5, -12.17, 5.796, 0.6698, 2.557, 0.586]},
+  Pt: {electrons: 10, s: [6, -9.077, 2.554], p: [6, -5.475, 2.554], d: [5, -12.59, 6.013, 0.6334, 2.696, 0.5513]},
+  Au: {electrons: 11, s: [6, -10.92, 2.602], p: [6, -5.55, 2.584], d: [5, -15.07, 6.163, 0.6851, 2.794, 0.5696]},
+  Hg: {electrons: 12, s: [6, -13.68, 2.649], p: [6, -8.47, 2.631], d: [5, -17.5, 6.436, 0.6438, 3.032, 0.5215]},
+  Tl: {electrons: 3, s: [6, -11.6, 2.3], p: [6, -5.8, 1.6]},
+  Pb: {electrons: 4, s: [6, -15.7, 2.35], p: [6, -8, 2.06]},
+  Bi: {electrons: 5, s: [6, -15.19, 2.56], p: [6, -7.79, 2.072]}
+}
+
+# ---------- the overlap of two Slater orbitals ----------
+# Laguerre points for the coordinate that goes to infinity: the integrand is a polynomial of degree 12 or less times an
+# exponential, so 10 points give it exactly. Legendre points for the one between the atoms.
+let LX = [0.1377934705404926, 0.729454549503171, 1.8083429017403159, 3.4014336978548996, 5.552496140063804, 8.330152746764497, 11.843785837900066, 16.279257831378104, 21.99658581198076, 29.92069701227389]
+let LW = [0.3084411157650173, 0.4011199291552761, 0.2180682876118096, 0.062087456098677773, 0.0095015169751811, 0.0007530083885875384, 2.8259233495995642e-05, 4.249313984962698e-07, 1.839564823979633e-09, 9.91182721960906e-13]
+let [GX, GW] = legendre(48)
+fn legendre(n: int) {
+  let x = []
+  let w = []
+  for i in 0..n {
+    var t = Math.cos(Math.PI * (i + 0.75) / (n + 0.5))
+    var slope = 1.0
+    for _ in 0..100 {
+      var p = 1.0
+      var q = 0.0
+      for k in 1..=n { let next = ((2 * k - 1) * t * p - (k - 1) * q) / k
+        q = p
+        p = next }
+      slope = n * (t * p - q) / (t * t - 1)
+      let step = p / slope
+      t -= step
+      if Math.abs(step) < 1e-15 { break }
+    }
+    x.push(t)
+    w.push(2 / ((1 - t * t) * slope * slope))
+  }
+  return [x, w]
+}
+# N such that the integral of (N r^(n-1) exp(-zeta r))^2 r^2 dr is 1
+fn norm_of(n: float, zeta: float) -> float {
+  var f = 1.0
+  for k in 2..=(2 * n) { f *= k }
+  return Math.pow(2 * zeta, n + 0.5) / Math.sqrt(f)
+}
+# The part of a real harmonic (l, m) that depends on the angle with the bond, times its square root of sines: without
+# sin^m, which is put back for both orbitals at once
+fn legendre_part(l: int, m: int, x: float) -> float {
+  match l * 10 + m {
+    0 => { return 0.7071067811865476 }
+    10 => { return 1.224744871391589 * x }
+    11 => { return 0.8660254037844386 }
+    20 => { return 0.7905694150420949 * (3 * x * x - 1) }
+    21 => { return 1.9364916731037085 * x }
+    22 => { return 0.9682458365518543 }
+    30 => { return 0.9354143466934853 * (5 * x * x * x - 3 * x) }
+    31 => { return 0.8100925872993822 * (5 * x * x - 1) }
+    32 => { return 2.5617376914898995 * x }
+    33 => { return 1.0458250331675945 }
+    _ => { return 0.0 }
+  }
+}
+# <a|b> for two normalized Slater orbitals r apart (in bohr) whose z axes both point from a to b
+pub fn slater_overlap(na: int, la: int, za: float, nb: int, lb: int, zb: float, m: int, r: float) -> float {
+  if m > la or m > lb { return 0.0 }
+  if r < 1e-6 { return la == lb ? norm_of(na, za) * norm_of(nb, zb) / norm_of((na + nb) / 2, (za + zb) / 2) ** 2 : 0.0 }
+  let half = r / 2
+  let alpha = (za + zb) * half
+  let beta = (za - zb) * half
+  var sum = 0.0
+  for i in 0..LX.length {
+    let mu = 1 + LX[i] / alpha
+    var line = 0.0
+    for j in 0..GX.length {
+      let nu = GX[j]
+      let up = mu + nu
+      let down = mu - nu
+      var v = Math.pow(up, na) * Math.pow(down, nb) * legendre_part(la, m, (1 + mu * nu) / up) * legendre_part(lb, m, (mu * nu - 1) / down)
+      # sin^m of both angles
+      if m > 0 { v *= Math.pow((mu * mu - 1) * (1 - nu * nu) / (up * down), m) }
+      line += GW[j] * v * Math.exp(-beta * nu)
+    }
+    sum += LW[i] * line
+  }
+  return norm_of(na, za) * norm_of(nb, zb) * Math.pow(half, na + nb + 1) * sum * Math.exp(-alpha) / alpha
+}
+
+# ---------- the orbitals of a species ----------
+# The radial part of one shell: {n, parts: [[zeta, c], ...]}. A species may write its own, as
+# radial: {p: {n: 2, zeta: 1.625}} or {p: {n: 2, zeta: [1.777, 3.249], c: [0.64, 0.412]}}
+pub fn radial_of(spec, el: str, shell: str) {
+  let own = (spec?.radial ?? {})[shell]
+  if own != nil {
+    let z = own.zeta is list ? own.zeta : [own.zeta]
+    let c = own.c is list ? own.c : [own.c ?? 1.0]
+    if not (own.n >= 1 and own.n <= 7 and Number.isInteger(own.n)) or own.n <= l_of(shell) or z.length != c.length or z.some(x => not (x > 0)) { throw Error("the radial part of {shell} in {el} needs n, a whole number above {l_of(shell)}, and as many zeta above zero as numbers in c") }
+    return {n: own.n, parts: z.map((x, i) => [x, c[i]])}
+  }
+  let row = (ORBITALS[el] ?? {})[shell]
+  if row == nil { return nil }
+  if row.length == 3 { return {n: row[0], parts: [[row[2], 1.0]]} }
+  # some of the printed pairs of c do not give an orbital of size 1: they are brought to it, as YAeHMOP does
+  let near = Math.pow(2 * Math.sqrt(row[2] * row[4]) / (row[2] + row[4]), 2 * row[0] + 1)
+  let size = Math.sqrt(row[3] ** 2 + row[5] ** 2 + 2 * row[3] * row[5] * near)
+  return {n: row[0], parts: [[row[2], row[3] / size], [row[4], row[5] / size]]}
+}
+# The same species with what the table knows written in: energies and electrons that the model does not give
+pub fn with_table(spec, el: str) {
+  let row = ORBITALS[el]
+  let shells = spec.orbitals != nil ? Array.from(set(spec.orbitals.map(o => o.shell ?? LETTERS[o.l ?? 0]))) : nil
+  if row == nil or shells != nil { return spec }
+  let onsite = {}
+  for k in ["s", "p", "d"] { if row[k] != nil { onsite[k] = row[k][1] } }
+  return spec + {onsite: onsite + (spec.onsite ?? {})}
+}
+# K, or the K of Ammeter and coworkers, larger when the two energies differ
+pub fn helmholz(o, ei: float, ej: float) -> float {
+  let K: float = o.K ?? 1.75
+  if o.weighted == false or ei + ej == 0 { return K }
+  let d2 = ((ei - ej) / (ei + ej)) ** 2
+  return K + d2 + d2 * d2 * (1 - K)
+}
+# The laws of a pair, asked by the assembler like the ones read from a table: s(a, b, m, r) and h(a, b, m, r)
+pub fn pair_from_orbitals(o, a: str, b: str, ka, kb) {
+  let mean = k => { let e = {}
+    for s in k.shells { e[s.name] = s.items.reduce((x, q) => x + k.orbs[q[0]].e, 0.0) / s.items.length }
+    return e }
+  let ea = mean(ka)
+  let eb = mean(kb)
+  let radial = (k, el) => { let out = {}
+    for s in k.shells { out[s.name] = radial_of(k.spec, el, s.name)
+      if out[s.name] == nil { throw Error("the shape of the {s.name} orbital of {el} is not in the table: write it in model.species.{el}.radial, as \{{s.name}: \{n: 2, zeta: 1.6\}\}") } }
+    return out }
+  let ra = radial(ka, a)
+  let rb = radial(kb, b)
+  let known = Map()
+  let s = (x, y, m, r) => {
+    let key = "{x}|{y}|{m}|{Math.round(r * 1e8)}"
+    let old = known.get(key)
+    if old != nil { return old }
+    if known.size > 200000 { known.clear() }
+    let la = l_of(x)
+    let lb = l_of(y)
+    var v = 0.0
+    for p in ra[x].parts { for q in rb[y].parts { v += p[1] * q[1] * slater_overlap(ra[x].n, la, p[0], rb[y].n, lb, q[0], m, r / BOHR) } }
+    # Slater and Koster write (p, s) with the sign of (s, p); the assembler turns it back
+    if la > lb and (la + lb) % 2 == 1 { v = -v }
+    known.set(key, v)
+    return v
+  }
+  return {s: s, h: (x, y, m, r) => helmholz(o, ea[x], eb[y]) * s(x, y, m, r) * (ea[x] + eb[y]) / 2}
+}
+
+# a model asks for this with integrals: {from: "orbitals"}
+pub fn from_orbitals(model) = model.integrals != nil and model.integrals.on != false
+# What the method gives for one pair at one distance: every integral by its name, {h, s}. For tables and for the page
+pub fn integrals_at(model, a: str, b: str, r: float) {
+  let kind = el => { let spec = with_table(model.species[el], el)
+    let k = species_of(make_orbitals(spec, el))
+    k.spec = spec
+    return k }
+  let ka = kind(a)
+  let kb = kind(b)
+  let law = pair_from_orbitals(model.integrals, a, b, ka, kb)
+  let out = {}
+  for x in ka.shells { for y in kb.shells {
+    # of one element, V(p, s) says the same as V(s, p)
+    if a == b and x.l > y.l { continue }
+    for m in 0..=Math.min(x.l, y.l) {
+      # a basis such as pz has no sigma part between flat neighbours, but it is still an integral of the pair
+      out[key_of(x.name, y.name, m)] = {h: law.h(x.name, y.name, m, r), s: law.s(x.name, y.name, m, r)}
+    }
+  } }
+  return out
+}
