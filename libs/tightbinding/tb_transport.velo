@@ -193,14 +193,19 @@ pub fn thermoelectric(energies, T, mus, temperature: float) {
     var a = 0.0
     var b = 0.0
     var c = 0.0
+    # deep in a gap every weight is tiny, but S is a ratio of them: all are measured from the largest one
+    var near = inf
+    for i in 0..energies.length { if T[i] > 1e-9 { near = Math.min(near, Math.abs(energies[i] - mu) / kt) } }
+    if near == inf { near = 0.0 }
     for i in 0..energies.length {
-      let x = (energies[i] - mu) / kt
-      if Math.abs(x) > 40 { continue }
-      let w = 1 / (2 + Math.exp(x) + Math.exp(-x)) / kt * de * T[i]
+      let x = Math.abs(energies[i] - mu) / kt
+      if x - near > 40 { continue }
+      let w = Math.exp(near - x) / (1 + Math.exp(-x)) ** 2 / kt * de * T[i]
       a += w
       b += w * (energies[i] - mu)
       c += w * (energies[i] - mu) ** 2
     }
-    return {mu: mu, G: a, S: a > 1e-12 ? -b / a / Math.max(1, temperature) : 0.0, kappa: a > 1e-12 ? G0 * (c - b * b / a) / Math.max(1, temperature) : 0.0}
+    let size = Math.exp(-near)
+    return {mu: mu, G: a * size, S: a > 1e-12 ? -b / a / Math.max(1, temperature) : 0.0, kappa: a > 1e-12 ? G0 * size * (c - b * b / a) / Math.max(1, temperature) : 0.0}
   })
 }

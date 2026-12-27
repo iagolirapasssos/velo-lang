@@ -100,6 +100,17 @@ await timed("hoppings from the orbitals: overlaps, another program, and the tube
     close("gap of ({x[0]},0)", e[2 * s.count()] - e[2 * s.count() - 1], x[1], x[2])
   }
 })
+await timed("thermopower in the middle of a gap: two open bands far from the Fermi level", fn() {
+  let E = Array.from({length: 4001}, (_, i) => -2 + i * 0.001)
+  let gap = 2.0
+  let T = Float64Array.from(E, e => Math.abs(e) > gap / 2 ? 1.0 : 0.0)
+  let kt = 8.617333262e-5 * 300
+  let [mid, off] = tb.thermoelectric(E, T, [0.0, -0.2], 300)
+  close("nothing at the middle", mid.S, 0.0, 1e-9)
+  # one band only, a step at (gap / 2 - 0.2) under the Fermi level: S = (0.8 / kT + 1) k / e
+  close("one band", off.S, (0.8 / kt + 1) * 8.617333262e-5, 2e-5)
+  close("its conductance", off.G / Math.exp(-0.8 / kt), 1.0, 0.03)
+})
 await timed("values already calculated: a pasted table, and a pair of its own among the calculated ones", fn() {
   let v = tb.read_values("""
 C p -0.45     # Kundu, Mod. Phys. Lett. B 25, 163

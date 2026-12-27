@@ -624,7 +624,7 @@ pub fn tex_figures(R, comparison = nil) {
     if a.length <= 400 { let part = x => { let top = Math.max(1e-12, ...Array.from(x.w))
       # atoms with about the same share go together: one size for each group
       let groups = Array.from({length: 10}, _ => [])
-      for i, q in a { let f = Math.sqrt(x.w[i] / top)
+      for i, q in a { let f = Math.sqrt(Math.max(0, x.w[i]) / top)
         if f > 0.05 { groups[Math.min(9, Math.floor(f * 10))].push("({q[seen[0]].toFixed(3)},{q[seen[1]].toFixed(3)})") } }
       return "\\addplot[only marks,mark=o,gray,mark size=0.6pt] coordinates \{{a.map(q => "({q[seen[0]].toFixed(3)},{q[seen[1]].toFixed(3)})").join("")}\};\n" + groups.map((g, i) => g.length == 0 ? "" : "\\addplot[only marks,mark=*,blue!70!black,mark size={((i + 0.5) * 0.45).toFixed(2)}pt] coordinates \{{g.join("")}\};").filter(z => z != "").join("\n") }
       out.states = [v, c].map(x => plot("axis equal image,xlabel=\{\\AA\},title=\{{x.name}, ${(x.e - R.fermi).toFixed(3)}$ eV\},title style=\{font=\\footnotesize\}", part(x))).join("\n\n") } }
