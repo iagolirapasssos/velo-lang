@@ -188,7 +188,7 @@ fn shake(s, o) {
   return out
 }
 
-pub let OPS = ["supercell", "recell", "substitute", "vacancy", "adatom", "stone-wales", "passivate", "strain", "rotate", "shake", "move", "periodic", "box", "normals"]
+pub let OPS = ["supercell", "recell", "substitute", "vacancy", "adatom", "stone-wales", "passivate", "strain", "rotate", "shake", "move", "periodic", "box", "normals", "layers"]
 # One change
 pub fn apply(s, o) {
   if s.count() == 0 and o.op != "adatom" { return s }
@@ -207,10 +207,99 @@ pub fn apply(s, o) {
     "periodic" => with_pbc(s, o.pbc),
     "box" => boxed(s.copy(), o.pad ?? 10.0),
     "normals" => with_normals(s),
+    "layers" => spaced(s, o),
     _ => nil
   }
   if out == nil { throw Error("there is no change called '{o.op}'. The ready ones are {join(OPS, ", ")}") }
   if out.title == "" { out.title = s.title }
+  return out
+}
+# ---------- layers ----------
+# The separate layers of a material: atoms joined by bonds, ordered along the normal of two of the cell vectors.
+# {axis, normal, periodic, list: [{atoms, at, kinds}], gaps}; a gap goes from the mean height of a layer to the next
+# one, and with a cell that repeats there is one more, from the last layer to the first one of the next cell.
+pub fn layers_of(s) {
+  let none = {axis: 2, normal: [0.0, 0.0, 1.0], periodic: false, list: [], gaps: []}
+  let n: int = s.count()
+  if n < 2 { return none }
+  let nb = bonds(s, 1.25)
+  let group = Int32Array(n).fill(-1)
+  # which copy of the cell each atom is in, seen from the first atom of its layer
+  let image = Array.from({length: n}, _ => [0, 0, 0])
+  var count = 0
+  for start in 0..n {
+    if group[start] < 0 {
+      group[start] = count
+      let queue = [start]
+      while queue.length > 0 {
+        let i = queue.pop()
+        for k in nb.first[i]..nb.first[i + 1] { let j = nb.j[k]
+          if group[j] < 0 { group[j] = count
+            image[j] = [image[i][0] + nb.R[3 * k], image[i][1] + nb.R[3 * k + 1], image[i][2] + nb.R[3 * k + 2]]
+            queue.push(j) } }
+      }
+      count += 1
+    }
+  }
+  if count < 2 { return none }
+  for axis in [2, 0, 1] {
+    let u = s.cell[(axis + 1) % 3]
+    let v = s.cell[(axis + 2) % 3]
+    let normal = unit3(cross3(u, v))
+    let height: float = dot3(s.cell[axis], normal)
+    if Number.isFinite(height) and Math.abs(height) > 1e-6 {
+      let list = Array.from({length: count}, _ => ({atoms: [], low: Infinity, high: -Infinity, sum: 0.0, at: 0.0, kinds: []}))
+      for i in 0..n {
+        let g = list[group[i]]
+        let R = image[i]
+        let z: float = dot3(s.at(i), normal) + R[0] * dot3(s.cell[0], normal) + R[1] * dot3(s.cell[1], normal) + R[2] * dot3(s.cell[2], normal)
+        g.atoms.push(i)
+        g.sum += z
+        g.low = Math.min(g.low, z)
+        g.high = Math.max(g.high, z)
+        if not g.kinds.includes(s.el[i]) { g.kinds.push(s.el[i]) }
+      }
+      for g in list { g.at = g.sum / g.atoms.length
+        if s.pbc[axis] { let back = Math.floor(g.at / height + 1e-6) * height
+          g.at -= back
+          g.low -= back
+          g.high -= back } }
+      list.sort((a, b) => a.at - b.at)
+      # pieces at the same height are one layer
+      let out = []
+      for g in list {
+        let last = out.length > 0 ? out[out.length - 1] : nil
+        if last != nil and g.low <= last.high + 0.3 {
+          last.at = (last.at * last.atoms.length + g.at * g.atoms.length) / (last.atoms.length + g.atoms.length)
+          last.high = Math.max(last.high, g.high)
+          for i in g.atoms { last.atoms.push(i) }
+          for k in g.kinds { if not last.kinds.includes(k) { last.kinds.push(k) } }
+        } else { out.push(g) }
+      }
+      if out.length > 1 or (s.pbc[axis] and out.length == 1 and out[0].high - out[0].low < height - 1.5) {
+        let gaps = Array.from({length: out.length - 1}, (_, k) => out[k + 1].at - out[k].at)
+        if s.pbc[axis] { gaps.push(out[0].at + height - out[out.length - 1].at) }
+        return {axis: axis, normal: normal, periodic: s.pbc[axis], list: out.map(g => ({atoms: g.atoms, at: g.at, kinds: g.kinds})), gaps: gaps}
+      }
+    }
+  }
+  return none
+}
+# New distances between the layers: gaps, one number for each (nil keeps it), or gap, the same for all. The layers
+# move whole, and the cell grows or shrinks by the same amount, so the empty space beside them stays as it was.
+fn spaced(s, o) {
+  let l = layers_of(s)
+  if l.gaps.length == 0 { throw Error("this structure has no separate layers to move") }
+  let want = o.gaps ?? l.gaps.map(_ => o.gap)
+  if want.length > l.gaps.length { throw Error("there are {l.gaps.length} distances between layers here, and the change gives {want.length}") }
+  for g in want { if g != nil and not (Number.isFinite(g) and g >= 0.5) { throw Error("a distance between layers should be 0.5 Å or more") } }
+  let out = s.copy()
+  var shift = 0.0
+  for k in 0..l.gaps.length {
+    if k < want.length and want[k] != nil { shift += want[k] - l.gaps[k] }
+    if k + 1 < l.list.length { for i in l.list[k + 1].atoms { out.place(i, add3(s.at(i), l.normal.map(x => x * shift))) } }
+  }
+  out.cell[l.axis] = add3(s.cell[l.axis], l.normal.map(x => x * shift))
   return out
 }
 fn moved(s, o) {

@@ -1,0 +1,159 @@
+# tb_dft.velo - input files for a DFT program, from the same structure and the same lines of the Brillouin zone, so that
+# its bands can come back to `compare_bands`. SIESTA, Quantum ESPRESSO and VASP.
+#
+# The numbers inside are ordinary starting points (a PBE calculation with a double-zeta polarized basis or 60 Ry of
+# plane waves), not converged values for any material: cutoffs, k-points and pseudopotentials are for the person to test.
+use "./tb_elements" { ELEMENTS }
+use "./tb_lattice" { norm3 }
+use "./tb_kspace" { special_points }
+use "./tb_config" { mesh_of, complete, model_of }
+use "./tb_io" { to_xyz, to_poscar, to_cif }
+
+pub let DFT = {siesta: "SIESTA", qe: "Quantum ESPRESSO", vasp: "VASP"}
+let pad = (x, n = 16, d = 9) => (Math.abs(x) < 0.5 * 10 ** -d ? 0.0 : x).toFixed(d).padStart(n)
+fn safe(name) { let n = (name ?? "").trim().replace(RegExp("[^A-Za-z0-9._-]+", "g"), "-").replace(RegExp("^[-.]+|[-.]+$", "g"), "")
+  return n == "" ? "vellotb" : n.slice(0, 40) }
+# A cell with room around what does not repeat: programs with plane waves repeat everything
+fn roomy(s, room: float) {
+  let t = s.copy()
+  for a in 0..3 { if s.pbc[a] { continue }
+    let u = s.cell[a].map(x => x / norm3(s.cell[a]))
+    let along = Array.from({length: s.count()}, (_, i) => s.at(i)[0] * u[0] + s.at(i)[1] * u[1] + s.at(i)[2] * u[2])
+    let need = Math.max(...along) - Math.min(...along) + room
+    if need > norm3(s.cell[a]) { t.cell[a] = u.map(x => x * need) }
+  }
+  return t
+}
+fn legs_of(s, config) {
+  let sp = special_points(s, config.kspace?.points)
+  let text = config.kspace?.path
+  let route = text == nil or text == "auto" or text == "" ? sp.path : text
+  # [[name, k], ...] for each connected piece
+  return route.split("|").map(p => p.split("-").map(n => n.trim()).filter(n => n != "").map(n => { let k = sp.points[n]
+    if k == nil { throw Error("this lattice has no point called '{n}'. It has {join(keys(sp.points), ", ")}") }
+    return [n, k] }))
+}
+# o: {program: siesta | qe | vasp, relax: false, spin: false, functional: "PBE" | "LDA", points: 40, room: 15}
+# Gives {files: [{name, text}], notes: [what the person still has to provide]}
+pub fn dft_files(config, structure, o = {}) {
+  let program = o.program ?? "siesta"
+  if DFT[program] == nil { throw Error("there are input files for {join(keys(DFT), ", ")}, not for '{program}'") }
+  if structure.count() == 0 { throw Error("there are no atoms") }
+  let c = complete(config, model_of(config.model))
+  let s = roomy(structure, o.room ?? 15.0)
+  let kinds = Array.from(set(s.el))
+  for e in kinds { if ELEMENTS[e] == nil or e == "X" or e == "Z" { throw Error("DFT needs real elements, and '{e}' is an invented one: replace it first") } }
+  let q = {s: s, kinds: kinds, name: safe(config.name == nil or config.name == "" ? s.formula() : config.name), title: (config.name ?? "") == "" ? s.formula() : config.name, mesh: mesh_of(c, s), legs: s.dims() == 0 ? [] : legs_of(s, config), relax: o.relax == true, spin: o.spin == true, lda: o.functional == "LDA", points: o.points ?? 40}
+  let made = program == "siesta" ? siesta(q) : program == "qe" ? espresso(q) : vasp(q)
+  return {files: made.files + [{name: q.name + ".xyz", text: to_xyz(s)}], notes: made.notes, name: q.name}
+}
+
+# ---------- SIESTA ----------
+fn siesta(q) {
+  let s = q.s
+  let l = ["# {q.title}, written by VelloTB", "SystemName          {q.title.replace(RegExp("[\\r\\n#]+", "g"), " ")}", "SystemLabel         {q.name}", "NumberOfAtoms       {s.count()}", "NumberOfSpecies     {q.kinds.length}", "", "%block ChemicalSpeciesLabel"]
+  for i, e in q.kinds { l.push("  {i + 1}  {ELEMENTS[e].z}  {e}") }
+  l.push("%endblock ChemicalSpeciesLabel", "", "LatticeConstant     1.0 Ang", "%block LatticeVectors")
+  for v in s.cell { l.push(v.map(x => pad(x)).join("")) }
+  l.push("%endblock LatticeVectors", "", "AtomicCoordinatesFormat  Ang", "%block AtomicCoordinatesAndAtomicSpecies")
+  for i in 0..s.count() { l.push(s.at(i).map(x => pad(x)).join("") + "  {q.kinds.indexOf(s.el[i]) + 1}   # {i + 1} {s.el[i]}") }
+  l.push("%endblock AtomicCoordinatesAndAtomicSpecies", "", "XC.functional       {q.lda ? "LDA" : "GGA"}", "XC.authors          {q.lda ? "CA" : "PBE"}", "PAO.BasisSize       DZP", "PAO.EnergyShift     0.02 Ry", "MeshCutoff          300 Ry", q.spin ? "Spin                polarized" : "Spin                non-polarized", "", "%block kgrid_Monkhorst_Pack")
+  for a in 0..3 { l.push("  " + [0, 1, 2].map(b => a == b ? str(q.mesh[a]).padStart(4) : "   0").join("") + "   0.0") }
+  l.push("%endblock kgrid_Monkhorst_Pack", "", "ElectronicTemperature  25 meV", "MaxSCFIterations    300", "DM.MixingWeight     0.10", "DM.NumberPulay      5", "DM.Tolerance        1.0d-4", "")
+  if q.relax { l.push("MD.TypeOfRun        CG", "MD.NumCGsteps       200", "MD.MaxForceTol      0.01 eV/Ang", s.dims() > 0 ? "MD.VariableCell     false     # true also relaxes the cell" : "", "") }
+  if q.legs.length > 0 {
+    l.push("# the bands go to {q.name}.bands, which VelloTB reads in Compare with DFT", "BandLinesScale      ReciprocalLatticeVectors", "%block BandLines")
+    for piece in q.legs { for i, p in piece { l.push("  {str(i == 0 ? 1 : q.points).padStart(4)} {p[1].map(x => pad(x, 10, 6)).join("")}   {p[0] == "G" ? "\\Gamma" : p[0]}") } }
+    l.push("%endblock BandLines", "")
+  }
+  l.push("%block ProjectedDensityOfStates", "  -15.0  10.0  0.10  1000  eV", "%endblock ProjectedDensityOfStates", "", "WriteCoorXmol       true", "")
+  return {files: [{name: q.name + ".fdf", text: l.join("\n")}], notes: ["pseudo", "run:siesta < {q.name}.fdf > {q.name}.out"], }
+}
+
+# ---------- Quantum ESPRESSO ----------
+fn espresso(q) {
+  let s = q.s
+  let system = extra => ["&SYSTEM", "  ibrav = 0", "  nat = {s.count()}", "  ntyp = {q.kinds.length}", "  ecutwfc = 60.0", "  ecutrho = 480.0", "  occupations = 'smearing'", "  smearing = 'mv'", "  degauss = 0.01"] + (q.spin ? ["  nspin = 2"] + q.kinds.map((e, i) => "  starting_magnetization({i + 1}) = 0.2") : []) + extra + ["/"]
+  let atoms = ["ATOMIC_SPECIES"] + q.kinds.map(e => "  {e.padEnd(3)} {ELEMENTS[e].mass.toFixed(4)}  {e}.UPF") + ["", "CELL_PARAMETERS angstrom"] + s.cell.map(v => v.map(x => pad(x)).join("")) + ["", "ATOMIC_POSITIONS angstrom"] + Array.from({length: s.count()}, (_, i) => "  {s.el[i].padEnd(3)}{s.at(i).map(x => pad(x)).join("")}")
+  let control = kind => ["&CONTROL", "  calculation = '{kind}'", "  prefix = '{q.name}'", "  outdir = './tmp'", "  pseudo_dir = './pseudo'"] + (kind == "relax" ? ["  forc_conv_thr = 4.0d-4"] : []) + ["/"]
+  let rest = q.relax ? ["&IONS", "/"] : []
+  let first = control(q.relax ? "relax" : "scf") + system([]) + ["&ELECTRONS", "  conv_thr = 1.0d-8", "  mixing_beta = 0.4", "/"] + rest + [""] + atoms + ["", "K_POINTS automatic", "  {q.mesh.join(" ")} 0 0 0", ""]
+  let files = [{name: "1-{q.relax ? "relax" : "scf"}.in", text: "! {q.title}, written by VelloTB\n" + first.join("\n")}]
+  let runs = ["pw.x -in 1-{q.relax ? "relax" : "scf"}.in > 1.out"]
+  if q.legs.length > 0 {
+    let flat = q.legs.flatMap((piece, a) => piece.map((p, i) => [p, i == piece.length - 1 ? (a == q.legs.length - 1 ? 1 : 1) : q.points]))
+    let lines = control("bands") + system([]) + ["&ELECTRONS", "  conv_thr = 1.0d-8", "/", ""] + atoms + ["", "K_POINTS crystal_b", "  {flat.length}"] + flat.map(x => "  {x[0][1].map(v => pad(v, 10, 6)).join("")} {x[1]}  ! {x[0][0]}") + [""]
+    files.push({name: "2-bands.in", text: "! {q.title}: energies along the lines{q.relax ? ". After a relaxation, put the last positions of 1.out here" : ""}\n" + lines.join("\n")})
+    files.push({name: "3-bands-out.in", text: "&BANDS\n  prefix = '{q.name}'\n  outdir = './tmp'\n  filband = '{q.name}.bands.dat'\n/\n"})
+    runs.push("pw.x -in 2-bands.in > 2.out", "bands.x -in 3-bands-out.in > 3.out")
+  }
+  return {files: files, notes: ["pseudo-qe", "run:" + runs.join(" && ")]}
+}
+
+# ---------- VASP ----------
+fn vasp(q) {
+  let s = q.s
+  let incar = ["SYSTEM = {q.title.replace(RegExp("[\\r\\n#!;=]+", "g"), " ")}", "PREC = Accurate", "ENCUT = 520", "EDIFF = 1E-6", "ISMEAR = 0", "SIGMA = 0.03", "LORBIT = 11", "ISPIN = {q.spin ? 2 : 1}"] + (q.lda ? [] : ["GGA = PE"]) + (q.relax ? ["IBRION = 2", "ISIF = 2", "NSW = 200", "EDIFFG = -0.01"] : ["NSW = 0"])
+  let files = [{name: "POSCAR", text: to_poscar(s)}, {name: "INCAR", text: incar.join("\n") + "\n"}, {name: "KPOINTS", text: "Mesh of VelloTB\n0\nGamma\n{q.mesh.join(" ")}\n0 0 0\n"}]
+  if q.legs.length > 0 {
+    let rows = q.legs.flatMap(piece => piece.slice(0, -1).map((p, i) => [p, piece[i + 1]]))
+    let one = p => "{p[1].map(x => pad(x, 10, 6)).join("")}  ! {p[0] == "G" ? "GAMMA" : p[0]}"
+    files.push({name: "KPOINTS.bands", text: "Lines of VelloTB\n{q.points}\nLine-mode\nReciprocal\n" + rows.map(r => one(r[0]) + "\n" + one(r[1])).join("\n\n") + "\n"})
+    files.push({name: "INCAR.bands", text: incar.filter(x => not x.startsWith("IBRION") and not x.startsWith("ISIF") and not x.startsWith("NSW") and not x.startsWith("EDIFFG")).join("\n") + "\nNSW = 0\nICHARG = 11        # with the CHGCAR of the first run\n"})
+  }
+  return {files: files, notes: ["potcar:" + q.kinds.join(" "), "run:vasp_std"]}
+}
+
+# ---------- several files in one: a zip without compression ----------
+let CRC = Array.from({length: 256}, (_, n) => { var c = n
+  for _ in 0..8 { c = (c & 1) == 1 ? -306674912 ^ ((c >> 1) & 0x7FFFFFFF) : (c >> 1) & 0x7FFFFFFF }
+  return c })
+fn crc_of(b) { var c = -1
+  for x in b { c = CRC[(c ^ x) & 255] ^ ((c >> 8) & 0xFFFFFF) }
+  return c ^ -1 }
+pub fn zip_of(files) {
+  let enc = TextEncoder()
+  let parts = []
+  let list = []
+  var at = 0
+  let head = (sign, size) => { let v = DataView(ArrayBuffer(size))
+    v.setUint32(0, sign, true)
+    return v }
+  let put = b => { parts.push(b)
+    at += b.length }
+  for f in files {
+    let name = enc.encode(f.name)
+    let data = enc.encode(f.text)
+    let crc = crc_of(data)
+    let fill = (v, o) => { v.setUint16(o, 20, true)
+      v.setUint16(o + 2, 0x0800, true)
+      v.setUint16(o + 8, 0x5C21, true)
+      v.setUint32(o + 10, crc, true)
+      v.setUint32(o + 14, data.length, true)
+      v.setUint32(o + 18, data.length, true)
+      v.setUint16(o + 22, name.length, true) }
+    let a = head(0x04034b50, 30)
+    fill(a, 4)
+    let c = head(0x02014b50, 46)
+    c.setUint16(4, 20, true)
+    fill(c, 6)
+    c.setUint32(42, at, true)
+    list.push(Uint8Array(c.buffer), name)
+    put(Uint8Array(a.buffer))
+    put(name)
+    put(data)
+  }
+  let start = at
+  for b in list { put(b) }
+  let e = head(0x06054b50, 22)
+  e.setUint16(8, files.length, true)
+  e.setUint16(10, files.length, true)
+  e.setUint32(12, at - start, true)
+  e.setUint32(16, start, true)
+  put(Uint8Array(e.buffer))
+  let out = Uint8Array(at)
+  var p = 0
+  for b in parts { out.set(b, p)
+    p += b.length }
+  return out
+}

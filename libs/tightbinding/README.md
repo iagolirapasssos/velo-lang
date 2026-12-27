@@ -33,6 +33,7 @@ print(r.gap, r.fermi)
 | `tb_analysis`, `tb_transport`, `tb_mechanics` | densities, masses, optics, Chern numbers; Landauer conductance and thermopower; energies, forces, relaxation, elastic constants, phonons |
 | `tb_maps` | states on the atoms, bands over the whole zone, sweeps of the gap |
 | `tb_models` | 23 parameter sets, each with its paper |
+| `tb_dft` | input files for SIESTA, Quantum ESPRESSO and VASP, in one zip |
 | `tb_io`, `tb_export`, `tb_compare`, `tb_article` | XYZ, CIF, POSCAR, Wannier90, SKF, Quantum ESPRESSO, VASP and SIESTA bands; CSV, JSON, HDF5; errors against DFT; papers |
 | `tb_config`, `tb_jobs` | configuration files in YAML or JSON; studies cut into jobs for many cores |
 

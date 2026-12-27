@@ -98,6 +98,7 @@ fn step_text(o, t) {
     "stone-wales" => t("a Stone-Wales rotation of a bond", "uma rotação de Stone-Wales de uma ligação", "una rotación de Stone-Wales de un enlace"),
     "strain" => t("a homogeneous strain", "uma deformação homogênea", "una deformación homogénea"),
     "passivate" => t("hydrogen on the cut bonds", "hidrogênio nas ligações cortadas", "hidrógeno en los enlaces cortados"),
+    "layers" => t("layers set {(o.gaps ?? [o.gap]).filter(x => x != nil).map(x => Number(x).toFixed(2)).join(", ")} Å apart", "camadas afastadas de {(o.gaps ?? [o.gap]).filter(x => x != nil).map(x => Number(x).toFixed(2)).join(", ")} Å", "capas separadas {(o.gaps ?? [o.gap]).filter(x => x != nil).map(x => Number(x).toFixed(2)).join(", ")} Å"),
     "shake" => t("random displacements of the atoms", "deslocamentos aleatórios dos átomos", "desplazamientos aleatorios de los átomos"),
     _ => o.op
   }
@@ -183,7 +184,7 @@ fn methods(f, R, t, cite) {
       out.push(t("Interactions are kept up to the {["first", "second", "third", "fourth", "fifth"][Math.min(n, 5) - 1]} neighbours.", "As interações são mantidas até os {["primeiros", "segundos", "terceiros", "quartos", "quintos"][Math.min(n, 5) - 1]} vizinhos.", "Las interacciones se mantienen hasta los {["primeros", "segundos", "terceros", "cuartos", "quintos"][Math.min(n, 5) - 1]} vecinos.")) }
     if (f.model.hoppings ?? []).length > 0 { out.push(t("{f.model.hoppings.length} hoppings were added by hand.", "{f.model.hoppings.length} hoppings foram acrescentados à mão.", "{f.model.hoppings.length} hoppings se añadieron a mano.")) }
   }
-  if f.c.script != nil and f.c.script.trim() != "" { out.push(t("A VelloScript program changed the model before the calculation; it is part of the configuration file.", "Um programa em VelloScript modificou o modelo antes do cálculo; ele faz parte do arquivo de configuração.", "Un programa en VelloScript modificó el modelo antes del cálculo; forma parte del archivo de configuración.")) }
+  if R.hooked == true { out.push(t("A VelloScript program changed the model before the calculation; it is part of the configuration file.", "Um programa em VelloScript modificou o modelo antes do cálculo; ele faz parte do arquivo de configuração.", "Un programa en VelloScript modificó el modelo antes del cálculo; forma parte del archivo de configuración.")) }
   if f.environment { let e = f.model.environment
     if e.onsite != nil { out.push(t("On-site energies follow the surroundings of each atom, through the density of neighbours", "As energias on-site acompanham a vizinhança de cada átomo, pela densidade de vizinhos", "Las energías on-site siguen el entorno de cada átomo, a través de la densidad de vecinos") + "\n\n$$\\rho_i = \\sum_\{j\\ne i\} e^\{-\\lambda^2 r_\{ij\}\} F_c(r_\{ij\}), \\qquad \\epsilon_\{i\\ell\} = \\alpha_\\ell + \\beta_\\ell \\rho_i^\{2/3\} + \\gamma_\\ell \\rho_i^\{4/3\} + \\chi_\\ell \\rho_i^\{2\}.$$") }
     if e.screening != nil { out.push(t("Atoms near a bond screen it, which brings in part of the three-center terms{cite(["tang1996"])}:", "Átomos perto de uma ligação a blindam, o que inclui parte dos termos de três centros{cite(["tang1996"])}:", "Los átomos cercanos a un enlace lo apantallan, lo que incluye parte de los términos de tres centros{cite(["tang1996"])}:") + "\n\n$$t_\{ij\} \\to t_\{ij\}\\,(1 - S_\{ij\}).$$") }

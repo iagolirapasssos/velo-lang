@@ -310,6 +310,43 @@ await timed("states on the atoms, the map of the zone, a sweep, SIESTA bands", a
   test.equal(bs.bands[0], [[-9, -8], [-5, -4.8], [2, 1]])
   test.equal(bs.fermi, -4.5)
 })
+await timed("the distance between layers", async fn() {
+  let three = tb.build({kind: "stack", stacking: "ABA", gap: 3.35})
+  let l = tb.layers_of(three)
+  test.equal([l.list.length, l.gaps.map(x => x.toFixed(3)).join(" ")], [3, "3.350 3.350"])
+  let wide = tb.apply(three, {op: "layers", gaps: [3.5, 4.0]})
+  test.equal(tb.layers_of(wide).gaps.map(x => x.toFixed(3)).join(" "), "3.500 4.000")
+  # the empty space stays 20 Å
+  test.ok(Math.abs(wide.cell[2][2] - 27.5) < 1e-9)
+  test.equal(tb.layers_of(tb.apply(three, {op: "layers", gaps: [nil, 3.0]})).gaps.map(x => x.toFixed(2)).join(" "), "3.35 3.00")
+  # farther layers, weaker coupling: the second band of a bilayer at K is g1 above the first
+  let split = async gap => { let r = await tb.study({model: "graphene-layers", structure: {build: {kind: "stack", stacking: "AB"}, steps: [{op: "layers", gap: gap}]}, study: {dos: false, energy: false, optics: false, phonons: false, elastic: false, eos: false, masses: false}, kspace: {path: "G-K"}}, tb.local_pool())
+    let e = r.bands.channels[0].bands.map(b => b[b.length - 1])
+    return e[3] - e[1] }
+  let near = await split(3.35)
+  let far = await split(4.0)
+  test.ok(near > 0.3 and near < 0.6 and far < near * 0.4)
+  # a crystal of layers has one more distance, to the next cell
+  let bulk = tb.apply(tb.apply(tb.build({kind: "stack", stacking: "AB", vacuum: 3.35}), {op: "periodic", pbc: [true, true, true]}), {op: "layers", gap: 3.4})
+  test.equal(tb.layers_of(bulk).gaps.map(x => x.toFixed(2)).join(" "), "3.40 3.40")
+  test.ok(Math.abs(bulk.cell[2][2] - 6.8) < 1e-9)
+  test.equal(tb.layers_of(tb.build({kind: "crystal", prototype: "honeycomb", a: 2.46, elements: ["C"]})).gaps.length, 0)
+  test.throws(() => tb.apply(tb.build({kind: "crystal", prototype: "honeycomb", a: 2.46, elements: ["C"]}), {op: "layers", gap: 3}))
+})
+await timed("input files for DFT, and a zip", fn() {
+  let s = tb.build({kind: "unfolded"})
+  let fdf = tb.dft_files({name: "l AB"}, s, {program: "siesta"}).files[0]
+  test.equal(fdf.name, "l-AB.fdf")
+  test.ok(fdf.text.includes("NumberOfAtoms       28") and fdf.text.includes("%block BandLines") and fdf.text.includes("\\Gamma"))
+  let qe = tb.dft_files({}, s, {program: "qe", relax: true}).files
+  test.equal(qe.map(f => f.name).slice(0, 3), ["1-relax.in", "2-bands.in", "3-bands-out.in"])
+  test.ok(qe[0].text.includes("nat = 28") and qe[1].text.includes("K_POINTS crystal_b"))
+  let back = tb.read_structure(tb.dft_files({}, s, {program: "vasp"}).files[0].text, "POSCAR")
+  test.equal(back.formula(), "C20H8")
+  let z = tb.zip_of([{name: "a.txt", text: "123456789"}])
+  # the checksum of these nine digits is the usual test value of CRC-32
+  test.equal([z[17], z[16], z[15], z[14]], [0xCB, 0xF4, 0x39, 0x26])
+})
 await timed("a whole study, its files and its paper", async fn() {
   let config = {name: "doped sheet", structure: {build: SHEET, steps: [{op: "supercell", n: [3, 3, 1]}, {op: "substitute", with: "N", atoms: [4]}]}, terms: {scc: true}, study: {optics: false}}
   let r = tb.unpack(JSON.parse(JSON.stringify(tb.pack(await tb.study(config, tb.local_pool())))))

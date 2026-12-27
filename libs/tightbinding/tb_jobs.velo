@@ -279,7 +279,7 @@ pub async fn study(config, pool, report = nil, hooks = nil) {
   let times = {}
   let notes = []
   let note = list => { for t in list { if not notes.includes(t) { notes.push(t) } } }
-  let R = {format: "vellotb-results", name: c.name, config: config, plan: P, notes: notes, times: times, cores: pool.size, place: pool.name}
+  let R = {format: "vellotb-results", name: c.name, config: config, hooked: hooks != nil and (hooks.structure != nil or hooks.hamiltonian != nil), plan: P, notes: notes, times: times, cores: pool.size, place: pool.name}
   let tell = (stage, done, total, text = "") => { if report != nil { report({stage: stage, done: done, total: total, text: text}) } }
   let timed = async (stage, work) => {
     let t = Date.now()
