@@ -158,9 +158,14 @@ export const b = {
   exit(code = 0) { if (typeof process !== "undefined" && process.exit) process.exit(code); throw new Error(`exit(${code})`); },
   now: () => Date.now(),
   rand: () => Math.random(),
+  // the very same value: two equal lists are == but not same
+  same: (a, b2) => Object.is(a ?? null, b2 ?? null),
   isnil: (x) => x === null || x === undefined,
   is_int: (x) => isType(x, "int"), is_float: (x) => typeof x === "number" && !Number.isInteger(x), is_str: (x) => typeof x === "string",
   is_list: Array.isArray, is_map: (x) => isType(x, "map"), is_fn: (x) => typeof x === "function",
+  // anything with fields or items: a map, a list, a set, an object of a class (not nil, text, numbers or functions)
+  is_object: (x) => x !== null && typeof x === "object",
+  to_js: (x) => plainJs(x, new Map()),
   format(tpl, ...a) { let i = 0; return String(tpl).replace(/\{([^}]*)\}/g, (_, spec) => (spec && !/^[<>^0-9.]/.test(spec) ? str(a[i++]) : fmt(a[i++], spec))); },
   debug(...a) { R.out(a.map((x) => `${repr(x)} (${typeOf(x)})`).join(" ") + "\n"); return a[0]; },
   async fetch_json(url, opts) { const r = await fetch(url, opts); return r.json(); },
@@ -191,6 +196,19 @@ function deepCopy(x, seen) {
   out = isPlainObject(x) ? newMap() : Object.create(Object.getPrototypeOf(x));
   seen.set(x, out);
   for (const k of Object.keys(x)) out[k] = deepCopy(x[k], seen);
+  return out;
+}
+
+// maps as ordinary JavaScript objects, all the way down, for packages that look at their prototype
+// (value instanceof Object, value.constructor === Object); everything else stays as it is
+function plainJs(x, seen) {
+  if (x === null || typeof x !== "object" || !(Array.isArray(x) || isPlainObject(x))) return x;
+  if (seen.has(x)) return seen.get(x);
+  const out = Array.isArray(x) ? [] : {};
+  seen.set(x, out);
+  if (Array.isArray(x)) for (const y of x) out.push(plainJs(y, seen));
+  // defineProperty: a key called "__proto__" is only a key
+  else for (const k of Object.keys(x)) Object.defineProperty(out, k, { value: plainJs(x[k], seen), writable: true, enumerable: true, configurable: true });
   return out;
 }
 

@@ -10,6 +10,9 @@ velo build <file> [options] Compile to JavaScript files in dist/
 velo check <file>           Find errors and type problems without running, also in the local files it uses (exit code 1 if any)
     --strict                With run or build: stop on type problems instead of warning
 velo emit <file>            Print the JavaScript that VelloScript generates
+velo convert <file.js|dir>  Turn JavaScript into VelloScript and list the lines to look at (see Interoperability)
+    -o <file|dir>           Where to write (default: next to each file)
+    --force                 Write over files that exist
 velo repl                   Interactive mode
 velo new <name>             Create a project folder
 velo test [dir]             Run every *_test.velo file

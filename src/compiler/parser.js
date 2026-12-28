@@ -5,10 +5,10 @@ import { t } from "./i18n.js";
 const PREC = {
   "??": 1, "or": 2, "||": 2, "and": 3, "&&": 3,
   "==": 5, "!=": 5, "<": 6, ">": 6, "<=": 6, ">=": 6, "is": 6, "in": 6,
-  "|": 7, "^": 8, "&": 9, "<<": 10, ">>": 10, "..": 11, "..=": 11,
+  "|": 7, "^": 8, "&": 9, "<<": 10, ">>": 10, ">>>": 10, "..": 11, "..=": 11,
   "+": 12, "-": 12, "*": 13, "/": 13, "//": 13, "%": 13, "**": 15,
 };
-const ASSIGN_OPS = new Set(["=", "+=", "-=", "*=", "/=", "%=", "**=", "//="]);
+const ASSIGN_OPS = new Set(["=", "+=", "-=", "*=", "/=", "%=", "**=", "//=", "&=", "|=", "^=", "<<=", ">>=", ">>>=", "??="]);
 
 export function parse(src, file = "<input>") {
   const p = new Parser(tokenize(src, file), file);
@@ -158,27 +158,7 @@ class Parser {
   varDecl(isPub) {
     const tk = this.next();
     const kind = tk.value;
-    let target;
-    if (this.is("[")) {
-      // destructuring: let [a, b] = ...
-      // nested lists work too: let [a, [b, c]] = ...
-      const list = () => {
-        this.next();
-        const names = [];
-        while (!this.is("]")) { names.push(this.is("[") ? { list: list() } : this.expectIdent().value); if (this.is(",")) this.next(); }
-        this.expect("]");
-        return names;
-      };
-      target = { type: "ListPattern", names: list() };
-    } else if (this.is("{")) {
-      this.next();
-      const names = [];
-      while (!this.is("}")) { names.push(this.expectIdent().value); if (this.is(",")) this.next(); this.skipNl(); }
-      this.expect("}");
-      target = { type: "MapPattern", names };
-    } else {
-      target = { type: "Name", name: this.expectIdent().value };
-    }
+    const target = this.is("[") || this.is("{") ? this.destructure() : { type: "Name", name: this.expectIdent().value };
     let ann = null;
     if (this.is(":")) { this.next(); ann = this.typeAnn(); }
     let value = null;
@@ -186,6 +166,67 @@ class Parser {
     // `var {a, b}` or `let [x, y]` takes its names from a value, so the value is needed
     if (!value && target.type !== "Name") this.error(t("patternNeedsValue", kind), tk);
     return this.node("VarDecl", tk, { kind, target, ann, value, isPub });
+  }
+  // [a, b], [first, ...rest], [a = 1, [b, c]], {a, b as c, d = 1, ...others}: names taken from a list or a map.
+  // A name is a string; {name, key, def, rest} when it says more; {list: [...]} for a list inside a list.
+  destructure() {
+    const extra = (o) => { if (this.is("=")) { this.next(); this.skipNl(); o.def = this.expression(); } return o; };
+    const plain = (o) => (o.name !== undefined && o.key === undefined && o.def === undefined && !o.rest ? o.name : o);
+    const rest = (close) => {
+      this.next();
+      const o = { name: this.expectIdent().value, rest: true };
+      this.skipNl();
+      if (this.is(",")) { this.next(); this.skipNl(); }
+      if (!this.is(close)) this.error(t("restLast", o.name));
+      return o;
+    };
+    if (this.is("[")) {
+      // destructuring: let [a, b] = ...
+      // nested lists work too: let [a, [b, c]] = ...
+      const list = () => {
+        this.next();
+        const names = [];
+        this.skipNl();
+        while (!this.is("]")) {
+          if (this.is("...")) { names.push(rest("]")); break; }
+          names.push(this.is("[") ? extra({ list: list() }) : this.is("{") ? extra({ map: this.destructure().names }) : plain(extra({ name: this.expectIdent().value })));
+          if (this.is(",")) this.next();
+          this.skipNl();
+        }
+        this.expect("]");
+        return names;
+      };
+      return { type: "ListPattern", names: list() };
+    }
+    this.next();
+    this.skipNl();
+    const names = [];
+    while (!this.is("}")) {
+      if (this.is("...")) { names.push(rest("}")); break; }
+      // a key can be any word or text when it gets another name: {class as cls, "my key" as k}
+      const ktk = this.next();
+      const key = ktk.type === "string" && ktk.value.every((p) => typeof p === "string") ? ktk.value.join("") : ktk.type === "ident" || ktk.type === "keyword" ? String(ktk.value) : this.error(t("expected", "a name", this.describe(ktk)), ktk);
+      let o;
+      if (this.isKw("as")) {
+        this.next();
+        // {pos as [x, y]} and {user as {name}}: the value is taken apart too
+        if (this.is("[") || this.is("{")) { const inner = this.destructure(); o = { key, [inner.type === "ListPattern" ? "list" : "map"]: inner.names }; }
+        else o = { name: this.expectIdent().value, key };
+      }
+      else if (ktk.type === "ident") o = { name: key };
+      else this.error(t("expected", "a name", this.describe(ktk)), ktk);
+      names.push(plain(extra(o)));
+      if (this.is(",")) this.next();
+      this.skipNl();
+    }
+    this.expect("}");
+    return { type: "MapPattern", names };
+  }
+  // fn f({a, b}, [x, y]) and for [a, b] in xs: a hidden name takes the value and the body starts by taking it apart
+  hiddenTarget(tk) {
+    const target = this.destructure();
+    const name = `__p${this.hidden = (this.hidden || 0) + 1}`;
+    return { name, take: this.node("VarDecl", tk, { kind: "var", target, ann: null, value: this.node("Name", tk, { name }), isPub: false, fromParam: true }) };
   }
 
   params() {
@@ -196,17 +237,25 @@ class Parser {
       const ptk = this.tk;
       let rest = false;
       if (this.is("...")) { this.next(); rest = true; }
-      const name = this.tk.type === "keyword" && this.tk.value === "self" ? this.next().value : this.expectIdent().value;
+      let take = null;
+      if (!rest && (this.is("[") || this.is("{"))) take = this.hiddenTarget(ptk);
+      const name = take ? take.name : this.tk.type === "keyword" && this.tk.value === "self" ? this.next().value : this.expectIdent().value;
       let ann = null, def = null;
       if (this.is(":")) { this.next(); ann = this.typeAnn(); }
       if (this.is("=")) { if (rest) this.error(t("restDefault", name), ptk); this.next(); def = this.expression(); }
       if (params.length && params[params.length - 1].rest) this.error(t("restLast", params[params.length - 1].name), ptk);
-      params.push({ name, ann, def, rest, line: ptk.line, col: ptk.col });
+      params.push({ name, ann, def, rest, line: ptk.line, col: ptk.col, ...(take ? { take: take.take } : {}) });
       this.skipNl();
       if (this.is(",")) { this.next(); this.skipNl(); }
     }
     this.expect(")");
     return params;
+  }
+  // the lines that take apart the parameters written as {a, b} or [a, b] go first in the body
+  takeParams(params, body) {
+    const takes = params.filter((p) => p.take).map((p) => p.take);
+    if (takes.length) body.body.unshift(...takes);
+    return body;
   }
   fnBody() {
     // fn f(x) = expr   |   fn f(x) => expr   |   fn f(x) { ... }
@@ -226,7 +275,7 @@ class Parser {
     const params = this.params();
     let ret = null;
     if (this.is("->")) { this.next(); ret = this.typeAnn(); }
-    const body = this.fnBody();
+    const body = this.takeParams(params, this.fnBody());
     return this.node("FnDecl", tk, { name: nameTk.value, params, ret, body, isAsync, isPub, isStatic, gen });
   }
   classDecl(isPub) {
@@ -236,7 +285,7 @@ class Parser {
     if (this.isKw("extends") || this.is(":")) { this.next(); parent = this.postfix(this.primary()); }
     this.expect("{");
     this.skipNl();
-    const fields = [], methods = [];
+    const fields = [], methods = [], accessors = [];
     while (!this.is("}")) {
       let isStatic = false, isAsync = false;
       if (this.isKw("pub")) this.next();
@@ -244,6 +293,16 @@ class Parser {
       if (this.isKw("async")) { this.next(); isAsync = true; }
       if (this.isKw("fn")) {
         methods.push(this.fnDecl(isAsync, false, isStatic));
+      } else if (this.tk.type === "ident" && (this.tk.value === "get" || this.tk.value === "set") && ["ident", "keyword"].includes(this.peek().type) && this.peek(2).value === "(" && this.peek(2).type === "op") {
+        // get area() = self.w * self.h  and  set area(v) { ... }: used like a field, p.area and p.area = 3
+        const atk = this.next();
+        const nameTk = this.next();
+        const params = this.params();
+        if (params.length !== (atk.value === "get" ? 0 : 1) || params.some((p) => p.rest)) this.error(t(atk.value === "get" ? "getParams" : "setParams", nameTk.value), nameTk);
+        let ret = null;
+        if (this.is("->")) { this.next(); ret = this.typeAnn(); }
+        const body = this.takeParams(params, this.fnBody());
+        accessors.push(this.node("FnDecl", atk, { name: nameTk.value, params, ret, body, isAsync: false, isPub: false, isStatic, gen: false, accessor: atk.value }));
       } else if (this.isKw("let") || this.isKw("var")) {
         const d = this.varDecl(false);
         fields.push({ name: d.target.name, ann: d.ann, value: d.value, isStatic, line: d.line, col: d.col });
@@ -257,7 +316,7 @@ class Parser {
       this.endStatement();
     }
     this.expect("}");
-    return this.node("ClassDecl", tk, { name, parent, fields, methods, isPub });
+    return this.node("ClassDecl", tk, { name, parent, fields, methods, accessors, isPub });
   }
   enumDecl(isPub) {
     const tk = this.next();
@@ -307,9 +366,12 @@ class Parser {
   forStmt() {
     const tk = this.next();
     const names = [];
+    let take = null;
     if (this.is("(")) this.next();
-    names.push(this.expectIdent().value);
-    while (this.is(",")) { this.next(); names.push(this.expectIdent().value); }
+    // for [name, age] in rows: each item is taken apart, also in a list made by hand
+    if (this.is("[") || this.is("{")) { const h = this.hiddenTarget(tk); names.push(h.name); take = h.take; }
+    else names.push(this.expectIdent().value);
+    while (!take && this.is(",")) { this.next(); names.push(this.expectIdent().value); }
     if (this.is(")")) this.next();
     if (!this.isKw("in")) this.error(t("expected", "'in'", this.describe(this.tk)));
     this.next();
@@ -317,7 +379,8 @@ class Parser {
     let step = null;
     if (this.tk.type === "ident" && this.tk.value === "step") { this.next(); step = this.expression(); }
     const body = this.block();
-    return this.node("For", tk, { names, iter, step, body });
+    if (take) body.body.unshift(take);
+    return this.node("For", tk, { names, iter, step, body, ...(take ? { apart: take.target.type === "ListPattern" ? "list" : "map" } : {}) });
   }
   tryStmt() {
     const tk = this.next();
@@ -523,7 +586,7 @@ class Parser {
     if (this.is("->")) { this.next(); ret = this.typeAnn(); }
     this.expect("=>");
     this.skipNl();
-    const body = this.is("{") ? this.block() : this.node("Block", tk, { body: [this.node("Return", tk, { arg: this.expression() })] });
+    const body = this.takeParams(params, this.is("{") ? this.block() : this.node("Block", tk, { body: [this.node("Return", tk, { arg: this.expression() })] }));
     return this.node("Lambda", tk, { params, body, isAsync, ret });
   }
   primary() {
@@ -541,7 +604,7 @@ class Parser {
           const params = this.params();
           let ret = null;
           if (this.is("->")) { this.next(); ret = this.typeAnn(); }
-          const body = this.is("=>") || this.is("=") ? this.fnBody() : this.block();
+          const body = this.takeParams(params, this.is("=>") || this.is("=") ? this.fnBody() : this.block());
           return this.node("Lambda", tk, { params, body, isAsync: false, ret });
         }
         case "async": {
@@ -550,7 +613,7 @@ class Parser {
           if (this.isKw("fn")) {
             this.next();
             const params = this.params();
-            const body = this.is("=>") || this.is("=") ? this.fnBody() : this.block();
+            const body = this.takeParams(params, this.is("=>") || this.is("=") ? this.fnBody() : this.block());
             return this.node("Lambda", tk, { params, body, isAsync: true });
           }
           return this.lambda(true);
@@ -568,6 +631,15 @@ class Parser {
         }
         case "match": return this.matchExpr();
         case "extern": return this.externExpr();
+        case "use": {
+          // await use "./editor": a file (or a JavaScript package) loaded only when this line runs
+          this.next();
+          let lang = "file";
+          if (this.tk.type === "ident" && this.tk.value === "js" && this.peek().type === "string") { this.next(); lang = "js"; }
+          const stk = this.next();
+          if (stk.type !== "string" || !stk.value.every((p) => typeof p === "string")) this.error(t("useValue"), stk);
+          return this.node("UseExpr", tk, { lang, source: stk.value.join("") });
+        }
         case "type": this.next(); return this.node("Name", tk, { name: "type" });
         case "new": {
           this.next();

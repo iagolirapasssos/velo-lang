@@ -6,7 +6,7 @@ export const BUILTINS = [
   "print", "println", "input", "len", "str", "int", "float", "num", "bool", "type", "range", "list", "dict", "set",
   "abs", "min", "max", "sum", "round", "floor", "ceil", "sqrt", "sorted", "reversed", "enumerate", "zip", "keys",
   "values", "items", "assert", "Error", "panic", "sleep", "repr", "chr", "ord", "hex", "bin", "all", "any",
-  "filter", "reduce", "each", "copy", "deepcopy", "hash", "exit", "now", "rand", "isnil",
+  "filter", "reduce", "each", "copy", "deepcopy", "hash", "exit", "now", "rand", "isnil", "same", "is_object", "to_js",
   "format", "debug", "pi", "inf", "nan", "argv", "tuple", "freeze", "is_int", "is_float", "is_str", "is_list",
   "is_map", "is_fn", "join", "split", "char_list", "clamp", "lerp", "sign", "fetch_json", "fetch_text",
 ];
@@ -43,6 +43,13 @@ export const JS_GLOBALS = [
   "TypeError", "RangeError", "SyntaxError", "requestAnimationFrame", "performance", "crypto", "alert", "prompt",
   "Worker", "WebSocket", "Blob", "File", "FileReader", "Image", "Audio", "AbortController", "Response", "Request",
   "Headers", "atob", "btoa", "encodeURIComponent", "decodeURIComponent", "isNaN", "isFinite", "parseInt", "parseFloat",
+  "cancelAnimationFrame", "location", "history", "screen", "Event", "CustomEvent", "EventTarget", "KeyboardEvent", "MouseEvent",
+  "PointerEvent", "HTMLElement", "HTMLCanvasElement", "HTMLVideoElement", "Element", "Node", "DOMParser", "DOMException",
+  "FormData", "ReadableStream", "WritableStream", "TransformStream", "CompressionStream", "DecompressionStream",
+  "ResizeObserver", "IntersectionObserver", "MutationObserver", "OffscreenCanvas", "ImageData", "Path2D", "AudioContext",
+  "MediaRecorder", "MediaStream", "RTCPeerConnection", "BroadcastChannel", "MessageChannel", "SharedWorker", "Notification",
+  "Int8Array", "Uint8ClampedArray", "Int16Array", "Uint16Array", "Uint32Array", "BigInt64Array", "BigUint64Array",
+  "SharedArrayBuffer", "Atomics", "WeakRef", "AggregateError", "ReferenceError", "EvalError", "URIError",
 ];
 
 export const TYPE_NAMES = ["int", "float", "num", "str", "bool", "list", "map", "fn", "any", "nil", "set", "void", "dict"];

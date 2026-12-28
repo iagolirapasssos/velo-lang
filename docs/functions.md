@@ -19,6 +19,14 @@ print(greet("Bo", greeting: "Hi"))    # named argument
 
 Parameters can have default values. When calling, you can name any argument: `area(width: 3, height: 4)`.
 
+A parameter can take apart the list or the map it gets, with the same patterns as `let` (see [Destructuring](collections.html)):
+
+```velo
+fn move({x = 0, y = 0} = {}, by: int = 1) = [x + by, y + by]
+print(move({x: 5}), move())
+print([["a", 1], ["b", 2]].map(([letter, n]) => letter * n))
+```
+
 ## Any number of arguments
 
 ```velo

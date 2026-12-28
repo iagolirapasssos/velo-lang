@@ -1,0 +1,81 @@
+class Box {
+  fn init(w) { self.w = w; self._c = "red" }
+  get area() = self.w * self.w
+  get color() = self._c
+  set color(v) { self._c = v.upper() }
+  static get unit() = "cm"
+}
+class Big extends Box { get area() = super.area + 1 }
+let b = Box(3)
+b.color = "blue"
+print(b.area, b.color, Box.unit, Big(2).area)
+let {a, b as bb, c = 5, ...rest} = {a: 1, b: 2, d: 4, e: 6}
+print(a, bb, c, rest)
+let [x, [y, z], q = 9, ...more] = [1, [2, 3], nil, 5, 6]
+print(x, y, z, q, more)
+fn f({p, q as r = 3}, [m, n]) = p + r + m + n
+print(f({p: 1}, [10, 20]))
+let pairs2 = [["a", 1], ["b", 2]]
+for [k, v] in pairs2 { print(k, v) }
+print(pairs2.map(([k, v]) => k * v))
+for {id, name = "?"} in [{id: 1}, {id: 2, name: "B"}] { print(id, name) }
+var n = -1
+print(n >>> 28, n >>> 0)
+n >>>= 30
+n |= 8
+n &= 9
+n ^= 1
+n <<= 2
+print(n)
+var m2 = {}
+m2.x ??= 3
+m2.x ??= 4
+m2["y"] ??= 7
+var t: int? = nil
+t ??= 2
+print(m2, t, same([1], [1]), same(m2, m2), same(nil, m2.zz))
+fn get(x) = x
+let set2 = 4
+class G { get = 3; set = 4; fn both() = self.get + self.set }
+print(get(1), G().both())
+let folk = [{name: "A", tags: ["x", "y"]}, {name: "B", tags: []}]
+print("<ul>{folk.map(x => "<li>{x["name"]}: {x.tags.map(t => '<b title="{t}">{"{t}!"}</b>').join("")}</li>").join("")}</ul>")
+print("{folk.map((x) => {
+  let n = x.name
+  return n + "}"
+}).join(",")}")
+let {pos as [px, py], user as {name, age = 3}, list as [{id}, z2] = [{id: 9}, 8]} = {pos: [1, 2], user: {name: "Ana"}}
+print(px, py, name, age, id, z2)
+print(r"a{b}", "{r"c\d"}")
+# a map gives its keys with their values, also a JavaScript Map
+for [k, v] in {one: 1, two: 2} { print(k, v) }
+for [k, [first]] in Map([["a", [9, 8]]]) { print(k, first) }
+let [_, month, _, hour] = [2026, 12, 28, 1]
+print(month, hour)
+fn move({x = 0, y = 0} = {}, by: int = 1) = [x + by, y + by]
+print(move(), move({x: 5}), move({x: 5, y: 1}, by: 2))
+class Temp {
+  c: float = 0.0
+  get f() = self.c * 9 / 5 + 32
+  set f(v) { self.c = (v - 32) * 5 / 9 }
+}
+let warm = Temp(100)
+warm.f = 212
+warm.f += 9
+print(warm.f, warm.c, [is_object([]), is_object({}), is_object("a"), is_object(nil), is_object(warm)])
+let plainer = to_js({a: [{b: 1}], c: warm})
+print(extern js { plainer.constructor === Object && plainer.a[0] instanceof Object && plainer.c === warm })
+let made = extern js { new Temp(7) }
+print(made.c, made is Temp)
+var bits = 0xF0
+bits |= 0x0F; bits &= 0x3C; bits ^= 1; bits >>= 1; bits <<= 3; bits >>>= 2
+print(bits, bigint(5) | bigint(2))
+var lazy = nil
+fn once() { print("once"); return 1 }
+lazy ??= once()
+lazy ??= once()
+print(lazy)
+let late = await use "./lib/late"
+print(late.hello("Ana"))
+let {sep} = await use js "node:path"
+print(len(sep))

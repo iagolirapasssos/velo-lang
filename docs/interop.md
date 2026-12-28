@@ -16,7 +16,9 @@ VelloScript compiles to JavaScript, so JavaScript is native:
 - Every JavaScript global works: `Math`, `JSON`, `Date`, `Promise`, `fetch`, `document` (in the browser) and more. VelloScript adds `new` for you when calling JavaScript classes like `Date()` and `Map()`; you can also write `new Thing()`.
 - `use js "name" as x` imports any npm package (installed with `npm install` in your project folder) or Node.js module such as `"node:fs"`. In the browser, packages come from esm.sh.
 - `extern js { ... }` inserts JavaScript code as is.
+- `use js "pkg" { default as x }` takes the default export of a package that also has other names.
 - `velo run file.js` runs a JavaScript program directly in the same engine.
+- JavaScript files can use VelloScript ones through a bundler ([Vite](web.html)): `import { Box } from "./shapes.velo"`, and `new Box(3)` works as in any class.
 
 ```velo
 use js "node:crypto" as nodecrypto
@@ -26,6 +28,22 @@ let shuffled = extern js { [1, 2, 3, 4].sort(() => Math.random() - 0.5) }
 ```
 
 The value that `extern js` gives is the JavaScript value itself, not a copy: changing a field of a returned object changes it in JavaScript too, and getters keep working. Values that come from JSON, Python and `parallel` become VelloScript maps instead.
+
+VelloScript maps have no `constructor` and are not `instanceof Object`, so a key can have any name. A few packages look at that; `to_js(x)` gives them ordinary JavaScript objects, all the way down: `finalize(to_js({kind: 1, tags: []}))`.
+
+### Turning JavaScript into VelloScript
+
+`velo convert app.js` writes `app.velo` next to it, and `velo convert src -o new_src` converts a folder. It keeps the comments and the layout, uses the short forms of VelloScript (`for i in 0..n`, `match`, `get`, `"{name}"`) and lists the lines to look at: the places where the two languages differ and the source alone does not say which one the program needs.
+
+| In JavaScript | In VelloScript |
+|---|---|
+| `if (list)` is true for an empty list | an empty list, map or set is false: write `if list != nil` when you ask only whether there is one |
+| `a === b` on objects asks if they are the same one | `==` compares what is inside; `same(a, b)` asks if they are the same one |
+| `xs[99]` is `undefined`, `xs[-1]` too | `xs[99]` is an error (`xs?.[99]` is nil) and `xs[-1]` is the last item |
+| `-1 % 5` is `-1` | `-1 % 5` is `4` |
+| `null` and `undefined` | only `nil` |
+
+After that, `use js "velo-lang/convert/watch"` as the first line of the converted program (with `npm install velo-lang` in its folder) writes a warning each time a line gives a different answer than JavaScript would, while the program runs. Take the line out when no warning shows up.
 
 ## Python
 

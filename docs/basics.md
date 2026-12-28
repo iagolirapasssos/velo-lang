@@ -63,6 +63,8 @@ print("Use \{ and \} for literal braces")
 
 Formats: `.2f` decimals, `d` integer, `x`/`X` hex, `b` binary, `o` octal, `e` scientific, `%` percent, `>10` / `<10` / `^10` alignment, `010` zero padding.
 
+The code inside `{...}` can have texts of its own, with their own `{...}`: `"<ul>{names.map(n => "<li>{n}</li>").join("")}</ul>"`.
+
 Useful string methods: `upper()`, `lower()`, `strip()`, `title()`, `capitalize()`, `split(",")`, `words()`, `lines()`, `chars()`, `contains(x)`, `starts_with(x)`, `ends_with(x)`, `replace_all(a, b)`, `find(x)`, `count(x)`, `reverse()`, `is_digit()`, `center(n)`.
 
 Strings can be indexed and sliced: `s[0]`, `s[-1]`, `s[1:4]`, `s[::-1]`.
@@ -85,8 +87,13 @@ Strings can be indexed and sliced: `s[0]`, `s[-1]`, `s[1:4]`, `s[::-1]`.
 | `is` | type test | `x is str`, `f is fn`, `m is map` |
 | `|>` | pipe a value into a function | `x |> double |> print` |
 | `..` `..=` | ranges | `1..5` (1 to 4), `1..=5` (1 to 5) |
-| `& | ^ ~ << >>` | bit operations | |
+| `& | ^ ~ << >> >>>` | bit operations (`>>>` fills with zeros) | `-1 >>> 28` is `15` |
+| `= += -= *= /= //= %= **=` | give a value, or change the one that is there | `n += 1` |
+| `&= |= ^= <<= >>= >>>=` | the same with bit operations | `flags |= 4` |
+| `??=` | give a value only when there is none (nil) | `cache[k] ??= work(k)` |
 | `a ? b : c` | ternary | |
+
+`==` looks inside lists and maps. `same(a, b)` says whether they are the very same one: `[1] == [1]` is true and `same([1], [1])` is false.
 
 `+` joins strings and lists, `*` repeats them: `"ab" * 3`, `[0] * 5`.
 

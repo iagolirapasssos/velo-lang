@@ -8,12 +8,14 @@ function need(name) {
 }
 
 // ---------- JavaScript ----------
-export async function importJs(spec) {
-  const unwrap = (m) => {
-    const ks = Object.keys(m);
-    if (m.default !== undefined && (ks.length === 1 || (ks.length === 2 && ks.includes("module.exports")))) return m.default;
-    return m;
-  };
+// a package that only has a default export gives that value
+export function unwrapJs(m) {
+  const ks = Object.keys(m);
+  if (m.default !== undefined && (ks.length === 1 || (ks.length === 2 && ks.includes("module.exports")))) return m.default;
+  return m;
+}
+export async function importJs(spec, whole = false) {
+  const unwrap = whole ? (m) => m : unwrapJs;
   // packages bundled into a native executable by `velo build --exe`
   if (R.jsModules && Object.prototype.hasOwnProperty.call(R.jsModules, spec)) return unwrap(R.jsModules[spec]);
   if (!R.node) {

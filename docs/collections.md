@@ -56,6 +56,21 @@ var b = 2
 print(x, y, name, age, first, second, third, a, b)
 ```
 
+Take a value under another name with `as`, give a default with `=` and keep what is left with `...`:
+
+```velo
+let user = {name: "Ana", age: 30, city: "Natal", home: {zip: "59000"}}
+let {name as who, role = "student", home as {zip}, ...others} = user
+let [first, second = 0, ...tail] = [1]
+let [_, month, _] = [2026, 12, 28]            # _ skips a place
+print(who, role, zip, others, first, second, tail, month)
+
+for [key, value] in {one: 1, two: 2} { print(key, value) }
+for {id, name = "?"} in [{id: 1}, {id: 2, name: "B"}] { print(id, name) }
+```
+
+A default is used only when the name is not there: a value that is `nil` stays `nil`.
+
 ## Sets
 
 ```velo

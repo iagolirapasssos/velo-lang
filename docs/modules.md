@@ -30,6 +30,19 @@ print(geo.area(2), geo.UNIT)
 
 `velo run main.velo` and `velo build main.velo` compile every file the program uses.
 
+### A file loaded only when it is needed
+
+`use` at the top of a file loads the other file before the program starts. `await use "./editor"` as a value loads it when that line runs, and gives its `pub` names:
+
+```velo
+async fn open_editor(text) {
+  let editor = await use "./editor"
+  editor.open(text)
+}
+```
+
+It works with JavaScript packages too (`await use js "three"`). In a page joined by [Vite](web.html), each file loaded this way becomes a download of its own.
+
 ## JavaScript, Python and C++ modules
 
 ```velo

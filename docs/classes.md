@@ -32,6 +32,24 @@ print(acc)                 # Ana: $175.00
 - `to_str` controls how the object prints.
 - `static fn` belongs to the class itself.
 
+## Getters and setters
+
+A value worked out each time it is read, and used like a field:
+
+```velo
+class Temperature {
+  celsius = 0.0
+  get fahrenheit() = self.celsius * 9 / 5 + 32
+  set fahrenheit(value) { self.celsius = (value - 32) * 5 / 9 }
+}
+let t = Temperature(100)
+print(t.fahrenheit)      # 212
+t.fahrenheit = 32
+print(t.celsius)         # 0
+```
+
+With only `get`, giving it a value is an error. `static get` belongs to the class itself, and a child class can call the parent's with `super.name`.
+
 ## Types of fields
 
 A field with a type is checked when the object is made and each time it gets a new value. The type can be the class itself, so lists of nodes and trees work:

@@ -115,6 +115,9 @@ So `"5" - 2`, `"5" / 2`, `nil + 1` and `-nil` are runtime errors with a hint.
 - `if cond { } else if cond { } else { }`; `while cond { }`; `loop { }` (until `break`).
 - `for x in iterable { }` goes through a list, text (characters), set, range, map (keys) or generator. `for i, x in xs` gives the index and the item. When the iterable is a list of pairs made by `zip`, `enumerate`, `items` or `to_pairs` (also after `sorted`, `filter`, `reversed`, `list`, `copy`, slices and `+`), `for a, b in` takes each pair apart instead. `for k, v in m` gives keys and values of a map.
 - `break` and `continue` only inside a loop; `return` only inside a function. Elsewhere they are compile errors.
+- A pattern after `let`, `var`, `for` or in a parameter takes a value apart: `[a, b = 1, ...rest]`, `{a, b as c, d = 1, ...rest}`, one inside another. A default replaces only a name that is not there. In a list pattern, `_` more than once skips places. `for [k, v] in m` goes through the keys of a map with their values.
+- `x ??= v` works `v` out and gives it to `x` only when `x` is nil.
+- `use "./file"` and `use js "pkg"` as an expression give a promise with the names of the file, which is loaded when the expression runs.
 - `match x { pattern => result }` takes the first arm whose pattern fits: a literal (a whole number also fits the same bigint), a type (`int`, `Point(x, y)`), a list or map shape, `_`, or `a | b`, with an optional `if` guard. With no arm that fits, the result is `nil`.
 - `try { } catch e { } finally { }` and `throw value`. `defer expr` runs `expr` when the function (or the program) ends, the last `defer` first.
 

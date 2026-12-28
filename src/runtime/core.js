@@ -394,7 +394,7 @@ export function numArg(fname, x) {
 export function bits(op, a, b) {
   const p = num2(op, a, b);
   const [x, y] = p === null ? [Number(a), Number(b)] : p;
-  switch (op) { case "&": return x & y; case "|": return x | y; case "^": return x ^ y; case "<<": return x << y; case ">>": return x >> y; }
+  switch (op) { case "&": return x & y; case "|": return x | y; case "^": return x ^ y; case "<<": return x << y; case ">>": return x >> y; case ">>>": return Number(x) >>> Number(y); }
 }
 export function bnot(a) {
   if (typeof a === "number" || typeof a === "bigint") return ~a;
@@ -602,6 +602,12 @@ export function iter(x) {
   if (typeof x === "object") return Object.keys(x);
   throw new TypeError(rt("notIter", typeOf(x)));
 }
+// for [a, b] in x: the items of a list, and the pairs of a map
+export function iterPairs(x) {
+  if (x instanceof Map) return x.entries();
+  if (isPlainObject(x) && typeof x[Symbol.iterator] !== "function") return Object.entries(x);
+  return iter(x);
+}
 // lists made by zip, enumerate, items and to_pairs remember it, so `for a, b in z` takes the pairs apart
 // even when the list was kept in a variable first (let z = zip(xs, ys))
 export const PAIRS = Symbol("velo.pairs");
@@ -653,7 +659,8 @@ export function makeClass(C, name, fields, types = null) {
   const hasInit = own(C.prototype.init);
   const anyTyped = "__ft" in C.prototype;
   const P = function (...argList) {
-    if (new.target) return Reflect.construct(C, argList, new.target);
+    // JavaScript code makes one with `new Point(1, 2)`: the same as Point(1, 2)
+    if (new.target && new.target !== P) return Reflect.construct(C, argList, new.target);
     const o = new C();
     if (hasInit || own(o.init)) {
       const r = o.init(...argList);

@@ -52,6 +52,32 @@ The `dist` folder then holds `index.html`, `app.js`, your program as JavaScript,
 
 Libraries written in VelloScript (`use qiskit`, `use pygame`, ...) work in both kinds of page. With velo.js they are read from `velo-libs.json`, next to `velo.js`.
 
+## Bigger projects: Vite
+
+`velo-lang/vite` is a plugin for [Vite](https://vite.dev), which joins the files of a project, npm packages included, into a small page, and shows changes right away while you write.
+
+```bash
+npm install -D vite velo-lang
+```
+
+```js
+// vite.config.js
+import velo from "velo-lang/vite";
+export default { plugins: [velo()] };
+```
+
+```html
+<script type="module" src="/src/main.velo"></script>
+```
+
+- `.velo` and `.vello` files can use each other, npm packages (`use js "three" as THREE`), styles (`use js "./page.css"`) and the JavaScript files of the project, and JavaScript files can import VelloScript ones.
+- A worker in VelloScript: `use js "./job.velo?worker" as Job`, then `let job = Job()`.
+- `await use "./editor"` makes a separate download, fetched when that line runs.
+- Compile errors show up in the page and in the terminal with the file and the line, and the browser's tools show the VelloScript source.
+- The page needs no compiler and no `eval`.
+
+Options of `velo({...})`: `checks` (the checks of types and fields while the program runs; on while you write, off in the build), `typecheck: false` (no warnings from the type checker), `strict: true` (type problems stop the build) and `lang` (`"en"`, `"pt"` or `"es"`, the language of the errors).
+
 ## Safety in pages
 
 - Text you put with `dom.text`, `dom.create(..., "text")` and the `ui` widgets is always shown as text, never run as HTML.

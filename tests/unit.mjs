@@ -19,6 +19,30 @@ ok("two functions with one name are an error", () => assert.match(err("fn a() { 
 ok("the same use twice is an error", () => assert.match(err("use math\nuse math").message, /already declared/));
 ok("a parameter twice is an error", () => assert.match(err("fn f(x, x) { return x }").message, /appears twice/));
 ok("a field named constructor is an error", () => assert.match(err("class K {\n  constructor = 1\n}").message, /cannot be the name/));
+ok("getters, setters, patterns and use as a value have clear errors", () => {
+  assert.match(err("class K { get x(a) = 1 }").message, /takes no parameters/);
+  assert.match(err("class K { set x() { } }").message, /exactly one parameter/);
+  assert.match(err("class K {\n  x = 1\n  get x() = 2\n}").message, /already declared/);
+  assert.match(err("class K { get x() = 1; get x() = 2 }").message, /already declared/);
+  assert.match(err("let {...a, b} = {}").message, /last/);
+  assert.match(err("let {class} = {}").message, /a name/);
+  assert.match(err("let m = use 5").message, /in quotes/);
+  assert.match(err("let x = 1\nx ??= 2").message, /declared with 'let'/);
+  assert.equal(err('let s = "{f("a")').line, 1);
+});
+ok("the type checker knows getters and setters", () => {
+  const warns = (s) => compile(s).warnings.map((w) => w.message);
+  const cls = "class P { x: int = 0; get run() = () => 5; get n() -> int = 3; set n(v) { self.x = v }; static get unit() -> str = 'cm' }\nlet p = P()\n";
+  assert.deepEqual(warns(cls + "print(p.run(), p.n + 1, P.unit + 'x')\np.n = 9"), []);
+  assert.equal(warns(cls + "p.n = 'a'").length, 1);
+  assert.equal(warns(cls + "print(p.n < 'a', P.unit - 1)").length, 2);
+});
+ok("the esm target makes modules for bundlers", () => {
+  const { code, deps } = compile('use js "three" as T\nuse js "x" { default as d, a }\nuse json\nuse "./b" as b\nuse "./c" { q }\nlet m = await use "./d"\nprint(T, d, a, b, q, m)', { target: "esm", namespaces: ["three"] });
+  assert.match(code, /^import { __v } from "velo-lang\/runtime";/);
+  for (const s of ['import * as T from "three";', 'import { default as d, a } from "x";', 'import * as b from "./b.velo";', 'import { q } from "./c.velo";', 'import("./d.velo")', '__v.std("json")']) assert.ok(code.includes(s), s + "\n" + code);
+  assert.deepEqual(deps, ["./b.velo", "./c.velo", "./d.velo"]);
+});
 ok("a pattern without a value is an error", () => assert.match(err("var {}").message, /needs a value/));
 ok("a field on a number is an error", () => assert.match(err("let x = 5.x").message, /has no field/));
 ok("pub after a top-level defer is an error", () => assert.match(err('defer print("x")\npub fn g() { return 1 }').message, /before 'defer'/));

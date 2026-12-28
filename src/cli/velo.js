@@ -734,9 +734,9 @@ async function runTests(dir = ".") {
 // ---------- main ----------
 function help() {
   const lines = {
-    en: ["run <file> [args]   Compile and run a VelloScript program (also runs .js, .py, .cpp files)", "build <file> [-o dist] [--exe] [--web] [--target bun-linux-x64] [--release]", "                    Compile; --exe makes a native executable, --web a web page", "check <file>        Find errors and type problems without running", "--strict            With run or build: stop on type problems instead of warning", "emit <file>         Show the generated JavaScript", "repl                Interactive mode", "new <name>          Create a new project", "test [dir]          Run *_test.velo files", "bench <files...>    Compare compile and run time (.velo .js .py .cpp); try: velo bench --example", "worker [--port 7070] [--host ADDRESS] [--token T] [--workers N]", "                    Lend this computer's CPU cores to parallel.cluster on another computer", "                    (only this computer by default; --host 0.0.0.0 opens it to the network, use --cert/--key)", "--time              Show how long compiling took (run, build)", "version             Show the version", "--lang en|pt|es     Language of messages (or set VELO_LANG)"],
-    pt: ["run <arquivo> [args]  Compila e roda um programa VelloScript (também roda .js, .py, .cpp)", "build <arquivo> [-o dist] [--exe] [--target bun-linux-x64] [--release]", "                      Compila para JavaScript; --exe gera um executável nativo (precisa do Bun)", "check <arquivo>       Procura erros e problemas de tipo sem rodar", "--strict              Com run ou build: para nos problemas de tipo em vez de avisar", "emit <arquivo>        Mostra o JavaScript gerado", "repl                  Modo interativo", "new <nome>            Cria um projeto novo", "test [pasta]          Roda arquivos *_test.velo", "bench <arquivos...>   Compara tempo de compilação e execução (.velo .js .py .cpp); teste: velo bench --example", "worker [--port 7070] [--host ENDEREÇO] [--token T] [--workers N]", "                      Empresta os núcleos deste computador para parallel.cluster em outro", "                      (por padrão só este computador; --host 0.0.0.0 abre para a rede, use --cert/--key)", "--time                Mostra quanto tempo a compilação levou (run, build)", "version               Mostra a versão", "--lang en|pt|es       Idioma das mensagens (ou VELO_LANG)"],
-    es: ["run <archivo> [args]  Compila y ejecuta un programa VelloScript (también .js, .py, .cpp)", "build <archivo> [-o dist] [--exe] [--target bun-linux-x64] [--release]", "                      Compila a JavaScript; --exe crea un ejecutable nativo (necesita Bun)", "check <archivo>       Busca errores y problemas de tipo sin ejecutar", "--strict              Con run o build: se detiene en problemas de tipo en vez de avisar", "emit <archivo>        Muestra el JavaScript generado", "repl                  Modo interactivo", "new <nombre>          Crea un proyecto nuevo", "test [carpeta]        Ejecuta archivos *_test.velo", "bench <archivos...>   Compara tiempo de compilación y ejecución (.velo .js .py .cpp); prueba: velo bench --example", "worker [--port 7070] [--host DIRECCIÓN] [--token T] [--workers N]", "                      Presta los núcleos de esta computadora a parallel.cluster en otra", "                      (por defecto solo esta computadora; --host 0.0.0.0 la abre a la red, use --cert/--key)", "--time                Muestra cuánto tardó la compilación (run, build)", "version               Muestra la versión", "--lang en|pt|es       Idioma de los mensajes (o VELO_LANG)"],
+    en: ["run <file> [args]   Compile and run a VelloScript program (also runs .js, .py, .cpp files)", "build <file> [-o dist] [--exe] [--web] [--target bun-linux-x64] [--release]", "                    Compile; --exe makes a native executable, --web a web page", "check <file>        Find errors and type problems without running", "--strict            With run or build: stop on type problems instead of warning", "emit <file>         Show the generated JavaScript", "convert <file.js|folder> [-o out]  Turn JavaScript into VelloScript, with a list of the lines to look at", "repl                Interactive mode", "new <name>          Create a new project", "test [dir]          Run *_test.velo files", "bench <files...>    Compare compile and run time (.velo .js .py .cpp); try: velo bench --example", "worker [--port 7070] [--host ADDRESS] [--token T] [--workers N]", "                    Lend this computer's CPU cores to parallel.cluster on another computer", "                    (only this computer by default; --host 0.0.0.0 opens it to the network, use --cert/--key)", "--time              Show how long compiling took (run, build)", "version             Show the version", "--lang en|pt|es     Language of messages (or set VELO_LANG)"],
+    pt: ["run <arquivo> [args]  Compila e roda um programa VelloScript (também roda .js, .py, .cpp)", "build <arquivo> [-o dist] [--exe] [--target bun-linux-x64] [--release]", "                      Compila para JavaScript; --exe gera um executável nativo (precisa do Bun)", "check <arquivo>       Procura erros e problemas de tipo sem rodar", "--strict              Com run ou build: para nos problemas de tipo em vez de avisar", "emit <arquivo>        Mostra o JavaScript gerado", "convert <arquivo.js|pasta> [-o saída]  Transforma JavaScript em VelloScript, com a lista das linhas para conferir", "repl                  Modo interativo", "new <nome>            Cria um projeto novo", "test [pasta]          Roda arquivos *_test.velo", "bench <arquivos...>   Compara tempo de compilação e execução (.velo .js .py .cpp); teste: velo bench --example", "worker [--port 7070] [--host ENDEREÇO] [--token T] [--workers N]", "                      Empresta os núcleos deste computador para parallel.cluster em outro", "                      (por padrão só este computador; --host 0.0.0.0 abre para a rede, use --cert/--key)", "--time                Mostra quanto tempo a compilação levou (run, build)", "version               Mostra a versão", "--lang en|pt|es       Idioma das mensagens (ou VELO_LANG)"],
+    es: ["run <archivo> [args]  Compila y ejecuta un programa VelloScript (también .js, .py, .cpp)", "build <archivo> [-o dist] [--exe] [--target bun-linux-x64] [--release]", "                      Compila a JavaScript; --exe crea un ejecutable nativo (necesita Bun)", "check <archivo>       Busca errores y problemas de tipo sin ejecutar", "--strict              Con run o build: se detiene en problemas de tipo en vez de avisar", "emit <archivo>        Muestra el JavaScript generado", "convert <archivo.js|carpeta> [-o salida]  Convierte JavaScript en VelloScript, con la lista de las líneas por revisar", "repl                  Modo interactivo", "new <nombre>          Crea un proyecto nuevo", "test [carpeta]        Ejecuta archivos *_test.velo", "bench <archivos...>   Compara tiempo de compilación y ejecución (.velo .js .py .cpp); prueba: velo bench --example", "worker [--port 7070] [--host DIRECCIÓN] [--token T] [--workers N]", "                      Presta los núcleos de esta computadora a parallel.cluster en otra", "                      (por defecto solo esta computadora; --host 0.0.0.0 la abre a la red, use --cert/--key)", "--time                Muestra cuánto tardó la compilación (run, build)", "version               Muestra la versión", "--lang en|pt|es       Idioma de los mensajes (o VELO_LANG)"],
   }[currentLang];
   process.stdout.write(`${bold("VelloScript " + VERSION)}\n\n${t("usage")}: velo <command>\n\n${lines.map((l) => "  " + l).join("\n")}\n`);
 }
@@ -797,6 +797,33 @@ function check(entry, flags) {
   return 0;
 }
 
+// velo convert app.js: app.velo next to it, and what to look at by hand
+async function convertFiles(entry, flags) {
+  const { convertJs } = await import("../convert/js.js");
+  const isDir = fs.statSync(entry).isDirectory(), files = [];
+  const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { if (e.name === "node_modules" || e.name.startsWith(".")) continue; const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else if (/\.m?js$/.test(e.name)) files.push(p); } };
+  if (isDir) walk(entry); else files.push(entry);
+  const out = flags.o || flags.out;
+  let failed = 0, looks = 0;
+  for (const f of files) {
+    const name = f.replace(/\.m?js$/, "") + ".velo";
+    const to = !out ? name : isDir ? path.join(out, path.relative(entry, name)) : out;
+    if (fs.existsSync(to) && !flags.force) { process.stderr.write(red(t("convertExists", relCwd(to))) + "\n"); failed++; continue; }
+    let res;
+    try { res = convertJs(fs.readFileSync(f, "utf8"), { file: f }); }
+    catch (e) { if (!(e instanceof SyntaxError)) throw e; process.stderr.write(red(`${f}: ${e.message}`) + "\n"); failed++; continue; }
+    fs.mkdirSync(path.dirname(path.resolve(to)), { recursive: true });
+    fs.writeFileSync(to, res.code);
+    process.stdout.write(green(relCwd(to)) + "\n");
+    const lines = fs.readFileSync(f, "utf8").split("\n");
+    for (const n of res.notes) { looks++; process.stdout.write(`  ${dim(`${relCwd(f)}:${n.line}`)} ${n.text}\n      ${dim(lines[n.line - 1].trim().slice(0, 110))}\n`); }
+    try { compile(res.code, { file: relCwd(to), typecheck: false }); }
+    catch (e) { if (!(e instanceof VeloError)) throw e; process.stderr.write(formatError(e, res.code, color)); failed++; }
+  }
+  process.stdout.write(t("convertDone", files.length - failed, looks) + "\n");
+  return failed ? 1 : 0;
+}
+
 export async function main(argv) {
   currentLang = setLang(detectLang());
   // `velo --lang pt run app.velo` works like `velo run --lang pt app.velo`
@@ -818,7 +845,7 @@ export async function main(argv) {
   const { flags, rest } = parseFlags(own);
   if (flags.lang && LANGS.includes(flags.lang)) currentLang = setLang(flags.lang);
   const file = rest[0];
-  if (!["version", "--version", "-v", "help", "--help", "-h", undefined, "build", "check", "emit", "new", "bench"].includes(cmd)) await loadRuntime();
+  if (!["version", "--version", "-v", "help", "--help", "-h", undefined, "build", "check", "emit", "convert", "new", "bench"].includes(cmd)) await loadRuntime();
   switch (cmd) {
     case undefined: case "help": case "--help": case "-h": help(); return 0;
     case "version": case "--version": case "-v": process.stdout.write(`velo ${VERSION}\n`); return 0;
@@ -851,6 +878,10 @@ export async function main(argv) {
         if (e instanceof VeloError) { process.stderr.write(formatError(e, src, color)); return 1; }
         throw e;
       }
+    }
+    case "convert": {
+      if (!file || !fs.existsSync(file)) { process.stderr.write(red(t("noFile", file)) + "\n"); return 1; }
+      return convertFiles(file, flags);
     }
     case "bench": {
       if (flags.example) {

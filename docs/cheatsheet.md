@@ -17,6 +17,7 @@ print(s)
 # collections
 let xs = [1, 2, 3]
 let m = {a: 1, "b c": 2}
+let {a as first_key, ...others} = m
 let doubled = [x * 2 for x in xs if x > 1]
 print(doubled, m["b c"])
 
@@ -39,6 +40,8 @@ print(add(b: 2, a: 1), 5 |> inc)
 class P { x = 0; y = 0 }
 class Q extends P { fn init(x) { self.x = x } }
 print(Q(7).x)
+class Square { side = 1; get area() = self.side ** 2 }
+print(Square(3).area)
 
 # enums and match
 enum E { A, B }

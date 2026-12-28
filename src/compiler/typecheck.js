@@ -82,7 +82,7 @@ let ids = 0;
 const BUILTIN_RET = {
   len: INT, str: STR, repr: STR, type: STR, input: STR, chr: STR, hex: STR, bin: STR, format: STR, join: STR,
   int: INT, ord: INT, hash: INT, floor: INT, ceil: INT, round: INT,
-  bool: BOOL, all: BOOL, any: BOOL, isnil: BOOL, is_int: BOOL, is_float: BOOL, is_str: BOOL, is_list: BOOL, is_map: BOOL, is_fn: BOOL,
+  bool: BOOL, same: BOOL, is_object: BOOL, all: BOOL, any: BOOL, isnil: BOOL, is_int: BOOL, is_float: BOOL, is_str: BOOL, is_list: BOOL, is_map: BOOL, is_fn: BOOL,
   float: NUM, num: NUM, sqrt: NUM, bigint: BIGINT, range: RANGE, keys: list(), values: list(), items: list(),
   split: list(STR), char_list: list(STR), list: list(), dict: map(), set: set(), enumerate: list(), zip: list(),
 };
@@ -166,10 +166,12 @@ class Checker {
   patternNames(p) {
     if (!p) return [];
     if (p.type === "Name") return [p.name];
-    if (p.type === "ListPattern" || p.type === "MapPattern") return (p.names || []).flatMap((n) => (typeof n === "string" ? [n] : n && n.name ? [n.name] : n && n.type ? this.patternNames(n) : []));
+    if (p.type === "ListPattern" || p.type === "MapPattern") return (p.names || []).flatMap((n) => (typeof n === "string" ? [n] : n && n.name ? [n.name] : n && (n.list || n.map) ? this.patternNames({ type: "ListPattern", names: n.list || n.map }) : n && n.type ? this.patternNames(n) : []));
     if (Array.isArray(p)) return p.flatMap((x) => this.patternNames(x));
     return [];
   }
+  // the default values inside a pattern: let {a = f()} = m
+  patternDefaults(p, use) { for (const n of p.names || []) if (n && typeof n === "object") { if (n.def) use(n.def); if (n.list || n.map) this.patternDefaults({ names: n.list || n.map }, use); } }
   fnInfo(f, scope) {
     const info = { id: ++ids, node: f, scope, returns: [], params: f.params || [], ret: f.ret, decorated: !!(f.decorators && f.decorators.length), gen: !!f.gen, isAsync: !!f.isAsync };
     f.__info = info;
@@ -177,9 +179,14 @@ class Checker {
     return info;
   }
   classInfo(c, scope) {
-    const info = { id: ++ids, name: c.name, node: c, scope, fields: new Map(), methods: new Map(), statics: new Map(), parentNode: c.parent, decorated: !!(c.decorators && c.decorators.length) };
+    const info = { id: ++ids, name: c.name, node: c, scope, fields: new Map(), methods: new Map(), statics: new Map(), accessors: new Map(), parentNode: c.parent, decorated: !!(c.decorators && c.decorators.length) };
     for (const f of c.fields) (f.isStatic ? info.statics : info.fields).set(f.name, f);
     for (const m of c.methods) { (m.isStatic ? info.statics : info.methods).set(m.name, m); }
+    // get and set are used like fields; the type is the one the getter gives, or the one the setter takes
+    for (const m of c.accessors || []) {
+      const all = m.isStatic ? info.statics : info.accessors, old = all.get(m.name), ann = m.accessor === "get" ? m.ret : m.params[0].ann;
+      all.set(m.name, { name: m.name, ann: (m.accessor === "get" && ann) || (old && old.ann) || ann || null });
+    }
     c.__info = info;
     return info;
   }
@@ -190,7 +197,7 @@ class Checker {
     return b && b.kind === "class" ? b.cls : "unknown";
   }
   findField(cls, name) {
-    for (let c = cls, n = 0; c && c !== "unknown" && n < 50; c = this.parentOf(c), n++) if (c.fields.has(name)) return { cls: c, f: c.fields.get(name) };
+    for (let c = cls, n = 0; c && c !== "unknown" && n < 50; c = this.parentOf(c), n++) if (c.fields.has(name) || c.accessors.has(name)) return { cls: c, f: c.fields.get(name) || c.accessors.get(name) };
     return null;
   }
   findMethod(cls, name) {
@@ -218,7 +225,7 @@ class Checker {
   bindStmt(s, scope) {
     if (!s) return;
     switch (s.type) {
-      case "VarDecl": if (s.value) this.bindExpr(s.value, scope); break;
+      case "VarDecl": if (s.value) this.bindExpr(s.value, scope); if (s.target && s.target.type !== "Name") this.patternDefaults(s.target, (d) => this.bindExpr(d, scope)); break;
       case "FnDecl": this.bindFn(s, scope); break;
       case "ClassDecl": {
         const info = s.__info;
@@ -226,7 +233,7 @@ class Checker {
         this.classStack.push(info);
         const cs = new Scope(scope, "class");
         for (const f of s.fields) if (f.value) this.bindExpr(f.value, cs);
-        for (const m of s.methods) this.bindFn(m, cs, info);
+        for (const m of [...s.methods, ...(s.accessors || [])]) this.bindFn(m, cs, info);
         this.classStack.pop();
         break;
       }
@@ -359,6 +366,7 @@ class Checker {
   assignedType(b, a) {
     const v = this.infer(a.value);
     if (!a.op || a.op === "=") return v;
+    if (a.op === "??=") return join(...members(this.bindingType(b)).filter((m) => m.k !== "nil"), v);
     return this.binResult(a.op.slice(0, -1), this.bindingType(b), v).ty;
   }
   fnResult(info) {
@@ -672,7 +680,7 @@ class Checker {
         case "+": case "-": case "*": return whole(x.k) && whole(y.k) ? INT : NUM;
         case "%": case "//": return whole(x.k) && whole(y.k) ? INT : NUM;
         case "/": case "**": return NUM;
-        case "&": case "|": case "^": case "<<": case ">>": return INT;
+        case "&": case "|": case "^": case "<<": case ">>": case ">>>": return INT;
       }
       return ANY;
     }
@@ -759,6 +767,7 @@ class Checker {
     switch (s.type) {
       case "VarDecl": {
         if (s.value) this.checkExpr(s.value);
+        if (s.target && s.target.type !== "Name") this.patternDefaults(s.target, (d) => this.checkExpr(d));
         if (s.ann && s.value && s.target && s.target.type === "Name") {
           const b = s.__binding;
           const want = b ? this.bindingType(b) : ANY;
@@ -774,7 +783,7 @@ class Checker {
           this.checkExpr(f.value);
           if (f.ann) this.expectFits(f.value, this.annType(f.ann, info.scope), `${s.name}.${f.name}`);
         }
-        for (const m of s.methods) this.checkFn(m);
+        for (const m of [...s.methods, ...(s.accessors || [])]) this.checkFn(m);
         this.classStack.pop();
         break;
       }
@@ -790,7 +799,7 @@ class Checker {
           const o = this.infer(tg.obj);
           if (o.k === "inst") { const f = this.findField(o.cls, tg.prop); if (f && f.f.ann) { want = this.annType(f.f.ann, f.cls.scope); name = `${o.cls.name}.${tg.prop}`; } }
         }
-        if (!s.op || s.op === "=") { if (want) this.expectFits(s.value, want, name); }
+        if (!s.op || s.op === "=" || s.op === "??=") { if (want) this.expectFits(s.value, want, name); }
         else {
           const cur = this.infer(tg), v = this.infer(s.value);
           const r = this.binResult(s.op.slice(0, -1), cur, v);
@@ -866,7 +875,7 @@ class Checker {
       case "Binary": {
         this.checkExpr(e.left); this.checkExpr(e.right);
         const l = this.infer(e.left), r = this.infer(e.right);
-        if (["+", "-", "*", "/", "//", "%", "**", "&", "|", "^", "<<", ">>"].includes(e.op)) {
+        if (["+", "-", "*", "/", "//", "%", "**", "&", "|", "^", "<<", ">>", ">>>"].includes(e.op)) {
           const res = this.binResult(e.op, l, r);
           if (res.error) this.mathProblem(e, e.op, res.error);
         } else if (["<", ">", "<=", ">="].includes(e.op)) {

@@ -31,7 +31,7 @@ export const BUILTIN_DOCS = {
   chr: "The character for a code.", ord: "The code of a character.", hex: "A number in hexadecimal.", bin: "A number in binary.",
   exit: "Ends the program with an exit code.", now: "Current time in seconds.", rand: "A random number from 0 to 1, or from `a` to `b`.",
   isnil: "True when the value is nil.", is_int: "True for whole numbers.", is_float: "True for decimal numbers.", is_str: "True for text.",
-  is_list: "True for lists.", is_map: "True for maps.", is_fn: "True for functions.",
+  is_list: "True for lists.", is_map: "True for maps.", is_fn: "True for functions.", is_object: "True for maps, lists, sets and objects of a class.", same: "True when two values are the very same one (== compares what is inside).", to_js: "Maps as ordinary JavaScript objects, for packages that ask for them.",
   format: "Formats a value with a spec such as \".2f\".", debug: "Prints a value with its type and returns it.",
   fetch_json: "Downloads a URL and reads it as JSON (async).", fetch_text: "Downloads a URL as text (async).",
   pi: "3.14159...", inf: "Infinity.", nan: "Not a number.", argv: "Arguments given to the program.",

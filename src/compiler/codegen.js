@@ -7,7 +7,11 @@ import { BUILTINS, STD_MODULES, JS_GLOBALS, TYPE_NAMES, JS_RESERVED, VELO_LIBS }
 const JS_CLASSES = new Set(JS_GLOBALS.filter((n) => /^[A-Z]/.test(n) && !["JSON", "Math", "Infinity", "NaN", "Intl", "Reflect", "Proxy", "Boolean", "Symbol", "BigInt"].includes(n)));
 const GLOBAL_SET = new Set([...BUILTINS, ...JS_GLOBALS]);
 // JavaScript classes that must be created with `new`; VelloScript adds it for you.
-const JS_CTORS = new Set(["Date", "Map", "Set", "WeakMap", "WeakSet", "URL", "URLSearchParams", "Promise", "Uint8Array", "Int32Array", "Float64Array", "Float32Array", "ArrayBuffer", "DataView", "TextEncoder", "TextDecoder", "Worker", "WebSocket", "Blob", "File", "FileReader", "Image", "Audio", "AbortController", "Response", "Request", "Headers", "RegExp", "Proxy", "Intl"]);
+const JS_CTORS = new Set(["Date", "Map", "Set", "WeakMap", "WeakSet", "URL", "URLSearchParams", "Promise", "Uint8Array", "Int32Array", "Float64Array", "Float32Array", "ArrayBuffer", "DataView", "TextEncoder", "TextDecoder", "Worker", "WebSocket", "Blob", "File", "FileReader", "Image", "Audio", "AbortController", "Response", "Request", "Headers", "RegExp", "Proxy", "Intl",
+  "Event", "CustomEvent", "EventTarget", "KeyboardEvent", "MouseEvent", "PointerEvent", "DOMParser", "DOMException", "FormData", "ReadableStream", "WritableStream", "TransformStream",
+  "CompressionStream", "DecompressionStream", "ResizeObserver", "IntersectionObserver", "MutationObserver", "OffscreenCanvas", "ImageData", "Path2D", "AudioContext", "MediaRecorder",
+  "MediaStream", "RTCPeerConnection", "BroadcastChannel", "MessageChannel", "SharedWorker", "Notification", "Int8Array", "Uint8ClampedArray", "Int16Array", "Uint16Array", "Uint32Array",
+  "BigInt64Array", "BigUint64Array", "SharedArrayBuffer", "WeakRef"]);
 
 class Scope {
   constructor(parent, kind = "block") {
@@ -187,8 +191,8 @@ export class CodeGen {
     this.typeUses = []; // t.Box where t is another file: checked against that file's pub names
     this.fileAliases = new Map();
     this.ctx = { fn: null, loops: 0, scope: top, cls: null, isAsync: true, inMethod: false, temps: [] };
-    const t0 = this.opts.target;
-    if (t0 === "node") this.emit(`const __v = globalThis.__velo;`);
+    // esm: a module for a bundler such as Vite, where every `use` is a plain import (see src/vite.js)
+    if (this.opts.target === "esm") this.emit(`import { __v } from ${JSON.stringify(this.opts.runtime || "velo-lang/runtime")};`);
     else this.emit(`const __v = globalThis.__velo;`);
     if (this.opts.predeclared) for (const [n, info] of Object.entries(this.opts.predeclared)) top.vars.set(n, info);
     this.hoist(program.body, top);
@@ -284,7 +288,10 @@ export class CodeGen {
   }
   patternNames(p) {
     if (p.type === "Name") return [p.name];
-    const flat = (xs) => xs.flatMap((x) => (typeof x === "string" ? [x] : flat(x.list)));
+    // [_, year, _, day]: _ more than once only skips places
+    const skips = p.type === "ListPattern" && p.names.filter((n) => n === "_").length > 1;
+    if (skips) p.names = p.names.map((n) => (n === "_" ? { skip: true } : n));
+    const flat = (xs) => xs.flatMap((x) => (typeof x === "string" ? [x] : x.skip ? [] : x.list || x.map ? flat(x.list || x.map) : [x.name]));
     return flat(p.names);
   }
   useNames(u) {
@@ -464,7 +471,7 @@ export class CodeGen {
         // numbers read from typed class fields stay "fnum": fast, with a run-time check
         if (this.numMode && (a === "fnum" || b === "fnum")) {
           const ok = (x) => x === "num" || x === "fnum";
-          if (this.numMode === "fast" && ok(a) && ok(b)) return ["==", "!=", "<", ">", "<=", ">=", "in", "not in", "is"].includes(e.op) ? "bool" : e.op === "+" || ["-", "*", "/", "//", "%", "**", "&", "|", "^", "<<", ">>"].includes(e.op) ? "num" : null;
+          if (this.numMode === "fast" && ok(a) && ok(b)) return ["==", "!=", "<", ">", "<=", ">=", "in", "not in", "is"].includes(e.op) ? "bool" : e.op === "+" || ["-", "*", "/", "//", "%", "**", "&", "|", "^", "<<", ">>", ">>>"].includes(e.op) ? "num" : null;
           if (this.numMode === "slow") return ["==", "!=", "<", ">", "<=", ">=", "in", "not in", "is"].includes(e.op) ? "bool" : null;
         }
         if ((a === "fnum" || b === "fnum") && (a === "num" || a === "fnum") && (b === "num" || b === "fnum")) {
@@ -472,7 +479,7 @@ export class CodeGen {
         }
         switch (e.op) {
           case "+": if (a === "str" || b === "str") return "str"; return a === "num" && b === "num" ? "num" : null;
-          case "-": case "*": case "/": case "//": case "%": case "**": case "&": case "|": case "^": case "<<": case ">>":
+          case "-": case "*": case "/": case "//": case "%": case "**": case "&": case "|": case "^": case "<<": case ">>": case ">>>":
             return a === "num" && b === "num" ? "num" : null;
           case "==": case "!=": case "<": case ">": case "<=": case ">=": case "in": case "not in": case "is": return "bool";
         }
@@ -586,11 +593,23 @@ export class CodeGen {
       if (s.ann && this.opts.checks && s.value && !(literalType(s.value) && builtinAnn(s.ann)) && !(this.knownType(s.value, s.ann) && !(s.ann.kind === "name" && s.ann.name === "int"))) v = this.checkWrap(v, s.ann, s.target.name);
       this.emit(`${exp}${kw} ${this.id(s.target.name)} = ${v};`);
     } else if (s.target.type === "ListPattern") {
-      const pat = (xs) => `[${xs.map((n) => (typeof n === "string" ? this.id(n) : pat(n.list))).join(", ")}]`;
+      const pat = (xs) => this.listTarget(xs);
       this.emit(`${exp}${kw} ${pat(s.target.names)} = __v.toList(${this.expr(s.value)});`);
     } else {
-      this.emit(`${exp}${kw} { ${s.target.names.map((n) => this.id(n)).join(", ")} } = ${this.expr(s.value)};`);
+      this.emit(`${exp}${kw} { ${s.target.names.map((n) => this.mapTarget(n)).join(", ")} } = ${this.expr(s.value)};`);
     }
+  }
+  // one name of `let {a, b as c, d = 1, ...rest} = m`, as JavaScript
+  mapTarget(n) {
+    if (typeof n === "string") { const id = this.id(n); return id === n ? n : `${JSON.stringify(n)}: ${id}`; }
+    if (n.rest) return `...${this.id(n.name)}`;
+    return `${JSON.stringify(n.key ?? n.name)}: ${this.innerTarget(n)}`;
+  }
+  listTarget(xs) { return `[${xs.map((n) => (typeof n === "string" ? this.id(n) : this.innerTarget(n))).join(", ")}]`; }
+  innerTarget(n) {
+    if (n.skip) return "";
+    const what = n.list ? this.listTarget(n.list) : n.map ? `{ ${n.map.map((x) => this.mapTarget(x)).join(", ")} }` : `${n.rest ? "..." : ""}${this.id(n.name)}`;
+    return n.def ? `${what} = ${this.expr(n.def)}` : what;
   }
   anyAnn(ann) { return ann.kind === "union" ? ann.of.some((a) => this.anyAnn(a)) : ann.kind === "name" && ["any", "void"].includes(ann.name); }
   // is e surely of the plain type ann (int, float, num, str, bool)?
@@ -819,7 +838,14 @@ export class CodeGen {
     this.ind++;
     const savedCls = this.ctx.cls;
     this.ctx.cls = s;
-    for (const m of [...s.fields, ...s.methods]) if (m.name === "constructor" || m.name === "prototype" || m.name === "__proto__") this.err(t("reservedMember", m.name), m);
+    const taken = new Map();
+    for (const m of [...s.fields, ...s.methods, ...(s.accessors || [])]) {
+      // a getter and a setter can share a name; a field or a method cannot have the name of one of them
+      const what = `${m.isStatic ? "static " : ""}${m.name}`, prev = taken.get(what);
+      if (prev && (m.accessor || prev.accessor) && (!m.accessor || !prev.accessor || m.accessor === prev.accessor)) this.err(t("redeclared", m.name), m);
+      taken.set(what, m);
+    }
+    for (const m of [...s.fields, ...s.methods, ...(s.accessors || [])]) if (m.name === "constructor" || m.name === "prototype" || m.name === "__proto__") this.err(t("reservedMember", m.name), m);
     this.withScope("class", () => {
       for (const f of s.fields) {
         this.curLine = f.line;
@@ -844,6 +870,13 @@ export class CodeGen {
         this.emit("}");
         if (m.name === "to_str") this.emit(`toString() { return __v.str(this.to_str()); }`);
         if (m.name === "iter") this.emit(`[Symbol.iterator]() { return __v.iter(this.iter())[Symbol.iterator](); }`);
+      }
+      for (const m of s.accessors || []) {
+        this.curLine = m.line;
+        const { head, body, bmap } = this.fnBodyLines(m, { isAsync: false, isMethod: true });
+        this.emit(`${m.isStatic ? "static " : ""}${m.accessor} ${m.name}${head} {`);
+        this.pushBody(body, bmap);
+        this.emit("}");
       }
     });
     this.ctx.cls = savedCls;
@@ -883,6 +916,7 @@ export class CodeGen {
   }
 
   useStmt(s) {
+    if (this.opts.target === "esm" && (s.lang === "js" || s.lang === "file" || !STD_MODULES.includes(s.source.split(".")[0]) && Object.hasOwn(VELO_LIBS, s.source))) return this.useEsm(s);
     const exp = "";
     const [defName] = this.useNames(s);
     const bind = (src) => {
@@ -907,7 +941,8 @@ export class CodeGen {
       if (!s.names) { const v = this.ctx.scope.lookup(defName); if (v) v.std = name; }
       bind(`__v.std(${JSON.stringify(s.source)})`);
     } else if (s.lang === "js") {
-      bind(`await __v.importJs(${JSON.stringify(s.source)})`);
+      // use js "x" { default as y }: the default export by its own name, also when it is the only one
+      bind(`await __v.importJs(${JSON.stringify(s.source)}${s.names && s.names.some((n) => n.name === "default") ? ", true" : ""})`);
     } else if (s.lang === "py") {
       if (!s.names) { const v = this.ctx.scope.lookup(defName); if (v) v.py = true; }
       bind(`__v.pyModule(${JSON.stringify(s.source)})`);
@@ -934,6 +969,32 @@ export class CodeGen {
     }
   }
 
+  // for a bundler: static imports, so it can join the files, split them and drop what is not used
+  useEsm(s) {
+    const [defName] = this.useNames(s);
+    let src = s.source;
+    if (s.lang === "std") src = "velo-lib:" + VELO_LIBS[src];
+    else if (s.lang === "file") {
+      if (!/\.vell?o$/.test(src)) src += ".velo";
+      if (this.opts.libPath) {
+        const parts = this.opts.libPath.split("/").slice(0, -1);
+        for (const seg of src.split("/")) { if (seg === "..") parts.pop(); else if (seg !== ".") parts.push(seg); }
+        src = "velo-lib:" + parts.join("/");
+      }
+    }
+    if (s.lang !== "js") this.deps.push(src);
+    if (s.alias && s.lang === "file") this.fileAliases.set(s.alias, src);
+    const from = JSON.stringify(src);
+    if (s.names) this.emit(`import { ${s.names.map((n) => (n.name === n.as && this.id(n.as) === n.as ? n.name : `${n.name} as ${this.id(n.as)}`)).join(", ")} } from ${from};`);
+    // a package that only has a default export gives that value, as `use js` does everywhere;
+    // the bundler can say which packages surely have none (opts.namespaces), and those stay light
+    else if (s.lang === "js" && !(this.opts.namespaces || []).includes(src)) {
+      const ns = this.fresh("ns");
+      this.emit(`import * as ${ns} from ${from};`);
+      this.emit(`const ${this.id(defName)} = __v.unwrapJs(${ns});`);
+    } else this.emit(`import * as ${this.id(defName)} from ${from};`);
+  }
+
   forStmt(s) {
     const it = s.iter;
     const names = s.names;
@@ -954,7 +1015,8 @@ export class CodeGen {
         this.emit(`for (let ${v} = ${this.expr(it.start)}, ${end} = ${this.expr(it.end)}, ${st} = __v.stepOf(${this.expr(s.step)}); ${st} > 0 ? ${v} ${up} ${end} : ${v} ${down} ${end}; ${v} += ${st}) {`);
       }
     } else if (names.length === 1) {
-      const src = s.step ? `__v.stepIter(${this.expr(it)}, ${this.expr(s.step)})` : `__v.iter(${this.expr(it)})`;
+      // for [k, v] in m: a map gives its keys with their values
+      const src = s.apart === "list" && !s.step ? `__v.iterPairs(${this.expr(it)})` : s.step ? `__v.stepIter(${this.expr(it)}, ${this.expr(s.step)})` : `__v.iter(${this.expr(it)})`;
       this.emit(`for (let ${this.id(names[0])} of ${src}) {`);
     } else {
       // zip(...), enumerate(...) and items(...) give pairs: `for a, b in zip(xs, ys)` takes the two values of each pair
@@ -975,6 +1037,7 @@ export class CodeGen {
 
   assign(s) {
     const tg = s.target;
+    if (s.op === "??=" && tg.type !== "List") return this.assignNil(s, tg);
     if (tg.type === "Name") {
       const v = this.resolve(tg.name, tg);
       if (v && (v.kind === "let" || v.kind === "fn" || v.kind === "class" || v.kind === "enum")) this.err(t("assignToLet", tg.name), tg);
@@ -1091,6 +1154,19 @@ export class CodeGen {
     if (["-", "*", "/", "//", "**"].includes(binop)) { this.emit(`${lv} = ${this.binop(binop, lv, value)};`); return; }
     this.emit(`${lv} ${binop}= ${value};`);
   }
+  // x ??= v: x gets the value only when it is nil, and v is worked out only then
+  assignNil(s, tg) {
+    let target = tg;
+    const pure = (x) => ["Name", "Self", "This", "Num", "Str", "Raw"].includes(x.type) || (x.type === "Member" && !x.optional && pure(x.obj));
+    const once = (x) => { if (pure(x)) return x; const o = this.fresh("i"); this.emit(`${o} = ${this.expr(x)};`); return { type: "Raw", code: o }; };
+    if (tg.type === "Member") target = { ...tg, obj: once(tg.obj) };
+    if (tg.type === "Index") target = { ...tg, obj: once(tg.obj), index: once(tg.index) };
+    this.emit(`if ((${this.expr(target)}) == null) {`);
+    this.ind++;
+    this.assign({ ...s, op: "=", target });
+    this.ind--;
+    this.emit("}");
+  }
   // p.s = v with checks: the value must fit the type that the class of p gives to the field s.
   // Gives false when there is nothing to check, and the assignment is written the plain way.
   assignField(s, tg) {
@@ -1133,7 +1209,7 @@ export class CodeGen {
     if (op === "%") return `__v.mod(${a}, ${b})`;
     if (op === "/") return `__v.div(${a}, ${b})`;
     if (op === "**") return `__v.pow(${a}, ${b})`;
-    return `(${a} ${op} ${b})`;
+    return `__v.bits(${JSON.stringify(op)}, ${a}, ${b})`;
   }
   lvalue(e) {
     if (e.type === "Name") { this.resolve(e.name, e); return this.id(e.name); }
@@ -1433,6 +1509,17 @@ export class CodeGen {
       case "Await":
         if (!this.ctx.isAsync && this.ctx.fn && !this.ctx.fn.iife) this.err(t("awaitOutside"), e);
         return `(await ${this.expr(e.arg)})`;
+      case "UseExpr": {
+        // a module loaded on demand: a promise with its pub names
+        const spec = JSON.stringify(e.source);
+        if (e.lang === "js") return this.opts.target === "esm" ? `import(${spec}).then(__v.unwrapJs)` : `__v.importJs(${spec})`;
+        let src = e.source;
+        if (!/\.vell?o$/.test(src)) src += ".velo";
+        if (this.opts.libPath) this.err(t("useValue"), e);
+        this.deps.push(src);
+        if (this.opts.target === "esm") return `import(${JSON.stringify(src)})`;
+        return `__v.importVelo(${JSON.stringify(src)}, ${this.opts.target === "web" ? "null" : "import.meta.url"})`;
+      }
       case "Yield":
         if (!this.ctx.gen || this.ctx.exprBlock) this.err(t("yieldOutside"), e);
         return `(yield ${e.arg ? this.expr(e.arg) : ""})`;
@@ -1577,7 +1664,7 @@ export class CodeGen {
       // both sides are numbers: plain, fast JavaScript arithmetic
       switch (op) {
         case "+": case "-": case "*": case "/": case "**": case "<": case ">": case "<=": case ">=":
-        case "&": case "|": case "^": case "<<": case ">>": return `(${a} ${op} ${b})`;
+        case "&": case "|": case "^": case "<<": case ">>": case ">>>": return `(${a} ${op} ${b})`;
         case "//": return `Math.floor(${a} / ${b})`;
         case "%": {
           if (!(R.type === "Num" && R.value > 0)) return `__v.mod(${a}, ${b})`;
@@ -1615,7 +1702,7 @@ export class CodeGen {
         if (R.type === "Str" || R.type === "Template") return `(__v.str(${a}) + ${b})`;
         return `__v.add(${a}, ${b})`;
       case "-": case "*": case "/": case "<": case ">": case "<=": case ">=": case "**":
-      case "&": case "|": case "^": case "<<": case ">>":
+      case "&": case "|": case "^": case "<<": case ">>": case ">>>":
         // * repeats text and lists, and - and * call op_mul/op_sub on objects, so they need the helper
         if (op === "*") return `__v.mul(${a}, ${b})`;
         if (op === "-") return `__v.sub(${a}, ${b})`;

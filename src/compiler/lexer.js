@@ -20,8 +20,8 @@ export const KEYWORDS = new Set([
 
 // Longest first.
 const OPERATORS = [
-  "..=", "**=", "//=", "...", "?.", "??", "|>", "=>", "->", "==", "!=", "<=", ">=", "+=", "-=", "*=", "/=",
-  "%=", "**", "//", "..", "<<", ">>", "&&", "||",
+  ">>>=", "..=", "**=", "//=", "<<=", ">>=", ">>>", "??=", "...", "?.", "??", "|>", "=>", "->", "==", "!=", "<=", ">=", "+=", "-=", "*=", "/=",
+  "%=", "&=", "|=", "^=", "**", "//", "..", "<<", ">>", "&&", "||",
   "+", "-", "*", "/", "%", "=", "<", ">", "(", ")", "[", "]", "{", "}", ",", ".", ":", ";",
   "!", "&", "|", "^", "~", "?", "@",
 ];
@@ -29,8 +29,8 @@ const OPERATORS = [
 // Tokens after which a newline does not end the statement.
 const CONTINUE_AFTER = new Set([
   "+", "-", "*", "/", "%", "**", "//", "=", "==", "!=", "<", ">", "<=", ">=", "+=", "-=", "*=", "/=", "%=",
-  "**=", "//=", "and", "or", "not", ",", ".", "?.", "??", "|>", "=>", "->", "(", "[", "{", ":", "&", "|", "^",
-  "<<", ">>", "&&", "||", "..", "..=", "in", "is",
+  "**=", "//=", "<<=", ">>=", ">>>=", "&=", "|=", "^=", "??=", "and", "or", "not", ",", ".", "?.", "??", "|>", "=>", "->", "(", "[", "{", ":", "&", "|", "^",
+  "<<", ">>", ">>>", "&&", "||", "..", "..=", "in", "is",
 ]);
 
 // a piece of a line tokenized on its own (the code inside "{...}" in a text): an error in it points at the real line and column
@@ -40,6 +40,34 @@ function tokenizeAt(piece, file, line, col) {
     if (e instanceof VeloError) { if (e.line === 1) e.col += col; e.line += line - 1; }
     throw e;
   }
+}
+// where the "}" of an interpolation is: the code may hold texts, and those texts may hold {...} of their own,
+// as in "<ul>{items.map(x => "<li>{x["name"]}</li>").join("")}</ul>"; -1 when it is never closed
+function closingBrace(src, i) {
+  let nest = 1;
+  while (i < src.length) {
+    const c = src[i];
+    if (c === "{") nest++;
+    else if (c === "}") { nest--; if (nest === 0) return i; }
+    else if (c === '"' || c === "'") { i = endOfText(src, i); if (i < 0) return -1; continue; }
+    i++;
+  }
+  return -1;
+}
+// the position after a text that starts at i
+function endOfText(src, i) {
+  const q = src.startsWith(src[i].repeat(3), i) ? src[i].repeat(3) : src[i];
+  const raw = src[i - 1] === "r" && !/[\p{ID_Continue}]/u.test(src[i - 2] || " ");
+  let k = i + q.length;
+  while (k < src.length) {
+    if (src.startsWith(q, k)) return k + q.length;
+    // a quote that is never closed on its line: go on from there, the tokenizer explains the error
+    if (q.length === 1 && src[k] === "\n") return k;
+    if (!raw && src[k] === "\\") { k += 2; continue; }
+    if (!raw && src[k] === "{") { const e = closingBrace(src, k + 1); if (e < 0) return -1; k = e + 1; continue; }
+    k++;
+  }
+  return k;
 }
 export function tokenize(src, file = "<input>") {
   const toks = [];
@@ -244,20 +272,11 @@ export function tokenize(src, file = "<input>") {
           // interpolation: capture balanced expression text
           const il = line, ic = col;
           adv();
-          let nest = 1, expr = "";
-          while (i < src.length) {
-            if (src[i] === "{") nest++;
-            if (src[i] === "}") { nest--; if (nest === 0) break; }
-            if (src[i] === '"' || src[i] === "'") {
-              const qq = src[i]; expr += qq; adv();
-              while (i < src.length && src[i] !== qq && src[i] !== "\n") {
-                if (src[i] === "\\") { expr += src[i]; adv(); }
-                expr += src[i]; adv();
-              }
-            }
-            expr += src[i]; adv();
-          }
-          if (i >= src.length) err(t("openBrace"), il, ic);
+          const stop = closingBrace(src, i);
+          const expr0 = src.slice(i, stop < 0 ? src.length : stop);
+          let expr = expr0;
+          adv(expr0.length);
+          if (stop < 0) err(t("openBrace"), il, ic);
           adv();
           if (cur) parts.push(cur);
           cur = "";
@@ -268,7 +287,12 @@ export function tokenize(src, file = "<input>") {
           const ternaries = m ? (m[1].replace(/\?\?|\?\.|\?\[/g, "").match(/\?/g) || []).length : 0;
           const colons = m ? (m[1].match(/:/g) || []).length : 0;
           if (m && m[2] && !/["'(\[]/.test(m[2]) && ternaries <= colons) { expr = m[1]; spec = m[2]; }
-          const sub = tokenizeAt(expr, file, il, ic).filter((x) => x.type !== "newline");
+          // the end of a line means nothing here, except inside the blocks of a function: {xs.map(x => { ... })}
+          let open = 0;
+          const sub = tokenizeAt(expr, file, il, ic).filter((x) => {
+            if (x.type === "op") { if (x.value === "{") open++; else if (x.value === "}") open--; }
+            return x.type !== "newline" || open > 0;
+          });
           for (const x of sub) { x.line += il - 1; if (x.line === il) x.col += ic; }
           parts.push({ tokens: sub, spec });
           continue;
