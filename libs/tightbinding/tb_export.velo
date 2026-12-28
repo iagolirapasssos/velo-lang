@@ -60,6 +60,11 @@ pub fn tables(R) {
   if R.kp != nil and R.bands != nil { let c = {"k_distance": list(R.bands.x)}
     for b, y in R.kp.bands { c["kp_{b + 1}_{y.valley > 0 ? "K" : "K_prime"}_eV"] = list(y.e) }
     put("bands-kp", "Bands of the k.p theory", c) }
+  if R.arpes != nil { let a = R.arpes
+    let n = a.xs.length
+    let m = a.energies.length
+    put("photoemission-map", "Photoemission at {Number(a.level.toFixed(3))} eV from the Fermi level", {"kx_1/A": Array.from(a.map, (_, i) => a.xs[i % n]), "ky_1/A": Array.from(a.map, (_, i) => a.ys[Math.floor(i / n)]), "intensity": list(a.map)})
+    put("photoemission-bands", "Photoemission along the lines of the zone", {"k_distance": a.band.flatMap((_, q) => Array.from({length: m}, _ => a.x[q])), "energy_eV": a.band.flatMap(_ => Array.from(a.energies)), "intensity": a.band.flatMap(x => Array.from(x))}) }
   if R.optics != nil { for a in R.optics.axes { let c = {"photon_energy_eV": list(a.omegas), "conductivity": list(a.sigma)}
     if a.absorption != nil { c["absorption"] = list(a.absorption) }
     if a.epsilon2 != nil { c["epsilon_2"] = list(a.epsilon2) }
@@ -257,6 +262,8 @@ pub fn hdf5_of(R, extra = {}) {
         for i, name in b.groups { g[name] = c.shares[i] }
         tree.bands[b.channels.length == 1 ? "weights" : s == 0 ? "weights_up" : "weights_down"] = g } } }
   if R.dos != nil { tree.dos = {energies: q(R.dos.energies, "eV"), total: q(R.dos.total, "states/eV"), total_down: q(R.dos.down, "states/eV"), projected: R.dos.parts, projected_down: R.dos.parts_down} }
+  if R.arpes != nil { let a = R.arpes
+    tree.photoemission = {photon_energy: q(a.options.photon, "eV"), light: a.options.light, wave: a.options.wave, path_distance: q(a.x, "1/angstrom"), energies: q(a.energies, "eV"), bands: a.band, map_energy: q(a.level, "eV"), kx: q(a.xs, "1/angstrom"), ky: q(a.ys, "1/angstrom"), map: a.map} }
   if R.optics != nil { tree.optics = {}
     for a in R.optics.axes { tree.optics[["x", "y", "z"][a.axis]] = {energy: q(a.omegas, "eV"), conductivity: q(a.sigma, a.unit), absorption: a.absorption, epsilon2: a.epsilon2} } }
   if R.transport != nil { tree.transport = {energies: q(R.transport.energies, "eV"), conductance: q(R.transport.total, "2e^2/h")} }

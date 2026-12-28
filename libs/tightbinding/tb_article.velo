@@ -306,6 +306,11 @@ fn results(f, R, t, cite, name) {
   if R.moment != nil { let m = Array.from(R.moment)
     out.push(t("The total magnetic moment is ${num_(m.reduce((a, b) => a + b, 0), 3)}\\,\\mu_B$ and the largest on one atom is ${num_(Math.max(...m.map(x => Math.abs(x))), 3)}\\,\\mu_B$.", "O momento magnético total é de ${num_(m.reduce((a, b) => a + b, 0), 3)}\\,\\mu_B$ e o maior em um átomo é de ${num_(Math.max(...m.map(x => Math.abs(x))), 3)}\\,\\mu_B$.", "El momento magnético total es de ${num_(m.reduce((a, b) => a + b, 0), 3)}\\,\\mu_B$ y el mayor en un átomo es de ${num_(Math.max(...m.map(x => Math.abs(x))), 3)}\\,\\mu_B$.")) }
   if R.topology != nil { out.push(t("The {R.topology.bands} filled bands have Chern number ${num_(R.topology.chern, 2)}$.", "As {R.topology.bands} bandas ocupadas têm número de Chern ${num_(R.topology.chern, 2)}$.", "Las {R.topology.bands} bandas ocupadas tienen número de Chern ${num_(R.topology.chern, 2)}$.")) }
+  if R.arpes != nil { let a = R.arpes
+    out.push("### " + t("Photoemission", "Fotoemissão", "Fotoemisión"))
+    out.push(t("The intensity of a state in photoemission is the square of the sum, over the orbitals, of its coefficient, the phase of the way out and the dipole of the orbital with the light, $I=|\\sum_a c_a e^\{-i\\mathbf k\\cdot\\mathbf r_a\}\\,\\boldsymbol\\epsilon\\cdot\\mathbf M_a|^2$. The photons have ${num_(a.options.photon, 1)}$ eV and the work function is ${num_(a.options.work, 1)}$ eV.", "A intensidade de um estado na fotoemissão é o quadrado da soma, sobre os orbitais, do seu coeficiente, da fase do caminho de saída e do dipolo do orbital com a luz, $I=|\\sum_a c_a e^\{-i\\mathbf k\\cdot\\mathbf r_a\}\\,\\boldsymbol\\epsilon\\cdot\\mathbf M_a|^2$. Os fótons têm ${num_(a.options.photon, 1)}$ eV e a função trabalho é ${num_(a.options.work, 1)}$ eV.", "La intensidad de un estado en la fotoemisión es el cuadrado de la suma, sobre los orbitales, de su coeficiente, la fase del camino de salida y el dipolo del orbital con la luz, $I=|\\sum_a c_a e^\{-i\\mathbf k\\cdot\\mathbf r_a\}\\,\\boldsymbol\\epsilon\\cdot\\mathbf M_a|^2$. Los fotones tienen ${num_(a.options.photon, 1)}$ eV y la función de trabajo es ${num_(a.options.work, 1)}$ eV."))
+    out.push("![" + t("Intensity of the photoemission along the lines of the zone.", "Intensidade da fotoemissão ao longo das linhas da zona.", "Intensidad de la fotoemisión a lo largo de las líneas de la zona.") + "](fig:arpes)")
+    out.push("![" + t("Intensity of the photoemission at ${num_(a.level, 2)}$ eV from the Fermi level.", "Intensidade da fotoemissão em ${num_(a.level, 2)}$ eV a partir do nível de Fermi.", "Intensidad de la fotoemisión a ${num_(a.level, 2)}$ eV del nivel de Fermi.") + "](fig:arpes-map)") }
   if R.optics != nil { out.push("### " + t("Optical response", "Resposta óptica", "Respuesta óptica"))
     out.push("![" + t("Optical conductivity.", "Condutividade óptica.", "Conductividad óptica.") + "](fig:optics)") }
   if R.transport != nil { out.push("### " + t("Transport", "Transporte", "Transporte"))
@@ -641,6 +646,17 @@ pub fn tex_figures(R, comparison = nil) {
         let y = Y[0] + (Y[1] - Y[0]) * j / N
         list.push("({x.toFixed(3)},{y.toFixed(3)}) [{(map_at(m.size, m.zone, b.e, x, y) - R.fermi).toFixed(3)}]") } }
       return plot("axis equal image,colorbar,colormap/{b.name == "VB" ? "hot" : "cool"},point meta=explicit,xlabel=\{$k_x$ (\\AA$^\{-1\}$)\},ylabel=\{$k_y$\},title=\{{b.name}\},width=0.8\\columnwidth", "\\addplot[matrix plot*,mesh/cols={N + 1},point meta=explicit] coordinates \{{list.join("")}\};\n\\addplot[black,thick,no marks] coordinates \{{(c + [c[0]]).map(p => "({p[0].toFixed(3)},{p[1].toFixed(3)})").join("")}\};") }).join("\n\n") }
+  if R.arpes != nil { let a = R.arpes
+    # few cells: LaTeX is slow with many
+    let cells = (xs, ys, at, more) => {
+      let hop = q => Math.max(1, Math.ceil(q.length / 65))
+      let ix = xs.map((_, i) => i).filter(i => i % hop(xs) == 0)
+      let iy = ys.map((_, i) => i).filter(i => i % hop(ys) == 0)
+      let v = iy.map(j => ix.map(i => at(i, j)))
+      let big = Math.max(1e-300, ...v.flat().map(x => Math.abs(x)))
+      return plot("colorbar,point meta=explicit,point meta min={a.signed ? -1 : 0},point meta max=1,colormap=\{x\}\{{a.signed ? "rgb255=(214,88,24) rgb255=(255,255,255) rgb255=(37,125,224)" : "rgb255=(255,255,255) rgb255=(37,125,224) rgb255=(10,50,110)"}\},{more}", "\\addplot[matrix plot*,mesh/cols={ix.length},point meta=explicit] coordinates \{{iy.flatMap((j, y) => ix.map((i, x) => "({xs[i].toFixed(3)},{ys[j].toFixed(3)}) [{(v[y][x] / big).toFixed(3)}]")).join("")}\};") }
+    out.arpes = cells(a.x, Array.from(a.energies), (i, j) => a.band[i][j], "ylabel=\{$E-E_F$ (eV)\},xtick=\{{a.marks.map(m => m.x.toFixed(4)).join(",")}\},xticklabels=\{{a.marks.map(m => m.name == "G" ? "$\\Gamma$" : m.name).join(",")}\}")
+    out["arpes-map"] = cells(Array.from(a.xs), Array.from(a.ys), (i, j) => a.map[j * a.xs.length + i], "axis equal image,xlabel=\{$k_x$ (\\AA$^\{-1\}$)\},ylabel=\{$k_y$\}") }
   if R.optics != nil { let a = R.optics.axes[0]
     line("optics", a.omegas, a.sigma, "Photon energy (eV)", a.unit == "S/m" ? "$\\sigma$ (S/m)" : a.unit == "arb. units" ? "$\\sigma$ (arb. units)" : "$\\sigma / (e^2/4\\hbar)$", ",ymin=0") }
   if R.transport != nil { line("transport", Array.from(R.transport.energies).map(e => e - R.fermi), R.transport.total, "$E-E_F$ (eV)", "$G / G_0$", ",ymin=0") }

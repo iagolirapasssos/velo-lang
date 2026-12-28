@@ -34,6 +34,7 @@ print(r.gap, r.fermi)
 | `tb_maps` | states on the atoms, bands over the whole zone, sweeps of the gap |
 | `tb_kp` | carbon nanotubes in the k·p theory, with a magnetic field across or along them |
 | `tb_huckel` | hoppings and overlaps worked out from the orbitals of 62 elements (extended Hückel), off in every model of a paper |
+| `tb_atom`, `tb_arpes` | an atom solved with density functional theory, and what a photoemission (ARPES) detector sees of the bands, off by default |
 | `tb_values` | reads and writes hoppings that were calculated elsewhere, one to a line |
 | `tb_models` | 24 parameter sets, each with its paper, and any element from its orbitals |
 | `tb_dft` | input files for SIESTA, Quantum ESPRESSO and VASP, in one zip |

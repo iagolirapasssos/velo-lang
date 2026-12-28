@@ -24,6 +24,8 @@
 #   tb_kp         nanotubes in the k.p approximation, with a magnetic field
 #   tb_jobs       whole studies on many cores            tb_export  CSV, JSON, HDF5
 #   tb_cloud      orbitals, spin and charge in space, surfaces, cube files
+#   tb_atom       a free atom solved from its protons, and the electron that leaves it
+#   tb_arpes      photoemission: the intensity of each state, for any light
 #   tb_dft        input files for SIESTA, Quantum ESPRESSO, VASP
 #   tb_compare    errors against DFT      tb_article      papers in LaTeX, Markdown and HTML
 use "./tb_elements" as el
@@ -53,6 +55,8 @@ use "./tb_cloud" as cld
 use "./tb_huckel" as huc
 use "./tb_values" as val_
 use "./tb_kp" as kp_
+use "./tb_atom" as atm
+use "./tb_arpes" as arp
 
 pub let ELEMENTS = el.ELEMENTS
 pub let element = el.element
@@ -322,3 +326,15 @@ pub let escape_html = art.escape_html
 pub let html_line = art.html_line
 pub let section_html = art.section_html
 pub let to_html = art.to_html
+pub let BOHR = atm.BOHR
+pub let HARTREE = atm.HARTREE
+pub let solve_atom = atm.solve_atom
+pub let over_r = atm.over_r
+pub let camera = arp.camera
+pub let seen = arp.seen
+pub let strength = arp.strength
+pub let polarization = arp.polarization
+pub let photo_channels = arp.channels
+pub let phase_shifts = arp.phase_shifts
+pub let fractions = arp.fractions
+pub let MEASURED = arp.MEASURED

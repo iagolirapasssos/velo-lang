@@ -1,0 +1,344 @@
+# tb_atom.velo - one free atom, solved from its number of protons alone, and an electron that leaves it.
+#
+# The photoemission of tb_arpes needs two things from an atom: the shape of the orbital the electron comes from, and
+# how the atom bends the wave on its way out. Both follow from the potential around the nucleus. Here it is worked out
+# in the local density approximation: no parameter is fitted.
+#
+# Kohn and Sham, Phys. Rev. 140, A1133 (1965); Vosko, Wilk and Nusair, Can. J. Phys. 58, 1200 (1980): the correlation
+# Kotochigova, Levine, Shirley, Stiles and Clark, Phys. Rev. A 55, 191 (1997): the reference values of the tests (NIST)
+# Atomic units inside: lengths in bohr, energies in hartree.
+use "./tb_elements" { element }
+
+pub let BOHR = 0.529177210544
+pub let HARTREE = 27.211386246
+
+# ---------- the grid ----------
+# r = r0 exp(i step): close points near the nucleus, wide ones outside
+let STEP = 0.008
+fn grid_for(z: int, far: float) {
+  let r0 = 1e-5 / z
+  let n: int = Math.ceil(Math.log(far / r0) / STEP) + 1
+  let r = Float64Array(n)
+  for i in 0..n { r[i] = r0 * Math.exp(i * STEP) }
+  return r
+}
+# integral of f dr on the grid, by Simpson's rule in the logarithm of r
+pub fn over_r(r, f) -> float {
+  let n: int = r.length - (r.length % 2 == 0 ? 1 : 0)
+  var sum = 0.0
+  for i in 0..n { sum += (i == 0 or i == n - 1 ? 1 : i % 2 == 1 ? 4 : 2) * f(i) * r[i] }
+  return sum * STEP / 3
+}
+# u'' = (l(l+1)/r^2 + 2(V - E)) u becomes y'' = g y with u = sqrt(r) y and the logarithm of r as variable
+fn outward(r, V, l: int, e: float, to: int) {
+  let y = Float64Array(r.length)
+  let h2 = STEP * STEP / 12
+  let g = i => (l + 0.5) ** 2 + 2 * r[i] * r[i] * (V[i] - e)
+  y[0] = Math.pow(r[0], l + 0.5)
+  y[1] = Math.pow(r[1], l + 0.5)
+  var nodes = 0
+  var a = 1 - h2 * g(0)
+  var b = 1 - h2 * g(1)
+  for i in 1..to {
+    let c = 1 - h2 * g(i + 1)
+    y[i + 1] = ((12 - 10 * b) * y[i] - a * y[i - 1]) / c
+    if y[i + 1] * y[i] < 0 { nodes += 1 }
+    a = b
+    b = c
+    if Math.abs(y[i + 1]) > 1e200 { for j in 0..=(i + 1) { y[j] *= 1e-200 } }
+  }
+  return {y: y, nodes: nodes}
+}
+# A bound state with n - l - 1 nodes: {e, u}, u normalized. nil when the potential does not hold it
+fn bound(r, V, n: int, l: int, guess = nil) {
+  var low = -0.55 * (V[0] * r[0]) ** 2 / n / n - 1
+  var high = -1e-4
+  let want = n - l - 1
+  let last = r.length - 1
+  # the outer turning point for an energy
+  let turn = e => { var i = last - 2
+    while i > 10 and (l + 0.5) ** 2 + 2 * r[i] * r[i] * (V[i] - e) > 0 { i -= 1 }
+    return i }
+  if outward(r, V, l, high, last).nodes <= want and turn(high) > last - 8 { return nil }
+  var e = guess ?? (low + high) / 2
+  if e <= low or e >= high { e = (low + high) / 2 }
+  for _ in 0..200 {
+    let m = Math.min(Math.max(turn(e), 12), last - 12)
+    let out = outward(r, V, l, e, m + 1)
+    var nodes = 0
+    for i in 1..=m { if out.y[i] * out.y[i - 1] < 0 { nodes += 1 } }
+    if nodes > want { high = e
+      e = (low + high) / 2
+      continue }
+    if nodes < want { low = e
+      e = (low + high) / 2
+      continue }
+    # inwards from where the wave has died
+    let y = out.y
+    let h2 = STEP * STEP / 12
+    let g = i => (l + 0.5) ** 2 + 2 * r[i] * r[i] * (V[i] - e)
+    var end = m + 2
+    let decay = Math.sqrt(-2 * e)
+    while end < last and (r[end] - r[m]) * decay < 34 { end += 1 }
+    let w = Float64Array(r.length)
+    w[end] = 1e-30
+    w[end - 1] = 1e-30 * Math.exp(Math.sqrt(Math.max(0.0, g(end))) * STEP)
+    var i = end - 1
+    while i >= m { w[i - 1] = ((12 - 10 * (1 - h2 * g(i))) * w[i] - (1 - h2 * g(i + 1)) * w[i + 1]) / (1 - h2 * g(i - 1))
+      i -= 1 }
+    let f = y[m] / w[m]
+    # the kink at the meeting point tells how far the energy is
+    let kink = (y[m - 1] + w[m + 1] * f - (14 - 12 * (1 - h2 * g(m))) * y[m]) / STEP
+    for i in m + 1..=last { y[i] = i <= end ? w[i] * f : 0.0 }
+    let size = over_r(r, i => y[i] * y[i] * r[i])
+    let de = -y[m] * kink / size / 2
+    if de > 0 { low = e } else { high = e }
+    var next = e + de
+    if next <= low or next >= high { next = (low + high) / 2 }
+    let done = Math.abs(next - e) < 1e-10 * Math.max(1.0, Math.abs(e))
+    e = next
+    if done {
+      let c = 1 / Math.sqrt(size)
+      return {e: e, u: Float64Array.from(y, (x, i) => x * c * Math.sqrt(r[i]))}
+    }
+  }
+  return nil
+}
+
+# ---------- the atom ----------
+# The order in which shells fill, and the atoms that do not follow it
+let ORDER = "1s 2s 2p 3s 3p 4s 3d 4p 5s 4d 5p 6s 4f 5d 6p 7s 5f 6d".split(" ")
+let ODD = {24: "4s 3d", 29: "4s 3d", 41: "5s 4d", 42: "5s 4d", 44: "5s 4d", 45: "5s 4d", 47: "5s 4d", 78: "6s 5d", 79: "6s 5d"}
+pub fn configuration(z: int) {
+  let out = {}
+  var left = z
+  for s in ORDER {
+    if left <= 0 { break }
+    let l = "spdf".indexOf(s[1])
+    out[s] = Math.min(left, 4 * l + 2)
+    left -= out[s]
+  }
+  if z == 46 { out["4d"] = 10
+    delete_key(out, "5s") }
+  if z in [57, 58, 64, 89, 90, 91, 92] { let [f, d] = z < 80 ? ["4f", "5d"] : ["5f", "6d"]
+    let many = z in [90] ? 2 : 1
+    let rest = (out[f] ?? 0) - many
+    out[d] = many
+    if rest > 0 { out[f] = rest } else { delete_key(out, f) } }
+  if ODD[z] != nil { let [s, d] = ODD[z].split(" ")
+    out[s] -= 1
+    out[d] = (out[d] ?? 0) + 1 }
+  return out
+}
+fn delete_key(m, k) { for key in keys(m) { if key == k { Reflect.deleteProperty(m, key) } } }
+# energy per electron and potential of exchange and correlation for a density n (no spin)
+pub fn exchange(n: float) {
+  if n < 1e-30 { return [0.0, 0.0] }
+  let rs = Math.pow(3 / (4 * Math.PI * n), 1 / 3)
+  let ex = -0.4581652932831429 / rs
+  let x = Math.sqrt(rs)
+  let [A, x0, b, c] = [0.0310907, -0.10498, 3.72744, 12.9352]
+  let X = t => t * t + b * t + c
+  let Q = Math.sqrt(4 * c - b * b)
+  let at = Math.atan(Q / (2 * x + b))
+  let ec = A * (Math.log(x * x / X(x)) + 2 * b / Q * at - b * x0 / X(x0) * (Math.log((x - x0) ** 2 / X(x)) + 2 * (b + 2 * x0) / Q * at))
+  let slope = A * (c * (x - x0) - b * x * x0) / ((x - x0) * X(x))
+  return [ex + ec, 4 / 3 * ex + ec - slope / 3]
+}
+let ATOMS = Map()
+# {z, r, V, shells: {"2p": {e, u, occ}}, total}: energies in hartree. Kept, because every orbital of an element asks
+pub fn solve_atom(z: int) {
+  if ATOMS.has(z) { return ATOMS.get(z) }
+  if z < 1 or z > 103 { throw Error("there is no atom with {z} protons to solve") }
+  let r = grid_for(z, 40.0)
+  let n = r.length
+  let occ = configuration(z)
+  # a first guess: the charge of Thomas and Fermi around the nucleus
+  var V = Float64Array.from(r, x => { let t = x * Math.pow(z, 1 / 3) / 0.88534
+    let q = Math.sqrt(t)
+    return -Math.max(1.0, z / (1 + q * (0.02747 + q * (1.243 + q * (-0.1486 + q * (0.2302 + q * (0.007298 + q * 0.006944))))))) / x })
+  var shells = {}
+  var total = 0.0
+  # what the last potentials were and what they gave: the next one mixes them (Anderson)
+  let past = []
+  for turn in 0..200 {
+    let rho = Float64Array(n)
+    let found = {}
+    for s, f in occ {
+      let b = bound(r, V, int(s[0]), "spdf".indexOf(s[1]), shells[s]?.e)
+      if b == nil { throw Error("the free atom with {z} protons does not hold its {s} electrons in this approximation") }
+      found[s] = b + {occ: f}
+      for i in 0..n { rho[i] += f * b.u[i] * b.u[i] }
+    }
+    shells = found
+    # the repulsion of the cloud: charge inside, and charge outside
+    let inside = Float64Array(n)
+    let outside = Float64Array(n)
+    var sum = rho[0] * r[0] / 3
+    inside[0] = sum
+    for i in 1..n { sum += STEP * simpson(rho, r, i, 1)
+      inside[i] = sum }
+    var rest = 0.0
+    var j = n - 1
+    while j > 0 { rest += STEP * simpson(rho, r, j, 0)
+      outside[j - 1] = rest
+      j -= 1 }
+    let next = Float64Array(n)
+    let xc = Array(n)
+    for i in 0..n { let d = rho[i] / (4 * Math.PI * r[i] * r[i])
+      xc[i] = exchange(d)
+      next[i] = -z / r[i] + inside[i] / r[i] + outside[i] + xc[i][1] }
+    let ehart = 0.5 * over_r(r, i => rho[i] * (inside[i] / r[i] + outside[i]))
+    let exc = over_r(r, i => rho[i] * (xc[i][0] - xc[i][1]))
+    # the energy written so that errors of the potential count twice
+    let differ = over_r(r, i => rho[i] * (next[i] - V[i]))
+    var sum_e = 0.0
+    for s, q in shells { sum_e += q.occ * q.e }
+    total = sum_e + differ - ehart + exc
+    let miss = Float64Array.from(next, (x, i) => (x - V[i]) * r[i])
+    let off = Math.max(...Array.from(miss, x => Math.abs(x)))
+    if off < 1e-7 { break }
+    past.push([V, miss])
+    if past.length > 6 { past.shift() }
+    V = anderson(past, r, 0.35)
+  }
+  let out = {z: z, r: r, V: V, shells: shells, total: total}
+  ATOMS.set(z, out)
+  return out
+}
+fn simpson(rho, r, i: int, power: int) -> float {
+  # one interval of a cubic through four points
+  let f = j => power == 1 ? rho[j] * r[j] : rho[j]
+  if i < 2 or i > r.length - 2 { return (f(i) + f(i - 1)) / 2 }
+  return (13 * (f(i) + f(i - 1)) - f(i - 2) - f(i + 1)) / 24
+}
+fn anderson(past, r, part: float) {
+  let m = past.length - 1
+  let [v, f] = past[m]
+  let n = v.length
+  # the mixture of the last steps whose miss is the smallest
+  let d = Array.from({length: m}, (_, j) => Float64Array.from(f, (x, i) => x - past[j][1][i]))
+  let A = d.map((a, p) => d.map((b, q) => over_r(r, i => a[i] * b[i]) * (p == q ? 1 + 1e-9 : 1)))
+  let y = d.map(a => over_r(r, i => a[i] * f[i]))
+  let t = solve(A, y)
+  let out = Float64Array(n)
+  for i in 0..n {
+    var a = v[i]
+    var b = f[i]
+    for j in 0..m { a -= t[j] * (v[i] - past[j][0][i])
+      b -= t[j] * d[j][i] }
+    out[i] = a + part * b / r[i]
+  }
+  return out
+}
+fn solve(A, y) {
+  let n = y.length
+  let M = A.map((row, i) => row.slice() + [y[i]])
+  for c in 0..n {
+    var p = c
+    for i in c..n { if Math.abs(M[i][c]) > Math.abs(M[p][c]) { p = i } }
+    let keep = M[c]
+    M[c] = M[p]
+    M[p] = keep
+    if Math.abs(M[c][c]) < 1e-300 { return y.map(_ => 0.0) }
+    for i in 0..n { if i != c { let f = M[i][c] / M[c][c]
+      for j in c..=n { M[i][j] -= f * M[c][j] } } }
+  }
+  return M.map((row, i) => row[n] / row[i])
+}
+
+# ---------- the electron that leaves ----------
+# u = sin(kr - l pi/2 + phase) far away. `charge` is what the wave sees there: 0 for a neutral atom, 1 for an ion,
+# below zero when it is pushed away. Gives {u, phase}: the phase holds the part of the Coulomb tail too.
+pub fn leaving(r, V, charge: float, l: int, e: float) {
+  let k = Math.sqrt(2 * e)
+  # as far as the grid still follows the wave
+  var m = r.length - 3
+  while r[m] * STEP * Math.sqrt(k * k + 2 * Math.max(0.0, charge) / r[m]) > 0.42 { m -= 1 }
+  let y = outward(r, V, l, e, m + 2).y
+  let u = Float64Array(r.length)
+  for i in 0..=(m + 2) { u[i] = y[i] * Math.sqrt(r[i]) }
+  var phase = 0.0
+  var size = 1.0
+  if charge == 0 {
+    # two points against the free waves
+    let a = m
+    let b = m - Math.max(1, Math.round(0.6 / (k * r[m] * STEP)))
+    let [ja, na] = free(l, k * r[a])
+    let [jb, nb] = free(l, k * r[b])
+    # u = A (cos d j - sin d n), with j and n already times kr
+    let det = -ja * nb + jb * na
+    let c = (-u[a] * nb + u[b] * na) / det
+    let s = (ja * u[b] - jb * u[a]) / det
+    size = Math.hypot(c, s)
+    phase = Math.atan2(s, c)
+  } else {
+    # amplitude and angle from the local wavelength
+    let eta = -charge / k
+    let p2 = i => k * k + 2 * charge / r[i] - l * (l + 1) / r[i] / r[i]
+    let p = Math.sqrt(p2(m))
+    let du = (8 * (u[m + 1] - u[m - 1]) - u[m + 2] + u[m - 2]) / (12 * STEP * r[m])
+    let slope = (-2 * charge / r[m] ** 2 + 2 * l * (l + 1) / r[m] ** 3) / (2 * p)
+    let w = (du + slope / (2 * p) * u[m]) / p
+    size = Math.hypot(u[m], w) * Math.sqrt(p / k)
+    let angle = Math.atan2(u[m], w)
+    phase = angle - (k * r[m] - eta * Math.log(2 * k * r[m]) - l * Math.PI / 2)
+    # what is left of the tail between here and infinity
+    phase -= (l * (l + 1) + eta * eta) / (2 * k * r[m])
+  }
+  let f = 1 / size
+  for i in 0..u.length { u[i] *= f }
+  return {u: u, phase: wrap(phase), last: m + 2}
+}
+pub fn wrap(x: float) -> float {
+  let t = x % (2 * Math.PI)
+  return t > Math.PI ? t - 2 * Math.PI : t <= -Math.PI ? t + 2 * Math.PI : t
+}
+# spherical Bessel functions times their argument: [x j_l(x), x n_l(x)]
+pub fn free(l: int, x: float) {
+  var n0 = -Math.cos(x)
+  var n1 = -Math.cos(x) / x - Math.sin(x)
+  var n = l == 0 ? n0 : n1
+  for i in 1..l { let next = (2 * i + 1) / x * n1 - n0
+    n0 = n1
+    n1 = next
+    n = next }
+  if l == 0 { return [Math.sin(x), n] }
+  if x > l + 1 {
+    var j0 = Math.sin(x)
+    var j1 = Math.sin(x) / x - Math.cos(x)
+    for i in 1..l { let next = (2 * i + 1) / x * j1 - j0
+      j0 = j1
+      j1 = next }
+    return [j1, n]
+  }
+  # downwards, where going up would lose every digit
+  let top: int = l + 14 + Math.ceil(x)
+  var a = 0.0
+  var b = 1e-30
+  var kept = 0.0
+  var i = top
+  while i > 0 { let next = (2 * i + 1) / x * b - a
+    a = b
+    b = next
+    if i - 1 == l { kept = b }
+    i -= 1 }
+  return [kept * Math.sin(x) / b, n]
+}
+# arg Gamma(l + 1 + i eta), the phase of the Coulomb wave
+pub fn coulomb_phase(l: int, eta: float) -> float {
+  # Stirling's series, far from the origin, then back down one factor at a time
+  var a = l + 1.0
+  var sum = 0.0
+  while a < 12 { sum -= Math.atan2(eta, a)
+    a += 1 }
+  let m2 = a * a + eta * eta
+  let t = Math.atan2(eta, a)
+  return sum + (a - 0.5) * t + eta * (0.5 * Math.log(m2) - 1) - eta / (12 * m2) + (3 * a * a * eta - eta ** 3) / (360 * m2 ** 3)
+}
+# the highest occupied shell of each letter, the one that takes part in the bonds
+pub fn valence_shell(z: int, l: int) {
+  let mine = keys(configuration(z)).filter(s => s[1] == "spdf"[l])
+  return mine.length == 0 ? nil : mine[mine.length - 1]
+}
+pub fn z_of(el: str, extra = nil) -> int = element(el, extra).z ?? 0

@@ -42,7 +42,8 @@ pub let DEFAULTS = {
     phonons: {on: "auto", supercell: "auto", step: 0.01, dos: true, temperatures: [0, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000]},
     sweep: {on: false, what: "structure.build.width", from: 1, to: 6, step: 1, points: "auto"},
     fan: {on: false, at: [0.0, 0.0, 0.0], from: 0.0, to: "auto", points: 61},
-    kp: {on: false, order: 2, waves: "auto"}
+    kp: {on: false, order: 2, waves: "auto"},
+    arpes: {on: false, photon: 50.0, work: 4.4, light: "p", incidence: 65.0, azimuth: 0.0, wave: "atom", charge: 2.8, scatter: "none", inner: 0.0, escape: 6.0, width: 0.08, temperature: 300, energy: "auto", center: "auto", span: "auto", points: 61}
   },
   elements: {}, script: ""
 }
@@ -183,6 +184,13 @@ pub fn check(config) {
   if not ["z", "x", "y", "across"].includes(c.fields.direction) and not (c.fields.direction is list and c.fields.direction.length == 3 and c.fields.direction.some(x => x != 0)) { bad("fields.direction", "the direction of the magnetic field is x, y, z, across, or a vector of three numbers") }
   if c.study.kp.on == true and not [1, 2].includes(c.study.kp.order) { bad("study.kp.order", "the k.p theory has order 1 or 2") }
   if c.study.fan.on == true and (not (c.study.fan.points is num) or c.study.fan.points < 2 or c.study.fan.points > 2001 or (c.study.fan.to is num and c.study.fan.to <= c.study.fan.from)) { bad("study.fan", "the magnetic field should go up, in 2 to 2001 points") }
+  if c.study.arpes.on == true { let a = c.study.arpes
+    if not ["p", "s", "left", "right", "dichroism"].includes(a.light) and not (a.light is list and [3, 6].includes(a.light.length)) { bad("study.arpes.light", "the light of the photoemission is p, s, left, right, dichroism, or a vector") }
+    if not ["atom", "hydrogen", "plane", "measured"].includes(a.wave) { bad("study.arpes.wave", "the wave that leaves is atom, hydrogen, plane or measured") }
+    if not ["none", "near", "layer"].includes(a.scatter) { bad("study.arpes.scatter", "the scattering is none, near or layer") }
+    if not (a.photon is num and a.work is num) or a.photon - a.work < 3 or a.photon > 1500 { bad("study.arpes.photon", "the photon should have at least 3 eV more than the work function, and up to 1500 eV") }
+    if not (a.points is num) or a.points < 11 or a.points > 401 { bad("study.arpes.points", "the map of the photoemission has 11 to 401 points on each side") }
+    if not (a.width is num) or a.width <= 0 { bad("study.arpes.width", "the resolution of the photoemission is a number of eV above zero") } }
   if c.study.sweep.on == true { try { let v = sweep_values(c.study.sweep)
     swept(config, c.study.sweep.what, v[0]) } catch e { bad("study.sweep", e.message) } }
   var model = nil
@@ -196,6 +204,7 @@ pub fn check(config) {
       if s.count() == 0 { bad("structure", "there are no atoms") }
     }
   }
+  if s != nil and c.study.arpes.on == true and c.study.arpes.wave == "measured" and Array.from(set(s.el)).some(e => e != "C" and (model?.species ?? {})[e] != nil) { bad("study.arpes.wave", "the measured waves are only for carbon, as in graphene. Use the waves of the atom for other elements") }
   if s != nil and c.kspace.path != "auto" and c.kspace.path != nil and s.dims() > 0 {
     let sp = special_points(s, c.kspace.points)
     for t in c.kspace.path.split(RegExp("[-|]")) { if t.trim() != "" and sp.points[t.trim()] == nil { bad("kspace.path", "this lattice has no point called '{t.trim()}'. It has {join(keys(sp.points), ", ")}") } }

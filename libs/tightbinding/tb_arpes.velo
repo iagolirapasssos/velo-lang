@@ -1,0 +1,613 @@
+# tb_arpes.velo - what a photoemission experiment sees: how many electrons leave each state of the bands, in which
+# direction, for a photon energy, a light direction and a polarization (ARPES, and its circular dichroism).
+#
+# The intensity of a state c at the momentum k_f of the electron that leaves is
+#   I = |sum over orbitals a of c_a exp(-i k_f . r_a) eps . M_a(k_f)|^2
+# The sum is the interference between the atoms, and it comes from the tight-binding state. M_a is the dipole of one
+# orbital: from an orbital l the light takes the electron to waves with l + 1 and l - 1, each with its own size and
+# phase. Both are worked out here from the atom, or from a nuclear charge, or read from a table of measured values.
+#
+# Kern and others, Phys. Rev. Research 5, 033075 (2023): the two waves of the 2p orbital of graphene, and their names
+# Schmitt and others, Phys. Rev. Research 8, 043081 (2026): the measured sizes and phases
+# Goldberg, Fadley and Kono, J. Electron Spectrosc. Relat. Phenom. 21, 285 (1981): the same for every shell of an atom
+# Beeby, J. Phys. C 1, 82 (1968): the waves between the atoms of a layer, all orders at once
+use "./tb_lattice" { dot3, norm3 }
+use "./tb_orbitals" { rotations, l_of }
+use "./tb_huckel" { radial_of }
+use "./tb_atom" { solve_atom, leaving, over_r, free, coulomb_phase, valence_shell, z_of, wrap, exchange, BOHR, HARTREE }
+
+let H2M = 3.8099821161548597      # hbar^2 / 2m in eV angstrom^2
+# the size and phase of the two waves of the 2p orbital in graphene, by kinetic energy: [eV, |g|, |f|, phase], as measured by
+# Schmitt and others (CC BY 4.0), read by us from the curves of their figure 5
+# (phases in units of pi, straight between the energies where they saw the dichroism change sign: 32, 55 and 62 eV)
+let READ = "21/0.621/0.293/-0.346 22/0.656/0.237/-0.314 23/0.632/0.205/-0.283 24/0.643/0.172/-0.251 25/0.712/0.142/-0.22 26/0.773/0.141/-0.189 27/0.808/0.137/-0.157 28/0.837/0.128/-0.126 29/0.866/0.129/-0.094 30/0.902/0.118/-0.063 31/0.909/0.113/-0.031 32/0.883/0.121/0.0 33/0.872/0.141/0.043 34/0.884/0.134/0.087 35/0.873/0.138/0.13 36/0.868/0.133/0.174 37/0.852/0.13/0.217 38/0.812/0.155/0.261 39/0.78/0.217/0.304 40/0.679/0.307/0.348 41/0.574/0.358/0.391 42/0.432/0.405/0.435 43/0.0/0.458/0.478 44/0.323/0.411/0.522 46/0.496/0.239/0.609 48/0.623/0.118/0.696 50/0.613/0.103/0.783 52/0.549/0.079/0.87 53/0.498/0.091/0.913 54/0.464/0.086/0.957 55/0.424/0.093/1.0 56/0.384/0.1/1.143 58/0.303/0.146/1.429 60/0.239/0.124/1.714 62/0.171/0.101/2.0 64/0.168/0.072/2.034 65/0.163/0.074/2.052 67/0.168/0.052/2.086 69/0.146/0.06/2.121 71/0.14/0.069/2.155 73/0.147/0.055/2.19 75/0.144/0.052/2.224 77/0.147/0.051/2.259 79/0.146/0.046/2.293 80/0.151/0.038/2.31 83/0.134/0.041/2.362 85/0.131/0.043/2.397 87/0.122/0.049/2.431 89/0.114/0.045/2.466 91/0.107/0.053/2.5 93/0.107/0.046/2.535 95/0.108/0.039/2.569 97/0.108/0.031/2.604 99/0.105/0.028/2.638"
+pub let MEASURED = {"graphene-2026": {title: "Graphene, measured (Schmitt et al. 2026)", shell: "p", elements: ["C"], rows: READ.split(" ").map(r => { let x = r.split("/").map(v => float(v))
+  return [x[0], x[1], x[2], x[3] * Math.PI] })}}
+
+# ---------- angles ----------
+# Real spherical harmonics up to l = top at a direction, in the order (0,0), (1,-1), (1,0), (1,1), (2,-2)...
+pub fn harmonics(x: float, y: float, z: float, top: int) {
+  let out = Float64Array((top + 1) ** 2)
+  # (x + i y)^m and the part that depends on z alone
+  var c = 1.0
+  var s = 0.0
+  var pmm = Math.sqrt(1 / (4 * Math.PI))
+  for m in 0..=top {
+    if m > 0 { let t = c * x - s * y
+      s = c * y + s * x
+      c = t
+      pmm *= Math.sqrt((2 * m + 1) / (2 * m)) }
+    let f = m == 0 ? 1.0 : Math.sqrt(2)
+    var a = 0.0
+    var b = pmm
+    for l in m..=top {
+      if l > m { let next = Math.sqrt((4 * l * l - 1) / (l * l - m * m)) * (z * b - Math.sqrt(((l - 1) ** 2 - m * m) / (4 * (l - 1) ** 2 - 1)) * a)
+        a = b
+        b = next }
+      let at = l * l + l
+      if m == 0 { out[at] = b } else { let p = at + m
+        let q = at - m
+        out[p] = f * b * c
+        out[q] = f * b * s }
+    }
+  }
+  return out
+}
+# integrals of three harmonics over the sphere, as a list of [a, b, c, value]: c up to `third`
+fn triples(top: int, third: int) {
+  let order: int = 2 * top + third + 2
+  let nz: int = Math.floor(order / 2) + 1
+  let nf: int = order + 1
+  let [t, w] = gauss(nz)
+  let rows = []
+  for i in 0..nz { for j in 0..nf { let q = 2 * Math.PI * (j + 0.5) / nf
+    let r = Math.sqrt(1 - t[i] * t[i])
+    rows.push([harmonics(r * Math.cos(q), r * Math.sin(q), t[i], Math.max(top, third)), w[i] * 2 * Math.PI / nf]) } }
+  let out = []
+  for a in 0..(top + 1) ** 2 { for b in 0..(top + 1) ** 2 { for c in 0..(third + 1) ** 2 {
+    var v = 0.0
+    for r in rows { v += r[0][a] * r[0][b] * r[0][c] * r[1] }
+    if Math.abs(v) > 1e-10 { out.push([a, b, c, v]) }
+  } } }
+  return out
+}
+fn gauss(n: int) {
+  let x = []
+  let w = []
+  for i in 0..n {
+    var t = Math.cos(Math.PI * (i + 0.75) / (n + 0.5))
+    var d = 1.0
+    for _ in 0..60 { var p = 1.0
+      var q = 0.0
+      for k in 1..=n { let next = ((2 * k - 1) * t * p - (k - 1) * q) / k
+        q = p
+        p = next }
+      d = n * (t * p - q) / (t * t - 1)
+      t -= p / d }
+    x.push(t)
+    w.push(2 / ((1 - t * t) * d * d))
+  }
+  return [x, w]
+}
+let L_OF = Int32Array.from({length: 81}, (_, i) => Math.floor(Math.sqrt(i)))
+# <L| x, y or z over r |L0>: r-hat is a harmonic with l = 1 times sqrt(4 pi / 3)
+var STEPS = nil
+fn steps() {
+  if STEPS == nil { STEPS = triples(4, 1).filter(t => L_OF[t[2]] == 1).map(t => [t[0], t[1], [1, 2, 0][t[2] - 1], t[3] * Math.sqrt(4 * Math.PI / 3)]) }
+  return STEPS
+}
+
+# ---------- the light ----------
+# Light that comes down at `incidence` degrees from the normal of the sample and goes along `azimuth` in its plane.
+# The electric field as two real vectors, [real part, imaginary part]
+pub fn polarization(o, light = nil) {
+  let kind = light ?? o.light
+  if kind is list { let size = Math.hypot(...kind)
+    return [[kind[0] / size, kind[1] / size, kind[2] / size], kind.length > 3 ? [kind[3] / size, kind[4] / size, kind[5] / size] : [0.0, 0.0, 0.0]] }
+  let a = o.incidence * Math.PI / 180
+  let q = o.azimuth * Math.PI / 180
+  let p = [Math.cos(a) * Math.cos(q), Math.cos(a) * Math.sin(q), Math.sin(a)]
+  let s = [-Math.sin(q), Math.cos(q), 0.0]
+  let h = Math.SQRT1_2
+  match kind {
+    "p" => { return [p, [0.0, 0.0, 0.0]] }
+    "s" => { return [s, [0.0, 0.0, 0.0]] }
+    # left: the field turns with the spin of the photon along the beam
+    "left" => { return [p.map(x => x * h), s.map(x => -x * h)] }
+    "right" => { return [p.map(x => x * h), s.map(x => x * h)] }
+    _ => { throw Error("the light should be p, s, left, right or dichroism, not {kind}") }
+  }
+}
+
+# ---------- one orbital of one atom ----------
+# The radial shape u = r R of a shell on the grid of the atom
+fn shape(el: str, shell: str, o, spec, extra) {
+  let z = z_of(el, extra)
+  let l = l_of(shell)
+  if o.wave == "hydrogen" {
+    let n = z == 0 ? l + 1 : int((valence_shell(z, l) ?? "{l + 1}")[0])
+    let atom = solve_atom(6)
+    return {l: l, r: atom.r, V: Float64Array.from(atom.r, x => (o.attract == false ? o.charge : -o.charge) / x), tail: o.attract == false ? -o.charge : o.charge, u: unit(atom.r, Float64Array.from(atom.r, x => x ** n * Math.exp(-o.charge * x / n)))}
+  }
+  let atom = solve_atom(z == 0 ? 6 : z)
+  let own = o.orbital == "slater" or shell.length > 1 ? nil : valence_shell(z, l)
+  var u = nil
+  if own != nil { u = atom.shells[own].u } else {
+    let s = radial_of(spec, el, shell.slice(0, 1))
+    if s == nil { throw Error("the shape of the {shell} orbital of {el} is not known: write it in model.species.{el}.radial, as \{{shell}: \{n: 2, zeta: 1.6\}\}") }
+    u = unit(atom.r, Float64Array.from(atom.r, x => s.parts.reduce((t, p) => t + p[1] * x ** s.n * Math.exp(-p[0] * x), 0.0)))
+  }
+  return {l: l, r: atom.r, V: o.wave == "plane" ? Float64Array(atom.r.length) : o.exchange == "ground" ? atom.V : nil, atom: atom, tail: 0.0, u: u}
+}
+fn unit(r, u) { let c = 1 / Math.sqrt(over_r(r, i => u[i] * u[i]))
+  return u.map(x => x * c) }
+# A fast electron feels less exchange than those of the atom: Dirac's exchange at its own local speed
+# (Hara, J. Phys. Soc. Jpn. 22, 710 (1967)). e in hartree
+fn moving(atom, e: float) {
+  parts_of(atom)
+  return Float64Array.from(atom.r, (_, i) => atom.pull[i] + fast_exchange(atom.density[i], e))
+}
+# The cloud of the atom (electrons per bohr^3) and the pull of its charges alone, without exchange
+fn parts_of(atom) {
+  if atom.density == nil {
+    atom.density = Float64Array(atom.r.length)
+    for s, q in atom.shells { for i in 0..atom.r.length { atom.density[i] += q.occ * q.u[i] * q.u[i] / (4 * Math.PI * atom.r[i] * atom.r[i]) } }
+    atom.pull = Float64Array.from(atom.V, (v, i) => v - exchange(atom.density[i])[1])
+  }
+  return atom
+}
+# Atoms put side by side (Mattheiss, Phys. Rev. 133, A1399 (1964)): around each kind of atom, the mean over the directions
+# of its own cloud and charges plus those of the neighbours, inside a sphere that reaches half-way to the nearest one.
+# Between the spheres the potential is one number, `floor`, the mean of what the spheres have at their edge
+pub fn spheres(s, extra = nil) {
+  let of = {}
+  let n = s.count()
+  let P = Array.from({length: n}, (_, i) => s.at(i))
+  let reach = 9.0
+  let radius = nearest(s) / 2 / BOHR
+  for i in 0..n {
+    let el = s.el[i]
+    if of[el] != nil { continue }
+    let own = parts_of(solve_atom(z_of(el, extra) == 0 ? 6 : z_of(el, extra)))
+    let near = []
+    let cells = [0, 1, 2].map(a => s.pbc[a] ? Math.ceil(reach * BOHR / height(s, a)) + 1 : 0)
+    for j in 0..n { for a in -cells[0]..=cells[0] { for b in -cells[1]..=cells[1] { for c in -cells[2]..=cells[2] {
+      let d = norm3([0, 1, 2].map(q => P[j][q] - P[i][q] + a * s.cell[0][q] + b * s.cell[1][q] + c * s.cell[2][q])) / BOHR
+      if d < 0.2 or d > reach { continue }
+      let old = near.find(x => x.el == s.el[j] and Math.abs(x.d - d) < 1e-4)
+      if old != nil { old.many += 1 } else { near.push({el: s.el[j], d: d, many: 1}) }
+    } } } }
+    let cloud = Float64Array.from(own.density)
+    let pull = Float64Array.from(own.pull)
+    let last = own.r.findIndex(x => x > radius * 1.3)
+    for x in near {
+      let far = parts_of(solve_atom(z_of(x.el, extra) == 0 ? 6 : z_of(x.el, extra)))
+      # integral of f(t) t dt from the nucleus of the neighbour
+      let a = sums(far.r, far.density)
+      let b = sums(far.r, far.pull)
+      for q in 0..last { let r = own.r[q]
+        let f = x.many / (2 * r * x.d)
+        cloud[q] += f * (value_at(far.r, a, x.d + r) - value_at(far.r, a, x.d - r))
+        pull[q] += f * (value_at(far.r, b, x.d + r) - value_at(far.r, b, x.d - r)) }
+    }
+    of[el] = {r: own.r, cloud: cloud, pull: pull, edge: own.r.findIndex(x => x > radius)}
+  }
+  return of
+}
+fn sums(r, f) { let out = Float64Array(r.length)
+  let h = Math.log(r[1] / r[0])
+  for i in 1..r.length { out[i] = out[i - 1] + h * (f[i] * r[i] * r[i] + f[i - 1] * r[i - 1] * r[i - 1]) / 2 }
+  return out }
+fn value_at(r, f, x: float) -> float {
+  let t = Math.log(x / r[0]) / Math.log(r[1] / r[0])
+  let i = Math.max(1, Math.min(r.length - 3, Math.floor(t)))
+  let u = t - i
+  # through four points
+  return -u * (u - 1) * (u - 2) / 6 * f[i - 1] + (u + 1) * (u - 1) * (u - 2) / 2 * f[i] - (u + 1) * u * (u - 2) / 2 * f[i + 1] + (u + 1) * u * (u - 1) / 6 * f[i + 2]
+}
+# The potentials of all kinds at one energy, from the floor: {floor, of: {C: V}}, in hartree
+pub fn sphere_potentials(of, e: float, o) {
+  let list = {}
+  var floor = 0.0
+  for el, x in of {
+    let V = Float64Array.from(x.r, (_, i) => i > x.edge + 40 ? 0.0 : x.pull[i] + (o.exchange == "ground" ? exchange(x.cloud[i])[1] : fast_exchange(x.cloud[i], e)))
+    list[el] = V
+    floor += V[x.edge] / keys(of).length
+  }
+  for el, x in of { for i in 0..x.r.length { list[el][i] = i >= x.edge ? 0.0 : list[el][i] - floor } }
+  return {floor: floor, of: list}
+}
+fn fast_exchange(n: float, e: float) -> float {
+  if n < 1e-14 { return 0.0 }
+  let kf = Math.pow(3 * Math.PI * Math.PI * n, 1 / 3)
+  let q = Math.sqrt(2 * e + kf * kf) / kf
+  return -2 * kf / Math.PI * (0.5 + (1 - q * q) / (4 * q) * Math.log(Math.abs((1 + q) / (1 - q)))) + exchange(n)[1] + kf / Math.PI
+}
+# The two waves that light makes from a shell: {down: [re, im] or nil, up: [re, im], phases}. Sizes as in Kern and others:
+# 4 pi times the integral of the outgoing wave, sin(kr + ...)/kr far away, with the gradient of the orbital
+pub fn channels(el: str, shell: str, ekin: float, o, spec = nil, extra = nil) {
+  let l = l_of(shell)
+  let table = o.wave == "measured" ? (o.table ?? MEASURED[o.set ?? "graphene-2026"]) : nil
+  if table != nil and shell == (table.shell ?? "p") and (table.elements == nil or table.elements.includes(el)) {
+    let [g, f, d] = from_table(table.rows, ekin)
+    # as they are written in the paper: f holds the (-i)^2 of its wave, and both hold a number from the angles
+    return {down: [Math.sqrt(3) * g, 0.0], up: [-Math.sqrt(1.5) * f * Math.cos(d), -Math.sqrt(1.5) * f * Math.sin(d)], shift: d}
+  }
+  let key = "{el}|{shell}"
+  if o.kept == nil { o.kept = Map() }
+  if not o.kept.has(key) { o.kept.set(key, shape(el, shell, o, spec, extra)) }
+  let s = o.kept.get(key)
+  let e = Math.max(0.3, ekin + (o.inner ?? 0.0)) / HARTREE
+  let k = Math.sqrt(2 * e)
+  let r = s.r
+  let V = o.wave == "hydrogen" or o.wave == "plane" ? s.V : (o.now == nil ? nil : o.now.of[el]) ?? s.V ?? moving(s.atom, e)
+  let part = (lf, last_term) => {
+    let w = leaving(r, V, s.tail, lf, e)
+    let u = s.u
+    # u' on a grid even in the logarithm of r
+    let h = Math.log(r[1] / r[0])
+    let end = Math.min(w.last, r.length - 2)
+    let sum = over_r(r, i => i < 2 or i >= end ? 0.0 : w.u[i] * ((u[i + 1] - u[i - 1]) / (2 * h) * 4 / 3 - (u[i + 2] - u[i - 2]) / (4 * h) / 3 + last_term * u[i]) / r[i])
+    let phase = s.tail == 0 ? w.phase : coulomb_phase(lf, -s.tail / k)
+    return {value: 4 * Math.PI / k * sum, phase: phase}
+  }
+  let up = part(l + 1, -(l + 1))
+  let down = l == 0 ? nil : part(l - 1, l)
+  let give = x => x == nil ? nil : [x.value * Math.cos(x.phase), x.value * Math.sin(x.phase)]
+  return {down: give(down), up: give(up), g: down?.value, f: up.value, shift: down == nil ? 0.0 : wrap(up.phase - down.phase + (up.value * down.value > 0 ? Math.PI : 0.0))}
+}
+fn from_table(rows, e: float) {
+  if rows.length == 0 { throw Error("the table of measured waves is empty") }
+  if e <= rows[0][0] { return rows[0].slice(1) }
+  let last = rows[rows.length - 1]
+  if e >= last[0] { return last.slice(1) }
+  let i = rows.findIndex(r => r[0] >= e)
+  let [a, b] = [rows[i - 1], rows[i]]
+  let t = (e - a[0]) / (b[0] - a[0])
+  return [1, 2, 3].map(q => a[q] + t * (b[q] - a[q]))
+}
+# how the atom turns the waves that arrive: phases of l = 0 to top
+pub fn phase_shifts(el: str, ekin: float, top: int, o = {}, extra = nil) {
+  let atom = solve_atom(z_of(el, extra) == 0 ? 6 : z_of(el, extra))
+  let e = Math.max(0.3, ekin + (o.now == nil ? o.inner ?? 0.0 : -o.now.floor * HARTREE)) / HARTREE
+  let V = (o.now == nil ? nil : o.now.of[el]) ?? (o.exchange == "ground" ? atom.V : moving(atom, e))
+  return Array.from({length: top + 1}, (_, l) => leaving(atom.r, V, 0.0, l, e).phase)
+}
+
+# ---------- waves between the atoms ----------
+var TRIPLES = nil
+let TOP = 3
+let SIDE = 16
+fn triple_list() {
+  if TRIPLES == nil { TRIPLES = triples(TOP, 2 * TOP) }
+  return TRIPLES
+}
+# a wave h_l' Y_L' around one atom, seen from another one d away (bohr): numbers b_L of the waves j_l Y_L around that one
+pub fn between(k: float, d, re: [float], im: [float], at: int, damp: float) {
+  let r = norm3(d)
+  let Y = harmonics(d[0] / r, d[1] / r, d[2] / r, 2 * TOP)
+  let hr = []
+  let hi = []
+  for l in 0..=(2 * TOP) { let [j, n] = free(l, k * r)
+    hr.push(j / (k * r) * damp)
+    hi.push(n / (k * r) * damp) }
+  for t in triple_list() {
+    let a: int = t[0]
+    let b: int = t[1]
+    let c: int = t[2]
+    # 4 pi i^(l + l'' - l') G h_l''(kd) Y_L''(d)
+    let turn = ((L_OF[a] + L_OF[c] - L_OF[b]) % 4 + 4) % 4
+    let v = 4 * Math.PI * t[3] * Y[c]
+    let x = v * hr[L_OF[c]]
+    let y = v * hi[L_OF[c]]
+    let p = at + a * SIDE + b
+    if turn == 0 { re[p] += x
+      im[p] += y } else if turn == 1 { re[p] -= y
+      im[p] += x } else if turn == 2 { re[p] -= x
+      im[p] -= y } else { re[p] += y
+      im[p] -= x }
+  }
+}
+# every pair of atoms close enough, with the wave between them already worked out for this energy
+fn pairs_of(sys, k: float, o) {
+  let s = sys.s
+  let n = s.count()
+  let P = Array.from({length: n}, (_, i) => s.at(i))
+  let far = o.scatter == "near" ? o.reach ?? nearest(s) * 1.15 : o.reach ?? 14.0
+  let cells = [0, 1, 2].map(a => s.pbc[a] ? Math.ceil(far / height(s, a)) + 1 : 0)
+  let out = []
+  for i in 0..n { for j in 0..n {
+    for a in -cells[0]..=cells[0] { for b in -cells[1]..=cells[1] { for c in -cells[2]..=cells[2] {
+      # from atom i in the cell (a, b, c) to atom j in the first one
+      let d = [0, 1, 2].map(q => P[j][q] - P[i][q] - a * s.cell[0][q] - b * s.cell[1][q] - c * s.cell[2][q])
+      let r = norm3(d)
+      if r < 0.1 or r > far { continue }
+      let re = Float64Array(SIDE * SIDE)
+      let im = Float64Array(SIDE * SIDE)
+      # the last ones fade, so that the edge of the sum makes no wave of its own
+      let fade = o.scatter == "near" or r < 0.7 * far ? 1.0 : 0.5 + 0.5 * Math.cos(Math.PI * (r / far - 0.7) / 0.3)
+      between(k, d.map(x => x / BOHR), re, im, 0, Math.exp(-r / (2 * o.escape)) * fade)
+      out.push({i: i, j: j, cell: [a, b, c], re: re, im: im})
+    } } }
+  } }
+  return out
+}
+fn height(s, a: int) -> float { let g = s.reciprocal()[a]
+  return 2 * Math.PI / norm3(g) }
+fn nearest(s) -> float {
+  var best = 1e9
+  let P = Array.from({length: s.count()}, (_, i) => s.at(i))
+  for i in 0..s.count() { for j in 0..s.count() { for a in (s.pbc[0] ? [-1, 0, 1] : [0]) { for b in (s.pbc[1] ? [-1, 0, 1] : [0]) { for c in (s.pbc[2] ? [-1, 0, 1] : [0]) {
+    let r = norm3([0, 1, 2].map(q => P[j][q] - P[i][q] + a * s.cell[0][q] + b * s.cell[1][q] + c * s.cell[2][q]))
+    if r > 0.3 and r < best { best = r }
+  } } } } }
+  return best
+}
+
+# ---------- the experiment ----------
+pub let USUAL = {photon: 50.0, work: 4.4, incidence: 65.0, azimuth: 0.0, light: "p", wave: "atom", charge: 2.8, orbital: "atom", exchange: "moving", scatter: "none", potential: "auto", inner: 0.0, escape: 6.0}
+# Prepares a system. at(ekin, kx, ky) then gives {re, im}: three numbers for each orbital, its dipole along x, y and z
+# for an electron that leaves with that energy (eV) and that momentum along the sample (1/angstrom)
+pub fn camera(sys, options = {}) {
+  let o = USUAL + options
+  o.kept = Map()
+  let s = sys.s
+  let places = Array.from({length: s.count()}, (_, i) => s.at(i))
+  let top = Math.max(...places.map(p => p[2]))
+  let extra = o.elements
+  let by_energy = Map()
+  let balls = o.potential == "crystal" or (o.potential == "auto" and o.scatter != "none") ? spheres(s, extra) : nil
+  let own_inner = o.inner
+  let turned = sys.frames == nil ? nil : sys.frames.map(F => F == nil ? nil : rotations(F, 3))
+  let species = o.species ?? {}
+  # what depends on the energy alone, kept for steps of 0.25 eV
+  let at_energy = ekin => {
+    let e = Math.round(ekin * 4) / 4
+    if by_energy.has(e) { return by_energy.get(e) }
+    if by_energy.size > 400 { by_energy.clear() }
+    if balls != nil { o.now = sphere_potentials(balls, e / HARTREE, o)
+      o.depth = -o.now.floor * HARTREE
+      # the waves of the atom live inside the sample; those read from an experiment were seen outside
+      o.inner = o.wave == "atom" ? o.depth : own_inner }
+    let sources = sys.orbs.map((orb, a) => {
+      let el = s.el[sys.site[a]]
+      let c = channels(el, orb.shell, e, o, species[el], extra)
+      let re = Float64Array(75)
+      let im = Float64Array(75)
+      let l0: int = orb.l
+      # the orbital in the axes of the sample
+      let M = turned?.[sys.site[a]]
+      for m in -l0..=l0 {
+        let part = M == nil ? (m == orb.m ? 1.0 : 0.0) : M[l0][orb.m + l0][m + l0]
+        if part == 0 { continue }
+        let own = l0 * l0 + l0 + m
+        for t in steps() { if t[1] == own and t[0] < 25 {
+          let wave = L_OF[t[0]] > l0 ? c.up : c.down
+          let q = t[2] * 25 + t[0]
+          re[q] += part * t[3] * wave[0]
+          im[q] += part * t[3] * wave[1]
+        } }
+      }
+      return {re: re, im: im}
+    })
+    let k = Math.sqrt(2 * Math.max(0.3, e + o.inner) / HARTREE)
+    let out = {k: k, sources: sources}
+    if o.scatter != "none" {
+      let kinds = {}
+      for el in s.el { if kinds[el] == nil { kinds[el] = phase_shifts(el, e, TOP, o, extra).map(d => [-Math.sin(d) * Math.sin(d), Math.sin(d) * Math.cos(d)]) } }
+      out.turn = s.el.map(el => kinds[el])
+      out.pairs = pairs_of(sys, k, o)
+    }
+    by_energy.set(e, out)
+    return out
+  }
+  let at = (ekin, kx, ky) => {
+    let q = at_energy(ekin)
+    let kk = ekin / H2M
+    let kz2 = kk - kx * kx - ky * ky
+    if kz2 <= 0 { return nil }
+    # inside the sample the electron is faster; the momentum along the surface does not change
+    let kf = q.k / BOHR
+    let kz = Math.sqrt(kf * kf - kx * kx - ky * ky)
+    let Y = harmonics(kx / kf, ky / kf, kz / kf, 4)
+    let n = sys.n
+    let atoms = s.count()
+    # the way out of every atom: its phase, what the layers above take, and the wave in this direction
+    let Dr = Float64Array(atoms * 25)
+    let Di = Float64Array(atoms * 25)
+    for i in 0..atoms {
+      let p = places[i]
+      let t = -(kx * p[0] + ky * p[1] + kz * p[2])
+      let dim = Math.exp(-(top - p[2]) * kf / kz / (2 * o.escape))
+      let c = Math.cos(t) * dim
+      let d = Math.sin(t) * dim
+      for L in 0..25 {
+        # (-i)^l
+        let l = L_OF[L] % 4
+        let z = i * 25 + L
+        Dr[z] = Y[L] * (l == 0 ? c : l == 1 ? d : l == 2 ? -c : -d)
+        Di[z] = Y[L] * (l == 0 ? d : l == 1 ? -c : l == 2 ? -d : c)
+      }
+    }
+    if q.pairs != nil { through(q, s, atoms, Dr, Di, [kx, ky], o.scatter == "near") }
+    let re = Float64Array(3 * n)
+    let im = Float64Array(3 * n)
+    for a in 0..n { let w = q.sources[a]
+      let base = sys.site[a] * 25
+      for x in 0..3 { var A = 0.0
+        var B = 0.0
+        for L in 0..25 { let p = x * 25 + L
+          let z = base + L
+          A += w.re[p] * Dr[z] - w.im[p] * Di[z]
+          B += w.re[p] * Di[z] + w.im[p] * Dr[z] }
+        let y = 3 * a + x
+        re[y] = A
+        im[y] = B } }
+    return {re: re, im: im}
+  }
+  return {at: at, options: o, waves: (el, shell, e) => channels(el, shell, e, o, species[el], extra)}
+}
+# The waves that reach the detector after meeting other atoms: once ("near") or any number of times.
+# D becomes D (1 - G t)^-1, with G the waves between the atoms for this momentum
+fn through(q, s, atoms: int, Dr: [float], Di: [float], kp, once) {
+  let n = atoms * SIDE
+  let Ar = Float64Array(n * n)
+  let Ai = Float64Array(n * n)
+  # A[to j, L][from i, L'] = t_l(j) sum over cells of b_LL' exp(i k . R)
+  for p in q.pairs {
+    let t = p.cell[0] * (kp[0] * s.cell[0][0] + kp[1] * s.cell[0][1]) + p.cell[1] * (kp[0] * s.cell[1][0] + kp[1] * s.cell[1][1]) + p.cell[2] * (kp[0] * s.cell[2][0] + kp[1] * s.cell[2][1])
+    let c = Math.cos(t)
+    let d = Math.sin(t)
+    add_block(Ar, Ai, p.re, p.im, c, d, p.j * SIDE, p.i * SIDE, n)
+  }
+  for j in 0..atoms { for L in 0..SIDE { let [x, y] = q.turn[j][L_OF[L]]
+    let row = (j * SIDE + L) * n
+    for m in 0..n { let z = row + m
+      let a = Ar[z]
+      let b = Ai[z]
+      Ar[z] = a * x - b * y
+      Ai[z] = a * y + b * x } } }
+  let vr = Float64Array(n)
+  let vi = Float64Array(n)
+  for j in 0..atoms { for L in 0..SIDE { let z = j * SIDE + L
+    vr[z] = Dr[j * 25 + L]
+    vi[z] = Di[j * 25 + L] } }
+  let [xr, xi] = once ? row_times(vr, vi, Ar, Ai, n) : row_solve(vr, vi, Ar, Ai, n)
+  for j in 0..atoms { for L in 0..SIDE { let z = j * SIDE + L
+    let y = j * 25 + L
+    Dr[y] = xr[z]
+    Di[y] = xi[z] } }
+}
+fn add_block(Ar: [float], Ai: [float], re: [float], im: [float], c: float, d: float, row: int, col: int, n: int) {
+  for a in 0..SIDE { let to = (row + a) * n + col
+    let from = a * SIDE
+    for b in 0..SIDE { let p = to + b
+      let q = from + b
+      Ar[p] += re[q] * c - im[q] * d
+      Ai[p] += re[q] * d + im[q] * c } }
+}
+# v (1 + A)
+fn row_times(vr: [float], vi: [float], Ar: [float], Ai: [float], n: int) {
+  let xr = Float64Array.from(vr)
+  let xi = Float64Array.from(vi)
+  for i in 0..n { let a = vr[i]
+    let b = vi[i]
+    let row = i * n
+    for j in 0..n { let p = row + j
+      xr[j] += a * Ar[p] - b * Ai[p]
+      xi[j] += a * Ai[p] + b * Ar[p] } }
+  return [xr, xi]
+}
+# x with x (1 - A) = v, by elimination on the transpose
+fn row_solve(vr: [float], vi: [float], Ar: [float], Ai: [float], n: int) {
+  let Mr = Float64Array(n * n)
+  let Mi = Float64Array(n * n)
+  for i in 0..n { for j in 0..n { let p = i * n + j
+    let q = j * n + i
+    Mr[p] = (i == j ? 1.0 : 0.0) - Ar[q]
+    Mi[p] = -Ai[q] } }
+  let xr = Float64Array.from(vr)
+  let xi = Float64Array.from(vi)
+  for c in 0..n {
+    var best = c
+    var big = -1.0
+    for i in c..n { let p = i * n + c
+      let v = Mr[p] * Mr[p] + Mi[p] * Mi[p]
+      if v > big { big = v
+        best = i } }
+    if best != c {
+      for j in c..n { let p = c * n + j
+        let q = best * n + j
+        let a = Mr[p]
+        let b = Mi[p]
+        Mr[p] = Mr[q]
+        Mi[p] = Mi[q]
+        Mr[q] = a
+        Mi[q] = b }
+      let a = xr[c]
+      let b = xi[c]
+      xr[c] = xr[best]
+      xi[c] = xi[best]
+      xr[best] = a
+      xi[best] = b
+    }
+    let top = c * n
+    let d = top + c
+    let ir = Mr[d] / big
+    let ii = -Mi[d] / big
+    for i in c + 1..n {
+      let row = i * n
+      let p = row + c
+      let fr = Mr[p] * ir - Mi[p] * ii
+      let fi = Mr[p] * ii + Mi[p] * ir
+      if fr == 0 and fi == 0 { continue }
+      for j in c + 1..n { let q = row + j
+        let z = top + j
+        Mr[q] -= fr * Mr[z] - fi * Mi[z]
+        Mi[q] -= fr * Mi[z] + fi * Mr[z] }
+      xr[i] -= fr * xr[c] - fi * xi[c]
+      xi[i] -= fr * xi[c] + fi * xr[c]
+    }
+  }
+  var i = n - 1
+  while i >= 0 {
+    var a = xr[i]
+    var b = xi[i]
+    let row = i * n
+    for j in i + 1..n { let p = row + j
+      a -= Mr[p] * xr[j] - Mi[p] * xi[j]
+      b -= Mr[p] * xi[j] + Mi[p] * xr[j] }
+    let d = row + i
+    let big = Mr[d] * Mr[d] + Mi[d] * Mi[d]
+    xr[i] = (a * Mr[d] + b * Mi[d]) / big
+    xi[i] = (b * Mr[d] - a * Mi[d]) / big
+    i -= 1
+  }
+  return [xr, xi]
+}
+# momentum along the sample (1/angstrom) as fractions of the reciprocal vectors, which the bands ask for
+pub fn fractions(s, kx: float, ky: float) = [0, 1, 2].map(a => s.pbc[a] ? (kx * s.cell[a][0] + ky * s.cell[a][1]) / (2 * Math.PI) : 0.0)
+# The intensity of one state for one polarization: `m` from camera().at, c the coefficients of the state
+pub fn strength(sys, m, r, band: int, eps) -> float {
+  let n = sys.n
+  let size: int = r.e.length
+  var total = 0.0
+  for spin in 0..int(size / n) {
+    var A = 0.0
+    var B = 0.0
+    for a in 0..n {
+      let p = band * size + spin * n + a
+      let cr = r.re[p]
+      let ci = r.im == nil ? 0.0 : r.im[p]
+      if cr == 0 and ci == 0 { continue }
+      let q = 3 * a
+      let x = eps[0][0] * m.re[q] + eps[0][1] * m.re[q + 1] + eps[0][2] * m.re[q + 2] - eps[1][0] * m.im[q] - eps[1][1] * m.im[q + 1] - eps[1][2] * m.im[q + 2]
+      let y = eps[0][0] * m.im[q] + eps[0][1] * m.im[q + 1] + eps[0][2] * m.im[q + 2] + eps[1][0] * m.re[q] + eps[1][1] * m.re[q + 1] + eps[1][2] * m.re[q + 2]
+      A += cr * x - ci * y
+      B += cr * y + ci * x
+    }
+    total += A * A + B * B
+  }
+  return total
+}
+# Every state at one momentum: [{e, i}] with e from the Fermi level and i one number for each polarization in `lights`.
+# window: only states in it. levels: a function that gives {e, re, im} at k in fractions
+pub fn seen(sys, cam, levels, mu: float, kx: float, ky: float, lights, window) {
+  let o = cam.options
+  let r = levels(fractions(sys.s, kx, ky))
+  let out = []
+  let eps = lights.map(l => polarization(o, l))
+  var m = nil
+  var of = nil
+  for b in 0..r.e.length {
+    let e = r.e[b] - mu
+    if e < window[0] or e > window[1] { continue }
+    let ekin = o.ekin ?? o.photon - o.work + e
+    let near = Math.round(ekin * 4) / 4
+    if m == nil or near != of { m = cam.at(ekin, kx, ky)
+      of = near }
+    if m == nil { continue }
+    out.push({e: e, i: eps.map(p => strength(sys, m, r, b, p))})
+  }
+  return out
+}

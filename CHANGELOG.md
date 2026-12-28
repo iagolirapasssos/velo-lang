@@ -1,5 +1,9 @@
 # Changes
 
+## Unreleased
+
+- **Photoemission in `tightbinding`**: `study: {arpes: {on: true}}` gives the bands and a map at one energy as an ARPES detector sees them, for any photon energy, direction and polarization of the light, circular dichroism included. The wave that leaves can come from each atom, solved with density functional theory (`tb_atom`), from a hydrogen-like orbital, from a plane wave, or from the values measured in graphene (Phys. Rev. Research 8, 043081). Checked against the energies of NIST and against exact integrals.
+
 ## 1.8.0
 
 - **`velo` opens an editor in the terminal**, like `python` does: it runs each line as you type it, waits for the rest of a block, completes names with Tab, and remembers what you typed on other days. `exit` or `Ctrl+D` leaves. The list of commands is in `velo --help` only; a wrong command shows one line, not the whole list.

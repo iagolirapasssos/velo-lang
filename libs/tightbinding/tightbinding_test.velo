@@ -592,4 +592,62 @@ await timed("levels against the field and the k.p theory in a study", async fn()
   test.ok(paper.sections.methods.includes("the magnetic length"), "the paper should give L / 2 pi l")
   test.ok(tb.tables(r).some(x => x.name == "bands-kp") and tb.tables(r).some(x => x.name == "levels-field"))
 })
+# ---------- photoemission ----------
+await timed("the free atom: energies of the NIST tables, density functional theory with the local exchange of an atom", fn() {
+  # Kotochigova and others, Phys. Rev. A 55, 191 (1997), LDA
+  let c = tb.solve_atom(6)
+  close("total", c.total, -37.425749, 2e-5)
+  for shell, e in {"1s": -9.947718, "2s": -0.500866, "2p": -0.199186} { close(shell, c.shells[shell].e, e, 2e-5) }
+  close("helium", tb.solve_atom(2).total, -2.834836, 2e-5)
+})
+let WAVES = [[20.0, 3.295026], [50.0, 2.859015], [100.0, 2.554673], [150.0, 2.410674]]
+await timed("the waves that light makes from a 2p orbital", fn() {
+  # one nuclear charge, 2.8: the exact Coulomb waves integrated with 25 digits
+  let o = {wave: "hydrogen", charge: 2.8}
+  for x in WAVES { let w = tb.photo_channels("C", "p", x[0], o)
+    close("ratio at {x[0]} eV", w.f / w.g, x[1], 2e-3 * Math.abs(x[1])) }
+  # light sent along the normal cannot use the wave s of a pz orbital
+  let sys = tb.assemble(tb.build(SHEET), tb.model_of("graphene-pz"))
+  let cam = tb.camera(sys, {wave: "measured", incidence: 0.0, ekin: 43.0, table: {shell: "p", rows: [[1, 1.0, 0.0, 0.0]]}})
+  let r = tb.levels_at(sys, tb.fractions(sys.s, 1.5, 0.1), 0, false, true)
+  close("no wave d, no electrons", tb.strength(sys, cam.at(43.0, 1.5, 0.1), r, 0, tb.polarization(cam.options)), 0.0, 1e-12)
+})
+await timed("photoemission: what the choice of the origin, a mirror and a larger cell should not change", fn() {
+  let shot = (s, kx, ky, o, lights, step = nil) => { let sys = tb.assemble(s, tb.model_of("graphene-pz"))
+    let cam = tb.camera(sys, o)
+    return tb.seen(sys, cam, k => tb.levels_at(sys, k, 0, false, true), 0.0, kx, ky, lights, [-9, -0.05]) }
+  let s = tb.build(SHEET)
+  let K = 4 * Math.PI / (3 * 2.46)
+  for scatter in ["none", "near", "layer"] {
+    let o = {photon: 64.0, wave: "atom", scatter: scatter, azimuth: 90.0}
+    let a = shot(s, K - 0.12, 0.07, o, ["p", "left", "right"])[0]
+    let moved = tb.apply(tb.build(SHEET), {op: "move", atoms: [1, 2], by: [0.7, 0.31, 0.0]})
+    let b = shot(moved, K - 0.12, 0.07, o, ["p", "left", "right"])[0]
+    for q in 0..3 { close("{scatter}, moved, {q}", b.i[q] / a.i[q], 1.0, 1e-8) }
+    # the mirror x to -x holds the light and swaps its hand
+    let m = shot(s, 0.12 - K, 0.07, o, ["p", "left", "right"])[0]
+    close("{scatter}, mirror", m.i[0] / a.i[0], 1.0, 1e-6)
+    close("{scatter}, left becomes right", m.i[1] / a.i[2], 1.0, 1e-6)
+    test.ok(Math.abs(a.i[1] / a.i[2] - 1) > 0.01, "the two hands should differ")
+  }
+  # a cell twice as large folds the bands, and the light still shows the same one: the others are dark
+  let big = tb.apply(tb.build(SHEET), {op: "supercell", n: [2, 1, 1]})
+  let one = shot(s, K - 0.2, 0.05, {photon: 47.0}, ["p"])
+  let two = shot(big, K - 0.2, 0.05, {photon: 47.0}, ["p"])
+  test.ok(two.length > one.length)
+  close("sum over the folded bands", two.reduce((t, x) => t + x.i[0], 0.0) / (2 * one[0].i[0]), 1.0, 1e-6)
+})
+await timed("photoemission in a study: the horseshoe of graphene", async fn() {
+  let r = await tb.study({model: "graphene-pz", structure: {build: SHEET}, study: {dos: false, energy: false, eos: false, elastic: false, phonons: false, masses: false, optics: false, states: false, map: false, arpes: {on: true, photon: 34.4, incidence: 45, wave: "measured", energy: -1.35, center: "K", span: 0.9, points: 31}}}, tb.local_pool())
+  let a = r.arpes
+  let at = (i, j) => a.map[j * 31 + i]
+  # inside the zone the band is bright, on the other side of K it is dark
+  let row = Array.from({length: 31}, (_, i) => at(i, 15))
+  test.ok(Math.max(...row.slice(0, 15)) > 20 * Math.max(...row.slice(16)), "the far side of the ring should be dark")
+  let top = row.indexOf(Math.max(...row))
+  close("radius 1.35 eV below the crossing", a.xs[15] - a.xs[top], 0.235, 0.04)
+  test.ok(tb.tables(r).some(x => x.name == "photoemission-map"))
+  test.ok(tb.to_tex(tb.draft(r.config, r, {lang: "pt"}), tb.tex_figures(r)).includes("matrix plot"))
+  test.ok(tb.check({study: {arpes: {on: true, photon: 5}}}).length == 1)
+})
 test.summary()

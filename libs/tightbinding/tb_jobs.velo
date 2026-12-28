@@ -20,6 +20,7 @@ use "./tb_transport" { wire_blocks, lead_copies, transmission, device_of, thermo
 use "./tb_defects" { apply, apply_all }
 use "./tb_elements" { element }
 use "./tb_kp" { tube_of, fields_on, kp_bands, kp_levels, kp_edge, kp_strained }
+use "./tb_arpes" { camera, seen }
 use "./tb_maps" { states_at, zone_of, zone_points, map_size, find_edge, sweep_point }
 
 # ---------- the side that works ----------
@@ -83,6 +84,21 @@ pub async fn run_task(task: str, id: str, a, hooks = nil, on_step = nil) {
       let s = from_json(c.structure)
       return a.fields.map(B => { let sys = assemble(s, c.model, c.terms, c.fields + {magnetic: B}, hooks)
         return sys.channels().map(ch => levels_at(sys, a.k, ch, false).e) })
+    }
+    "arpes" => {
+      # the electrons that leave at some momenta: {ks: [[kx, ky]], energies, width, mu, lights, options, v}. For each
+      # momentum and each light, one number for each energy
+      let sys = system_of(entry, hooks)
+      set_v(sys, a.v)
+      if entry.built.camera == nil { entry.built.camera = camera(sys, a.options + {species: c.model.species, elements: c.model.elements}) }
+      let E = a.energies.n == 1 ? Float64Array.from([a.energies.from]) : grid(a.energies)
+      let far = 4 * a.width
+      return a.ks.map(k => { let out = a.lights.map(_ => zeros(E.length))
+        for ch in sys.channels() { for s in seen(sys, entry.built.camera, q => levels_at(sys, q, ch, false, true), a.mu, k[0], k[1], a.lights, [E[0] - far, E[E.length - 1] + far]) {
+          for i in 0..E.length { let x = (s.e - E[i]) / a.width
+            if Math.abs(x) > 4 { continue }
+            for q in 0..out.length { out[q][i] += s.i[q] * Math.exp(-0.5 * x * x) } } } }
+        return out })
     }
     "optics" => {
       let sys = system_of(entry, hooks)
@@ -244,6 +260,8 @@ fn plan_of(c, model, s) {
   decide("fan", dense and dims < 2, dims < 2 ? "dense" : "wire-or-molecule", false)
   let tube = tube_of(c.structure)
   decide("kp", dense and dims == 1 and tube != nil and orbitals == s.count() and (c.structure.build.cells ?? 1) == 1 and not (c.structure.steps ?? []).some(x => x.off != true), tube != nil and orbitals != s.count() ? "one-pi" : "carbon-tube", false)
+  let flat = dims == 2 and [0, 1, 2].every(a => not s.pbc[a] or Math.abs(s.cell[a][2]) < 1e-6)
+  decide("arpes", dense and flat and model.wannier != true, model.wannier == true ? "wannier" : flat ? "dense" : "sheet", false)
   decide("optics", dense and model.wannier != true, dense ? "wannier" : "dense", size <= SMALL.optics)
   decide("topology", dense and dims == 2 and model.orthogonal != false, dims != 2 ? "sheet" : "orthogonal", size <= 60)
   decide("transport", dims == 1, "wire", size <= SMALL.transport)
@@ -272,7 +290,7 @@ fn pieces_for(count: int, size: float, pool) -> int {
   let per = Math.max(1, Math.round(0.25 / each))
   return Math.max(Math.min(count, pool.size), Math.ceil(count / per))
 }
-let STAGES = ["structure", "relax", "ground", "bands", "dos", "masses", "states", "map", "optics", "topology", "transport", "energy", "eos", "elastic", "phonons", "fan", "kp", "sweep"]
+let STAGES = ["structure", "relax", "ground", "bands", "dos", "masses", "states", "map", "arpes", "optics", "topology", "transport", "energy", "eos", "elastic", "phonons", "fan", "kp", "sweep"]
 
 # The whole study. report({stage, done, total, text}) is called as it goes; hooks may change the structure and the
 # Hamiltonian (they run on this side and on every local worker, never on a cluster).
@@ -539,6 +557,46 @@ pub async fn study(config, pool, report = nil, hooks = nil) {
       let all = r.map((x, q) => ({k: ks[q][0], channel: 0, e: x.e}))
       if R.gap != nil and R.gap.metal != true and sys.channels().length == 1 { let g = gap_of(all, R.fermi, sys.electrons, sys.weight())
         if g.value < R.gap.value - 1e-4 { R.gap = g } }
+    })
+  }
+
+  # ---------- photoemission ----------
+  if run.arpes {
+    await timed("arpes", async () => {
+      let o = c.study.arpes
+      let lights = o.light == "dichroism" ? ["left", "right"] : [o.light]
+      let options = {photon: o.photon, work: o.work, incidence: o.incidence, azimuth: o.azimuth, light: lights[0], wave: o.wave, charge: o.charge, scatter: o.scatter, inner: o.inner, escape: o.escape}
+      let g = s.reciprocal()
+      let place = k => [0, 1].map(q => k[0] * g[0][q] + k[1] * g[1][q] + k[2] * g[2][q])
+      let special = special_points(s, c.kspace.points).points
+      let zone = zone_of(s)
+      let far = Math.max(...zone.corners.map(p => Math.hypot(p[0], p[1])))
+      # around the top of the filled bands, unless told otherwise
+      let top = R.gap?.k_top ?? [0.0, 0.0, 0.0]
+      let center = o.center is list ? o.center : o.center == "auto" or special[o.center] == nil ? top : special[o.center]
+      let at = place(center)
+      let whole = Math.hypot(at[0], at[1]) < 0.05 * far
+      let half = o.span is num ? o.span / 2 : whole ? 1.2 * far : 0.35 * far
+      let level = o.energy is num ? o.energy : (R.gap == nil or R.gap.metal == true ? 0.0 : R.gap.top - R.fermi) - 1.0
+      let n: int = o.points
+      let line = (from, to, many) => Array.from({length: many}, (_, i) => from + (to - from) * i / (many - 1))
+      let xs = line(at[0] - half, at[0] + half, n)
+      let ys = line(at[1] - half, at[1] + half, n)
+      let route = path(s, c.kspace.path, Math.max(80, Math.min(160, c.kspace.points_per_segment)), c.kspace.points)
+      let low = Math.min(...R.edges.map(x => x.e[0])) - R.fermi - 3 * o.width
+      let from = Math.max(low, 5.0 - (o.photon - o.work))
+      let window = {from: Math.min(from, level - 0.5), to: 0.3, n: 0}
+      window.n = Math.max(60, Math.min(240, Math.round((window.to - window.from) / (0.5 * o.width))))
+      let shot = async (ks, energies) => { let size = sys.size() * (o.scatter == "none" ? 1.4 : 1.4 + 40 / sys.size() ** 0.5)
+        return (await send("arpes", id, chunks(ks, pieces_for(ks.length, size, pool)).map(p => ({ks: p, energies: energies, width: o.width, mu: R.fermi, lights: lights, options: options, v: v})), "arpes")).flat() }
+      let join_ = list => list.length == 1 ? list[0] : list[0].map((x, i) => x - list[1][i])
+      let lines = await shot(route.k.map(place), window)
+      let flat_ = await shot(ys.flatMap(y => xs.map(x => [x, y])), {from: level, to: level, n: 1})
+      # the detector sees no electrons above the Fermi level, but for the heat
+      let heat = grid(window).map(e => 1 / (1 + Math.exp(Math.min(500, e / (8.617333262e-5 * Math.max(1, o.temperature))))))
+      R.arpes = {options: options + {light: o.light}, kinetic: o.photon - o.work, signed: lights.length == 2, energies: grid(window), k: route.k, x: route.x, marks: route.marks,
+        band: lines.map(r => join_(r.map(x => x.map((y, i) => y * heat[i])))), level: level, xs: Float64Array.from(xs), ys: Float64Array.from(ys), map: Float64Array.from(flat_, r => join_(r)[0]), sum: Float64Array.from(flat_, r => r.reduce((t, x) => t + x[0], 0.0)), zone: zone.corners}
+      if lights.length == 2 { R.arpes.circular = join_(lights.map((_, q) => [flat_.reduce((t, r) => t + r[q][0], 0.0)]))[0] / Math.max(1e-300, R.arpes.sum.reduce((a, b) => a + b, 0.0)) }
     })
   }
 
