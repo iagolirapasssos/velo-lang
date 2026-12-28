@@ -7,6 +7,7 @@
   <a href="https://github.com/iagolirapasssos/velo-lang/releases/latest">Download</a> ·
   <a href="studio/README.md">VelloScript Studio (editor)</a>
 </p>
+<p align="center"><a href="https://buy.stripe.com/14A8wO2Efb9teHd2JK04802"><img src=".github/donate.svg" width="236" height="48" alt="Donate with Stripe"></a></p>
 
 <p align="center"><img src="web/assets/readme-demo.gif" width="720" alt="A VelloScript program subtracts a number from a text, VelloScript stops with a clear message, the code is fixed with int(), and the program prints 8"></p>
 
@@ -110,6 +111,10 @@ node src/cli/velo.js run examples/01_hello.velo
 ```
 
 Releases: change the version with `npm version patch` (or minor/major) and push to `main`. GitHub Actions builds the executables, tests them on Windows, Linux and macOS, and publishes the release. The website is published to GitHub Pages on every push.
+
+## Support the project
+
+VelloScript is free and open source. If it helps you, you can [donate any amount with Stripe](https://buy.stripe.com/14A8wO2Efb9teHd2JK04802).
 
 ## License
 
