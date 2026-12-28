@@ -1,5 +1,13 @@
 # Changes
 
+## 1.8.0
+
+- **`velo` opens an editor in the terminal**, like `python` does: it runs each line as you type it, waits for the rest of a block, completes names with Tab, and remembers what you typed on other days. `exit` or `Ctrl+D` leaves. The list of commands is in `velo --help` only; a wrong command shows one line, not the whole list.
+- **`vello` is another name for `velo`**: npm and the install scripts put both in place.
+- **`velo update`** (or `velo upgrade`) gets the newest version, from npm or as an executable, the way it was installed. A downloaded executable must have the SHA-256 of the release and start on the computer before it takes the place of the old one. `velo update --check` only looks. Each release now has a `release.json` with its version and those SHA-256 values.
+- In the interactive editor, `use` works with the libraries and with the files of the folder, a name can be declared again, `type` can be used by the next lines, a bracket inside a text does not open a block, `input()` works, and an error in a timer does not end the session.
+- `velo < program.velo` and `echo '...' | velo` run the text that comes in.
+
 ## 1.7.0
 
 - **The documentation is in English, Portuguese and Spanish**, at `/docs/`, `/docs/pt/` and `/docs/es/`. Every standard module, built-in function and method now says how it is called and what it does, and there is a [reference of the libraries](docs/libs-reference.md) written in VelloScript. New pages show how to make a [web page with nothing to download](docs/web.md) and a [secure server](docs/server.md).

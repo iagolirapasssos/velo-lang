@@ -16,6 +16,8 @@ Write-Host "Downloading $file ($version)..."
 $ProgressPreference = "SilentlyContinue"
 Invoke-WebRequest -Uri $url -OutFile $exe -UseBasicParsing
 Unblock-File -Path $exe
+# the same program with the name of the language: vello
+Set-Content -Path (Join-Path $dir "vello.cmd") -Encoding Ascii -Value '@"%~dp0velo.exe" %*'
 
 # add the folder to the user's PATH (no administrator needed)
 $userPath = [Environment]::GetEnvironmentVariable("Path", "User")

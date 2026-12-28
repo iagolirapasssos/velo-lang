@@ -1,4 +1,4 @@
-<!-- translated from docs/getting-started.md, sha256 9b3460cd3c7d9472 -->
+<!-- translated from docs/getting-started.md, sha256 1d81aee6f207e7a4 -->
 
 # Primeros pasos
 
@@ -29,7 +29,7 @@ En macOS, la primera ejecución puede quedar bloqueada. Permítela en Ajustes de
 npm install -g velo-lang
 ```
 
-Para usarlo en un solo proyecto: `npm install velo-lang` y después `npx velo run main.velo`. Para actualizar: `npm update -g velo-lang`.
+Para usarlo en un solo proyecto: `npm install velo-lang` y después `npx velo run main.velo`. Para actualizar: `velo update`.
 
 **Opción 3: sin instalar nada.** Usa el [playground en línea](../playground.html).
 
@@ -59,7 +59,7 @@ velo test
 
 ## Modo interactivo
 
-Escribe `velo repl` para probar código línea por línea:
+Escribe `velo` (o `vello`) para probar código línea por línea. `exit` sale:
 
 ```
 velo> let x = 21

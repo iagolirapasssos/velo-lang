@@ -46,7 +46,8 @@ export async function importVelo(rel, base) {
     R.modules[rel] = load;
     return load;
   }
-  if (!R.node && !base) throw new Error(`use "${rel}": local files are only available in the terminal and in pages made with velo build --web --precompile`);
+  if (!base && R.node) base = R.libBase; // a line of the interactive editor: its files were compiled there
+  if (!base) throw new Error(`use "${rel}": local files are only available in the terminal and in pages made with velo build --web --precompile`);
   const u = new URL(rel + ".mjs", base);
   return importOut(u.href);
 }

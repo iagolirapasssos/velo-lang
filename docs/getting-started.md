@@ -27,7 +27,7 @@ On macOS the first run may be blocked. Allow it in System Settings > Privacy & S
 npm install -g velo-lang
 ```
 
-For one project only: `npm install velo-lang` and then `npx velo run main.velo`. To update: `npm update -g velo-lang`.
+For one project only: `npm install velo-lang` and then `npx velo run main.velo`. To update: `velo update`.
 
 **Option 3: no install.** Use the [online playground](../playground.html).
 
@@ -57,7 +57,7 @@ velo test
 
 ## Interactive mode
 
-Type `velo repl` to try code line by line:
+Type `velo` (or `vello`) to try code line by line. `exit` leaves:
 
 ```
 velo> let x = 21

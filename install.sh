@@ -47,10 +47,15 @@ if [ -w "$dir" ]; then mv "$tmp" "$dir/velo"; else sudo mv "$tmp" "$dir/velo"; f
 # macOS marks downloaded files; remove the mark so the program can start
 if [ "$os" = "macos" ]; then xattr -d com.apple.quarantine "$dir/velo" 2>/dev/null || true; fi
 
+# the same program with the name of the language: vello
+if [ ! -e "$dir/vello" ] || [ -L "$dir/vello" ]; then
+  if [ -w "$dir" ]; then ln -sf velo "$dir/vello"; else sudo ln -sf velo "$dir/vello"; fi
+fi
+
 echo "Installed: $dir/velo"
 "$dir/velo" version || true
 case ":$PATH:" in
-  *":$dir:"*) echo "Try it: velo repl" ;;
+  *":$dir:"*) echo "Try it: velo" ;;
   *)
     echo ""
     echo "Add $dir to your PATH, then open a new terminal:"

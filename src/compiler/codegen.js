@@ -194,15 +194,20 @@ export class CodeGen {
     // esm: a module for a bundler such as Vite, where every `use` is a plain import (see src/vite.js)
     if (this.opts.target === "esm") this.emit(`import { __v } from ${JSON.stringify(this.opts.runtime || "velo-lang/runtime")};`);
     else this.emit(`const __v = globalThis.__velo;`);
-    if (this.opts.predeclared) for (const [n, info] of Object.entries(this.opts.predeclared)) top.vars.set(n, info);
-    this.hoist(program.body, top);
+    const declared = [];
     if (this.opts.repl) {
-      const declared = [];
       for (const s of program.body) {
         if (["FnDecl", "ClassDecl", "EnumDecl"].includes(s.type)) declared.push([s.name, s.type === "FnDecl" ? { kind: "fn", params: s.params } : { kind: s.type === "ClassDecl" ? "class" : "enum" }]);
+        else if (s.type === "TypeDecl") declared.push([s.name, { kind: "type", hoisted: s }]);
         else if (s.type === "VarDecl") for (const n of this.patternNames(s.target)) declared.push([n, { kind: s.kind }]);
         else if (s.type === "Use") for (const n of this.useNames(s)) declared.push([n, { kind: "let" }]);
       }
+    }
+    // in the interactive editor a name can be declared again: the new one takes the place of the old one
+    const again = new Set(declared.map(([n]) => n));
+    if (this.opts.predeclared) for (const [n, info] of Object.entries(this.opts.predeclared)) if (!again.has(n)) top.vars.set(n, info);
+    this.hoist(program.body, top);
+    if (this.opts.repl) {
       const body = program.body.slice();
       const last = body[body.length - 1];
       let lastExpr = null;
@@ -212,6 +217,8 @@ export class CodeGen {
       if (lastExpr) { this.curLine = lastExpr.line; this.emit(`const __r = ${this.expr(lastExpr.expr)}; ${sync} return __r;`); }
       else this.emit(sync);
       this.declareTemps();
+      this.lines.splice(1, 0, ...this.typeRefLines);
+      this.map.splice(1, 0, ...this.typeRefLines.map(() => this.map[0] || 1));
       return { code: this.lines.join("\n") + "\n", map: this.map, deps: this.deps, declared: Object.fromEntries(declared) };
     }
     this.stmts(program.body);

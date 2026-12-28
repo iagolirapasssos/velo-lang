@@ -1,8 +1,9 @@
-<!-- translated from docs/cli.md, sha256 4650e61c05c74788 -->
+<!-- translated from docs/cli.md, sha256 81387cd2e5a8af6a -->
 
 # Linha de comando (CLI)
 
 ```
+velo                        Abre o editor interativo (velo repl faz o mesmo)
 velo run <arquivo> [args]   Compila e roda (também arquivos .js, .py, .cpp)
 velo build <arquivo> [opções] Compila para arquivos JavaScript em dist/
     -o <pasta>              Pasta de saída (padrão: dist)
@@ -15,7 +16,6 @@ velo emit <arquivo>         Mostra o JavaScript que a VelloScript gera
 velo convert <arquivo.js|pasta> Transforma JavaScript em VelloScript e lista as linhas para conferir (veja Interoperabilidade)
     -o <arquivo|pasta>      Onde gravar (padrão: ao lado de cada arquivo)
     --force                 Grava por cima de arquivos que já existem
-velo repl                   Modo interativo
 velo new <nome>             Cria a pasta de um projeto
 velo test [pasta]           Roda todos os arquivos *_test.velo
 velo bench <arquivos...>    Compara o tempo de compilação e de execução com outras linguagens
@@ -23,22 +23,63 @@ velo bench <arquivos...>    Compara o tempo de compilação e de execução com 
     --example               Grava um programa de exemplo em quatro linguagens e compara todos
 velo worker                 Empresta os núcleos deste computador ao parallel.cluster (veja abaixo)
 --time                      Com run ou build: mostra quanto tempo a compilação levou
+velo update                 Baixa a versão mais nova (velo upgrade faz o mesmo)
+    --check                 Só diz se existe uma mais nova
 velo version                Mostra a versão
+velo --help                 Mostra esta lista
 --lang en|pt|es             Idioma das mensagens (também VELO_LANG)
 ```
+
+`velo` e `vello` são o mesmo comando: `vello run app.velo` também funciona.
 
 `velo program.velo` é a forma curta de `velo run program.velo`. As opções da VelloScript vão antes do arquivo, antes ou depois do comando (`velo --time run app.velo` e `velo run --time app.velo` são iguais). Tudo o que vem depois do arquivo vai para o programa e fica disponível em `argv` (ou `os.args()`).
 
 ## Modo interativo
 
-`velo repl` roda cada linha enquanto você escreve, e guarda as suas variáveis. Um bloco pode ocupar várias linhas.
+Digite `velo` (ou `vello`) e mais nada. O editor roda cada linha enquanto você escreve, mostra o valor dela e guarda as suas variáveis:
 
-| Comando | O que faz |
+```
+$ velo
+VelloScript 1.8.0. Type help for help, exit or Ctrl+D to leave.
+velo> let x = 21
+velo> x * 2
+42
+velo> fn double(n) {
+  ...   return n * 2
+  ... }
+velo> double(x)
+42
+```
+
+Um bloco pode ocupar várias linhas: o editor espera enquanto houver uma chave ou parêntese aberto. O `use` funciona com os módulos padrão, as bibliotecas e os arquivos `.velo` da pasta em que você está. Um nome pode ser declarado de novo, e o valor novo entra no lugar do antigo.
+
+| Tecla ou comando | O que faz |
 |---|---|
+| `Tab` | completa um nome, um método ou um módulo depois de `use` |
+| Setas para cima e para baixo | linhas que você já digitou, também de outros dias |
+| `Ctrl+C` | descarta o que você está digitando; com um programa rodando, para o programa e fecha o editor |
 | `:vars` | lista as suas variáveis e os valores |
-| `:clear` | limpa a tela |
-| `:help` | mostra estes comandos |
-| `:quit` | sai (também `:q` e `:exit`) |
+| `:clear` ou `clear` | limpa a tela |
+| `help` ou `:help` | mostra estes comandos |
+| `exit`, `quit` ou `Ctrl+D` | sai (também `:quit`, `:q` e `:exit`) |
+
+O que você digita fica guardado no arquivo `.velo_history` da sua pasta pessoal. Use `VELO_HISTORY=off` para não guardar nada.
+
+Quando o texto vem de outro programa ou de um arquivo, o `velo` roda esse texto: `velo < app.velo` ou `echo 'print(1 + 1)' | velo`.
+
+## Atualizar
+
+```sh
+velo update
+```
+
+`velo upgrade` é o mesmo comando. Ele traz a versão mais nova do mesmo jeito que você instalou a VelloScript:
+
+- **Pelo npm:** roda `npm install -g velo-lang@latest`. Quando só o administrador pode gravar na pasta do npm, ele usa o `sudo` e o terminal pede a sua senha.
+- **Pelo executável:** baixa o da versão mais nova para o seu sistema, confere o SHA-256, testa e só então coloca no lugar do antigo. Se algo falhar, a versão que você tem continua lá.
+- **Dentro de um projeto:** mostra o comando para rodar nele, `npm install velo-lang@latest`.
+
+`velo update --check` só diz se existe uma versão mais nova. Estes comandos existem a partir da versão 1.8.0. Para sair de uma versão mais antiga, rode uma vez `npm install -g velo-lang@latest` ou o script de instalação.
 
 ## Medir a velocidade
 
@@ -118,6 +159,8 @@ VELO_LANG=es velo check app.velo
 | `VELO_NO_OPEN` | Não abre a janela ou o navegador sozinho; o endereço continua aparecendo |
 | `VELO_HEADLESS` | Roda um jogo da `vellogame` no terminal, sem janela (para testes) |
 | `VELO_NO_CACHE` | Não guarda a parte de execução compilada entre um uso e outro |
+| `VELO_HISTORY` | Arquivo que guarda o que você digita no editor interativo (padrão: `.velo_history` na sua pasta pessoal); `off` não guarda nada |
+| `VELO_UPDATE_URL` | Endereço onde o `velo update` procura os executáveis, para uma cópia das versões na sua própria rede |
 
 ## Gerar executáveis nativos
 

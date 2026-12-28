@@ -51,7 +51,7 @@ curl -fsSL https://iagolirapasssos.github.io/velo-lang/install.sh | sh
 irm https://iagolirapasssos.github.io/velo-lang/install.ps1 | iex
 ```
 
-The script finds your system and processor, downloads the right executable from the [latest release](https://github.com/iagolirapasssos/velo-lang/releases/latest) and puts it on your `PATH`: `~/.local/bin` on Linux and macOS, `%LOCALAPPDATA%\Programs\Velo` on Windows. Then check it with `velo version`. Read the scripts first if you like: [install.sh](install.sh), [install.ps1](install.ps1). For a specific version, set `VELO_VERSION=v1.3.3`; for another folder, `VELO_INSTALL=/usr/local/bin`.
+The script finds your system and processor, downloads the right executable from the [latest release](https://github.com/iagolirapasssos/velo-lang/releases/latest) and puts it on your `PATH`: `~/.local/bin` on Linux and macOS, `%LOCALAPPDATA%\Programs\Velo` on Windows. Then check it with `velo version`, and get new versions with `velo update`. `velo` and `vello` are the same command. Read the scripts first if you like: [install.sh](install.sh), [install.ps1](install.ps1). For a specific version, set `VELO_VERSION=v1.3.3`; for another folder, `VELO_INSTALL=/usr/local/bin`.
 
 Other ways (by hand, a specific version): [Getting started](docs/getting-started.md).
 
@@ -64,7 +64,7 @@ npm install -g velo-lang
 velo version
 ```
 
-To use VelloScript inside one project only: `npm install velo-lang`, then `npx velo run main.velo`. To get a new version: `npm update -g velo-lang`. The latest code from GitHub, before it reaches npm: `npm install -g github:iagolirapasssos/velo-lang`.
+To use VelloScript inside one project only: `npm install velo-lang`, then `npx velo run main.velo`. To get a new version: `velo update`. The latest code from GitHub, before it reaches npm: `npm install -g github:iagolirapasssos/velo-lang`.
 
 ## VelloScript Studio, the editor
 
@@ -86,7 +86,8 @@ velo run main.velo    # compile and run
 velo build main.velo --exe   # native executable
 velo check main.velo  # errors only
 velo emit main.velo   # see the generated JavaScript
-velo repl             # interactive mode
+velo                  # interactive editor, line by line (exit leaves)
+velo update           # get the newest version (velo upgrade does the same)
 velo test             # run *_test.velo files
 velo bench --example # write one program in VelloScript, JavaScript, Python and C++ and compare their speed
 velo bench app.velo app.js app.py app.cpp   # compare your own files
