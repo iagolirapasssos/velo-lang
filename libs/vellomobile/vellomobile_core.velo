@@ -1,4 +1,4 @@
-# capacitor_core.velo — the Capacitor core (@capacitor/core) rewritten in Velo
+# vellomobile_core.velo — the native bridge, like @capacitor/core, written in VelloScript
 # Platform detection, the JS <-> native bridge, plugin registry and WebPlugin.
 use os
 use text

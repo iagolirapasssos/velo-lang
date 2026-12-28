@@ -12,7 +12,7 @@ pip install "scipy==1.18.1" "biopython==1.89" "lifelines==0.30.3" "chempy==0.10.
 
 | Script | What it does |
 |---|---|
-| `make_scipy_tables.py` | reads the Cephes coefficients and the CODATA constants out of SciPy and writes `scipy.velo`'s tables |
+| `make_scipy_tables.py` | reads the Cephes coefficients and the CODATA constants out of SciPy and writes `velloscience.velo`'s tables |
 | `make_biology_tables.py` | writes `bio_data.json`: the codon tables, nearest-neighbour thermodynamics, BLOSUM62 and the amino-acid tables, taken from Biopython |
 | `reference_scipy.py` | runs SciPy and writes `ref.json`: the expected value of every special function, solver, distribution and test |
 | `reference_bio_med_chem.py` | runs Biopython, lifelines and chempy and writes `ref2.json` |

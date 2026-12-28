@@ -4,7 +4,7 @@ Five libraries for real scientific work, with the numerical core they all share:
 
 | `use` | What is in it |
 |---|---|
-| `scipy` | special functions, linear algebra, integration, ODEs (RK45 and BDF), curve fitting, splines, FFT, nine distributions, the usual statistical tests |
+| `velloscience` | special functions, linear algebra, integration, ODEs (RK45 and BDF), curve fitting, splines, FFT, nine distributions, the usual statistical tests |
 | `physics` | mechanics, orbits, relativity, quantum mechanics, statistical mechanics, electromagnetism, waves, uncertainty propagation |
 | `chemistry` | the 118 elements, formulas and molar masses, balancing reactions, thermodynamics, acids and bases, kinetics and enzymes |
 | `biology` | sequences and the genetic code, melting temperature, protein analysis, alignment, phylogenetics, population genetics, differential expression and networks |
@@ -42,7 +42,7 @@ somebody's memory. The sources:
 | [lifelines 0.30.3](https://lifelines.readthedocs.io) | MIT | Kaplan-Meier with Greenwood's variance and log-log bands, Nelson-Aalen, the log-rank test, Cox with Efron's handling of ties, the concordance index |
 | [chempy 0.10.2](https://github.com/bjodah/chempy) | BSD-2-Clause | the periodic table, formula parsing, balancing by the null space, the water properties (Tanaka 2001, Korson 1969, Bradley-Pitzer 1979) |
 | CODATA 2022, through `scipy.constants` | public | every physical constant |
-| [Qiskit](https://www.ibm.com/quantum/qiskit) (already in `libs/qiskit`) | Apache-2.0 | the quantum circuits that `science_quantum_demo.velo` uses |
+| [Qiskit](https://www.ibm.com/quantum/qiskit) (already in `libs/velloquantum`) | Apache-2.0 | the quantum circuits that `science_quantum_demo.velo` uses |
 
 Papers behind particular functions are named in a comment above them: Dormand
 and Prince (1980) for RK45, Shampine and Reichelt (1997) for BDF, Levenberg
@@ -96,7 +96,7 @@ let curve = await cluster.map(fn(T) = ph.ising_2d(64, T, 2000).magnetization, te
 `science_cluster_demo.velo` does this with three sweeps: temperatures of the
 Ising model, a screen of drug candidates, and a scan of reaction rates.
 
-For quantum computers, `use qiskit` builds the circuits and
+For quantum computers, `use velloquantum` builds the circuits and
 `science_quantum_demo.velo` shows the two things that matter here: a variational
 eigensolver, where `sp.minimize` drives the circuit's parameters, and the
 Hamiltonian of a molecule written down from `chemistry`. The circuits run on the

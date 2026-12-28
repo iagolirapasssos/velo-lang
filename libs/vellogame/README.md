@@ -1,12 +1,12 @@
-# pygame — 2D games in VelloScript
+# vellogame — 2D games in VelloScript
 
-`use pygame` gives VelloScript the API of [pygame](https://www.pygame.org), rewritten in VelloScript. It draws on an HTML5 canvas in a VelloScript window, a web page or the playground, and runs without a screen in the terminal (for tests and tools).
+`use vellogame` gives VelloScript the API of [pygame](https://www.pygame.org), rewritten in VelloScript. It draws on an HTML5 canvas in a VelloScript window, a web page or the playground, and runs without a screen in the terminal (for tests and tools).
 
 ## Credits
 
 This library follows the design and the API of **pygame**, created by **Pete Shinners** and developed by the pygame community: https://www.pygame.org and https://github.com/pygame/pygame (pygame is released under the GNU LGPL 2.1).
 
-The code here is a new implementation written in VelloScript; it contains no code from pygame. "pygame" is the name of the original project. This VelloScript library is independent and is not made or endorsed by the pygame team.
+The code here is a new implementation written in VelloScript; it contains no code from pygame. "pygame" is the name of the original project. That is why this library has its own name. It is independent and is not made or endorsed by the pygame team.
 
 ## What is included
 
@@ -21,8 +21,10 @@ The code here is a new implementation written in VelloScript; it contains no cod
 
 ## Use
 
-See [examples/22_pygame_game.velo](../../examples/22_pygame_game.velo). A program that calls `pygame.run_loop` opens a window with `velo run`; set `VELO_HEADLESS=1` to run it in the terminal instead.
+See [examples/22_vellogame.velo](../../examples/22_vellogame.velo). A program that calls `vellogame.run_loop` opens a window with `velo run`; set `VELO_HEADLESS=1` to run it in the terminal instead.
 
-Tests: `velo run libs/pygame/pygame_test.velo`
+Tests: `velo run libs/vellogame/vellogame_test.velo`
+
+Until version 1.6.9 this library was called `pygame`; `use pygame` still loads it.
 
 The VelloScript version is part of VelloScript and uses the Apache License 2.0: see [LICENSE](../../LICENSE).

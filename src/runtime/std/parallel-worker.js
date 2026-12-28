@@ -12,7 +12,7 @@ const v = rt.createRuntime({ node, argv: [], lang: workerData.lang, inWorker: tr
 const cache = new Map();
 const NAMES = Object.keys(rt.STD).filter((n) => /^[A-Za-z_$][\\w$]*$/.test(n) && !["default", "function", "class", "new", "delete", "in", "do", "if", "for", "var", "let"].includes(n));
 const make = async (src, mods) => {
-  // the VelloScript libraries this function uses (use scipy as sp): the worker imports them itself
+  // the VelloScript libraries this function uses (use velloscience as sp): the worker imports them itself
   const list = Array.isArray(mods) ? mods : [];
   const key = src + "\u0000" + list.map((m) => m.name + "=" + m.spec).join(",");
   let f = cache.get(key);

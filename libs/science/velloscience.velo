@@ -1,4 +1,4 @@
-# scipy.velo — numerical methods for science, transcribed from SciPy to VelloScript
+# velloscience.velo — numerical methods for science, transcribed from SciPy to VelloScript
 #
 # The algorithms here are transcribed from SciPy (https://scipy.org), BSD 3-Clause License,
 # Copyright (c) 2001-2002 Enthought, Inc. 2003, SciPy Developers, and from the Cephes library by
@@ -21,7 +21,7 @@ fn p1evl(x: float, c: [float], n: int) -> float {
   for i in 1..n { y = y * x + c[i] }
   return y
 }
-fn need(ok, message: str) { if not ok { throw Error("scipy: " + message) } }
+fn need(ok, message: str) { if not ok { throw Error("velloscience: " + message) } }
 
 # ============================================================================
 # Constants: CODATA 2022 recommended values (scipy.constants)
@@ -536,7 +536,7 @@ pub fn brentq(f, a: float, b: float, xtol: float = 2e-12, rtol: float = 8.881784
     xcur += Math.abs(scur) > delta ? scur : sbis > 0 ? delta : -delta
     fcur = float(f(xcur))
   }
-  throw Error("scipy: brentq did not converge in {maxiter} iterations")
+  throw Error("velloscience: brentq did not converge in {maxiter} iterations")
 }
 
 # minimize: the smallest value of f(x), where x is a list of numbers

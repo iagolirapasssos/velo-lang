@@ -4,10 +4,10 @@
 # the formula parser, the equation balancer and the water property functions are transcribed from
 # chempy (https://github.com/bjodah/chempy), BSD 2-Clause License, Copyright (c) 2015-2026 Björn Dahlgren.
 # Water density follows Tanaka et al. (2001), viscosity Korson et al. (1969) and permittivity
-# Bradley & Pitzer (1979), as chempy's property modules do. Numerical work comes from scipy.velo here.
+# Bradley & Pitzer (1979), as chempy's property modules do. Numerical work comes from velloscience.velo here.
 use math
 use regex
-use "./scipy" as sp
+use "./velloscience" as sp
 
 fn need(ok, message: str) { if not ok { throw Error("chemistry: " + message) } }
 

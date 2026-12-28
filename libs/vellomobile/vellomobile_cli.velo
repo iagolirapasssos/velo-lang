@@ -1,4 +1,4 @@
-# capacitor_cli.velo — Capacitor CLI and Android/iOS project generator, in pure Velo
+# vellomobile_cli.velo — command line and Android/iOS project generator, like @capacitor/cli, in pure VelloScript
 # Commands: init, add (android/ios), copy, update, sync, ls, doctor
 use fs
 use path

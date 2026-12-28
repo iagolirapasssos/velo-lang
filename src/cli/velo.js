@@ -58,7 +58,7 @@ const sourceMaps = new Map();
 const relCwd = (f) => (path.relative(process.cwd(), f) || f).split(path.sep).join("/"); // compiled file path -> { src, map, file }
 
 // Compile VelloScript's own libraries into <outDir>/velo-libs, so that parallel workers on this
-// computer (velo worker) can import them: a function sent to a cluster may use scipy, physics and
+// computer (velo worker) can import them: a function sent to a cluster may use velloscience, physics and
 // the rest, which every computer with VelloScript has.
 function compileLibs(specs, outDir, root) {
   const queue = [...specs], done = new Set();
@@ -87,7 +87,7 @@ let libRootCache = null;
 async function libRoot() {
   if (libRootCache) return libRootCache;
   const here = path.resolve(url.fileURLToPath(new URL("../../libs/", import.meta.url)));
-  if (!here.includes("$bunfs") && !here.includes("~BUN") && fs.existsSync(path.join(here, "qiskit"))) return (libRootCache = here);
+  if (!here.includes("$bunfs") && !here.includes("~BUN") && fs.existsSync(path.join(here, "velloquantum"))) return (libRootCache = here);
   const { LIB_SOURCES } = await import("./runtime-source.gen.js");
   const dir = path.join(privateDir({ fs, path, os }, "velo-libs"), `${VERSION}-${crypto.createHash("sha1").update(JSON.stringify(LIB_SOURCES)).digest("hex").slice(0, 10)}`);
   for (const [p, src] of Object.entries(LIB_SOURCES)) {
@@ -271,8 +271,8 @@ function runForeign(file, args) {
 
 
 // ---------- programs with a window (ui, g3d, dom) ----------
-// pygame opens a window only for a game loop (run_loop); its tests and tools run in the terminal
-const usesPage = (src) => /^\s*use\s+(ui|g3d|dom)\b/m.test(src) || (/^\s*use\s+pygame\b/m.test(src) && /\brun_loop\s*\(/.test(src) && !process.env.VELO_HEADLESS);
+// vellogame opens a window only for a game loop (run_loop); its tests and tools run in the terminal
+const usesPage = (src) => /^\s*use\s+(ui|g3d|dom)\b/m.test(src) || (/^\s*use\s+(vellogame|pygame)\b/m.test(src) && /\brun_loop\s*\(/.test(src) && !process.env.VELO_HEADLESS);
 function pageHtml(title, src) {
   const safe = src.replace(/<\/script/gi, "<\\/script");
   const esc = (t) => String(t).replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]);

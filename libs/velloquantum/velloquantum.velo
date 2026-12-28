@@ -1,4 +1,4 @@
-# qiskit.velo — quantum computing in pure Velo
+# velloquantum.velo — quantum computing in pure VelloScript
 # Follows the design of Qiskit (QuantumCircuit, Statevector, AerSimulator and quantum algorithms)
 use math
 use random

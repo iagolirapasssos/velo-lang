@@ -13,7 +13,7 @@ export const R = {
   useMods: {},   // alias -> { spec, base }: the VelloScript modules a worker may import (see parallel)
 };
 
-// `use scipy as sp` at the top of a file records the alias here, so that a function sent to
+// `use velloscience as sp` at the top of a file records the alias here, so that a function sent to
 // parallel can call sp.gamma(x) inside a worker: the worker imports the same module itself.
 export function useMod(name, spec, base) { R.useMods[name] = { spec, base: base || null }; }
 // the modules a function needs: the aliases that appear as whole words in its source

@@ -1,4 +1,4 @@
-# pygame.velo — the Pygame architecture rewritten in Velo
+# vellogame.velo — 2D games in VelloScript, with the design and the API of pygame (see README.md for the credits)
 # Modules: constantes, Color, Vector2, Vector3, Rect, Surface, draw,
 # transform, font, sprite (Sprite, Group, collisions), mask, event, key, mouse,
 # time (Clock), mixer (Sound, music) e display (Canvas HTML5 via dom + modo headless).
@@ -1280,7 +1280,7 @@ pub let mixer = MixerModule()
 
 pub class DisplayModule {
   _surface = nil
-  _caption: str = "Pygame Velo"
+  _caption: str = "VelloGame"
   _canvas = nil
   _ctx = nil
   _flips: int = 0

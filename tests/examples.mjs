@@ -13,7 +13,7 @@ const get = (url) => new Promise((res, rej) => http.get(url, (r) => { let b = ""
 for (const f of fs.readdirSync(path.join(root, "examples")).filter((f) => f.endsWith(".velo")).sort()) {
   const file = path.join(root, "examples", f);
   const src = fs.readFileSync(file, "utf8");
-  if (/^use (ui|g3d|dom)\b/m.test(src) || (/^use pygame\b/m.test(src) && /run_loop\s*\(/.test(src))) {
+  if (/^use (ui|g3d|dom)\b/m.test(src) || (/^use (vellogame|pygame)\b/m.test(src) && /run_loop\s*\(/.test(src))) {
     const r = spawnSync(process.execPath, [cli, "check", file], { encoding: "utf8", env });
     if (r.status !== 0) { bad++; console.log("FAIL", f, r.stderr); } else console.log("ok  ", f, "(checked; runs in the browser)");
     continue;

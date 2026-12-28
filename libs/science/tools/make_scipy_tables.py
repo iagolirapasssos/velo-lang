@@ -22,4 +22,4 @@ def rep(m):
     if n=="codata": return ",\n".join(f'  "{k}": [{num(K.physical_constants[k][0])}, "{K.physical_constants[k][1]}", {num(K.physical_constants[k][2])}]' for k in names)
     if n.startswith("K:"): return num(K.physical_constants[n[2:]][0])
     return wrap(gk[n] if n in gk else arr(n))
-s=re.sub(r"\{\{([^}\n]+)\}\}",rep,open("scipy.tpl").read()); open("/home/claude/velo-lang/libs/science/scipy.velo","w").write(s)
+s=re.sub(r"\{\{([^}\n]+)\}\}",rep,open("scipy.tpl").read()); open("/home/claude/velo-lang/libs/science/velloscience.velo","w").write(s)

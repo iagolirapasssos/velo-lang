@@ -2,11 +2,11 @@
 # statistical mechanics, electromagnetism, waves and orbits.
 #
 # The classical formulas of the first part were already in VelloScript's `physics` library; the parts after
-# them are new. The physical constants are the CODATA 2022 values that scipy.velo in this folder holds
+# them are new. The physical constants are the CODATA 2022 values that velloscience.velo in this folder holds
 # (transcribed from scipy.constants); the numerical work (differential equations, integrals, roots,
-# eigenvalues) is done by scipy.velo. Each function names the law or the paper it follows.
+# eigenvalues) is done by velloscience.velo. Each function names the law or the paper it follows.
 use math
-use "./scipy" as sp
+use "./velloscience" as sp
 
 
 # Constantes fundamentais (Sistema Internacional)
@@ -20,7 +20,7 @@ pub let R = sp.R                # Constante universal dos gases (J mol⁻¹ K⁻
 pub let e_charge = 1.602176634e-19 # Carga elementar (C)
 pub let k_e = 1.0 / (4 * math.pi * sp.epsilon_0)  # Coulomb constant (N·m²/C²)
 pub let eps_0 = sp.epsilon_0    # Vacuum permittivity (F/m) = 1 / (mu_0 c^2)
-# more constants, from scipy.velo (CODATA 2022)
+# more constants, from velloscience.velo (CODATA 2022)
 pub let hbar = sp.hbar          # reduced Planck constant (J s)
 pub let sigma_sb = sp.sigma     # Stefan-Boltzmann constant (W m^-2 K^-4)
 pub let mu_0 = sp.mu_0          # vacuum magnetic permeability (N/A^2)
@@ -326,10 +326,18 @@ pub fn hydrogen_transition(n_from: int, n_to: int, z: int = 1) -> float {
   let de = math.abs(hydrogen_level(n_from, z) - hydrogen_level(n_to, z)) * 1.602176634e-19
   return h * c / de
 }
-# the chance that a particle passes through a barrier it could not climb
+# the chance that a particle passes a square barrier: through it, below its top (tunneling), or over it.
+# Above the top part of the wave is still sent back, so the chance goes up and down and is 1 only
+# when the width holds a whole number of half waves
 pub fn tunneling_probability(energy: float, barrier: float, width: float, mass: float = 9.1093837139e-31) -> float {
   need(width > 0 and energy > 0, "tunneling_probability needs a width and an energy above zero")
-  if energy >= barrier { return 1.0 }
+  if energy > barrier {
+    let phase = math.sqrt(2 * mass * (energy - barrier)) / hbar * width
+    let wave = math.sin(phase)
+    return 1.0 / (1 + barrier * barrier * wave * wave / (4 * energy * (energy - barrier)))
+  }
+  # right at the top: the value that both sides reach
+  if energy == barrier { return 1.0 / (1 + mass * width * width * barrier / (2 * hbar * hbar)) }
   let kappa = math.sqrt(2 * mass * (barrier - energy)) / hbar
   let kw = kappa * width
   # the exact result for a square barrier, which also holds for thin ones.
@@ -421,15 +429,27 @@ pub fn wien_peak(temperature: float) -> float {
 pub fn stefan_boltzmann_power(area: float, temperature: float, emissivity: float = 1.0) -> float = emissivity * sigma_sb * area * math.pow(temperature, 4)
 # the Ising model: how a magnet orders itself as it cools (Metropolis et al., 1953).
 # Each temperature is independent, so `parallel` can send them to every core or to a cluster.
+# The grid starts with every spin along the field (up without one): from a random start a cold grid can
+# stay for ever in two halves that point opposite ways, with a magnetization near zero.
 pub fn ising_2d(size: int, temperature: float, steps: int = 200, seed: int = 1, field: float = 0.0) {
   need(size > 1 and temperature > 0 and steps > 0, "ising_2d needs a size above 1, a temperature above zero and some steps")
-  var state = seed | 1
+  # sfc32 (Chris Doty-Humphrey, PractRand): every step fits in 32 bits, and it does not repeat in practice
+  var r1 = seed | 0
+  var r2 = 0x9e3779b9 | 0
+  var r3 = 0x243f6a88 | 0
+  var r4 = 1
   fn random() -> float {
-    state = (state * 1103515245 + 12345) % 2147483648
-    return state / 2147483648.0
+    let t = ((r1 + r2 | 0) + r4) | 0
+    r4 = (r4 + 1) | 0
+    r1 = r2 ^ (r2 >>> 9)
+    r2 = (r3 + (r3 << 3)) | 0
+    r3 = (((r3 << 21) | (r3 >>> 11)) + t) | 0
+    return (t >>> 0) / 4294967296.0
   }
+  for _ in 0..15 { random() }     # seeds that are close give unrelated numbers after a few steps
   let n = size * size
-  let spins: [int] = [random() < 0.5 ? -1 : 1 for _ in 0..n]
+  let start = field < 0 ? -1 : 1
+  let spins: [int] = [start for _ in 0..n]
   var magnet = 0.0
   var magnet2 = 0.0
   var measurements = 0
@@ -439,8 +459,8 @@ pub fn ising_2d(size: int, temperature: float, steps: int = 200, seed: int = 1, 
       let i = int(random() * n) % n
       let x = i % size
       let y = i // size
-      let around = spins[(x + 1) % size + y * size] + spins[(x - 1 + size) % size + y * size]
-        + spins[x + ((y + 1) % size) * size] + spins[x + ((y - 1 + size) % size) * size]
+      let around = spins[(x + 1) % size + y * size] + spins[(x - 1 + size) % size + y * size] +
+        spins[x + ((y + 1) % size) * size] + spins[x + ((y - 1 + size) % size) * size]
       let cost = 2 * spins[i] * (around + field)
       if cost <= 0 or random() < math.exp(-cost / temperature) { spins[i] = -spins[i] }
     }

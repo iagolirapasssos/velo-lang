@@ -184,7 +184,7 @@ class Pool {
   to_str() { return `Pool(${this.size} workers)`; }
 }
 
-// Another computer has VelloScript's own libraries (use scipy), but not the files of this program.
+// Another computer has VelloScript's own libraries (use velloscience), but not the files of this program.
 function clusterMods(src) {
   const mods = modsOf(src);
   const own = mods.filter((m) => !m.spec.startsWith("velo-lib:"));

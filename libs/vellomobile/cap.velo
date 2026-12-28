@@ -1,4 +1,4 @@
-# cap.velo — the Capacitor command line, in Velo
+# cap.velo — the VelloMobile command line, like Capacitor's, in VelloScript
 # Usage:
 #   velo run cap.velo init "My App" com.example.app [dist]
 #   velo run cap.velo add android|ios
@@ -11,14 +11,14 @@ use os
 use fs
 use json
 
-use "./capacitor_cli" as cli
-use "./capacitor_plugins" as plugins
+use "./vellomobile_cli" as cli
+use "./vellomobile_plugins" as plugins
 
 let args = os.args()
 let cwd = fs.cwd()
 
 if len(args) == 0 or args[0] == "--help" or args[0] == "-h" {
-  print("Capacitor Velo CLI v{cli.CAP_VERSION}")
+  print("VelloMobile CLI v{cli.CAP_VERSION}")
   print("Commands:")
   print("  init <appName> <appId> [webDir]  Create capacitor.config.json")
   print("  add <android|ios>                Make the Android or iOS native project")

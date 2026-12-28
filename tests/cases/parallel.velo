@@ -1,5 +1,5 @@
 use parallel
-use scipy as sp
+use velloscience as sp
 use math
 use "./lib/geometry" as geo
 print(parallel.cpus() >= 1)

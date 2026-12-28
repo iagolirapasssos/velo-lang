@@ -1,12 +1,12 @@
-# qiskit — quantum computing in VelloScript
+# velloquantum — quantum computing in VelloScript
 
-`use qiskit` gives VelloScript the core of [Qiskit](https://www.ibm.com/quantum/qiskit) — `QuantumCircuit`, `Statevector`, `AerSimulator`, `Result` and a library of quantum algorithms — rewritten in VelloScript, with only the standard modules `math`, `random` and `text`.
+`use velloquantum` gives VelloScript the core of [Qiskit](https://www.ibm.com/quantum/qiskit) — `QuantumCircuit`, `Statevector`, `AerSimulator`, `Result` and a library of quantum algorithms — rewritten in VelloScript, with only the standard modules `math`, `random` and `text`.
 
 ## Credits
 
 This library follows the design and the API of **Qiskit**, created by **IBM** and the Qiskit community: https://github.com/Qiskit/qiskit (Qiskit is released under the Apache License 2.0).
 
-The code here is a new implementation written in VelloScript; it contains no code from Qiskit. "Qiskit" is a trademark of IBM. This VelloScript library is independent and is not made or endorsed by IBM or the Qiskit project.
+The code here is a new implementation written in VelloScript; it contains no code from Qiskit. "Qiskit" is a trademark of IBM. That is why this library has its own name. It is independent and is not made or endorsed by IBM or the Qiskit project.
 
 ## What is included
 
@@ -19,14 +19,16 @@ The code here is a new implementation written in VelloScript; it contains no cod
 ## Use
 
 ```velo
-use qiskit
+use velloquantum
 
-let qc = qiskit.bell_state("phi+")
+let qc = velloquantum.bell_state("phi+")
 qc.measure_all()
 print(qc.draw())
-print(qiskit.simulator().run(qc, 1024, 42).get_counts())
+print(velloquantum.simulator().run(qc, 1024, 42).get_counts())
 ```
 
-Tests and a tour: `velo run libs/qiskit/qiskit_test.velo` and `velo run libs/qiskit/qiskit_demo.velo`
+Tests and a tour: `velo run libs/velloquantum/velloquantum_test.velo` and `velo run libs/velloquantum/velloquantum_demo.velo`
+
+Until version 1.6.9 this library was called `qiskit`; `use qiskit` still loads it.
 
 The VelloScript version is part of VelloScript and uses the Apache License 2.0: see [LICENSE](../../LICENSE).

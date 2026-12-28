@@ -41,7 +41,7 @@ export async function run(src, { onOut = (s) => console.log(s.replace(/\n$/, "")
 }
 
 /** Does this program draw on the page (ui, g3d or dom)? */
-export const usesPage = (src) => /^\s*use\s+(ui|g3d|dom)\b/m.test(src) || (/^\s*use\s+pygame\b/m.test(src) && /\brun_loop\s*\(/.test(src));
+export const usesPage = (src) => /^\s*use\s+(ui|g3d|dom)\b/m.test(src) || (/^\s*use\s+(vellogame|pygame)\b/m.test(src) && /\brun_loop\s*\(/.test(src));
 
 function mapLine(e, map) {
   const m = /<anonymous>:(\d+):\d+/.exec(String(e && e.stack));
@@ -50,7 +50,7 @@ function mapLine(e, map) {
   return map[+m[1] - 3] || null;
 }
 
-// Libraries written in Velo (`use qiskit`, `use pygame`, ...): compiled here, the first time a program uses one
+// Libraries written in Velo (`use velloquantum`, `use vellogame`, ...): compiled here, the first time a program uses one
 // The sources come from velo-libs.json, next to velo.js (or set them with setLibSources).
 // ?v= makes browsers fetch the libraries again after each new Velo
 let libsUrl = (() => { try { return new URL("velo-libs.json?v=" + VERSION, import.meta.url).href; } catch { return null; } })();

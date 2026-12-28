@@ -1,7 +1,7 @@
-# capacitor.velo — one entry point for Capacitor in Velo
-use "./capacitor_core" as core
-use "./capacitor_plugins" as plugins
-use "./capacitor_cli" as cli
+# vellomobile.velo — mobile apps in VelloScript, with the design and the API of Capacitor (see README.md for the credits)
+use "./vellomobile_core" as core
+use "./vellomobile_plugins" as plugins
+use "./vellomobile_cli" as cli
 
 pub let VERSION = cli.CAP_VERSION
 pub let Capacitor = core.Capacitor

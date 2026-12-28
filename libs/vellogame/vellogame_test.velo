@@ -1,8 +1,8 @@
-# pygame_test.velo — tests of Pygame in Velo
+# vellogame_test.velo — tests of vellogame.velo
 use test
 use math
 
-use "./pygame" as pg
+use "./vellogame" as pg
 
 test.run("Color, Vector2 and Vector3", fn() {
   let c = pg.Color("#ff8000")
@@ -39,8 +39,8 @@ test.run("Surface, draw, transform, font and display (headless)", fn() {
   test.equal(init_res, [6, 0])
 
   let screen = pg.display.set_mode([640, 480])
-  pg.display.set_caption("Teste Pygame Velo")
-  test.equal(pg.display.get_caption(), "Teste Pygame Velo")
+  pg.display.set_caption("Teste VelloGame")
+  test.equal(pg.display.get_caption(), "Teste VelloGame")
   screen.fill(pg.DARK_GRAY)
   pg.draw.rect(screen, pg.RED, [10, 10, 40, 40])
   pg.draw.circle(screen, pg.CYAN, [100, 100], 20)

@@ -1,7 +1,7 @@
 use test
 use math
 use "./physics" as ph
-use "./scipy" as sp
+use "./velloscience" as sp
 
 fn near(got: float, want: float, rtol: float, what: str, atol: float = 0.0) {
   let ok = got == want or Math.abs(got - want) <= rtol * Math.abs(want) + atol
@@ -47,6 +47,11 @@ test.run('quantum mechanics', fn() {
   near(ph.harmonic_level(3, 1e15) - ph.harmonic_level(2, 1e15), ph.hbar * 1e15, 1e-9, "the levels are evenly spaced")
   near(ph.tunneling_probability(1.0 * ph.eV, 2.0 * ph.eV, 1e-9), 0.00014193929970326136, 1e-9, "through a 2 eV barrier 1 nm wide")
   test.ok(ph.tunneling_probability(1.0 * ph.eV, 2.0 * ph.eV, 2e-9) < ph.tunneling_probability(1.0 * ph.eV, 2.0 * ph.eV, 1e-9), "a wider barrier lets less through")
+  # over the barrier part of the wave is still sent back: 1 / (1 + V^2 sin^2(k w) / (4 E (E - V)))
+  let k_over = Math.sqrt(2 * ph.m_e * 0.5 * ph.eV) / ph.hbar
+  near(ph.tunneling_probability(2.5 * ph.eV, 2.0 * ph.eV, 1e-9), 1 / (1 + 4 * Math.pow(Math.sin(k_over * 1e-9), 2) / (4 * 2.5 * 0.5)), 1e-12, "over a 2 eV barrier")
+  near(ph.tunneling_probability(1.9999999 * ph.eV, 2.0 * ph.eV, 1e-9), ph.tunneling_probability(2.0 * ph.eV, 2.0 * ph.eV, 1e-9), 1e-6, "no jump at the top of the barrier")
+  near(ph.tunneling_probability((2.0 + Math.pow(Math.PI * ph.hbar / 1e-9, 2) / (2 * ph.m_e * ph.eV)) * ph.eV, 2.0 * ph.eV, 1e-9), 1.0, 1e-9, "a whole half wave fits: all of it passes")
   near(ph.heisenberg_momentum(1e-10), ph.hbar / (2 * 1e-10), 1e-12, "the uncertainty principle")
   # the same box solved on a grid: the lowest levels must match the formula
   let box = ph.schrodinger_1d(fn(x) = 0.0, 0.0, 1e-9, 400, 3)
@@ -124,6 +129,9 @@ test.run('heat, light and statistical mechanics', fn() {
   test.ok(Math.abs(cold.magnetization) > Math.abs(hot.magnetization), "cold spins line up, hot ones do not")
   test.ok(cold.energy < hot.energy, "the cold lattice sits lower in energy")
   test.ok(cold.energy >= -2.0, "the energy per spin cannot go below -2")
+  # Onsager and Yang's exact magnetization, (1 - sinh(2 / T)^-4)^(1/8), is 0.95686 at T = 1.8
+  let known = Math.pow(1 - Math.pow(Math.sinh(2 / 1.8), -4), 0.125)
+  test.ok(Math.abs(ph.ising_2d(24, 1.8, 1000).magnetization - known) < 0.01, "the exact magnetization at T = 1.8")
 })
 
 test.run('electromagnetism, waves and fluids', fn() {

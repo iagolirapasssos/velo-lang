@@ -1,4 +1,4 @@
-# capacitor_plugins.velo — the official Capacitor plugins rewritten in pure Velo
+# vellomobile_plugins.velo — the plugins, like the official ones of Capacitor, written in VelloScript
 # Includes: App, Device, Preferences, Filesystem, Network, Haptics, Clipboard,
 # Toast, StatusBar and LocalNotifications.
 use fs
@@ -9,7 +9,7 @@ use text
 use random
 use time
 
-use "./capacitor_core" as core
+use "./vellomobile_core" as core
 
 # ============================================================================
 # 1. @capacitor/app

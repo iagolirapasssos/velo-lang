@@ -1,18 +1,18 @@
-# Libraries working together: a quantum random number generator (qiskit), checked with
+# Libraries working together: a quantum random number generator (velloquantum), checked with
 # stats, written as an exact fraction (fraction), and turned into a report (markdown).
 # Run: velo run examples/23_libraries_together.velo
-use qiskit
+use velloquantum
 use fraction
 use markdown
 use stats
 
 # 4 qubits in superposition: each measurement gives a random number from 0 to 15
-let qc = qiskit.circuit(4)
+let qc = velloquantum.circuit(4)
 for q in 0..4 { qc.h(q) }
 qc.measure_all()
 print(qc.draw())
 
-let counts = qiskit.simulator().run(qc, 2000, 7).get_counts()
+let counts = velloquantum.simulator().run(qc, 2000, 7).get_counts()
 var numbers = []
 for bits, n in counts {
   for i in 0..n { numbers.append(int("0b" + bits)) }

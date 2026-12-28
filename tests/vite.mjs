@@ -14,7 +14,7 @@ const messages = (e) => [e.message, ...(e.errors || []).map((x) => x.message)].j
 try {
   write("index.html", '<!doctype html><title>t</title><script type="module" src="/src/main.velo"></script>');
   write("src/main.velo", `use json
-use pygame { Rect }
+use vellogame { Rect }
 use js "./plain.js" as plain
 use js "./big.js" as big
 use "./shapes" as s

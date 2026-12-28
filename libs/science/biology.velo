@@ -9,7 +9,7 @@
 # README.md in this folder has the licenses, the papers and how the results were checked.
 use math
 use text
-use "./scipy" as sp
+use "./velloscience" as sp
 
 fn need(ok, message: str) { if not ok { throw Error("biology: " + message) } }
 fn up(s: str) -> str = s.upper().replace_all(" ", "").replace_all("\n", "").replace_all("\t", "")

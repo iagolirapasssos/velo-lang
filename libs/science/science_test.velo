@@ -4,7 +4,7 @@
 use test
 use math
 
-use "./scipy" as sp
+use "./velloscience" as sp
 
 fn near(got: float, want: float, rtol: float, what: str, atol: float = 0.0) {
   let ok = got == want or (got != got and want != want) or Math.abs(got - want) <= rtol * Math.abs(want) + atol

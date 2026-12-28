@@ -1,11 +1,11 @@
-# capacitor_test.velo — end-to-end tests of Capacitor in Velo
+# vellomobile_test.velo — end-to-end tests of vellomobile.velo
 use test
 use fs
 use path
 use json
 use text
 
-use "./capacitor" as cap
+use "./vellomobile" as cap
 
 test.run("@capacitor/core: native bridge, platform and convert_file_src", fn() {
   cap.Capacitor.set_platform("android")

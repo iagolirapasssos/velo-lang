@@ -1,13 +1,13 @@
-# A variational eigensolver (VQE) for the hydrogen molecule: the circuits come from `qiskit`,
-# the optimizer from `scipy`, and `parallel` runs the restarts at the same time.
+# A variational eigensolver (VQE) for the hydrogen molecule: the circuits come from `velloquantum`,
+# the optimizer from `velloscience`, and `parallel` runs the restarts at the same time.
 #
 #   velo run --release science_quantum_demo.velo
 #
 # The two-qubit Hamiltonian of H2 at its equilibrium bond length (0.735 angstrom, STO-3G,
 # parity mapping with two qubits taken out) is from P. J. J. O'Malley et al.,
 # "Scalable quantum simulation of molecular energies", Phys. Rev. X 6, 031007 (2016).
-use qiskit as qk
-use scipy as sp
+use velloquantum as qk
+use velloscience as sp
 use parallel
 use test
 use math
@@ -47,7 +47,7 @@ fn zz_of(state) {
   var z0 = 0.0
   var z1 = 0.0
   for i in 0..len(p) {
-    # qiskit numbers the states with qubit 0 as the lowest bit, as the real library does
+    # velloquantum numbers the states with qubit 0 as the lowest bit, as Qiskit does
     let s0 = i % 2 == 0 ? 1.0 : -1.0
     let s1 = (i // 2) % 2 == 0 ? 1.0 : -1.0
     zz += p[i] * s0 * s1

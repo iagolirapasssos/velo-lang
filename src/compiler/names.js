@@ -18,19 +18,21 @@ export const STD_MODULES = [
   "money", "storage", "process", "string", "collections", "mem", "memory", "parallel",
 ];
 
-// Libraries written in VelloScript itself (folder libs/ of the repository): `use qiskit` loads libs/qiskit/qiskit.velo.
+// Libraries written in VelloScript itself (folder libs/ of the repository): `use velloquantum` loads libs/velloquantum/velloquantum.velo.
 // They come with the velo command, executables and the web playground.
 export const VELO_LIBS = {
-  capacitor: "capacitor/capacitor.velo", pygame: "pygame/pygame.velo", qiskit: "qiskit/qiskit.velo",
+  vellomobile: "vellomobile/vellomobile.velo", vellogame: "vellogame/vellogame.velo", velloquantum: "velloquantum/velloquantum.velo",
   validate: "extra/validate.velo", fraction: "extra/fraction.velo", complex: "extra/complex.velo", cache: "extra/cache.velo",
   markdown: "extra/markdown.velo", cli: "extra/cli.velo", trie: "extra/trie.velo",
   // science (libs/science): research tools transcribed from SciPy, Biopython, lifelines and chempy
-  scipy: "science/scipy.velo", physics: "science/physics.velo", chemistry: "science/chemistry.velo",
+  velloscience: "science/velloscience.velo", physics: "science/physics.velo", chemistry: "science/chemistry.velo",
   biology: "science/biology.velo", medicine: "science/medicine.velo",
   // materials (libs/tightbinding): the tight-binding method, from the bands to phonons
   tightbinding: "tightbinding/tightbinding.velo",
   learn: "offline-ai/learn.velo", neural: "offline-ai/neural.velo", vision: "offline-ai/vision.velo", hearing: "offline-ai/hearing.velo",
   language: "offline-ai/language.velo", agents: "offline-ai/agents.velo",
+  // the names these four had before 1.7.0 (those of the projects they follow): programs that use them keep working
+  capacitor: "vellomobile/vellomobile.velo", pygame: "vellogame/vellogame.velo", qiskit: "velloquantum/velloquantum.velo", scipy: "science/velloscience.velo",
 };
 
 // JavaScript globals that VelloScript code may use directly (JS compatibility).

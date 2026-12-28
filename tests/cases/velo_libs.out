@@ -8,3 +8,4 @@ web
 not a number: "12abc"
 not a number: "0b102"
 not a number: ""
+true

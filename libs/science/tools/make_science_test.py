@@ -8,7 +8,7 @@ def n(v):
 L=['# science_test.velo — every number here comes from the library it was transcribed from.',
 '# SciPy 1.18.1 / Biopython 1.89 / lifelines 0.30.3 / chempy 0.10.2 produced the expected values;',
 '# tools/make_reference.py in this folder regenerates them.',
-'use test','use math','','use "./scipy" as sp','',
+'use test','use math','','use "./velloscience" as sp','',
 'fn near(got: float, want: float, rtol: float, what: str) {',
 '  let ok = got == want or (got != got and want != want) or Math.abs(got - want) <= rtol * Math.max(1e-300, Math.abs(want))',
 '  test.ok(ok, ok ? what : "{what}: got {got}, SciPy says {want}")','}','']

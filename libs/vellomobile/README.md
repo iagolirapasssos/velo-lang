@@ -1,6 +1,6 @@
-# capacitor — build mobile apps from VelloScript
+# vellomobile — build mobile apps from VelloScript
 
-`use capacitor` gives VelloScript the architecture of [Capacitor](https://capacitorjs.com): the native bridge (`@capacitor/core`), the official plugins and the `cap` command line (`@capacitor/cli`), rewritten in VelloScript.
+`use vellomobile` gives VelloScript the architecture of [Capacitor](https://capacitorjs.com): the native bridge (`@capacitor/core`), the official plugins and the `cap` command line (`@capacitor/cli`), rewritten in VelloScript.
 
 ## Credits
 
@@ -30,25 +30,25 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-"Capacitor" and "Ionic" are trademarks of Drifty Co. This VelloScript library is an independent project and is not made or endorsed by the Ionic team.
+"Capacitor" and "Ionic" are trademarks of Drifty Co. That is why this library has its own name. It is an independent project and is not made or endorsed by the Ionic team.
 
 ## Files
 
 | File | Like | What it does |
 |---|---|---|
-| `capacitor_core.velo` | `@capacitor/core` | `NativeBridge`, `Capacitor`, `WebPlugin`, `CapacitorException`, platform detection (`web`/`android`/`ios`), `convert_file_src`, `to_native`/`from_native`, plugin registry |
-| `capacitor_plugins.velo` | official plugins | `App`, `Device`, `Preferences`, `Filesystem` (real files), `Network`, `Haptics`, `Clipboard`, `Toast`, `StatusBar`, `LocalNotifications` |
-| `capacitor_cli.velo` | `@capacitor/cli` | `cap_init`, `cap_add` (Android Gradle and iOS Xcode/Podfile project files), `cap_copy`, `cap_update`, `cap_sync`, `cap_ls`, `cap_doctor` |
-| `capacitor.velo` | entry point | everything above in one module (`use capacitor`) |
+| `vellomobile_core.velo` | `@capacitor/core` | `NativeBridge`, `Capacitor`, `WebPlugin`, `CapacitorException`, platform detection (`web`/`android`/`ios`), `convert_file_src`, `to_native`/`from_native`, plugin registry |
+| `vellomobile_plugins.velo` | official plugins | `App`, `Device`, `Preferences`, `Filesystem` (real files), `Network`, `Haptics`, `Clipboard`, `Toast`, `StatusBar`, `LocalNotifications` |
+| `vellomobile_cli.velo` | `@capacitor/cli` | `cap_init`, `cap_add` (Android Gradle and iOS Xcode/Podfile project files), `cap_copy`, `cap_update`, `cap_sync`, `cap_ls`, `cap_doctor` |
+| `vellomobile.velo` | entry point | everything above in one module (`use vellomobile`) |
 | `cap.velo` | `npx cap` | the command line: `init`, `add`, `copy`, `update`, `sync`, `ls`, `doctor` |
-| `capacitor_test.velo` | tests | core, plugins and Android/iOS project files |
+| `vellomobile_test.velo` | tests | core, plugins and Android/iOS project files |
 
 ## Use
 
 ```velo
-use capacitor
+use vellomobile
 
-let plugins = capacitor.register_default_plugins()
+let plugins = vellomobile.register_default_plugins()
 plugins["Preferences"].set("user", "Ana")
 print(plugins["Preferences"].get("user"))
 print(plugins["Device"].get_info())
@@ -57,14 +57,16 @@ print(plugins["Device"].get_info())
 Command line, from the folder of your app:
 
 ```sh
-velo run libs/capacitor/cap.velo init "My App" com.example.myapp dist
-velo run libs/capacitor/cap.velo add android
-velo run libs/capacitor/cap.velo sync
-velo run libs/capacitor/cap.velo doctor
+velo run libs/vellomobile/cap.velo init "My App" com.example.myapp dist
+velo run libs/vellomobile/cap.velo add android
+velo run libs/vellomobile/cap.velo sync
+velo run libs/vellomobile/cap.velo doctor
 ```
 
 `cap add` writes the project files of the Android and iOS apps. Building the APK or the iOS app still needs the Android SDK (Gradle) or Xcode, as with Capacitor itself. In the browser and in the playground, the plugins run in their web versions.
 
-Tests: `velo run libs/capacitor/capacitor_test.velo`
+Tests: `velo run libs/vellomobile/vellomobile_test.velo`
+
+Until version 1.6.9 this library was called `capacitor`; `use capacitor` still loads it. The projects it writes are ordinary Capacitor projects, so they keep Capacitor's own file and package names.
 
 The VelloScript version is part of VelloScript and uses the Apache License 2.0: see [LICENSE](../../LICENSE).

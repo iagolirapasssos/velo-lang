@@ -3,12 +3,12 @@
 # Transcribed from lifelines (https://lifelines.readthedocs.io), MIT License, Copyright (c) 2017
 # Cameron Davidson-Pilon: the Kaplan-Meier estimator, the log-rank test and the Cox model with
 # Efron's method for ties. The curve fitting, the distributions and the differential equations come
-# from scipy.velo in this folder. Each function names the paper it follows.
+# from velloscience.velo in this folder. Each function names the paper it follows.
 #
 # These are research tools. They describe data; they do not diagnose anybody and they do not decide
 # treatment. A result here means something only with the study design, the data and a clinician behind it.
 use math
-use "./scipy" as sp
+use "./velloscience" as sp
 
 fn need(ok, message: str) { if not ok { throw Error("medicine: " + message) } }
 fn mean_of(a) -> float = sum(a) / len(a)
@@ -688,9 +688,10 @@ pub fn bland_altman(method_a, method_b, level: float = 0.95) {
   let bias = mean_of(diff)
   let sd = Math.sqrt(sum(diff.map(v => (v - bias) * (v - bias))) / (n - 1))
   let z = sp.norm().ppf(1 - (1 - level) / 2)
-  let se_bias = sd / Math.sqrt(n)
+  # the confidence interval of the bias uses Student's t with n - 1 degrees of freedom, as in the paper
+  let half = sp.t(n - 1).ppf(1 - (1 - level) / 2) * sd / Math.sqrt(n)
   return {bias: bias, sd: sd, lower_limit: bias - z * sd, upper_limit: bias + z * sd,
-    bias_ci: [bias - 1.959963984540054 * se_bias, bias + 1.959963984540054 * se_bias],
+    bias_ci: [bias - half, bias + half],
     differences: diff, averages: avg,
     # whether the difference grows with the size of the measurement; a line needs 3 points
     proportional_bias: n >= 3 ? sp.linregress(avg, diff).pvalue : nil}
