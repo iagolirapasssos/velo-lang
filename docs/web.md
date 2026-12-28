@@ -19,12 +19,64 @@
 </html>
 ```
 
+## A page with nothing to download
+
+You do not need to install VelloScript or save any file of it. The page takes `velo.js` from an address on the internet (a CDN).
+
+1. Create a text file called `index.html`.
+2. Paste this in it:
+
+   ```html
+   <!doctype html>
+   <html lang="en">
+   <head>
+     <meta charset="utf-8">
+     <meta name="viewport" content="width=device-width, initial-scale=1">
+     <title>My page</title>
+     <script src="https://cdn.jsdelivr.net/npm/velo-lang@1.7.0/web/velo.js"></script>
+   </head>
+   <body>
+     <h1>Shopping list</h1>
+     <input id="item" placeholder="What is missing?">
+     <button id="add">Add</button>
+     <ul id="list"></ul>
+
+     <script type="text/velo">
+       use dom
+
+       fn add() {
+         let name = dom.value("#item").strip()
+         if name == "" { return }
+         let line = dom.create("li", {}, name)
+         dom.on(line, "click", fn(e) { dom.remove(line) })   # a click takes it off the list
+         dom.add("#list", line)
+         dom.get("#item").value = ""
+       }
+
+       dom.on("#add", "click", fn(e) { add() })
+       dom.on("#item", "keydown", fn(e) { if e.key == "Enter" { add() } })
+     </script>
+   </body>
+   </html>
+   ```
+
+3. Double-click the file. It opens in the browser, already working.
+
+To change the page, edit the file and reload it. To put it on the internet, send this one file to any web host, such as GitHub Pages.
+
+- The number in the address is the version. A published version never changes, so your page keeps working the same. To use a newer VelloScript, change the number.
+- The [libraries](velo-libs.html) work too: with `use velloquantum` or `use vellogame`, velo.js looks for them at the same address.
+- The page needs the internet to get `velo.js`. For a page that works without it, download the file as shown below.
+
 ## Get it
 
 - **Ready example:** download [velo-web-example.zip](../downloads/velo-web-example.zip), unzip it and double-click `index.html`. It has a clock and a savings calculator written in VelloScript.
 - **The file:** [velo.js](../velo.js) (also in every [release](https://github.com/iagolirapasssos/velo-lang/releases/latest)).
+- **From a CDN, with nothing to download:** `https://cdn.jsdelivr.net/npm/velo-lang@1.7.0/web/velo.js`, as in the page above. It is the `velo.js` of the npm package `velo-lang`.
 - **From your VelloScript program:** `velo build app.velo --web` writes `index.html` and `velo.js`.
 - **Precompiled:** `velo build app.velo --web --precompile` writes a page whose program is already JavaScript (see below).
+
+In a project with npm, `npm install velo-lang` puts the same file in `node_modules/velo-lang/web/velo.js`.
 
 ## How it works
 
@@ -50,7 +102,7 @@ velo build app.velo --web --precompile
 
 The `dist` folder then holds `index.html`, `app.js`, your program as JavaScript, the runtime without the compiler (about 170 KB, against about 265 KB with the compiler) and the VelloScript libraries the program uses. The page sets `Content-Security-Policy: script-src 'self'` and has no inline script, so code injected into the page cannot run. Serve the folder with any web server (`npx serve dist`); browsers do not load modules from a page opened from disk.
 
-Libraries written in VelloScript (`use qiskit`, `use pygame`, ...) work in both kinds of page. With velo.js they are read from `velo-libs.json`, next to `velo.js`.
+Libraries written in VelloScript (`use velloquantum`, `use vellogame`, ...) work in both kinds of page. With velo.js they are read from `velo-libs.json`, next to `velo.js`.
 
 ## Bigger projects: Vite
 

@@ -1,6 +1,6 @@
 # Using libraries from other languages
 
-VelloScript has more than 40 libraries of its own (see the [standard library](stdlib.html)). When you need something else, use a library written for JavaScript, Python or C++. This page shows how to install and use them, step by step. [Interoperability](interop.html) explains how the languages work together.
+VelloScript has 52 standard modules of its own (see the [standard library](stdlib.html)). When you need something else, use a library written for JavaScript, Python or C++. This page shows how to install and use them, step by step. [Interoperability](interop.html) explains how the languages work together.
 
 ## JavaScript (npm packages)
 
@@ -118,6 +118,6 @@ Header-only libraries such as [nlohmann/json](https://github.com/nlohmann/json) 
 | You need | Best choice |
 |---|---|
 | Web, files, dates, network, user interface | VelloScript's own libraries, then npm |
-| Data science, machine learning, spreadsheets | VelloScript's `ai` and `data`, then Python (numpy, pandas, scikit-learn) |
+| Data science, machine learning, spreadsheets | VelloScript's `ai`, `stats` and `csv`, then Python (numpy, pandas, scikit-learn) |
 | Heavy math, games, hardware, the fastest speed | C++ |
 | A program that runs anywhere from one file | VelloScript and npm (both go inside the executable) |

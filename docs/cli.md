@@ -18,12 +18,25 @@ velo new <name>             Create a project folder
 velo test [dir]             Run every *_test.velo file
 velo bench <files...>       Compare compile time and run time with other languages
     --runs <n>              How many times to measure each file (default: 5)
+    --example               Write a sample program in four languages and compare them
+velo worker                 Lend this computer's cores to parallel.cluster (see below)
 --time                      With run or build: show how long compiling took
 velo version                Show the version
 --lang en|pt|es             Message language (also VELO_LANG)
 ```
 
 `velo program.velo` is a short form of `velo run program.velo`. Options for VelloScript go before the file, either before or after the command (`velo --time run app.velo` and `velo run --time app.velo` are the same). Everything after the file goes to the program and is available as `argv` (or `os.args()`).
+
+## Interactive mode
+
+`velo repl` runs each line as you write it, and keeps your variables. Blocks can span several lines.
+
+| Command | What it does |
+|---|---|
+| `:vars` | list your variables and their values |
+| `:clear` | clear the screen |
+| `:help` | show these commands |
+| `:quit` | leave (also `:q` and `:exit`) |
 
 ## Measuring speed
 
@@ -98,6 +111,11 @@ VELO_LANG=es velo check app.velo
 | `CXX` | C++ compiler for `extern cpp` (default: `g++`, then `clang++`) |
 | `NO_COLOR` | Turn off colors |
 | `VELO_DEBUG` | Show the full JavaScript stack on errors |
+| `VELO_CXXFLAGS` | More options for the C++ compiler, such as `-I/opt/include -lsqlite3` |
+| `VELO_PORT` | Port of the page that `velo run` opens for `ui`, `g3d` and `dom` programs (default: any free one) |
+| `VELO_NO_OPEN` | Do not open the window or browser by itself; the address is still printed |
+| `VELO_HEADLESS` | Run a `vellogame` game in the terminal, without a window (for tests) |
+| `VELO_NO_CACHE` | Do not keep the compiled runtime between runs |
 
 ## Building native executables
 
@@ -119,4 +137,4 @@ See [Web pages in VelloScript](web.html).
 
 ## Lending CPU cores: `velo worker`
 
-`velo worker` lets `parallel.cluster` on another computer use this computer's cores. It listens on this computer only unless you add `--host 0.0.0.0`, needs a token, and takes `--cert` and `--key` for HTTPS. See [Parallel programs](parallel.html#many-computers-velo-worker-and-parallelcluster).
+`velo worker` lets `parallel.cluster` on another computer use this computer's cores. It listens on this computer only unless you add `--host 0.0.0.0`, needs a token, and takes `--cert` and `--key` for HTTPS. See [Parallel programs](parallel.html#many-computers-velo-worker-and-parallel-cluster).

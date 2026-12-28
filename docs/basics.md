@@ -80,16 +80,16 @@ Strings can be indexed and sliced: `s[0]`, `s[-1]`, `s[1:4]`, `s[::-1]`.
 | `**` | power | `2 ** 10` is `1024` |
 | `== !=` | equal, not equal (compares lists and maps by content) | `[1, 2] == [1, 2]` |
 | `< > <= >=` | comparison | |
-| `and or not` | logic (also `&&`, `||`, `!`) | |
+| `and or not` | logic (also `&&`, `\|\|`, `!`) | |
 | `??` | default when nil | `name ?? "anonymous"` |
 | `?.` | safe access | `user?.address?.city` |
 | `in`, `not in` | membership | `"a" in "cat"` |
 | `is` | type test | `x is str`, `f is fn`, `m is map` |
-| `|>` | pipe a value into a function | `x |> double |> print` |
+| `\|>` | pipe a value into a function | `x \|> double \|> print` |
 | `..` `..=` | ranges | `1..5` (1 to 4), `1..=5` (1 to 5) |
-| `& | ^ ~ << >> >>>` | bit operations (`>>>` fills with zeros) | `-1 >>> 28` is `15` |
+| `& \| ^ ~ << >> >>>` | bit operations (`>>>` fills with zeros) | `-1 >>> 28` is `15` |
 | `= += -= *= /= //= %= **=` | give a value, or change the one that is there | `n += 1` |
-| `&= |= ^= <<= >>= >>>=` | the same with bit operations | `flags |= 4` |
+| `&= \|= ^= <<= >>= >>>=` | the same with bit operations | `flags \|= 4` |
 | `??=` | give a value only when there is none (nil) | `cache[k] ??= work(k)` |
 | `a ? b : c` | ternary | |
 

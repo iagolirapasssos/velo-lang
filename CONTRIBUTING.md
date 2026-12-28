@@ -33,7 +33,7 @@ Where things are:
 | `src/compiler/` | lexer, parser, checks and code generator |
 | `src/runtime/` | built-in functions, standard modules, bridges to Python and C++ |
 | `src/cli/` | the `velo` command |
-| `libs/` | libraries written in VelloScript (`use learn`, `use pygame`...) |
+| `libs/` | libraries written in VelloScript (`use learn`, `use vellogame`...) |
 | `docs/` | the documentation, published on the website |
 | `tests/` | `run.mjs` (programs and their output), `unit.mjs`, `order.mjs` (order of evaluation), `docs.mjs`, `examples.mjs`, `libs.mjs`, `security.mjs`, `ui.mjs` |
 
@@ -42,7 +42,9 @@ Before a pull request:
 1. Add a test for what you changed. A bug fix usually goes in `tests/cases/regressions.velo` with its output in `regressions.out`.
 2. Run `npm test`. Everything must pass.
 3. Update the documentation in `docs/` when the change is visible to people who write VelloScript, and add a line to `CHANGELOG.md`.
-4. Keep messages in the three languages (English, Portuguese, Spanish) when you add one: compiler messages are in `src/compiler/i18n.js`, runtime messages in `src/runtime/core.js`.
+4. The documentation is in three languages: `docs/*.md` (English, the source), `docs/pt/` and `docs/es/`. When you change an English page, change its two translations too, then run `node scripts/docs-i18n.mjs stamp`. If you cannot write one of them, leave it: the page keeps working and shows a notice that points to the English one.
+5. A new function of a standard module or of a library in `libs/` needs a line in `docs/reference/`: `npm test` says which one is missing.
+6. Keep messages in the three languages (English, Portuguese, Spanish) when you add one: compiler messages are in `src/compiler/i18n.js`, runtime messages in `src/runtime/core.js`.
 
 ## Style
 

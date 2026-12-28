@@ -94,7 +94,8 @@ velo bench app.velo app.js app.py app.cpp   # compare your own files
 
 ## Learn more
 
-- [Documentation](https://iagolirapasssos.github.io/velo-lang/docs/index.html), from the first program to the compiler
+- [Documentation](https://iagolirapasssos.github.io/velo-lang/docs/index.html), from the first program to the compiler, also in [Portuguese](https://iagolirapasssos.github.io/velo-lang/docs/pt/index.html) and [Spanish](https://iagolirapasssos.github.io/velo-lang/docs/es/index.html)
+- [Web pages with nothing to download](docs/web.md) and [a secure server](docs/server.md)
 - [The language specification](docs/spec.md): what each rule means, and what each kind of version may change
 - [What changed in each version](CHANGELOG.md)
 - [How interop with JavaScript, Python and C++ works](docs/interop.md)

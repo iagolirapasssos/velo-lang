@@ -1,0 +1,799 @@
+# What each standard module, function and method does, in English. The page docs/stdlib.md is made from this file.
+# pt.txt and es.txt hold the same names in the other languages. `npm test` fails when a name is missing in any of the three.
+# @name About the module.      key|how to call it|what it does      (in pt.txt and es.txt: key|what it does)
+
+@builtins Functions and values that work everywhere, without `use`.
+print|print(...values, sep: " ", end: "\n")|show values, with `sep` between them and `end` after the last
+println|println(...values)|the same as `print`
+input|input(prompt)|show the prompt and read a line that the person types, as text
+len|len(x)|how many items, letters or keys a value has
+str|str(x)|the value as text
+repr|repr(x)|the value as you would write it in code: text comes with quotes
+int|int(x, base = 10)|a whole number from text or a decimal number, which loses its decimals; other bases too: `int("ff", 16)`
+bigint|bigint(x)|an exact whole number of any size
+float|float(x)|a number from text
+num|num(x)|the same as `float`
+bool|bool(x)|`false` for `false`, `nil`, 0 and anything empty; `true` for the rest
+type|type(x)|the name of the type: `"int"`, `"str"`, `"list"`...
+range|range(start, end, step = 1)|the numbers from `start` to the one before `end`; `range(5)` starts at 0
+list|list(x)|a list with the items of a text, set, range or generator
+tuple|tuple(...items)|a list that cannot be changed
+dict|dict(pairs)|a map made from a list of `[key, value]` pairs or a copy of a map
+set|set(items)|a set: each value once
+freeze|freeze(x)|lock a list or map, so that a change is an error; gives the same value back
+abs|abs(x)|the number without its sign
+min|min(a, b, ...)|the smallest value, also of one list; `min(people, key: p => p.age)` compares by a key
+max|max(a, b, ...)|the largest value, with the same forms as `min`
+sum|sum(numbers, start = 0)|add up the numbers of a list
+round|round(x, digits = 0)|round to that many decimal places
+floor|floor(x)|the whole number just below
+ceil|ceil(x)|the whole number just above
+sqrt|sqrt(x)|square root
+sign|sign(x)|-1, 0 or 1, for negative, zero or positive
+clamp|clamp(x, low, high)|keep a number between two limits
+lerp|lerp(a, b, t)|the point between `a` and `b`: `t` 0 gives `a`, 1 gives `b`, 0.5 the middle
+sorted|sorted(xs, key: f, reverse: false)|a new list in order
+reversed|reversed(xs)|a new list or text from the end to the start
+enumerate|enumerate(xs, start = 0)|pairs `[number, item]`, for loops that need the position
+zip|zip(a, b, ...)|pairs with the first items, the second items and so on, up to the shortest list
+keys|keys(m)|the keys of a map, as a list
+values|values(m)|the values of a map, as a list
+items|items(m)|the `[key, value]` pairs of a map
+all|all(xs, f)|whether every item counts as true, or `f(item)` does
+any|any(xs, f)|whether at least one item counts as true, or `f(item)` does
+filter|filter(xs, f)|the items for which `f(item)` is true
+reduce|reduce(xs, f, start)|join the items into one value: `f(so_far, item)` for each
+each|each(xs, f)|run `f(item)` for every item
+join|join(xs, sep = "")|the items as one text, with `sep` between them
+split|split(text, sep)|cut a text at `sep`, or at the spaces without it
+char_list|char_list(text)|the characters of a text, as a list
+copy|copy(x)|a new list, map or set with the same items
+deepcopy|deepcopy(x)|a copy all the way down, with the lists and maps inside copied too
+hash|hash(x)|a whole number that is the same for equal values; not for security
+assert|assert(condition, message)|stop with an error when the condition is false
+Error|Error(message, data)|make an error to `throw`; also a type and a class to extend
+panic|panic(message)|stop with an error
+sleep|sleep(seconds)|wait, without stopping other tasks
+chr|chr(code)|the character with that Unicode number
+ord|ord(character)|the Unicode number of a character
+hex|hex(n)|the number in base 16: `"0xff"`
+bin|bin(n)|the number in base 2: `"0b101"`
+exit|exit(code = 0)|end the program
+now|now()|the time now, in milliseconds since 1970
+rand|rand()|a random number from 0 up to 1
+isnil|isnil(x)|whether the value is `nil`
+is_int|is_int(x)|whether it is a whole number
+is_float|is_float(x)|whether it is a number with decimals
+is_str|is_str(x)|whether it is text
+is_list|is_list(x)|whether it is a list
+is_map|is_map(x)|whether it is a map
+is_fn|is_fn(x)|whether it is a function
+is_object|is_object(x)|whether it has fields or items: a map, a list, a set or an object of a class
+same|same(a, b)|whether they are the very same value; two equal lists are `==` but not `same`
+to_js|to_js(x)|maps as ordinary JavaScript objects, all the way down, for packages that ask for them
+format|format(template, ...values)|put the values in the `{}` of a template, with formats: `format("\{.2f\}", 3.14159)`
+debug|debug(...values)|show each value with its type, and give the first one back
+fetch_json|fetch_json(url)|get a web address and read the answer as JSON
+fetch_text|fetch_text(url)|get a web address and read the answer as text
+pi|pi|3.14159...
+inf|inf|infinity
+nan|nan|"not a number", the result of math with no answer
+argv|argv|the words typed after the file in `velo run file.velo ...`, as a list
+
+@list_methods Lists also have every method of JavaScript arrays: `map`, `filter`, `find`, `some`, `every`, `slice`, `push`, `join` and others.
+append|xs.append(x)|add an item at the end
+extend|xs.extend(items)|add every item of another list
+insert|xs.insert(i, x)|put an item at position `i`
+remove|xs.remove(x)|take out the first item equal to `x`; says whether there was one
+remove_at|xs.remove_at(i)|take out the item at position `i` and give it back
+clear|xs.clear()|take out everything
+first|xs.first()|the first item, or `nil`
+last|xs.last()|the last item, or `nil`
+is_empty|xs.is_empty()|whether there are no items
+contains|xs.contains(x)|whether an item is equal to `x`
+count|xs.count(x)|how many items are equal to `x`, or for how many `x(item)` is true when `x` is a function
+index_of|xs.index_of(x)|the position of the first item equal to `x`, or -1
+sum|xs.sum()|add up the numbers
+avg|xs.avg()|the average, or 0 for an empty list
+min_value|xs.min_value()|the smallest item
+max_value|xs.max_value()|the largest item
+sorted|xs.sorted(key: f, reverse: false)|a new list in order
+sort_by|xs.sort_by(f)|put this list in order by `f(item)`
+reversed|xs.reversed()|a new list from the end to the start
+unique|xs.unique()|a new list without repeats
+shuffled|xs.shuffled()|a new list in random order
+chunk|xs.chunk(n)|a list of lists with up to `n` items each
+take|xs.take(n)|the first `n` items
+skip|xs.skip(n)|everything after the first `n` items
+each|xs.each(f)|run `f(item, position)` for every item
+group_by|xs.group_by(f)|a map from each `f(item)` to the list of its items
+sum_by|xs.sum_by(f)|add up `f(item)`
+zip|xs.zip(other)|pairs with the items of the two lists
+flatten|xs.flatten()|one list with the items of the lists inside
+join_str|xs.join_str(sep)|the items as one text
+copy|xs.copy()|a new list with the same items
+len|xs.len()|how many items
+to_set|xs.to_set()|a set with the items
+
+@text_methods Text also has every method of JavaScript strings: `trim`, `slice`, `replace`, `repeat`, `padStart` and others. A method gives a new text: the original never changes.
+upper|s.upper()|in capital letters
+lower|s.lower()|in small letters
+strip|s.strip(chars)|without spaces at both ends, or without those characters
+lstrip|s.lstrip()|without spaces at the start
+rstrip|s.rstrip()|without spaces at the end
+title|s.title()|with a capital at the start of each word
+capitalize|s.capitalize()|with a capital first letter and the rest small
+contains|s.contains(part)|whether `part` is in the text
+starts_with|s.starts_with(part)|whether the text starts with `part`
+ends_with|s.ends_with(part)|whether the text ends with `part`
+find|s.find(part)|the position of `part`, or -1
+count|s.count(part)|how many times `part` shows up
+is_digit|s.is_digit()|whether it has only digits
+is_alpha|s.is_alpha()|whether it has only letters
+is_space|s.is_space()|whether it has only spaces
+is_empty|s.is_empty()|whether it is `""`
+lines|s.lines()|the lines, as a list
+words|s.words()|the words, as a list
+chars|s.chars()|the characters, as a list
+reverse|s.reverse()|from the end to the start
+replace_all|s.replace_all(a, b)|with every `a` changed to `b`
+format|s.format(...values)|put the values in the `{}` of the text
+center|s.center(width, fill = " ")|in the middle of `width` characters
+len|s.len()|how many characters
+to_int|s.to_int()|a whole number
+to_float|s.to_float()|a number
+
+@number_methods Methods that every number has.
+times|n.times(f)|run `f(i)` for `i` from 0 to `n - 1`
+to_str|n.to_str()|the number as text
+abs|n.abs()|the number without its sign
+round|n.round(digits = 0)|round to that many decimal places
+is_even|n.is_even()|whether it is even
+is_odd|n.is_odd()|whether it is odd
+
+@math Numbers: roots, powers, trigonometry, primes, combinatorics.
+pi|math.pi|3.14159...
+e|math.e|2.71828...
+tau|math.tau|two times pi
+phi|math.phi|the golden ratio, 1.618...
+inf|math.inf|infinity
+nan|math.nan|"not a number"
+sqrt|math.sqrt(x)|square root
+cbrt|math.cbrt(x)|cube root
+pow|math.pow(x, y)|`x` to the power `y`
+exp|math.exp(x)|`e` to the power `x`
+log|math.log(x, base)|logarithm; natural without a base
+log2|math.log2(x)|logarithm in base 2
+log10|math.log10(x)|logarithm in base 10
+sin|math.sin(x)|sine; angles are in radians
+cos|math.cos(x)|cosine
+tan|math.tan(x)|tangent
+asin|math.asin(x)|the angle with that sine
+acos|math.acos(x)|the angle with that cosine
+atan|math.atan(x)|the angle with that tangent
+atan2|math.atan2(y, x)|the angle of the point (x, y)
+sinh|math.sinh(x)|hyperbolic sine
+cosh|math.cosh(x)|hyperbolic cosine
+tanh|math.tanh(x)|hyperbolic tangent
+hypot|math.hypot(a, b, ...)|the square root of the sum of the squares
+floor|math.floor(x)|the whole number just below
+ceil|math.ceil(x)|the whole number just above
+round|math.round(x, digits = 0)|round to that many decimal places
+trunc|math.trunc(x)|cut the decimals off
+abs|math.abs(x)|the number without its sign
+sign|math.sign(x)|-1, 0 or 1
+min|math.min(a, b, ...)|the smallest value
+max|math.max(a, b, ...)|the largest value
+clamp|math.clamp(x, low, high)|keep a number between two limits
+lerp|math.lerp(a, b, t)|the point between `a` and `b`, with `t` from 0 to 1
+radians|math.radians(degrees)|degrees to radians
+degrees|math.degrees(radians)|radians to degrees
+gcd|math.gcd(a, b)|greatest common divisor
+lcm|math.lcm(a, b)|least common multiple
+factorial|math.factorial(n)|1 × 2 × ... × n
+comb|math.comb(n, k)|ways to choose `k` of `n`, when the order does not matter
+perm|math.perm(n, k)|ways to choose `k` of `n`, when the order matters
+is_prime|math.is_prime(n)|whether it is a prime number
+primes|math.primes(limit)|every prime up to the limit
+fib|math.fib(n)|the Fibonacci number at position `n`, with `fib(0)` = 0
+is_close|math.is_close(a, b, tolerance = 1e-9)|whether two numbers are almost equal
+big|math.big(x)|a whole number as a bigint
+map_range|math.map_range(x, a1, a2, b1, b2)|move a number from the scale `a1` to `a2` to the scale `b1` to `b2`
+
+@text Text tools: case, slugs, wrapping, distance, and text.escape_html for text that visitors sent.
+escape_html|text.escape_html(s)|make text that a visitor sent safe to put inside HTML
+upper|text.upper(s)|in capital letters
+lower|text.lower(s)|in small letters
+strip|text.strip(s)|without spaces at both ends
+title|text.title(s)|with a capital at the start of each word
+capitalize|text.capitalize(s)|with a capital first letter and the rest small
+reverse|text.reverse(s)|from the end to the start
+repeat|text.repeat(s, n)|the text `n` times
+pad_left|text.pad_left(s, width, fill = " ")|fill the left side up to `width` characters
+pad_right|text.pad_right(s, width, fill = " ")|fill the right side up to `width` characters
+center|text.center(s, width, fill = " ")|in the middle of `width` characters
+split|text.split(s, sep)|cut at `sep`, or at the spaces without it
+join|text.join(items, sep = "")|the items as one text
+lines|text.lines(s)|the lines, as a list
+words|text.words(s)|the words, as a list
+chars|text.chars(s)|the characters, as a list
+replace|text.replace(s, a, b)|with every `a` changed to `b`
+contains|text.contains(s, part)|whether `part` is in the text
+starts_with|text.starts_with(s, part)|whether the text starts with `part`
+ends_with|text.ends_with(s, part)|whether the text ends with `part`
+count|text.count(s, part)|how many times `part` shows up
+find|text.find(s, part)|the position of `part`, or -1
+is_digit|text.is_digit(s)|whether it has only digits
+is_alpha|text.is_alpha(s)|whether it has only letters
+slug|text.slug(s)|a form for web addresses: `"Olá, mundo!"` becomes `"ola-mundo"`
+remove_accents|text.remove_accents(s)|without accents: `"ação"` becomes `"acao"`
+truncate|text.truncate(s, length, end = "...")|cut a long text to that length, with `end` in it
+wrap|text.wrap(s, width = 80)|break into lines of up to `width` characters
+snake_case|text.snake_case(s)|`"myName"` becomes `"my_name"`
+camel_case|text.camel_case(s)|`"my name"` becomes `"myName"`
+kebab_case|text.kebab_case(s)|`"myName"` becomes `"my-name"`
+is_palindrome|text.is_palindrome(s)|whether it reads the same backwards, without looking at spaces and marks
+levenshtein|text.levenshtein(a, b)|how many letters to change, add or take out to turn `a` into `b`
+format|text.format(template, ...values)|put the values in the `{}` of a template
+ord|text.ord(character)|the Unicode number of a character
+chr|text.chr(code)|the character with that Unicode number
+
+@string Same as text.
+
+@lists List helpers.
+range|lists.range(start, end, step = 1)|a list of numbers, without `end`
+sum|lists.sum(xs)|add up the numbers
+min|lists.min(xs)|the smallest item
+max|lists.max(xs)|the largest item
+sorted|lists.sorted(xs, key: f, reverse: false)|a new list in order
+reversed|lists.reversed(xs)|a new list from the end to the start
+unique|lists.unique(xs)|without repeats
+flatten|lists.flatten(xs)|one list with the items of the lists inside
+chunk|lists.chunk(xs, n)|a list of lists with up to `n` items each
+zip|lists.zip(a, b, ...)|pairs with the items of the lists
+enumerate|lists.enumerate(xs, start = 0)|pairs `[number, item]`
+shuffle|lists.shuffle(xs)|a new list in random order
+first|lists.first(xs)|the first item, or `nil`
+last|lists.last(xs)|the last item, or `nil`
+count|lists.count(xs, x)|how many items are equal to `x`
+index_of|lists.index_of(xs, x)|the position of `x`, or -1
+group_by|lists.group_by(xs, f)|a map from each `f(item)` to the list of its items
+partition|lists.partition(xs, f)|two lists: the items for which `f(item)` is true, and the others
+fill|lists.fill(n, value)|a list of `n` equal values, or of `value(i)` when it is a function
+repeat|lists.repeat(xs, n)|the list `n` times, one after the other
+product|lists.product(xs)|multiply all the numbers
+window|lists.window(xs, n)|every group of `n` neighbours, in order
+binary_search|lists.binary_search(xs, x)|the position of `x` in a list that is in order, or -1; quick for long lists
+
+@maps Map helpers.
+keys|maps.keys(m)|the keys, as a list
+values|maps.values(m)|the values, as a list
+items|maps.items(m)|the `[key, value]` pairs
+has|maps.has(m, key)|whether the key is there
+get|maps.get(m, key, default = nil)|the value of the key, or the default
+set|maps.set(m, key, value)|give the key a value
+remove|maps.remove(m, key)|take the key out; says whether it was there
+merge|maps.merge(a, b, ...)|a new map with the keys of all; the last one wins
+size|maps.size(m)|how many keys
+map_values|maps.map_values(m, f)|a new map with `f(value, key)` in place of each value
+filter|maps.filter(m, f)|a new map with the entries for which `f(key, value)` is true
+invert|maps.invert(m)|a new map with the values as keys and the keys as values
+from_pairs|maps.from_pairs(pairs)|a map from a list of `[key, value]` pairs
+to_pairs|maps.to_pairs(m)|the `[key, value]` pairs of a map
+counter|maps.counter(xs)|how many times each item shows up
+default_get|maps.default_get(m, key, make)|the value of the key; when it is missing, `make()` creates it and it stays in the map
+
+@sets Set operations.
+of|sets.of(...items)|a set with those items
+from|sets.from(xs)|a set with the items of a list
+union|sets.union(a, b)|the items of either
+intersection|sets.intersection(a, b)|the items of both
+difference|sets.difference(a, b)|the items of `a` that are not in `b`
+symmetric_difference|sets.symmetric_difference(a, b)|the items that are in only one of them
+is_subset|sets.is_subset(a, b)|whether every item of `a` is in `b`
+add|sets.add(s, x)|put an item in
+remove|sets.remove(s, x)|take an item out; says whether it was there
+has|sets.has(s, x)|whether the item is there
+to_list|sets.to_list(s)|the items, as a list
+
+@json Read and write JSON.
+parse|json.parse(text)|JSON text as maps, lists and values
+stringify|json.stringify(value, indent)|a value as JSON text, with `indent` spaces per level if given
+pretty|json.pretty(value)|JSON text that is easy to read
+read|json.read(file)|read a JSON file
+write|json.write(file, value)|save a value in a JSON file
+
+@time Clocks, timers and measuring.
+now|time.now()|milliseconds since 1970
+seconds|time.seconds()|seconds since 1970
+perf|time.perf()|a precise clock in milliseconds, to measure how long something takes
+sleep|time.sleep(seconds)|wait, without stopping other tasks
+measure|time.measure(f)|run `f` and give `{value, ms}`: its result and how long it took
+timer|time.timer()|a stopwatch that starts now; `.elapsed()` gives the milliseconds
+every|time.every(seconds, f)|run `f` again and again; `.stop()` ends it
+after|time.after(seconds, f)|run `f` once, later; `.cancel()` gives up
+
+@date Dates: create, format, compare. `date.parse("2026-03-05")` and `date.today()` use the calendar of the computer (its time zone): a date without a time is that day, wherever you are.
+now|date.now()|the date and time now
+today|date.today()|today as text, `"2026-03-05"`
+parse|date.parse(text)|a date from text
+of|date.of(year, month, day = 1, hour = 0, minute = 0, second = 0)|a date from its parts; January is 1
+year|date.year(d)|the year; `d` can be a date, a text or milliseconds in all these functions
+month|date.month(d)|the month, from 1 to 12
+day|date.day(d)|the day of the month
+weekday|date.weekday(d)|the day of the week, from 0 (Sunday) to 6 (Saturday)
+hour|date.hour(d)|the hour, from 0 to 23
+minute|date.minute(d)|the minutes
+add_days|date.add_days(d, n)|the date `n` days later, or earlier with a negative number
+diff_days|date.diff_days(a, b)|the days from `a` to `b`
+format|date.format(d, pattern = "YYYY-MM-DD")|a date as text, with `YYYY`, `MM`, `DD`, `HH`, `mm` and `ss`
+iso|date.iso(d)|the international form in UTC: `"2026-03-05T12:00:00.000Z"`
+timestamp|date.timestamp(d)|milliseconds since 1970
+is_leap|date.is_leap(year)|whether the year has 366 days
+days_in_month|date.days_in_month(year, month)|how many days the month has
+
+@random Random numbers, choices, shuffling, seeds.
+seed|random.seed(n)|start from a fixed number, to get the same results in every run
+float|random.float(a = 0, b = 1)|a decimal number from `a` up to `b`
+int|random.int(a, b)|a whole number from `a` to `b`, both included
+choice|random.choice(xs)|one item of the list
+shuffle|random.shuffle(xs)|a new list in random order
+sample|random.sample(xs, k)|`k` different items
+bool|random.bool(chance = 0.5)|`true` with that chance
+gauss|random.gauss(mean = 0, deviation = 1)|a number of the normal distribution (bell curve)
+string|random.string(length = 8, chars)|random letters and digits; for passwords and secrets use `crypto.token`
+
+@regex Regular expressions.
+compile|regex.compile(pattern, flags)|prepare a pattern to use many times
+test|regex.test(pattern, s, flags)|whether the pattern is in the text
+match|regex.match(pattern, s, flags)|the first match and its groups, as a list, or `nil`
+find_all|regex.find_all(pattern, s, flags)|every match; with groups in the pattern, a list of the groups of each one
+replace|regex.replace(pattern, s, new)|change every match to `new`, a text or a function that gets the match and its groups
+split|regex.split(pattern, s)|cut the text at each match
+escape|regex.escape(s)|a text with its special characters protected, to search for it as it is
+groups|regex.groups(pattern, s)|the groups with names, `(?<year>\d+)`, as a map, or `nil`
+
+@fs Files and folders (terminal).
+read|fs.read(file)|the whole file as text
+write|fs.write(file, text)|save a text, in place of what was there
+append|fs.append(file, text)|add text at the end
+read_lines|fs.read_lines(file)|the lines, as a list
+read_bytes|fs.read_bytes(file)|the bytes, as a list of numbers from 0 to 255
+write_bytes|fs.write_bytes(file, bytes)|save a list of bytes
+exists|fs.exists(path)|whether the file or folder exists
+is_dir|fs.is_dir(path)|whether it is a folder
+is_file|fs.is_file(path)|whether it is a file
+list|fs.list(folder = ".")|the names of what is in a folder
+walk|fs.walk(folder = ".")|every file in a folder and in the folders inside it
+mkdir|fs.mkdir(folder)|create a folder, and the ones above it if needed
+remove|fs.remove(path)|delete a file, or a folder with everything in it, without asking
+copy|fs.copy(from, to)|copy a file or folder
+rename|fs.rename(from, to)|rename or move
+size|fs.size(file)|the size in bytes
+cwd|fs.cwd()|the folder where the program runs
+temp_dir|fs.temp_dir()|the folder for temporary files
+
+@path File paths.
+join|path.join(...parts)|put parts together: `"data/a.txt"`
+base|path.base(p)|the last part: `"a.txt"`
+dir|path.dir(p)|the folder: `"data"`
+ext|path.ext(p)|the extension, with the dot: `".txt"`
+stem|path.stem(p)|the name without the extension: `"a"`
+abs|path.abs(p)|the full path
+normalize|path.normalize(p)|without extra `.` and `..`
+sep|path.sep|the separator of the system: `/` or `\`
+
+@os System information and running commands.
+name|os.name()|`"windows"`, `"macos"`, `"linux"` or `"web"`
+arch|os.arch()|the type of processor, such as `"x64"` or `"arm64"`
+cpus|os.cpus()|the number of CPU cores
+memory|os.memory()|the memory of the computer, in bytes
+home|os.home()|the folder of the user
+hostname|os.hostname()|the name of the computer
+uptime|os.uptime()|seconds since the computer started
+run|os.run(command, args)|run another program and wait: gives `{code, out, err}`. Pass `args` as a list: without it, the text goes to the system's shell, so never put text from other people in it
+args|os.args()|the words typed after the file, as in `argv`
+exit|os.exit(code = 0)|end the program
+
+@env Environment variables.
+get|env.get(name, default = nil)|the value of a variable, or the default
+set|env.set(name, value)|change a variable for this program and the ones it starts
+has|env.has(name)|whether the variable exists
+all|env.all()|every variable, as a map
+
+@process The running process. It has everything in `os`, and also:
+pid|process.pid()|the number of this process
+env|process.env|the `env` module
+
+@http HTTP client and a small web server: http.serve(port, handler, max_body: bytes, host: "0.0.0.0"); it listens only on this computer unless you pass host: "0.0.0.0"; bodies over 10 MB get 413, errors in the handler get 500, and answers carry safe headers (nosniff, frame and referrer policies). A text answer is sent as HTML: put text that visitors sent through text.escape_html, or answer {body: ..., type: "text/plain"}.
+get|http.get(url)|ask for an address: gives `{status, ok, text, json, headers}`. These functions need `await`
+post|http.post(url, body)|send data; a map or list goes as JSON
+request|http.request(method, url, body, headers)|any other request: `"PUT"`, `"DELETE"`...
+get_json|http.get_json(url)|only the answer, read as JSON
+get_text|http.get_text(url)|only the answer, as text
+serve|http.serve(port, handler)|start a server; the handler gets `{method, path, query, headers, body, json()}` and gives a text, a map (sent as JSON) or `{status, type, headers, body}`. `.stop()` ends it. See [A secure server](server.html)
+
+@url Parse and build URLs.
+parse|url.parse(u)|the parts: `{scheme, host, path, query, hash}`
+encode|url.encode(s)|make a text safe to put in an address
+decode|url.decode(s)|undo `encode`
+query|url.query(m)|a map as `"a=1&b=2"`
+join|url.join(base, path)|an address from a base and a relative path
+
+@crypto Hashes, secure tokens, password hashing (scrypt), post-quantum cryptography in crypto.pq (ML-KEM, ML-DSA, SLH-DSA, X-Wing) and AES-256-GCM encryption (crypto.encrypt(text, password) slows down guessing with scrypt and a random salt). md5 and sha1 are legacy: not for passwords or signatures.
+encrypt|crypto.encrypt(text, key)|encrypt; the key is a password or 32 bytes
+decrypt|crypto.decrypt(box, key)|open what `encrypt` made; an error if the key is wrong or the box was changed
+hash_password|crypto.hash_password(password)|a safe form to save in place of a password (terminal)
+verify_password|crypto.verify_password(password, saved)|whether the password matches the saved form (terminal)
+token|crypto.token(bytes = 16)|a random secret in base 16, for links and sessions
+random_bytes|crypto.random_bytes(n)|`n` random bytes, good for keys
+sha256|crypto.sha256(s)|the SHA-256 fingerprint of a text
+hmac|crypto.hmac(key, s)|a fingerprint that only someone with the key can make: HMAC-SHA-256 (terminal)
+sha1|crypto.sha1(s)|SHA-1, only for old systems (terminal)
+md5|crypto.md5(s)|MD5, only for old systems (terminal)
+pq|crypto.pq|post-quantum cryptography: see [its page](post-quantum.html)
+
+@base64 Base64 encoding.
+encode|base64.encode(s)|text to base64
+decode|base64.decode(s)|base64 to text
+url_encode|base64.url_encode(s)|base64 that can go in web addresses
+
+@uuid Unique ids.
+v4|uuid.v4()|a new unique id with 36 characters
+short|uuid.short()|a short id with 8 characters, for small lists
+is_valid|uuid.is_valid(s)|whether the text is a well-formed id
+
+@csv Read and write CSV.
+parse|csv.parse(text, options)|a list of maps, with the first line as the keys. Options: `{sep: ";"}`, `{header: false}` for plain lists, `{raw: true}` to keep numbers as text
+stringify|csv.stringify(rows, options)|a list of maps or lists as CSV text
+read|csv.read(file, options)|read a CSV file
+write|csv.write(file, rows, options)|save a CSV file
+
+@color Colors: hex, RGB, HSL, mixing.
+rgb|color.rgb(r, g, b)|a color `{r, g, b}`, with values from 0 to 255
+hex|color.hex(r, g, b)|the web code: `"#ff8800"`
+from_hex|color.from_hex(code)|a color `{r, g, b}` from its web code
+mix|color.mix(a, b, t = 0.5)|a color between two colors
+hsl_to_rgb|color.hsl_to_rgb(h, s, l)|a color from hue (0 to 360), saturation and lightness (0 to 100)
+luminance|color.luminance(c)|how light a color looks, from 0 to 1
+
+@vector Math vectors with + - * operators.
+Vec|vector.Vec(x, y, ...)|a vector. It has `x`, `y`, `z`, `len()`, `normalized()`, `dist(other)`, `dot(other)`, `cross(other)` and `to_list()`; `v * 2` scales it and `v * w` is the dot product
+of|vector.of(x, y, ...)|the same as `Vec`
+zero|vector.zero(n = 2)|a vector with `n` zeros
+dot|vector.dot(a, b)|dot product
+cross|vector.cross(a, b)|cross product, in three dimensions
+
+@matrix Matrices: multiply, determinant, inverse, solve.
+Mat|matrix.Mat(rows)|a matrix from a list of rows, with `+`, `-` and `*`. It has `rows`, `t()`, `det()`, `inverse()`, `solve(b)` and `to_list()`; `m[i]` is a row
+of|matrix.of(rows)|the same as `Mat`
+zeros|matrix.zeros(n, m)|a matrix of zeros
+identity|matrix.identity(n)|the identity matrix
+det|matrix.det(m)|determinant
+inverse|matrix.inverse(m)|the inverse; an error when there is none
+transpose|matrix.transpose(m)|the rows as columns
+solve|matrix.solve(m, b)|the `x` of the system `m * x = b`
+
+@stats Statistics.
+mean|stats.mean(xs)|the average
+median|stats.median(xs)|the middle value
+mode|stats.mode(xs)|the value that shows up most
+variance|stats.variance(xs, sample = false)|the variance; `true` for the variance of a sample
+stdev|stats.stdev(xs, sample = false)|the standard deviation
+percentile|stats.percentile(xs, p)|the value with `p`% of the data below it
+correlation|stats.correlation(xs, ys)|how much two lists go together, from -1 to 1
+linear_regression|stats.linear_regression(xs, ys)|the line closest to the points: `{slope, intercept}`
+histogram|stats.histogram(xs, bins = 10)|how many values fall in each of the equal slices
+sum|stats.sum(xs)|add up the numbers
+min|stats.min(xs)|the smallest
+max|stats.max(xs)|the largest
+range|stats.range(xs)|the largest minus the smallest
+
+@test Unit tests. A program with a failed test ends with exit code 1, so `velo test` and CI tools see the failure.
+run|test.run(name, f)|run a test: it passes when `f` ends without an error
+equal|test.equal(got, expected, message)|an error unless the two are equal
+not_equal|test.not_equal(a, b, message)|an error if the two are equal
+ok|test.ok(x, message)|an error unless the value counts as true
+throws|test.throws(f, message)|an error unless `f` throws one
+close|test.close(a, b, tolerance = 1e-9)|an error unless the numbers are almost equal
+summary|test.summary()|show how many passed and failed
+results|test.results()|`{passed, failed, failures}`
+
+@log Leveled logging.
+debug|log.debug(...values)|a message for whoever is looking for a problem; hidden at first
+info|log.info(...values)|an ordinary message
+warn|log.warn(...values)|a warning
+error|log.error(...values)|an error
+level|log.level(name)|the least important level to show: `"debug"`, `"info"`, `"warn"` or `"error"`
+
+@term Terminal colors, tables and progress bars.
+red|term.red(s)|red text, to use inside `print`
+green|term.green(s)|green text
+yellow|term.yellow(s)|yellow text
+blue|term.blue(s)|blue text
+magenta|term.magenta(s)|magenta text
+cyan|term.cyan(s)|cyan text
+gray|term.gray(s)|gray text
+bold|term.bold(s)|bold text
+dim|term.dim(s)|faint text
+underline|term.underline(s)|underlined text
+clear|term.clear()|clear the screen
+width|term.width()|how many characters fit in a line
+table|term.table(rows)|show a list of maps or lists as a table
+progress|term.progress(done, total, width = 30)|a progress bar, as text
+
+@ai Artificial intelligence: tensors, neural networks, machine learning, text, language models.
+tensor|ai.tensor(data)|a table of numbers for fast math, with `+`, `-` and `*`
+zeros|ai.zeros(rows, cols = 1)|a tensor of zeros
+ones|ai.ones(rows, cols = 1)|a tensor of ones
+randn|ai.randn(rows, cols = 1)|a tensor of random numbers (bell curve)
+eye|ai.eye(n)|the identity matrix
+matmul|ai.matmul(a, b)|matrix multiplication
+model|ai.model(layers, loss:, optimizer:, lr:)|a neural network
+dense|ai.dense(units, activation = "linear")|a fully connected layer
+dropout|ai.dropout(rate = 0.5)|a layer that turns off a fraction of the values during training
+load|ai.load(file)|a network saved with `save`
+activations|ai.activations()|the names of the activations
+losses|ai.losses()|the names of the loss functions
+sigmoid|ai.sigmoid(x)|squeeze a number into 0 to 1
+relu|ai.relu(x)|the number, or 0 when it is negative
+tanh|ai.tanh(x)|squeeze a number into -1 to 1
+softmax|ai.softmax(xs)|turn numbers into chances that add up to 1
+linear_regression|ai.linear_regression(x, y)|fit a line, with `coef`, `intercept`, `predict` and `score`
+knn|ai.knn(k = 3)|classify by the `k` nearest examples: `.fit(x, y)`, `.predict(p)`
+kmeans|ai.kmeans(points, k)|split points into `k` groups: `{labels, centers}`
+naive_bayes|ai.naive_bayes(texts, labels)|classify texts by their words: `.predict(text)`
+train_test_split|ai.train_test_split(x, y, test = 0.2)|shuffle and split the data: `[x_train, x_test, y_train, y_test]`
+one_hot|ai.one_hot(labels)|each label as a list of zeros with a single 1
+normalize|ai.normalize(x)|each column from 0 to 1: `.data`, and `.apply(row)` for new data
+standardize|ai.standardize(x)|each column with average 0 and deviation 1: `.data` and `.apply(row)`
+accuracy|ai.accuracy(predicted, real)|the fraction of right answers
+confusion_matrix|ai.confusion_matrix(predicted, real)|how many times each class was taken for each other one: `{labels, matrix}`
+seed|ai.seed(n)|start from a fixed number, to get the same results in every run
+tokenize|ai.tokenize(text)|the words of a text, small and without accents
+bag_of_words|ai.bag_of_words(texts)|how many times each word shows up: `{vocab, vectors}`
+tfidf|ai.tfidf(texts)|the same, with more weight for rare words
+cosine|ai.cosine(a, b)|how alike two vectors are, from -1 to 1
+markov|ai.markov(order = 2)|a text generator: `.train(text)`, `.generate(words)`
+chat|ai.chat(prompt, provider:, model:, key:, system:)|ask a language model, with `await`
+conversation|ai.conversation(provider:, system:)|a conversation that remembers: `.ask(text)`, `.clear()`
+embed|ai.embed(text)|a text as a list of numbers, to compare meanings, with `await`
+providers|ai.providers()|the names of the services
+
+@ml Same as ai.
+
+@ui Graphical interfaces: windows, buttons, inputs, lists, tables, charts, state.
+app|ui.app(title, render, theme:, accent:, background:)|start an app; `render` gives the widgets
+state|ui.state(value)|data that the screen shows: change `.value` and it updates
+refresh|ui.refresh()|draw again now
+column|ui.column([...])|widgets one under the other
+col|ui.col([...])|the same as `column`
+row|ui.row([...])|widgets side by side
+grid|ui.grid([...], cols: 3)|widgets in a grid
+card|ui.card([...])|widgets in a box
+spacer|ui.spacer(size)|empty space
+divider|ui.divider()|a line between parts
+title|ui.title(text)|a large title
+heading|ui.heading(text, level = 2)|a smaller title, from 1 to 3
+text|ui.text(text, muted:, size:, color:, bold:, align:)|a paragraph
+badge|ui.badge(text)|a small label
+icon|ui.icon(name, size:)|a Google Material Symbols icon
+stat|ui.stat(label, value)|a large number with its label
+link|ui.link(text, url)|a link that opens in a new tab
+image|ui.image(url, width:, alt:)|a picture; `alt` describes it for people who cannot see it
+button|ui.button(label, on_click, kind:, icon:, disabled:)|a button
+input|ui.input(label, bind:, type:, placeholder:, on_enter:)|a field for text or a number
+textarea|ui.textarea(label, bind:, rows:)|a field with several lines
+checkbox|ui.checkbox(label, state, on_change:)|a yes or no box
+slider|ui.slider(label, state, min:, max:, step:)|a bar to choose a number
+select|ui.select(label, options, state)|a list to choose one option
+tabs|ui.tabs(names, state)|tabs; the state holds the number of the open one
+progress|ui.progress(value, max = 100)|a progress bar
+list|ui.list(items, render)|a list; `render(item, position)` gives each line
+table|ui.table(rows, columns:)|a table from a list of maps or lists
+chart|ui.chart(values, kind: "bar", labels:, width:, height:)|a bar or `"line"` chart
+canvas|ui.canvas(draw, width:, height:)|an area to draw on, with `clear`, `rect`, `circle`, `line`, `text` and `polygon`
+element|ui.element(x)|put a `g3d` view or an element of the page in the app
+html|ui.html(s)|raw HTML: never pass it text that a person typed
+toast|ui.toast(message, seconds = 2.5)|a message that goes away by itself
+every|ui.every(seconds, f)|a timer that stops with the app
+
+@g3d 3D graphics written from scratch: scenes, meshes, lights, cameras, animation.
+scene|g3d.scene(background:, fog:)|a scene: `.add(...)` puts objects and lights in it
+camera|g3d.camera(position:, target:, fov:)|the point of view
+view|g3d.view(scene, camera, width:, height:, controls:)|the area where the scene is drawn: `.loop(f)`, `.draw()`, `.stop()`, `.on_key(f)`
+light|g3d.light(kind, color:, intensity:, direction:, position:)|a light: `"ambient"`, `"directional"` or `"point"`
+box|g3d.box(width, height, depth, color:)|a box
+cube|g3d.cube(size)|a cube
+sphere|g3d.sphere(radius)|a sphere
+plane|g3d.plane(width, depth)|a flat floor
+cylinder|g3d.cylinder(radius, height, top:)|a cylinder; `top` is the radius of the upper end
+cone|g3d.cone(radius, height)|a cone
+torus|g3d.torus(radius, tube)|a ring
+mesh|g3d.mesh(positions, normals, indices)|a shape from its triangles
+obj|g3d.obj(text)|a model from the text of an .obj file
+group|g3d.group()|objects that move together
+vec3|g3d.vec3(x, y, z)|a point or a direction in space
+color|g3d.color(c)|the parts of a color, from its code or a list
+deg|g3d.deg(degrees)|degrees to radians, for rotations
+
+@dom Web pages: elements, events and timers, in place of JavaScript.
+get|dom.get(selector)|the first element, such as `"#id"` or `".class"`
+all|dom.all(selector)|every element that fits
+body|dom.body()|the body of the page
+create|dom.create(tag, attributes, ...children)|make an element
+add|dom.add(parent, ...children)|put elements or text inside another element
+mount|dom.mount(...children)|put elements in the page
+remove|dom.remove(el)|take an element out of the page
+text|dom.text(el, s)|read the text of an element, or change it
+html|dom.html(el, s)|read or change the raw HTML: never pass it text that a person typed
+safe_html|dom.safe_html(el, s)|put HTML without scripts and unsafe links
+value|dom.value(el, v)|read or change what is in a field
+attr|dom.attr(el, name, value)|read or change an attribute
+css|dom.css(el, styles)|change the style, with a map
+add_class|dom.add_class(el, name)|add a CSS class
+remove_class|dom.remove_class(el, name)|take a CSS class out
+toggle_class|dom.toggle_class(el, name)|add the class, or take it out if it is there
+on|dom.on(el, event, f)|run `f(event)` when something happens; `el` can be `"window"` or `"document"`
+ready|dom.ready(f)|run `f` when the page has loaded
+style|dom.style(css)|add CSS rules to the page
+title|dom.title(s)|read or change the title of the page
+every|dom.every(seconds, f)|a timer; `.stop()` ends it
+frame|dom.frame(f)|run `f(seconds_since_last)` for each picture on the screen, for animations; `.stop()` ends it
+url|dom.url()|the address of the page
+
+@queue First-in first-out queue.
+Queue|queue.Queue(items)|a queue: `push(x)`, `pop()` (the oldest, or `nil`), `peek()`, `len()`, `is_empty()`, `to_list()`
+new|queue.new(items)|the same as `Queue`
+
+@stack Last-in first-out stack.
+Stack|stack.Stack(items)|a stack: `push(x)`, `pop()` (the newest, or `nil`), `peek()`, `len()`, `is_empty()`, `to_list()`
+new|stack.new(items)|the same as `Stack`
+
+@heap Priority queue.
+Heap|heap.Heap(key, items)|a queue that gives the smallest `key(item)` first: `push(x)`, `pop()`, `peek()`, `len()`, `is_empty()`
+new|heap.new(key, items)|the same as `Heap`
+min|heap.min(items)|the smallest number comes out first
+max|heap.max(items)|the largest number comes out first
+
+@graph Graphs: BFS, DFS, shortest path.
+Graph|graph.Graph(directed = false)|a graph: `add_node(n)`, `add_edge(a, b, weight = 1)`, `nodes()`, `neighbors(n)`, `bfs(start)`, `dfs(start)`, and `shortest_path(a, b)`, which gives `{path, cost}` or `nil`
+new|graph.new(directed = false)|the same as `Graph`
+
+@collections Queue, Stack, Heap, Graph and Counter.
+Counter|collections.Counter(xs)|counts items: `add(x, n = 1)`, `get(x)`, `most_common(n)`, `to_map()`
+counter|collections.counter(xs)|the same as `Counter`
+Queue|collections.Queue(items)|the queue of the `queue` module
+queue|collections.queue(items)|the same as `Queue`
+Stack|collections.Stack(items)|the stack of the `stack` module
+stack|collections.stack(items)|the same as `Stack`
+Heap|collections.Heap(key, items)|the priority queue of the `heap` module
+heap|collections.heap(key, items)|the same as `Heap`
+Graph|collections.Graph(directed = false)|the graph of the `graph` module
+new|collections.new(items)|a new stack; the names above are clearer
+
+@bits Bit operations.
+and|bits.and(a, b)|bits that are 1 in both
+or|bits.or(a, b)|bits that are 1 in either
+xor|bits.xor(a, b)|bits that are 1 in only one
+not|bits.not(a)|every bit the other way round
+shl|bits.shl(a, n)|move the bits `n` places to the left
+shr|bits.shr(a, n)|move to the right, keeping the sign
+ushr|bits.ushr(a, n)|move to the right, filling with zeros
+count|bits.count(n)|how many bits are 1
+get|bits.get(n, i)|bit number `i`, 0 or 1
+set|bits.set(n, i)|the number with bit `i` at 1
+clear|bits.clear(n, i)|the number with bit `i` at 0
+to_bin|bits.to_bin(n, width = 0)|the bits as text, with zeros on the left up to `width`
+from_bin|bits.from_bin(s)|a number from its bits as text
+
+@iter Lazy sequences, permutations, combinations.
+count|iter.count(start = 0, step = 1)|numbers without end, one at a time
+cycle|iter.cycle(xs)|the items again and again, without end
+repeat|iter.repeat(x, n)|the same value `n` times, or without end
+take|iter.take(it, n)|the first `n` values, as a list
+chain|iter.chain(a, b, ...)|the values of one after those of the other
+map|iter.map(it, f)|`f(value)`, worked out only when asked for
+filter|iter.filter(it, f)|the values for which `f(value)` is true, one at a time
+pairwise|iter.pairwise(xs)|each item with the next one
+product|iter.product(a, b, ...)|every way of taking one item from each list
+permutations|iter.permutations(xs)|every order of the items
+combinations|iter.combinations(xs, k)|every group of `k` items
+accumulate|iter.accumulate(xs, f)|the running total, or the running `f(so_far, item)`
+to_list|iter.to_list(it)|all the values, as a list
+
+@async Run tasks at the same time, timeouts, retries.
+sleep|async.sleep(seconds)|wait, without stopping other tasks
+all|async.all(tasks)|wait for all: a list of results
+race|async.race(tasks)|the first one to end, well or with an error
+any|async.any(tasks)|the first one to end well
+timeout|async.timeout(task, seconds)|an error if the task takes longer
+run|async.run(f)|start a function without waiting for it
+retry|async.retry(f, times = 3, wait = 0.2)|try again when there is an error, with `wait` seconds between tries
+
+@events Event emitters.
+Emitter|events.Emitter()|sends messages between parts of a program: `on(name, f)`, `once(name, f)`, `off(name, f)`, `emit(name, ...values)`
+new|events.new()|the same as `Emitter`
+
+@format Format bytes, durations, ordinals, roman numerals.
+number|format.number(n, decimals = 0, locale = "en-US")|with separators: `"1,234"`; `"pt-BR"` gives `"1.234"`
+percent|format.percent(n, decimals = 0)|0.25 as `"25%"`
+bytes|format.bytes(n)|`"1.5 MB"`
+duration|format.duration(ms)|`"2m 5s"`
+ordinal|format.ordinal(n)|`"1st"`, `"2nd"`, in English
+roman|format.roman(n)|`"XIV"`
+value|format.value(x, spec)|a value with a format such as `".2f"`
+pad|format.pad(s, width)|fill the left side with spaces
+template|format.template(template, ...values)|put the values in the `{}` of a template
+
+@sort Sorting algorithms and helpers.
+quick|sort.quick(xs, key)|a new list in order
+by|sort.by(xs, key, reverse = false)|in order by `key(item)`
+reverse|sort.reverse(xs)|from the largest to the smallest
+natural|sort.natural(xs)|texts with numbers in the order people expect: `"a2"` before `"a10"`
+is_sorted|sort.is_sorted(xs)|whether the list is in order
+bubble|sort.bubble(xs)|bubble sort, to study: slow for long lists
+merge|sort.merge(xs)|merge sort, to study
+
+@geometry Areas, volumes, distances.
+distance|geometry.distance(x1, y1, x2, y2)|from one point to another
+angle|geometry.angle(x1, y1, x2, y2)|the direction from one point to another, in radians
+circle_area|geometry.circle_area(radius)|area of a circle
+circle_perimeter|geometry.circle_perimeter(radius)|length around a circle
+rect_area|geometry.rect_area(width, height)|area of a rectangle
+triangle_area|geometry.triangle_area(base, height)|area of a triangle
+heron|geometry.heron(a, b, c)|area of a triangle from its three sides
+polygon_area|geometry.polygon_area(points)|area of a shape from its corners, a list of `[x, y]`
+sphere_volume|geometry.sphere_volume(radius)|volume of a sphere
+cylinder_volume|geometry.cylinder_volume(radius, height)|volume of a cylinder
+cone_volume|geometry.cone_volume(radius, height)|volume of a cone
+point_in_rect|geometry.point_in_rect(px, py, x, y, width, height)|whether the point is inside the rectangle
+
+@units Convert units (length, mass, time, temperature, data).
+convert|units.convert(value, from, to)|`units.convert(5, "km", "mi")`, `units.convert(30, "c", "f")`
+list|units.list()|the names of the units
+
+@money Currency formatting and safe money math.
+format|money.format(value, currency = "USD", locale = "en-US")|`"$1,234.50"`; `money.format(10, "BRL", "pt-BR")` for reais
+round|money.round(value)|to two decimal places
+cents|money.cents(value)|the value in cents, a whole number
+from_cents|money.from_cents(cents)|cents back to the value
+split|money.split(total, n)|split a bill in `n` parts without losing a cent
+compound|money.compound(value, rate, years, n = 12)|compound interest: `rate` 0.05 is 5% a year, added `n` times a year
+percent_of|money.percent_of(p, value)|`p`% of the value
+
+@storage Save small values between runs (localStorage on the web, ~/.velo in the terminal).
+get|storage.get(key, default = nil)|the saved value, or the default
+set|storage.set(key, value)|save a value
+remove|storage.remove(key)|forget it
+
+@mem Memory: see how much is used, free it now, pools, number blocks, weak references.
+usage|mem.usage()|`{heap_used, heap_total, rss, external}`, in megabytes
+used|mem.used()|only `heap_used`
+collect|mem.collect()|free unused memory now; says whether it could
+floats|mem.floats(n, fill = 0)|a block of `n` decimal numbers
+ints|mem.ints(n, fill = 0)|a block of `n` whole numbers of 32 bits
+bytes|mem.bytes(n, fill = 0)|a block of `n` numbers from 0 to 255
+pool|mem.pool(make, reset)|objects to use again: `.take()`, `.give(x)`
+weak|mem.weak(obj)|a reference that does not keep the object in memory: `.get()`, `.alive()`
+weak_map|mem.weak_map()|a map whose keys are objects that can be freed
+on_free|mem.on_free(obj, f, info)|run `f(info)` some time after the object is freed
+size_of|mem.size_of(value)|a rough size in bytes
+
+@memory Same as mem.
+
+@parallel Parallel programs: every CPU core (worker threads), shared memory, and many computers (velo worker).
+cpus|parallel.cpus()|the number of CPU cores
+map|parallel.map(f, items)|`f(item)` for every item, on all cores, with `await`
+ranges|parallel.ranges(start, end, f, ...args)|split the numbers among the cores: `f(part_start, part_end, ...args)`
+each|parallel.each(f, ...args)|run `f(worker, workers, ...args)` once on each worker
+pool|parallel.pool(n)|your own group of `n` workers
+floats|parallel.floats(n, fill = 0)|decimal numbers that every worker shares
+ints|parallel.ints(n, fill = 0)|whole numbers that every worker shares
+bytes|parallel.bytes(n, fill = 0)|numbers from 0 to 255 that every worker shares
+add|parallel.add(a, i, v)|add to a shared item without losing changes from other workers
+load|parallel.load(a, i)|read a shared item safely
+store|parallel.store(a, i, v)|write a shared item safely
+in_worker|parallel.in_worker()|whether this code runs in a worker
+worker_id|parallel.worker_id()|the number of the worker, or -1 outside one
+cluster|parallel.cluster(addresses, token:)|use the cores of other computers

@@ -23,8 +23,8 @@ The calls return promises, so you write `await` in front of them (see [Async pro
 A function that you give to `parallel` runs inside a worker, which has its own memory. It can use:
 
 - its parameters,
-- the standard modules (`math`, `random`, `strings`, `lists`, and the rest),
-- the modules the file brings in with `use` — VelloScript's own libraries (`use scipy`, `use physics`, `use qiskit`) and your own files (`use "./tools" as tools`),
+- the standard modules (`math`, `random`, `text`, `lists`, and the rest),
+- the modules the file brings in with `use` — VelloScript's own libraries (`use velloscience`, `use physics`, `use velloquantum`) and your own files (`use "./tools" as tools`),
 - built-in functions like `len`, `sum` and `rand`, and functions that it defines inside itself.
 
 It cannot see variables or functions defined outside it, because those live in another worker's memory. Pass them as arguments instead:
@@ -239,7 +239,7 @@ print(run_on_cluster())
 # then: await cluster.map(f, items), await cluster.ranges(0, n, f), await cluster.info()
 ```
 
-Memory is not shared between computers. Shared arrays are copied when sent, and changes made on another computer do not come back, so return the results from the function instead. The work that fits a cluster best is many independent pieces, like the same simulation at many temperatures or with many random seeds. The function may use VelloScript's own libraries (`use scipy`, `use chemistry`, `use medicine`, `use qiskit`): every computer that runs `velo worker` has them, and compiles the ones a job names before it runs. [libs/science/science_cluster_demo.velo](https://github.com/iagolirapasssos/velo-lang/blob/main/libs/science/science_cluster_demo.velo) sweeps temperatures, drug candidates and reaction rates this way.
+Memory is not shared between computers. Shared arrays are copied when sent, and changes made on another computer do not come back, so return the results from the function instead. The work that fits a cluster best is many independent pieces, like the same simulation at many temperatures or with many random seeds. The function may use VelloScript's own libraries (`use velloscience`, `use chemistry`, `use medicine`, `use velloquantum`): every computer that runs `velo worker` has them, and compiles the ones a job names before it runs. [libs/science/science_cluster_demo.velo](https://github.com/iagolirapasssos/velo-lang/blob/main/libs/science/science_cluster_demo.velo) sweeps temperatures, drug candidates and reaction rates this way.
 
 [examples/21_ising_cluster.velo](https://github.com/iagolirapasssos/velo-lang/blob/main/examples/21_ising_cluster.velo) runs the Ising model at 16 temperatures, one per job, and draws the magnetization curve. It uses every core of this computer, or a cluster when you give it a token and addresses:
 

@@ -18,7 +18,7 @@ print(size)
 | Pattern | Matches |
 |---|---|
 | `42`, `"text"`, `true`, `nil` | that exact value |
-| `1 | 2 | 3` | any of them |
+| `1 \| 2 \| 3` | any of them |
 | `1..10`, `1..=10` | a number in the range |
 | `_` | anything |
 | `name` | anything, and gives it a name |

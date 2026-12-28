@@ -1,0 +1,515 @@
+# What each function, class and value of the libraries in libs/ does. The page docs/libs-reference.md is made from this
+# file and from the libraries' own source, which gives how each one is called.
+# @library|English|Portuguese|Spanish        name|English|Portuguese|Spanish
+# `npm test` fails when a `pub` name of a library is missing here.
+
+@velloscience|Numerical methods for science, after SciPy.|Métodos numéricos para ciência, com base no SciPy.|Métodos numéricos para ciencia, con base en SciPy.
+c|speed of light in vacuum, m/s|velocidade da luz no vácuo, m/s|velocidad de la luz en el vacío, m/s
+h|Planck constant, J s|constante de Planck, J s|constante de Planck, J s
+hbar|reduced Planck constant, J s|constante de Planck reduzida, J s|constante de Planck reducida, J s
+G|constant of gravitation|constante da gravitação|constante de gravitación
+e|elementary charge, C|carga elementar, C|carga elemental, C
+k|Boltzmann constant, J/K|constante de Boltzmann, J/K|constante de Boltzmann, J/K
+N_A|Avogadro constant, 1/mol|constante de Avogadro, 1/mol|constante de Avogadro, 1/mol
+R|molar gas constant, J/(mol K)|constante dos gases, J/(mol K)|constante de los gases, J/(mol K)
+F|Faraday constant, C/mol|constante de Faraday, C/mol|constante de Faraday, C/mol
+m_e|electron mass, kg|massa do elétron, kg|masa del electrón, kg
+m_p|proton mass, kg|massa do próton, kg|masa del protón, kg
+u|atomic mass constant, kg|unidade de massa atômica, kg|unidad de masa atómica, kg
+sigma|Stefan-Boltzmann constant|constante de Stefan-Boltzmann|constante de Stefan-Boltzmann
+epsilon_0|vacuum permittivity, F/m|permissividade do vácuo, F/m|permitividad del vacío, F/m
+mu_0|vacuum permeability, N/A²|permeabilidade do vácuo, N/A²|permeabilidad del vacío, N/A²
+g|standard gravity, m/s²|gravidade padrão, m/s²|gravedad estándar, m/s²
+atm|standard atmosphere, Pa|atmosfera padrão, Pa|atmósfera estándar, Pa
+zero_Celsius|0 °C in kelvin|0 °C em kelvin|0 °C en kelvin
+physical_constant|any CODATA constant by name: `{value, unit, uncertainty}`|qualquer constante do CODATA pelo nome: `{value, unit, uncertainty}`|cualquier constante de CODATA por su nombre: `{value, unit, uncertainty}`
+gamma|the gamma function|a função gama|la función gamma
+gammaln|logarithm of the gamma function|logaritmo da função gama|logaritmo de la función gamma
+beta|the beta function|a função beta|la función beta
+betaln|logarithm of the beta function|logaritmo da função beta|logaritmo de la función beta
+erf|the error function|a função erro|la función error
+erfc|1 minus the error function, without losing digits|1 menos a função erro, sem perder dígitos|1 menos la función error, sin perder dígitos
+ndtr|area under the standard normal curve up to `a`|área sob a curva normal padrão até `a`|área bajo la curva normal estándar hasta `a`
+ndtri|the point whose area `ndtr` is `y0`|o ponto cuja área `ndtr` é `y0`|el punto cuya área `ndtr` es `y0`
+gammainc|incomplete gamma function P(a, x)|função gama incompleta P(a, x)|función gamma incompleta P(a, x)
+gammaincc|its complement Q(a, x) = 1 - P(a, x)|o complemento Q(a, x) = 1 - P(a, x)|su complemento Q(a, x) = 1 - P(a, x)
+betainc|incomplete beta function|função beta incompleta|función beta incompleta
+brentq|a root of `f` between `a` and `b`, where it changes sign|uma raiz de `f` entre `a` e `b`, onde ela muda de sinal|una raíz de `f` entre `a` y `b`, donde cambia de signo
+minimize|the smallest value of a function of several variables (Nelder-Mead)|o menor valor de uma função de várias variáveis (Nelder-Mead)|el menor valor de una función de varias variables (Nelder-Mead)
+solve|the `x` of a system of linear equations|o `x` de um sistema de equações lineares|la `x` de un sistema de ecuaciones lineales
+det|determinant|determinante|determinante
+inv|inverse of a matrix|inversa de uma matriz|inversa de una matriz
+matmul|matrix multiplication|multiplicação de matrizes|multiplicación de matrices
+eigh|eigenvalues and eigenvectors of a symmetric matrix|autovalores e autovetores de uma matriz simétrica|valores y vectores propios de una matriz simétrica
+lstsq|the least squares solution of a system with more equations than unknowns|a solução de mínimos quadrados de um sistema com mais equações do que incógnitas|la solución de mínimos cuadrados de un sistema con más ecuaciones que incógnitas
+quad|the integral of `f` from `a` to `b`, which can be `inf`: `{value, error, neval, success}`|a integral de `f` de `a` até `b`, que pode ser `inf`: `{value, error, neval, success}`|la integral de `f` de `a` a `b`, que puede ser `inf`: `{value, error, neval, success}`
+trapezoid|the area under measured points|a área sob pontos medidos|el área bajo puntos medidos
+OdeResult|what `solve_ivp` gives: `t`, `y`, `success`, `message`, `last()` and `series(i)`|o que `solve_ivp` devolve: `t`, `y`, `success`, `message`, `last()` e `series(i)`|lo que devuelve `solve_ivp`: `t`, `y`, `success`, `message`, `last()` y `series(i)`
+solve_ivp|solve the differential equation `y' = f(t, y)`: `"RK45"` for ordinary problems, `"BDF"` for stiff ones|resolve a equação diferencial `y' = f(t, y)`: `"RK45"` para problemas comuns, `"BDF"` para os rígidos|resuelve la ecuación diferencial `y' = f(t, y)`: `"RK45"` para problemas normales, `"BDF"` para los rígidos
+curve_fit|the parameters that bring a curve closest to the points: `{params, errors, cov, chi2, success}`|os parâmetros que aproximam mais uma curva dos pontos: `{params, errors, cov, chi2, success}`|los parámetros que acercan más una curva a los puntos: `{params, errors, cov, chi2, success}`
+cubic_spline|a smooth function that passes through the points|uma função suave que passa pelos pontos|una función suave que pasa por los puntos
+fft|the discrete Fourier transform: `{re, im}`|a transformada discreta de Fourier: `{re, im}`|la transformada discreta de Fourier: `{re, im}`
+ifft|the inverse transform|a transformada inversa|la transformada inversa
+fftfreq|the frequency of each item of `fft`, for samples `d` seconds apart|a frequência de cada item de `fft`, para amostras a cada `d` segundos|la frecuencia de cada elemento de `fft`, para muestras cada `d` segundos
+Distribution|a probability distribution: `pdf`, `pmf`, `cdf`, `sf`, `ppf`, `isf`, `std`, `variance`|uma distribuição de probabilidade: `pdf`, `pmf`, `cdf`, `sf`, `ppf`, `isf`, `std`, `variance`|una distribución de probabilidad: `pdf`, `pmf`, `cdf`, `sf`, `ppf`, `isf`, `std`, `variance`
+norm|normal distribution|distribuição normal|distribución normal
+t|Student's t distribution|distribuição t de Student|distribución t de Student
+chi2|chi-squared distribution|distribuição qui-quadrado|distribución ji cuadrado
+f|F distribution|distribuição F|distribución F
+gamma_dist|gamma distribution|distribuição gama|distribución gamma
+expon|exponential distribution|distribuição exponencial|distribución exponencial
+beta_dist|beta distribution|distribuição beta|distribución beta
+binom|binomial distribution|distribuição binomial|distribución binomial
+poisson|Poisson distribution|distribuição de Poisson|distribución de Poisson
+ttest_ind|do two groups have the same mean? `equal_var: false` uses Welch's test|dois grupos têm a mesma média? `equal_var: false` usa o teste de Welch|¿dos grupos tienen el mismo promedio? `equal_var: false` usa la prueba de Welch
+ttest_1samp|does a group have this mean?|um grupo tem esta média?|¿un grupo tiene este promedio?
+ttest_rel|the same subjects measured twice|as mesmas pessoas medidas duas vezes|las mismas personas medidas dos veces
+f_oneway|do several groups have the same mean? (analysis of variance)|vários grupos têm a mesma média? (análise de variância)|¿varios grupos tienen el mismo promedio? (análisis de varianza)
+rankdata|the rank of each value, from 1; equal values share the mean|a posição de cada valor, a partir de 1; valores iguais dividem a média|la posición de cada valor, desde 1; los valores iguales comparten el promedio
+mannwhitneyu|do two groups come from the same distribution?|dois grupos vêm da mesma distribuição?|¿dos grupos vienen de la misma distribución?
+kruskal|the same question for several groups|a mesma pergunta para vários grupos|la misma pregunta para varios grupos
+chi2_contingency|are the rows and the columns of a table of counts independent?|as linhas e as colunas de uma tabela de contagens são independentes?|¿son independientes las filas y las columnas de una tabla de conteos?
+fisher_exact|exact test for a 2x2 table: `{statistic, pvalue}`|teste exato para uma tabela 2x2: `{statistic, pvalue}`|prueba exacta para una tabla 2x2: `{statistic, pvalue}`
+linregress|the line closest to the points, with its correlation and p-value|a reta mais próxima dos pontos, com a correlação e o valor-p|la recta más cercana a los puntos, con su correlación y su valor p
+pearsonr|correlation, and its p-value|correlação, e o valor-p dela|correlación, y su valor p
+spearmanr|correlation of the ranks, and its p-value|correlação das posições, e o valor-p dela|correlación de las posiciones, y su valor p
+
+@physics|Physics: constants, mechanics, orbits, relativity, quantum and statistical mechanics, electromagnetism, waves. SI units.|Física: constantes, mecânica, órbitas, relatividade, mecânica quântica e estatística, eletromagnetismo, ondas. Unidades do SI.|Física: constantes, mecánica, órbitas, relatividad, mecánica cuántica y estadística, electromagnetismo, ondas. Unidades del SI.
+G|constant of gravitation|constante da gravitação|constante de gravitación
+g_earth|standard gravity on Earth, m/s²|gravidade padrão na Terra, m/s²|gravedad estándar en la Tierra, m/s²
+c|speed of light in vacuum, m/s|velocidade da luz no vácuo, m/s|velocidad de la luz en el vacío, m/s
+h|Planck constant, J s|constante de Planck, J s|constante de Planck, J s
+k_B|Boltzmann constant, J/K|constante de Boltzmann, J/K|constante de Boltzmann, J/K
+N_A|Avogadro constant, 1/mol|constante de Avogadro, 1/mol|constante de Avogadro, 1/mol
+R|molar gas constant, J/(mol K)|constante dos gases, J/(mol K)|constante de los gases, J/(mol K)
+e_charge|elementary charge, C|carga elementar, C|carga elemental, C
+k_e|Coulomb constant, N m²/C²|constante de Coulomb, N m²/C²|constante de Coulomb, N m²/C²
+eps_0|vacuum permittivity, F/m|permissividade do vácuo, F/m|permitividad del vacío, F/m
+hbar|reduced Planck constant, J s|constante de Planck reduzida, J s|constante de Planck reducida, J s
+sigma_sb|Stefan-Boltzmann constant|constante de Stefan-Boltzmann|constante de Stefan-Boltzmann
+mu_0|vacuum permeability, N/A²|permeabilidade do vácuo, N/A²|permeabilidad del vacío, N/A²
+m_e|electron mass, kg|massa do elétron, kg|masa del electrón, kg
+m_p|proton mass, kg|massa do próton, kg|masa del protón, kg
+u_mass|atomic mass constant, kg|unidade de massa atômica, kg|unidad de masa atómica, kg
+eV|one electronvolt, in joules|um elétron-volt, em joules|un electronvoltio, en julios
+mru_pos|position at constant speed|posição em movimento uniforme|posición en movimiento uniforme
+mruv_pos|position at constant acceleration|posição com aceleração constante|posición con aceleración constante
+mruv_vel|speed at constant acceleration|velocidade com aceleração constante|velocidad con aceleración constante
+torricelli_v|speed after a distance at constant acceleration|velocidade depois de uma distância com aceleração constante|velocidad después de una distancia con aceleración constante
+free_fall_time|how long a fall takes|quanto tempo dura uma queda|cuánto dura una caída
+free_fall_velocity|speed at the end of a fall|velocidade no fim de uma queda|velocidad al final de una caída
+projectile|range, height and time of a throw|alcance, altura e tempo de um lançamento|alcance, altura y tiempo de un lanzamiento
+force|mass times acceleration|massa vezes aceleração|masa por aceleración
+weight|the pull of gravity on a mass|a força da gravidade sobre uma massa|la fuerza de la gravedad sobre una masa
+momentum|mass times velocity|massa vezes velocidade|masa por velocidad
+kinetic_energy|energy of motion|energia do movimento|energía del movimiento
+potential_energy|energy of height|energia da altura|energía de la altura
+elastic_energy|energy in a spring|energia em uma mola|energía en un resorte
+work|work of a force at an angle|trabalho de uma força em um ângulo|trabajo de una fuerza en un ángulo
+power|work per second|trabalho por segundo|trabajo por segundo
+gravitational_force|the pull between two masses|a atração entre duas massas|la atracción entre dos masas
+escape_velocity|the speed to leave a planet for good|a velocidade para sair de vez de um planeta|la velocidad para salir para siempre de un planeta
+orbital_velocity|the speed of a circular orbit|a velocidade de uma órbita circular|la velocidad de una órbita circular
+ohm_voltage|voltage from current and resistance|tensão a partir de corrente e resistência|tensión a partir de corriente y resistencia
+ohm_current|current from voltage and resistance|corrente a partir de tensão e resistência|corriente a partir de tensión y resistencia
+ohm_resistance|resistance from voltage and current|resistência a partir de tensão e corrente|resistencia a partir de tensión y corriente
+electric_power|voltage times current|tensão vezes corrente|tensión por corriente
+rc_time_constant|how fast a capacitor charges|quão rápido um capacitor carrega|qué tan rápido se carga un condensador
+resistors_series|resistors one after the other|resistores um depois do outro|resistencias una tras otra
+resistors_parallel|resistors side by side|resistores lado a lado|resistencias lado a lado
+coulomb_force|the force between two charges|a força entre duas cargas|la fuerza entre dos cargas
+wave_speed|wavelength times frequency|comprimento de onda vezes frequência|longitud de onda por frecuencia
+snell_refraction|the angle of refracted light, in degrees; `nil` when all of it is reflected|o ângulo da luz refratada, em graus; `nil` quando toda ela é refletida|el ángulo de la luz refractada, en grados; `nil` cuando toda se refleja
+thin_lens_image|where a thin lens makes the image, and how large|onde uma lente fina forma a imagem, e de que tamanho|dónde forma la imagen una lente delgada, y de qué tamaño
+heat_sensible|the heat that changes a temperature|o calor que muda uma temperatura|el calor que cambia una temperatura
+ideal_gas_pressure|pressure of an ideal gas|pressão de um gás ideal|presión de un gas ideal
+carnot_efficiency|the best efficiency of an engine between two temperatures|o melhor rendimento de uma máquina entre duas temperaturas|el mejor rendimiento de una máquina entre dos temperaturas
+oscillator|a damped and driven oscillator over time|um oscilador amortecido e forçado ao longo do tempo|un oscilador amortiguado y forzado a lo largo del tiempo
+nbody|planets, or any bodies, pulling on each other: a list of `{mass, position, velocity}`|planetas, ou quaisquer corpos, que se atraem: uma lista de `{mass, position, velocity}`|planetas, o cualquier cuerpo, que se atraen: una lista de `{mass, position, velocity}`
+vis_viva|speed in an orbit at a distance `r`|velocidade em uma órbita à distância `r`|velocidad en una órbita a la distancia `r`
+orbital_period|how long one orbit takes|quanto tempo dura uma volta|cuánto dura una vuelta
+kepler_position|where a body is in its orbit at a time|onde um corpo está na órbita em um instante|dónde está un cuerpo en su órbita en un instante
+hohmann_transfer|the two burns that move a spacecraft between circular orbits|as duas queimas que levam uma nave de uma órbita circular a outra|los dos encendidos que llevan una nave de una órbita circular a otra
+rocket_equation|the change of speed that a mass ratio allows (Tsiolkovsky)|a mudança de velocidade que uma razão de massas permite (Tsiolkovsky)|el cambio de velocidad que permite una razón de masas (Tsiolkovsky)
+lorentz_factor|the Lorentz factor of a speed|o fator de Lorentz de uma velocidade|el factor de Lorentz de una velocidad
+time_dilation|the time that someone at rest measures|o tempo que alguém parado mede|el tiempo que mide alguien en reposo
+length_contraction|the length that someone at rest measures|o comprimento que alguém parado mede|la longitud que mide alguien en reposo
+relativistic_energy|total energy of a mass at a speed|energia total de uma massa a uma velocidade|energía total de una masa a una velocidad
+rest_energy|the energy of a mass at rest, mc²|a energia de uma massa parada, mc²|la energía de una masa en reposo, mc²
+relativistic_momentum|momentum at high speed|quantidade de movimento em alta velocidade|cantidad de movimiento a alta velocidad
+velocity_addition|add speeds without passing `c`|soma velocidades sem passar de `c`|suma velocidades sin pasar de `c`
+doppler_relativistic|the wavelength seen when the source moves away|o comprimento de onda visto quando a fonte se afasta|la longitud de onda vista cuando la fuente se aleja
+schwarzschild_radius|the radius from which light cannot escape|o raio de onde a luz não consegue sair|el radio del que la luz no puede salir
+de_broglie_wavelength|the wavelength of a moving particle|o comprimento de onda de uma partícula em movimento|la longitud de onda de una partícula en movimiento
+photon_energy|the energy of light of a wavelength|a energia da luz de um comprimento de onda|la energía de la luz de una longitud de onda
+particle_in_box|energy levels in a box, J|níveis de energia em uma caixa, J|niveles de energía en una caja, J
+harmonic_level|energy levels of a harmonic oscillator|níveis de energia de um oscilador harmônico|niveles de energía de un oscilador armónico
+hydrogen_level|energy levels of a hydrogen-like atom, eV|níveis de energia de um átomo como o hidrogênio, eV|niveles de energía de un átomo como el hidrógeno, eV
+hydrogen_transition|the wavelength of light between two levels|o comprimento de onda da luz entre dois níveis|la longitud de onda de la luz entre dos niveles
+tunneling_probability|the chance that a particle passes a square barrier, below or above its top|a chance de uma partícula passar por uma barreira quadrada, abaixo ou acima do topo|la probabilidad de que una partícula pase una barrera cuadrada, por debajo o por encima del tope
+heisenberg_momentum|the smallest uncertainty of the momentum|a menor incerteza da quantidade de movimento|la menor incertidumbre de la cantidad de movimiento
+schrodinger_1d|energy levels and waves in any potential, a function of `x` in metres that gives joules|níveis de energia e ondas em qualquer potencial, uma função de `x` em metros que dá joules|niveles de energía y ondas en cualquier potencial, una función de `x` en metros que da julios
+maxwell_speeds|the usual speeds of the molecules of a gas|as velocidades típicas das moléculas de um gás|las velocidades típicas de las moléculas de un gas
+maxwell_distribution|how common a speed is in a gas|quão comum é uma velocidade em um gás|qué tan común es una velocidad en un gas
+partition_function|how particles share the energy levels: probabilities, energy, entropy|como as partículas se dividem entre os níveis de energia: probabilidades, energia, entropia|cómo se reparten las partículas entre los niveles de energía: probabilidades, energía, entropía
+boltzmann_fraction|how crowded a level is next to the one below|quão ocupado um nível está em relação ao de baixo|qué tan ocupado está un nivel en relación con el de abajo
+planck_spectrum|the light of a hot body at a wavelength|a luz de um corpo quente em um comprimento de onda|la luz de un cuerpo caliente en una longitud de onda
+wien_peak|the wavelength where a hot body shines most|o comprimento de onda em que um corpo quente brilha mais|la longitud de onda en la que un cuerpo caliente brilla más
+stefan_boltzmann_power|the power that a hot surface gives off|a potência que uma superfície quente emite|la potencia que emite una superficie caliente
+ising_2d|the Ising model of a magnet: `{magnetization, energy, susceptibility, spins, ...}`|o modelo de Ising de um ímã: `{magnetization, energy, susceptibility, spins, ...}`|el modelo de Ising de un imán: `{magnetization, energy, susceptibility, spins, ...}`
+electric_field|the field of a point charge|o campo de uma carga pontual|el campo de una carga puntual
+electric_potential|the potential of a point charge|o potencial de uma carga pontual|el potencial de una carga puntual
+field_from_charges|the field at a point from several charges|o campo em um ponto, de várias cargas|el campo en un punto, de varias cargas
+solenoid_field|the magnetic field inside a coil|o campo magnético dentro de uma bobina|el campo magnético dentro de una bobina
+lorentz_force|the force on a charge that moves in a magnetic field|a força sobre uma carga que se move em um campo magnético|la fuerza sobre una carga que se mueve en un campo magnético
+cyclotron_radius|the radius of its circle|o raio do círculo que ela faz|el radio del círculo que hace
+cyclotron_frequency|how many turns per second|quantas voltas por segundo|cuántas vueltas por segundo
+rlc_circuit|where an RLC circuit resonates, and how sharply|onde um circuito RLC ressoa, e com que nitidez|dónde resuena un circuito RLC, y con qué nitidez
+diffraction_angle|where light goes after a grating, in degrees|para onde a luz vai depois de uma rede de difração, em graus|adónde va la luz después de una red de difracción, en grados
+rayleigh_resolution|the smallest detail that a telescope can see|o menor detalhe que um telescópio consegue ver|el menor detalle que puede ver un telescopio
+brewster_angle|the angle at which reflected light is polarized|o ângulo em que a luz refletida fica polarizada|el ángulo en el que la luz reflejada queda polarizada
+critical_angle|the angle from which all light is reflected|o ângulo a partir do qual toda a luz é refletida|el ángulo a partir del cual toda la luz se refleja
+reynolds_number|how smooth or turbulent a flow is|quão suave ou turbulento é um escoamento|qué tan suave o turbulento es un flujo
+speed_of_sound|the speed of sound in a gas|a velocidade do som em um gás|la velocidad del sonido en un gas
+doppler_sound|the pitch heard when the source or the listener moves|o tom ouvido quando a fonte ou o ouvinte se move|el tono que se oye cuando se mueve la fuente o el oyente
+propagate_uncertainty|how the uncertainty of each measurement spreads into a result|como a incerteza de cada medida passa para um resultado|cómo pasa a un resultado la incertidumbre de cada medida
+weighted_line_fit|a line through points that have error bars|uma reta por pontos que têm barras de erro|una recta por puntos que tienen barras de error
+
+@chemistry|Chemistry: elements, formulas, reactions, thermodynamics, acids and bases, kinetics.|Química: elementos, fórmulas, reações, termodinâmica, ácidos e bases, cinética.|Química: elementos, fórmulas, reacciones, termodinámica, ácidos y bases, cinética.
+ELEMENTS|every element by its symbol: `[number, name, mass]`|todos os elementos pelo símbolo: `[número, nome, massa]`|todos los elementos por su símbolo: `[número, nombre, masa]`
+element|an element by name or symbol|um elemento pelo nome ou pelo símbolo|un elemento por su nombre o su símbolo
+parse_formula|the atoms of a formula, and its charge: `"Ca(OH)2"`, `"SO4-2"`|os átomos de uma fórmula, e a carga dela: `"Ca(OH)2"`, `"SO4-2"`|los átomos de una fórmula, y su carga: `"Ca(OH)2"`, `"SO4-2"`
+molar_mass|the mass of one mole, in grams|a massa de um mol, em gramas|la masa de un mol, en gramos
+mass_fractions|the share of the mass of each element|a parte da massa que cabe a cada elemento|la parte de la masa de cada elemento
+empirical_formula|the simplest formula from the measured percentages|a fórmula mais simples a partir das porcentagens medidas|la fórmula más simple a partir de los porcentajes medidos
+Reaction|a balanced reaction, with `mass_balance()`|uma reação balanceada, com `mass_balance()`|una reacción balanceada, con `mass_balance()`
+balance|balance a reaction with the smallest whole numbers|balanceia uma reação com os menores números inteiros|balancea una reacción con los menores números enteros
+limiting_reagent|which reactant runs out first, and how much product it allows|qual reagente acaba primeiro, e quanto produto ele permite|qué reactivo se acaba primero, y cuánto producto permite
+percent_yield|the yield of a reaction, in percent|o rendimento de uma reação, em porcentagem|el rendimiento de una reacción, en porcentaje
+moles|grams to moles|gramas para mols|gramos a moles
+grams|moles to grams|mols para gramas|moles a gramos
+molarity|moles per litre|mols por litro|moles por litro
+dilution|the missing one of C1 V1 = C2 V2|o que falta em C1 V1 = C2 V2|lo que falta en C1 V1 = C2 V2
+ideal_gas|the missing one of pressure (Pa), volume (m³), moles and temperature (K)|o que falta entre pressão (Pa), volume (m³), mols e temperatura (K)|lo que falta entre presión (Pa), volumen (m³), moles y temperatura (K)
+van_der_waals_pressure|pressure of a real gas|pressão de um gás real|presión de un gas real
+gibbs|Gibbs free energy: below zero the reaction goes forward by itself|energia livre de Gibbs: abaixo de zero a reação acontece sozinha|energía libre de Gibbs: por debajo de cero la reacción avanza sola
+reaction_enthalpy|the heat of a reaction, in kJ/mol (Hess's law)|o calor de uma reação, em kJ/mol (lei de Hess)|el calor de una reacción, en kJ/mol (ley de Hess)
+equilibrium_constant|the equilibrium constant from the free energy|a constante de equilíbrio a partir da energia livre|la constante de equilibrio a partir de la energía libre
+delta_g_from_k|the free energy from the equilibrium constant|a energia livre a partir da constante de equilíbrio|la energía libre a partir de la constante de equilibrio
+vant_hoff|the equilibrium constant at another temperature|a constante de equilíbrio em outra temperatura|la constante de equilibrio a otra temperatura
+nernst|the voltage of a cell away from standard conditions|a tensão de uma pilha fora das condições padrão|la tensión de una pila fuera de las condiciones estándar
+membrane_potential|the voltage across a cell membrane|a tensão entre os lados de uma membrana celular|la tensión entre los lados de una membrana celular
+ph_of_strong_acid|pH of a strong acid|pH de um ácido forte|pH de un ácido fuerte
+ph_of_strong_base|pH of a strong base|pH de uma base forte|pH de una base fuerte
+ph_of_weak_acid|pH of a weak acid, without the usual approximation|pH de um ácido fraco, sem a aproximação de costume|pH de un ácido débil, sin la aproximación habitual
+ph_of_weak_base|pH of a weak base|pH de uma base fraca|pH de una base débil
+buffer_ph|pH of a buffer|pH de uma solução-tampão|pH de una solución amortiguadora
+buffer_capacity|how much a buffer resists a change|quanto uma solução-tampão resiste a uma mudança|cuánto resiste un cambio una solución amortiguadora
+titration_curve|pH against the volume of strong base added to a weak acid|pH em função do volume de base forte posto em um ácido fraco|pH en función del volumen de base fuerte añadido a un ácido débil
+solubility|how much of a salt dissolves|quanto de um sal se dissolve|cuánto de una sal se disuelve
+ionic_strength|the ionic strength of a solution|a força iônica de uma solução|la fuerza iónica de una solución
+activity_coefficient|how the salt around changes an ion|como o sal em volta muda um íon|cómo cambia a un ion la sal que lo rodea
+water_density|density of water, kg/m³, 0 to 40 °C|densidade da água, kg/m³, de 0 a 40 °C|densidad del agua, kg/m³, de 0 a 40 °C
+water_viscosity|viscosity of water, centipoise, 0 to 100 °C|viscosidade da água, centipoise, de 0 a 100 °C|viscosidad del agua, centipoise, de 0 a 100 °C
+water_permittivity|relative permittivity of water|permissividade relativa da água|permitividad relativa del agua
+water_pkw|pKw of water, 0 to 100 °C|pKw da água, de 0 a 100 °C|pKw del agua, de 0 a 100 °C
+water_kw|Kw of water|Kw da água|Kw del agua
+arrhenius|the rate constant at a temperature|a constante de velocidade em uma temperatura|la constante de velocidad a una temperatura
+activation_energy|the activation energy from two measurements|a energia de ativação a partir de duas medidas|la energía de activación a partir de dos medidas
+eyring|the rate from the transition state|a velocidade a partir do estado de transição|la velocidad a partir del estado de transición
+integrated_rate|how much is left after a time, for order 0, 1 or 2|quanto sobra depois de um tempo, para ordem 0, 1 ou 2|cuánto queda después de un tiempo, para orden 0, 1 o 2
+half_life|the time until half is left|o tempo até sobrar a metade|el tiempo hasta que queda la mitad
+michaelis_menten|how fast an enzyme works|quão rápido uma enzima trabalha|qué tan rápido trabaja una enzima
+fit_michaelis_menten|Vmax and Km from measurements|Vmax e Km a partir de medidas|Vmax y Km a partir de medidas
+simulate_kinetics|a set of reactions over time|um conjunto de reações ao longo do tempo|un conjunto de reacciones a lo largo del tiempo
+
+@biology|Biology: sequences, proteins, alignment, trees, populations, gene expression, networks.|Biologia: sequências, proteínas, alinhamento, árvores, populações, expressão gênica, redes.|Biología: secuencias, proteínas, alineamiento, árboles, poblaciones, expresión génica, redes.
+complement|the other strand|a outra fita|la otra hebra
+reverse_complement|the other strand, in reading order|a outra fita, na ordem de leitura|la otra hebra, en el orden de lectura
+transcribe|DNA to RNA|DNA para RNA|ADN a ARN
+back_transcribe|RNA to DNA|RNA para DNA|ARN a ADN
+gc_content|the share of G and C|a proporção de G e C|la proporción de G y C
+codon_table|the genetic code, by NCBI number|o código genético, pelo número do NCBI|el código genético, por su número del NCBI
+translate|the protein of a coding sequence|a proteína de uma sequência codificante|la proteína de una secuencia codificante
+Orf|an open reading frame: `start`, `end`, `strand`, `protein`, `length()`|uma fase de leitura aberta: `start`, `end`, `strand`, `protein`, `length()`|un marco abierto de lectura: `start`, `end`, `strand`, `protein`, `length()`
+find_orfs|the open reading frames of both strands, longest first|as fases de leitura abertas das duas fitas, da maior para a menor|los marcos abiertos de lectura de las dos hebras, del más largo al más corto
+kmer_counts|how many times each word of `k` letters appears|quantas vezes cada palavra de `k` letras aparece|cuántas veces aparece cada palabra de `k` letras
+melting_temp|the melting temperature of a primer, by nearest neighbours|a temperatura de fusão de um primer, pelos vizinhos mais próximos|la temperatura de fusión de un cebador, por los vecinos más cercanos
+salt_correction|how salt changes the melting temperature|como o sal muda a temperatura de fusão|cómo cambia la sal la temperatura de fusión
+molecular_weight|the mass of a protein, DNA or RNA, in daltons|a massa de uma proteína, de DNA ou de RNA, em daltons|la masa de una proteína, de ADN o de ARN, en daltons
+ProteinAnalysis|a protein: `aromaticity()`, `instability_index()`, `gravy()`, `charge_at_pH(ph)`, `isoelectric_point()` and more|uma proteína: `aromaticity()`, `instability_index()`, `gravy()`, `charge_at_pH(ph)`, `isoelectric_point()` e mais|una proteína: `aromaticity()`, `instability_index()`, `gravy()`, `charge_at_pH(ph)`, `isoelectric_point()` y más
+blosum62|the BLOSUM62 score of two amino acids|a pontuação BLOSUM62 de dois aminoácidos|la puntuación BLOSUM62 de dos aminoácidos
+Alignment|two aligned sequences, with `identity()`|duas sequências alinhadas, com `identity()`|dos secuencias alineadas, con `identity()`
+align|align two sequences: `local: true` for the best matching piece, `matrix: "BLOSUM62"` for proteins|alinha duas sequências: `local: true` para o melhor trecho, `matrix: "BLOSUM62"` para proteínas|alinea dos secuencias: `local: true` para el mejor fragmento, `matrix: "BLOSUM62"` para proteínas
+Motif|a motif: `frequencies()`, `pwm()`, `information_content()`, `consensus()`, `scan(seq)`|um motivo: `frequencies()`, `pwm()`, `information_content()`, `consensus()`, `scan(seq)`|un motivo: `frequencies()`, `pwm()`, `information_content()`, `consensus()`, `scan(seq)`
+motif|a motif from aligned sequences of the same length|um motivo a partir de sequências alinhadas do mesmo tamanho|un motivo a partir de secuencias alineadas del mismo largo
+p_distance|the share of positions that differ|a proporção de posições diferentes|la proporción de posiciones diferentes
+jukes_cantor|substitutions per site (Jukes and Cantor, 1969)|substituições por posição (Jukes e Cantor, 1969)|sustituciones por posición (Jukes y Cantor, 1969)
+kimura_2p|the same, with two rates (Kimura, 1980)|o mesmo, com duas taxas (Kimura, 1980)|lo mismo, con dos tasas (Kimura, 1980)
+Tree|a tree of species: `leaves()`, `is_leaf()`, `newick()`|uma árvore de espécies: `leaves()`, `is_leaf()`, `newick()`|un árbol de especies: `leaves()`, `is_leaf()`, `newick()`
+upgma|a tree where every leaf is as far from the root|uma árvore em que todas as folhas ficam à mesma distância da raiz|un árbol en el que todas las hojas están a la misma distancia de la raíz
+neighbor_joining|the tree that needs the fewest changes|a árvore que precisa de menos mudanças|el árbol que necesita menos cambios
+distance_matrix|the distances between all the sequences|as distâncias entre todas as sequências|las distancias entre todas las secuencias
+hardy_weinberg|do the counts `[AA, Aa, aa]` follow Hardy-Weinberg?|as contagens `[AA, Aa, aa]` seguem Hardy-Weinberg?|¿los conteos `[AA, Aa, aa]` siguen a Hardy-Weinberg?
+fst|how much of the variation is between populations|quanto da variação está entre as populações|cuánta de la variación está entre las poblaciones
+nucleotide_diversity|the average difference between two sequences|a diferença média entre duas sequências|la diferencia promedio entre dos secuencias
+tajima_d|Tajima's D: far from 0 when there is selection or a change of size|D de Tajima: longe de 0 quando há seleção ou mudança de tamanho|D de Tajima: lejos de 0 cuando hay selección o cambio de tamaño
+fdr_bh|p-values adjusted by Benjamini and Hochberg|valores-p ajustados por Benjamini e Hochberg|valores p ajustados por Benjamini y Hochberg
+bonferroni|p-values adjusted by Bonferroni|valores-p ajustados por Bonferroni|valores p ajustados por Bonferroni
+DiffExpression|the result for a gene, with `significant(alpha, min_fold)`|o resultado de um gene, com `significant(alpha, min_fold)`|el resultado de un gen, con `significant(alpha, min_fold)`
+differential_expression|which genes change between two groups|quais genes mudam entre dois grupos|qué genes cambian entre dos grupos
+enrichment|does a set of genes show up more than expected?|um conjunto de genes aparece mais do que o esperado?|¿un conjunto de genes aparece más de lo esperado?
+enrichment_many|the same for many sets, with q-values|o mesmo para muitos conjuntos, com valores-q|lo mismo para muchos conjuntos, con valores q
+Network|a network: `nodes()`, `degree(n)`, `clustering(n)`, `shortest_paths(n)`, `betweenness()`, `components()`|uma rede: `nodes()`, `degree(n)`, `clustering(n)`, `shortest_paths(n)`, `betweenness()`, `components()`|una red: `nodes()`, `degree(n)`, `clustering(n)`, `shortest_paths(n)`, `betweenness()`, `components()`
+network|a network from pairs `[[a, b], ...]`|uma rede a partir de pares `[[a, b], ...]`|una red a partir de pares `[[a, b], ...]`
+
+@medicine|Medical statistics, to study and research. It does not diagnose anybody and does not decide treatment.|Estatística médica, para estudo e pesquisa. Não diagnostica ninguém e não decide tratamento.|Estadística médica, para estudio e investigación. No diagnostica a nadie ni decide tratamientos.
+SurvivalCurve|a survival curve: `at(t)`, `median()`, `rmst(t)`|uma curva de sobrevivência: `at(t)`, `median()`, `rmst(t)`|una curva de supervivencia: `at(t)`, `median()`, `rmst(t)`
+kaplan_meier|the survival curve; `observed` is true when the event happened|a curva de sobrevivência; `observed` é verdadeiro quando o evento aconteceu|la curva de supervivencia; `observed` es verdadero cuando ocurrió el evento
+nelson_aalen|the cumulative hazard|o risco acumulado|el riesgo acumulado
+logrank_test|do two groups have the same survival?|dois grupos têm a mesma sobrevivência?|¿dos grupos tienen la misma supervivencia?
+CoxModel|a Cox model: `hazard_ratios()`, `confidence_intervals()`, `pvalues()`, `risk_score(x)`, `summary()`|um modelo de Cox: `hazard_ratios()`, `confidence_intervals()`, `pvalues()`, `risk_score(x)`, `summary()`|un modelo de Cox: `hazard_ratios()`, `confidence_intervals()`, `pvalues()`, `risk_score(x)`, `summary()`
+cox_ph|which variables change the risk, and by how much|quais variáveis mudam o risco, e quanto|qué variables cambian el riesgo, y cuánto
+concordance_index|how often a model puts two patients in the right order (0.5 is luck)|com que frequência um modelo põe dois pacientes na ordem certa (0.5 é sorte)|con qué frecuencia un modelo pone a dos pacientes en el orden correcto (0.5 es suerte)
+DoseResponse|a dose-response curve: `ic50`, `hill`, `at(dose)`, `dose_for(fraction)`|uma curva dose-resposta: `ic50`, `hill`, `at(dose)`, `dose_for(fraction)`|una curva dosis-respuesta: `ic50`, `hill`, `at(dose)`, `dose_for(fraction)`
+dose_response|fit the four-parameter curve of a drug's effect|ajusta a curva de quatro parâmetros do efeito de um fármaco|ajusta la curva de cuatro parámetros del efecto de un fármaco
+combination_index|two drugs together: below 1 they help each other|dois fármacos juntos: abaixo de 1 eles se ajudam|dos fármacos juntos: por debajo de 1 se ayudan
+percent_inhibition|how much a treatment holds back, next to the control|quanto um tratamento segura, em relação ao controle|cuánto frena un tratamiento, en relación con el control
+PkResult|a drug in the blood: `cmax`, `tmax`, `half_life`, `at(t)`|um fármaco no sangue: `cmax`, `tmax`, `half_life`, `at(t)`|un fármaco en la sangre: `cmax`, `tmax`, `half_life`, `at(t)`
+pk_one_compartment|the usual model of a pill|o modelo comum de um comprimido|el modelo habitual de una pastilla
+pk_two_compartment|blood and tissue, as differential equations|sangue e tecido, como equações diferenciais|sangre y tejido, como ecuaciones diferenciales
+steady_state|a drug taken at regular intervals|um fármaco tomado em intervalos regulares|un fármaco tomado a intervalos regulares
+pk_from_data|the same numbers from measured concentrations|os mesmos números a partir de concentrações medidas|los mismos números a partir de concentraciones medidas
+risk_ratio|risk ratio of a 2x2 table `[[a, b], [c, d]]`|razão de riscos de uma tabela 2x2 `[[a, b], [c, d]]`|razón de riesgos de una tabla 2x2 `[[a, b], [c, d]]`
+odds_ratio|odds ratio of the same table|razão de chances da mesma tabela|razón de momios de la misma tabla
+diagnostic_test|sensitivity, specificity and predictive values of a test|sensibilidade, especificidade e valores preditivos de um teste|sensibilidad, especificidad y valores predictivos de una prueba
+roc_curve|the ROC curve, and the area under it|a curva ROC, e a área sob ela|la curva ROC, y el área bajo ella
+logistic_regression|the chance of an outcome from several variables|a chance de um desfecho a partir de várias variáveis|la probabilidad de un resultado a partir de varias variables
+sample_size_proportions|people needed to see a difference between two shares|pessoas necessárias para ver uma diferença entre duas proporções|personas necesarias para ver una diferencia entre dos proporciones
+sample_size_means|people needed to see a difference between two means|pessoas necessárias para ver uma diferença entre duas médias|personas necesarias para ver una diferencia entre dos promedios
+sample_size_survival|events that a survival trial needs|eventos de que um estudo de sobrevivência precisa|eventos que necesita un estudio de supervivencia
+power_means|the chance that a trial of this size finds the difference|a chance de um estudo deste tamanho achar a diferença|la probabilidad de que un estudio de este tamaño encuentre la diferencia
+meta_analysis|one estimate from several studies, `"fixed"` or `"random"`|uma estimativa a partir de vários estudos, `"fixed"` ou `"random"`|una estimación a partir de varios estudios, `"fixed"` o `"random"`
+bland_altman|do two ways of measuring agree?|duas formas de medir concordam?|¿coinciden dos formas de medir?
+sir_model|an epidemic: susceptible, infected, recovered|uma epidemia: suscetíveis, infectados, recuperados|una epidemia: susceptibles, infectados, recuperados
+seir_model|the same, with a period before passing it on|o mesmo, com um período antes de transmitir|lo mismo, con un período antes de transmitir
+effective_r|the reproduction number from the new cases of each day|o número de reprodução a partir dos casos novos de cada dia|el número de reproducción a partir de los casos nuevos de cada día
+
+@velloquantum|Quantum circuits, after Qiskit.|Circuitos quânticos, com base no Qiskit.|Circuitos cuánticos, con base en Qiskit.
+Complex|a complex number|um número complexo|un número complejo
+cpx|make a complex number|cria um número complexo|crea un número complejo
+cpx_exp|the point at an angle on the unit circle|o ponto em um ângulo no círculo de raio 1|el punto en un ángulo del círculo de radio 1
+Statevector|the exact state of the qubits: `probabilities()`, `expectation_z(q)`, `bloch_vector(q)`, `fidelity(other)` and more|o estado exato dos qubits: `probabilities()`, `expectation_z(q)`, `bloch_vector(q)`, `fidelity(other)` e mais|el estado exacto de los qubits: `probabilities()`, `expectation_z(q)`, `bloch_vector(q)`, `fidelity(other)` y más
+QuantumCircuit|a circuit: gates such as `h`, `x`, `cx`, `rz` and `ccx`, `measure_all()`, `compose()`, `inverse()`, `depth()`, `draw()`|um circuito: portas como `h`, `x`, `cx`, `rz` e `ccx`, `measure_all()`, `compose()`, `inverse()`, `depth()`, `draw()`|un circuito: puertas como `h`, `x`, `cx`, `rz` y `ccx`, `measure_all()`, `compose()`, `inverse()`, `depth()`, `draw()`
+Result|what a run gives: `get_counts()`, `get_statevector()`, `probabilities()`|o que uma execução devolve: `get_counts()`, `get_statevector()`, `probabilities()`|lo que devuelve una ejecución: `get_counts()`, `get_statevector()`, `probabilities()`
+AerSimulator|the simulator: `run(circuit, shots, seed)`|o simulador: `run(circuit, shots, seed)`|el simulador: `run(circuit, shots, seed)`
+bell_state|two entangled qubits: `"phi+"`, `"phi-"`, `"psi+"`, `"psi-"`|dois qubits emaranhados: `"phi+"`, `"phi-"`, `"psi+"`, `"psi-"`|dos qubits entrelazados: `"phi+"`, `"phi-"`, `"psi+"`, `"psi-"`
+ghz_state|`n` entangled qubits|`n` qubits emaranhados|`n` qubits entrelazados
+qft|the quantum Fourier transform|a transformada quântica de Fourier|la transformada cuántica de Fourier
+iqft|its inverse|a inversa dela|su inversa
+grover_search|Grover's search for a text of bits such as `"101"`|a busca de Grover por um texto de bits como `"101"`|la búsqueda de Grover de un texto de bits como `"101"`
+deutsch_jozsa|the Deutsch-Jozsa algorithm: `"constant_0"`, `"constant_1"` or `"balanced"`|o algoritmo de Deutsch-Jozsa: `"constant_0"`, `"constant_1"` ou `"balanced"`|el algoritmo de Deutsch-Jozsa: `"constant_0"`, `"constant_1"` o `"balanced"`
+quantum_teleportation|move a state from qubit 0 to qubit 2|leva um estado do qubit 0 para o qubit 2|lleva un estado del qubit 0 al qubit 2
+circuit|a new `QuantumCircuit`|um `QuantumCircuit` novo|un `QuantumCircuit` nuevo
+simulator|a new `AerSimulator`|um `AerSimulator` novo|un `AerSimulator` nuevo
+
+@vellogame|2D games, after pygame. Besides the names below: a constant for each key (`K_a` to `K_z`, `K_0` to `K_9`, `K_UP`, `K_DOWN`, `K_LEFT`, `K_RIGHT`, `K_SPACE`, `K_RETURN`, `K_ESCAPE`, `K_TAB`, `K_BACKSPACE`, `K_LSHIFT`, `K_RSHIFT`, `K_LCTRL`, `K_LALT`), each kind of event (`QUIT`, `KEYDOWN`, `KEYUP`, `MOUSEMOTION`, `MOUSEBUTTONDOWN`, `MOUSEBUTTONUP`, `MOUSEWHEEL`, `WINDOWRESIZED`, `USEREVENT`), the flags `SRCALPHA`, `RESIZABLE` and `FULLSCREEN`, and the colors `BLACK`, `WHITE`, `RED`, `GREEN`, `BLUE`, `YELLOW`, `CYAN`, `MAGENTA`, `ORANGE`, `PURPLE`, `GRAY`, `DARK_GRAY`, `LIGHT_GRAY` and `TRANSPARENT`.|Jogos 2D, com base no pygame. Além dos nomes abaixo: uma constante para cada tecla (`K_a` a `K_z`, `K_0` a `K_9`, `K_UP`, `K_DOWN`, `K_LEFT`, `K_RIGHT`, `K_SPACE`, `K_RETURN`, `K_ESCAPE`, `K_TAB`, `K_BACKSPACE`, `K_LSHIFT`, `K_RSHIFT`, `K_LCTRL`, `K_LALT`), para cada tipo de evento (`QUIT`, `KEYDOWN`, `KEYUP`, `MOUSEMOTION`, `MOUSEBUTTONDOWN`, `MOUSEBUTTONUP`, `MOUSEWHEEL`, `WINDOWRESIZED`, `USEREVENT`), as opções `SRCALPHA`, `RESIZABLE` e `FULLSCREEN`, e as cores `BLACK`, `WHITE`, `RED`, `GREEN`, `BLUE`, `YELLOW`, `CYAN`, `MAGENTA`, `ORANGE`, `PURPLE`, `GRAY`, `DARK_GRAY`, `LIGHT_GRAY` e `TRANSPARENT`.|Juegos 2D, con base en pygame. Además de los nombres de abajo: una constante para cada tecla (`K_a` a `K_z`, `K_0` a `K_9`, `K_UP`, `K_DOWN`, `K_LEFT`, `K_RIGHT`, `K_SPACE`, `K_RETURN`, `K_ESCAPE`, `K_TAB`, `K_BACKSPACE`, `K_LSHIFT`, `K_RSHIFT`, `K_LCTRL`, `K_LALT`), para cada tipo de evento (`QUIT`, `KEYDOWN`, `KEYUP`, `MOUSEMOTION`, `MOUSEBUTTONDOWN`, `MOUSEBUTTONUP`, `MOUSEWHEEL`, `WINDOWRESIZED`, `USEREVENT`), las opciones `SRCALPHA`, `RESIZABLE` y `FULLSCREEN`, y los colores `BLACK`, `WHITE`, `RED`, `GREEN`, `BLUE`, `YELLOW`, `CYAN`, `MAGENTA`, `ORANGE`, `PURPLE`, `GRAY`, `DARK_GRAY`, `LIGHT_GRAY` y `TRANSPARENT`.
+init|start the library|inicia a biblioteca|inicia la biblioteca
+quit|end it|encerra a biblioteca|la termina
+get_init|whether it was started|se ela foi iniciada|si se inició
+run_loop|the game loop: `step(dt)` runs for each picture on the screen, until it gives `false`|o laço do jogo: `step(dt)` roda a cada quadro da tela, até devolver `false`|el bucle del juego: `step(dt)` se ejecuta en cada cuadro de la pantalla, hasta que devuelve `false`
+Color|a color, with `lerp`, `to_hex`, `to_css` and `correct_gamma`|uma cor, com `lerp`, `to_hex`, `to_css` e `correct_gamma`|un color, con `lerp`, `to_hex`, `to_css` y `correct_gamma`
+Vector2|a vector: `length()`, `normalize()`, `dot`, `cross`, `rotate`, `reflect`, `move_towards`, `distance_to`|um vetor: `length()`, `normalize()`, `dot`, `cross`, `rotate`, `reflect`, `move_towards`, `distance_to`|un vector: `length()`, `normalize()`, `dot`, `cross`, `rotate`, `reflect`, `move_towards`, `distance_to`
+Vector3|a vector in three dimensions|um vetor em três dimensões|un vector en tres dimensiones
+Rect|a rectangle: `move`, `inflate`, `clamp`, `clip`, `union`, `collidepoint`, `colliderect`, `collidelist`|um retângulo: `move`, `inflate`, `clamp`, `clip`, `union`, `collidepoint`, `colliderect`, `collidelist`|un rectángulo: `move`, `inflate`, `clamp`, `clip`, `union`, `collidepoint`, `colliderect`, `collidelist`
+Surface|a picture to draw on: `fill`, `blit`, `copy`, `set_alpha`, `get_rect`|uma imagem onde se desenha: `fill`, `blit`, `copy`, `set_alpha`, `get_rect`|una imagen donde se dibuja: `fill`, `blit`, `copy`, `set_alpha`, `get_rect`
+draw|shapes: `rect`, `circle`, `ellipse`, `line`, `aaline`, `lines`, `polygon`|formas: `rect`, `circle`, `ellipse`, `line`, `aaline`, `lines`, `polygon`|formas: `rect`, `circle`, `ellipse`, `line`, `aaline`, `lines`, `polygon`
+transform|`scale`, `scale_by`, `rotate` and `flip`|`scale`, `scale_by`, `rotate` e `flip`|`scale`, `scale_by`, `rotate` y `flip`
+Font|a font: `render(text, antialias, color)` and `size(text)`|uma fonte: `render(text, antialias, color)` e `size(text)`|una fuente: `render(text, antialias, color)` y `size(text)`
+font|`SysFont(name, size)` and `Font(name, size)`|`SysFont(name, size)` e `Font(name, size)`|`SysFont(name, size)` y `Font(name, size)`
+Sprite|a character or a thing of the game, with `image`, `rect`, `update(dt)` and `kill()`|um personagem ou uma coisa do jogo, com `image`, `rect`, `update(dt)` e `kill()`|un personaje o una cosa del juego, con `image`, `rect`, `update(dt)` y `kill()`
+Group|many sprites: `add`, `remove`, `update(dt)`, `draw(surface)`|vários sprites: `add`, `remove`, `update(dt)`, `draw(surface)`|varios sprites: `add`, `remove`, `update(dt)`, `draw(surface)`
+sprite|collisions: `spritecollide`, `spritecollideany`, `groupcollide`, `collide_rect`, `collide_circle`|colisões: `spritecollide`, `spritecollideany`, `groupcollide`, `collide_rect`, `collide_circle`|colisiones: `spritecollide`, `spritecollideany`, `groupcollide`, `collide_rect`, `collide_circle`
+Mask|collision point by point: `overlap`, `overlap_area`, `count`|colisão ponto a ponto: `overlap`, `overlap_area`, `count`|colisión punto por punto: `overlap`, `overlap_area`, `count`
+Event|an event, with its `type` and its data|um evento, com o `type` e os dados dele|un evento, con su `type` y sus datos
+event|`get()`, `poll()`, `peek()`, `post(event)`, `clear()`|`get()`, `poll()`, `peek()`, `post(event)`, `clear()`|`get()`, `poll()`, `peek()`, `post(event)`, `clear()`
+key|the keyboard: `get_pressed()`, `is_down(key)`|o teclado: `get_pressed()`, `is_down(key)`|el teclado: `get_pressed()`, `is_down(key)`
+mouse|the mouse: `get_pos()`, `get_rel()`, `get_pressed()`, `set_visible(yes)`|o mouse: `get_pos()`, `get_rel()`, `get_pressed()`, `set_visible(yes)`|el ratón: `get_pos()`, `get_rel()`, `get_pressed()`, `set_visible(yes)`
+Clock|keeps the speed of the game: `tick(fps)`, `get_fps()`|mantém a velocidade do jogo: `tick(fps)`, `get_fps()`|mantiene la velocidad del juego: `tick(fps)`, `get_fps()`
+time|`Clock()` and `get_ticks()`|`Clock()` e `get_ticks()`|`Clock()` y `get_ticks()`
+Sound|a sound made of a frequency, a duration and a kind of wave: `play()`, `set_volume(v)`|um som feito de uma frequência, uma duração e um tipo de onda: `play()`, `set_volume(v)`|un sonido hecho de una frecuencia, una duración y un tipo de onda: `play()`, `set_volume(v)`
+mixer|`init()` and `Sound(...)`|`init()` e `Sound(...)`|`init()` y `Sound(...)`
+display|the window: `set_mode([width, height])`, `set_caption(text)`, `flip()`, `update()`|a janela: `set_mode([width, height])`, `set_caption(text)`, `flip()`, `update()`|la ventana: `set_mode([width, height])`, `set_caption(text)`, `flip()`, `update()`
+
+@vellomobile|Mobile apps, after Capacitor.|Aplicativos de celular, com base no Capacitor.|Aplicaciones móviles, con base en Capacitor.
+VERSION|the version of the command line|a versão da linha de comando|la versión de la línea de comandos
+Capacitor|the native bridge|a ponte nativa|el puente nativo
+WebPlugin|the class that a plugin extends|a classe que um plugin estende|la clase que extiende un plugin
+CapacitorException|the error of a plugin, with a `code`|o erro de um plugin, com um `code`|el error de un plugin, con un `code`
+ExceptionCode|the codes: `Unimplemented`, `Unavailable`|os códigos: `Unimplemented`, `Unavailable`|los códigos: `Unimplemented`, `Unavailable`
+Directory|the folders of `Filesystem`, such as `Documents`|as pastas de `Filesystem`, como `Documents`|las carpetas de `Filesystem`, como `Documents`
+Encoding|the text formats of `Filesystem`|os formatos de texto de `Filesystem`|los formatos de texto de `Filesystem`
+register_plugin|add a plugin of yours|coloca um plugin seu|añade un plugin tuyo
+register_default_plugins|the ready plugins, in a map: `App`, `Device`, `Preferences`, `Filesystem`, `Network`, `Haptics`, `Clipboard`, `Toast`, `StatusBar`, `LocalNotifications`|os plugins prontos, em um mapa: `App`, `Device`, `Preferences`, `Filesystem`, `Network`, `Haptics`, `Clipboard`, `Toast`, `StatusBar`, `LocalNotifications`|los plugins listos, en un mapa: `App`, `Device`, `Preferences`, `Filesystem`, `Network`, `Haptics`, `Clipboard`, `Toast`, `StatusBar`, `LocalNotifications`
+get_platform|`"web"`, `"android"` or `"ios"`|`"web"`, `"android"` ou `"ios"`|`"web"`, `"android"` o `"ios"`
+is_native_platform|whether it runs in an app|se roda em um aplicativo|si se ejecuta en una aplicación
+is_plugin_available|whether a plugin exists|se um plugin existe|si existe un plugin
+convert_file_src|an address that the app can load from a file path|um endereço que o aplicativo consegue carregar, a partir do caminho de um arquivo|una dirección que la aplicación puede cargar, a partir de la ruta de un archivo
+init_project|write the settings of a new app|grava as configurações de um aplicativo novo|escribe la configuración de una aplicación nueva
+add_platform|create the `"android"` or `"ios"` project|cria o projeto `"android"` ou `"ios"`|crea el proyecto `"android"` o `"ios"`
+copy_web|copy the web files into the projects|copia os arquivos web para dentro dos projetos|copia los archivos web dentro de los proyectos
+update_plugins|write the list of plugins|grava a lista de plugins|escribe la lista de plugins
+sync|copy and update at once|copia e atualiza de uma vez|copia y actualiza a la vez
+ls|the platforms and plugins of a project|as plataformas e os plugins de um projeto|las plataformas y los plugins de un proyecto
+doctor|check what is missing|confere o que está faltando|revisa qué falta
+
+@learn|Learning from examples, without internet. Every model has `fit(rows, labels)`, `predict(row)`, `chances(row)` and `to_data()`.|Aprender com exemplos, sem internet. Todo modelo tem `fit(rows, labels)`, `predict(row)`, `chances(row)` e `to_data()`.|Aprender con ejemplos, sin internet. Todo modelo tiene `fit(rows, labels)`, `predict(row)`, `chances(row)` y `to_data()`.
+nearest|the `k` most similar examples decide|os `k` exemplos mais parecidos decidem|deciden los `k` ejemplos más parecidos
+Nearest|the class of `nearest`|a classe de `nearest`|la clase de `nearest`
+tree|one question at a time; `rules(names)` shows them|uma pergunta de cada vez; `rules(names)` mostra as perguntas|una pregunta a la vez; `rules(names)` las muestra
+Tree|the class of `tree`|a classe de `tree`|la clase de `tree`
+forest|many trees that vote; `matters(rows, labels)` says which columns count|muitas árvores que votam; `matters(rows, labels)` diz quais colunas contam|muchos árboles que votan; `matters(rows, labels)` dice qué columnas cuentan
+Forest|the class of `forest`|a classe de `forest`|la clase de `forest`
+weights|logistic regression: small and fast, good with many columns|regressão logística: pequena e rápida, boa com muitas colunas|regresión logística: pequeña y rápida, buena con muchas columnas
+Weights|the class of `weights`|a classe de `weights`|la clase de `weights`
+scaler|bring all columns to the same size: `fit(rows)`, `all(rows)`, `one(row)`|leva todas as colunas ao mesmo tamanho: `fit(rows)`, `all(rows)`, `one(row)`|lleva todas las columnas al mismo tamaño: `fit(rows)`, `all(rows)`, `one(row)`
+Scaler|the class of `scaler`|a classe de `scaler`|la clase de `scaler`
+predict_number|a number from the examples around|um número a partir dos exemplos em volta|un número a partir de los ejemplos cercanos
+groups|split examples without labels: `{centers, groups, of(row)}`|separa exemplos sem rótulos: `{centers, groups, of(row)}`|separa ejemplos sin etiquetas: `{centers, groups, of(row)}`
+squeeze|many columns into `n`: `{to(row), keeps}`|muitas colunas em `n`: `{to(row), keeps}`|muchas columnas en `n`: `{to(row), keeps}`
+strange|a function that says how unlike the examples a row is; about 1 is normal|uma função que diz quanto uma linha é diferente dos exemplos; perto de 1 é normal|una función que dice cuán distinta de los ejemplos es una fila; cerca de 1 es normal
+report|how good the answers are: `{right, table, each}`|quão boas são as respostas: `{right, table, each}`|qué tan buenas son las respuestas: `{right, table, each}`
+trial|train and test several times, always with examples not seen before|treina e testa várias vezes, sempre com exemplos não vistos|entrena y prueba varias veces, siempre con ejemplos no vistos
+open|a model saved with `to_data()`|um modelo salvo com `to_data()`|un modelo guardado con `to_data()`
+apart|the distance between two rows|a distância entre duas linhas|la distancia entre dos filas
+soft|turn scores into chances that add up to 1|transforma pontuações em chances que somam 1|convierte puntuaciones en probabilidades que suman 1
+dice|random numbers that repeat with the same seed|números aleatórios que se repetem com a mesma semente|números aleatorios que se repiten con la misma semilla
+shuffled|a list in random order|uma lista em ordem aleatória|una lista en orden aleatorio
+
+@neural|Small neural networks for pictures, sounds and numbers.|Redes neurais pequenas para imagens, sons e números.|Redes neuronales pequeñas para imágenes, sonidos y números.
+net|a network from its input shape, its layers and the names of the answers|uma rede a partir do formato da entrada, das camadas e dos nomes das respostas|una red a partir de la forma de la entrada, de sus capas y de los nombres de las respuestas
+ready_for|a ready network for a kind of thing: `[height, width, channels]` or a number of columns|uma rede pronta para um tipo de coisa: `[height, width, channels]` ou uma quantidade de colunas|una red lista para un tipo de cosa: `[height, width, channels]` o una cantidad de columnas
+Net|the class of `net`: `lesson`, `predict(x)`, `chances(x)`, `features(x)`, `to_data()`|a classe de `net`: `lesson`, `predict(x)`, `chances(x)`, `features(x)`, `to_data()`|la clase de `net`: `lesson`, `predict(x)`, `chances(x)`, `features(x)`, `to_data()`
+dense|a layer where everything is connected|uma camada em que tudo é conectado|una capa en la que todo está conectado
+conv|a layer that looks for small shapes in a picture|uma camada que procura formas pequenas em uma imagem|una capa que busca formas pequeñas en una imagen
+pool|a layer that makes the picture smaller|uma camada que diminui a imagem|una capa que hace más pequeña la imagen
+drop|a layer that turns off a share of the values while it learns|uma camada que desliga uma parte dos valores enquanto aprende|una capa que apaga una parte de los valores mientras aprende
+open|a network saved with `to_data()`|uma rede salva com `to_data()`|una red guardada con `to_data()`
+pack|numbers in a compact text|números em um texto compacto|números en un texto compacto
+unpack|undo `pack`|desfaz o `pack`|deshace `pack`
+
+@vision|Movement, colors, gestures and drawings, from pictures.|Movimento, cores, gestos e desenhos, a partir de imagens.|Movimiento, colores, gestos y dibujos, a partir de imágenes.
+gray|a picture in gray|uma imagem em cinza|una imagen en gris
+resize|another size|outro tamanho|otro tamaño
+middle|the square in the middle|o quadrado do meio|el cuadrado del medio
+even|make dark and light pictures alike|deixa parecidas as imagens escuras e as claras|hace parecidas las imágenes oscuras y las claras
+look|what a network receives from a picture, in gray|o que uma rede recebe de uma imagem, em cinza|lo que una red recibe de una imagen, en gris
+look_color|the same, in color|o mesmo, em cores|lo mismo, en color
+vary|a little different each time, so that few examples teach more|um pouco diferente a cada vez, para que poucos exemplos ensinem mais|un poco distinta cada vez, para que pocos ejemplos enseñen más
+lines|where the lines of a picture are, and their direction|onde estão as linhas de uma imagem, e a direção delas|dónde están las líneas de una imagen, y su dirección
+movement|what moved between two pictures: `{much, x, y}`|o que se moveu entre duas imagens: `{much, x, y}`|qué se movió entre dos imágenes: `{much, x, y}`
+hex_color|a color from its code|uma cor a partir do código|un color a partir de su código
+hsv|hue, saturation and value|matiz, saturação e valor|tono, saturación y valor
+find_color|the part of the picture with a color: `{much, x, y, box}`|a parte da imagem que tem uma cor: `{much, x, y, box}`|la parte de la imagen que tiene un color: `{much, x, y, box}`
+palette|the `n` colors that fill most of the picture|as `n` cores que mais ocupam a imagem|los `n` colores que más ocupan la imagen
+even_points|`n` points at the same distance along a drawing|`n` pontos à mesma distância ao longo de um desenho|`n` puntos a la misma distancia a lo largo de un dibujo
+gestures|learns gestures with one or a few examples: `learn(name, drawing)`, `guess(drawing)`, `forget(name)`|aprende gestos com um ou poucos exemplos: `learn(name, drawing)`, `guess(drawing)`, `forget(name)`|aprende gestos con uno o pocos ejemplos: `learn(name, drawing)`, `guess(drawing)`, `forget(name)`
+Gestures|the class of `gestures`|a classe de `gestures`|la clase de `gestures`
+shapes|knows simple drawings from the start: circle, square, star, heart, arrow...|já conhece desenhos simples: círculo, quadrado, estrela, coração, seta...|ya conoce dibujos simples: círculo, cuadrado, estrella, corazón, flecha...
+ink|a drawing as a small gray picture, for a network|um desenho como uma imagem cinza pequena, para uma rede|un dibujo como una imagen gris pequeña, para una red
+
+@hearing|Notes, claps, and words and noises that you teach. A sound is a list of samples, with `rate` samples per second.|Notas, palmas, e palavras e barulhos que você ensina. Um som é uma lista de amostras, com `rate` amostras por segundo.|Notas, palmadas, y palabras y ruidos que tú enseñas. Un sonido es una lista de muestras, con `rate` muestras por segundo.
+loudness|how loud a sound is|quão alto é um som|qué tan fuerte es un sonido
+slower|the same sound with fewer samples per second|o mesmo som com menos amostras por segundo|el mismo sonido con menos muestras por segundo
+spectrum|the strength of each frequency; the number of samples must be a power of 2|a força de cada frequência; a quantidade de amostras deve ser uma potência de 2|la fuerza de cada frecuencia; la cantidad de muestras debe ser una potencia de 2
+note|the note of a voice, a whistle or an instrument, and how sure it is|a nota de uma voz, um assobio ou um instrumento, e quanta certeza há|la nota de una voz, un silbido o un instrumento, y cuánta certeza hay
+picture|time and frequencies as a list of numbers, to compare or for a network|tempo e frequências como uma lista de números, para comparar ou para uma rede|tiempo y frecuencias como una lista de números, para comparar o para una red
+trim|without the silence before and after|sem o silêncio de antes e de depois|sin el silencio de antes y de después
+match_|how alike two sounds are, also at different speeds|quanto dois sons se parecem, mesmo em velocidades diferentes|cuánto se parecen dos sonidos, incluso a distintas velocidades
+words|learns words and noises: `learn(name, sound)`, `guess(sound)`, `forget(name)`|aprende palavras e barulhos: `learn(name, sound)`, `guess(sound)`, `forget(name)`|aprende palabras y ruidos: `learn(name, sound)`, `guess(sound)`, `forget(name)`
+Words|the class of `words`|a classe de `words`|la clase de `words`
+ear|receives the microphone piece by piece with `hear(samples)`, and calls `on_sound` after each sound|recebe o microfone aos pedaços com `hear(samples)`, e chama `on_sound` depois de cada som|recibe el micrófono por partes con `hear(samples)`, y llama a `on_sound` después de cada sonido
+Ear|the class of `ear`|a classe de `ear`|la clase de `ear`
+is_clap|whether a sound is a clap|se um som é uma palma|si un sonido es una palmada
+
+@language|Text in English, Portuguese and Spanish, without internet.|Texto em inglês, português e espanhol, sem internet.|Texto en inglés, portugués y español, sin internet.
+plain|small letters, without accents and marks|em minúsculas, sem acentos e sinais|en minúsculas, sin acentos ni signos
+words|the words, prepared to compare|as palavras, preparadas para comparar|las palabras, preparadas para comparar
+which|the language: `"en"`, `"pt"` or `"es"`|o idioma: `"en"`, `"pt"` ou `"es"`|el idioma: `"en"`, `"pt"` o `"es"`
+root|the beginning that a word shares with its relatives|o começo que uma palavra divide com as da mesma família|el comienzo que una palabra comparte con las de su familia
+feeling|`{score, name, words}`: `"happy"`, `"sad"` or `"neutral"`|`{score, name, words}`: `"happy"`, `"sad"` ou `"neutral"`|`{score, name, words}`: `"happy"`, `"sad"` o `"neutral"`
+alike|how alike two texts are, from 0 to 1; forgives small typing mistakes|quanto dois textos se parecem, de 0 a 1; perdoa pequenos erros de digitação|cuánto se parecen dos textos, de 0 a 1; perdona pequeños errores al escribir
+closest|the option closest to a text, or `nil`|a opção mais próxima de um texto, ou `nil`|la opción más cercana a un texto, o `nil`
+topics|learns to sort texts into subjects: `learn(text, name)`, `guess(text)`, `forget(name)`|aprende a separar textos por assunto: `learn(text, name)`, `guess(text)`, `forget(name)`|aprende a separar textos por tema: `learn(text, name)`, `guess(text)`, `forget(name)`
+Topics|the class of `topics`|a classe de `topics`|la clase de `topics`
+chat|a bot that answers what you taught: `learn(question, answer)`, `answer(text)`|um robô de conversa que responde o que você ensinou: `learn(question, answer)`, `answer(text)`|un bot que responde lo que le enseñaste: `learn(question, answer)`, `answer(text)`
+Chat|the class of `chat`|a classe de `chat`|la clase de `chat`
+shorten|a long text in `n` sentences|um texto longo em `n` frases|un texto largo en `n` frases
+
+@agents|Characters that learn by playing.|Personagens que aprendem jogando.|Personajes que aprenden jugando.
+learner|learns by rewards: `choose(state)`, `reward(points, next_state)`, `finish(points)`|aprende com recompensas: `choose(state)`, `reward(points, next_state)`, `finish(points)`|aprende con recompensas: `choose(state)`, `reward(points, next_state)`, `finish(points)`
+Learner|the class of `learner`|a classe de `learner`|la clase de `learner`
+open_learner|a learner saved with `to_data()`|um aprendiz salvo com `to_data()`|un aprendiz guardado con `to_data()`
+evolution|many brains, and the best ones have children: `think(i, inputs)`, `score(i, points)`, `next()`, `champion(inputs)`|vários cérebros, e os melhores têm filhos: `think(i, inputs)`, `score(i, points)`, `next()`, `champion(inputs)`|muchos cerebros, y los mejores tienen hijos: `think(i, inputs)`, `score(i, points)`, `next()`, `champion(inputs)`
+Evolution|the class of `evolution`|a classe de `evolution`|la clase de `evolution`
+open_evolution|an evolution saved with `to_data()`|uma evolução salva com `to_data()`|una evolución guardada con `to_data()`
+think|one brain: numbers go in, numbers from -1 to 1 come out|um cérebro: entram números, saem números de -1 a 1|un cerebro: entran números, salen números de -1 a 1
+best_move|look ahead in a game for two: `rules` is `{moves, play, score}`|pensa à frente em um jogo para dois: `rules` é `{moves, play, score}`|piensa por adelantado en un juego para dos: `rules` es `{moves, play, score}`
+tic_tac_toe|the best move of tic-tac-toe, for a list of 9 squares|a melhor jogada do jogo da velha, para uma lista de 9 casas|la mejor jugada del tres en raya, para una lista de 9 casillas
+
+@validate|Check e-mails, addresses, documents and forms.|Conferir e-mails, endereços, documentos e formulários.|Revisar correos, direcciones, documentos y formularios.
+only_digits|only the digits of a text|só os dígitos de um texto|solo los dígitos de un texto
+is_email|whether it looks like an e-mail|se parece um e-mail|si parece un correo
+is_url|whether it is a web address|se é um endereço da web|si es una dirección web
+is_ipv4|whether it is an IPv4 address|se é um endereço IPv4|si es una dirección IPv4
+is_uuid|whether it is a UUID|se é um UUID|si es un UUID
+is_hex_color|whether it is a color such as `"#ff8800"`|se é uma cor como `"#ff8800"`|si es un color como `"#ff8800"`
+is_strong_password|whether it is long and has different kinds of characters|se é longa e tem tipos diferentes de caracteres|si es larga y tiene tipos distintos de caracteres
+in_range|whether a number is between two limits|se um número está entre dois limites|si un número está entre dos límites
+is_cpf|Brazilian CPF, with its check digits|CPF, com os dígitos verificadores|CPF de Brasil, con sus dígitos de control
+is_cnpj|Brazilian CNPJ, also the new one with letters|CNPJ, também o novo com letras|CNPJ de Brasil, también el nuevo con letras
+is_cep|Brazilian postal code|CEP|código postal de Brasil
+is_phone_br|Brazilian phone number|telefone do Brasil|teléfono de Brasil
+format_cpf|a CPF with dots and dash|um CPF com pontos e traço|un CPF con puntos y guion
+format_cnpj|a CNPJ with its marks|um CNPJ com pontos, barra e traço|un CNPJ con sus signos
+format_cep|a CEP with its dash|um CEP com o traço|un CEP con su guion
+schema|the rules of a form: `field(name, spec)`, `validate(data)`|as regras de um formulário: `field(name, spec)`, `validate(data)`|las reglas de un formulario: `field(name, spec)`, `validate(data)`
+Schema|the class of `schema`|a classe de `schema`|la clase de `schema`
+
+@fraction|Exact fractions.|Frações exatas.|Fracciones exactas.
+create|a fraction, already simplified|uma fração, já simplificada|una fracción, ya simplificada
+parse|a fraction from text such as `"3/4"`|uma fração a partir de um texto como `"3/4"`|una fracción a partir de un texto como `"3/4"`
+from_float|the fraction closest to a decimal number|a fração mais próxima de um número com casas decimais|la fracción más cercana a un número decimal
+Fraction|a fraction, with `+`, `-`, `*`, `div`, `pow`, `inv`, `to_float`, `is_integer`|uma fração, com `+`, `-`, `*`, `div`, `pow`, `inv`, `to_float`, `is_integer`|una fracción, con `+`, `-`, `*`, `div`, `pow`, `inv`, `to_float`, `is_integer`
+
+@complex|Complex numbers.|Números complexos.|Números complejos.
+create|a complex number from its two parts|um número complexo a partir das duas partes|un número complejo a partir de sus dos partes
+from_polar|a complex number from its size and angle|um número complexo a partir do tamanho e do ângulo|un número complejo a partir de su tamaño y su ángulo
+Complex|a complex number, with `+`, `-`, `*`, `div`, `conj`, `mag`, `arg`, `polar`, `pow`, `sqrt`, `exp`|um número complexo, com `+`, `-`, `*`, `div`, `conj`, `mag`, `arg`, `polar`, `pow`, `sqrt`, `exp`|un número complejo, con `+`, `-`, `*`, `div`, `conj`, `mag`, `arg`, `polar`, `pow`, `sqrt`, `exp`
+I|the imaginary unit|a unidade imaginária|la unidad imaginaria
+ZERO|0|0|0
+ONE|1|1|1
+
+@cache|Keep results to use again.|Guardar resultados para usar de novo.|Guardar resultados para usarlos de nuevo.
+memoize|a function that remembers its results; works as `@memoize`|uma função que lembra os resultados; funciona como `@memoize`|una función que recuerda sus resultados; funciona como `@memoize`
+lru|a cache that forgets what was used longest ago|um cache que esquece o que foi usado há mais tempo|una caché que olvida lo que se usó hace más tiempo
+ttl|a cache that forgets after a time|um cache que esquece depois de um tempo|una caché que olvida después de un tiempo
+LRUCache|the class of `lru`: `get`, `set`, `has`, `remove`, `clear`, `stats`|a classe de `lru`: `get`, `set`, `has`, `remove`, `clear`, `stats`|la clase de `lru`: `get`, `set`, `has`, `remove`, `clear`, `stats`
+TTLCache|the class of `ttl`: `get`, `set(key, value, ttl_ms)`, `has`, `prune`, `clear`|a classe de `ttl`: `get`, `set(key, value, ttl_ms)`, `has`, `prune`, `clear`|la clase de `ttl`: `get`, `set(key, value, ttl_ms)`, `has`, `prune`, `clear`
+
+@markdown|Markdown to HTML.|Markdown para HTML.|Markdown a HTML.
+to_html|Markdown as HTML|Markdown como HTML|Markdown como HTML
+toc|the headings: a list of `{level, text, slug}`|os títulos: uma lista de `{level, text, slug}`|los títulos: una lista de `{level, text, slug}`
+strip|the text without the Markdown marks|o texto sem as marcas do Markdown|el texto sin las marcas de Markdown
+frontmatter|the `key: value` lines between `---` at the top|as linhas `key: value` entre `---` no topo|las líneas `key: value` entre `---` al principio
+escape_html|text made safe to put inside HTML|texto seguro para pôr dentro de HTML|texto seguro para poner dentro de HTML
+
+@cli|Command line arguments.|Argumentos da linha de comando.|Argumentos de la línea de comandos.
+parse|read arguments such as `--key=value`, `--no-flag` and `-abc`|lê argumentos como `--key=value`, `--no-flag` e `-abc`|lee argumentos como `--key=value`, `--no-flag` y `-abc`
+app|a program with options and a ready `--help`: `option(...)`, `flag(...)`, `parse(args)`|um programa com opções e `--help` pronto: `option(...)`, `flag(...)`, `parse(args)`|un programa con opciones y un `--help` listo: `option(...)`, `flag(...)`, `parse(args)`
+App|the class of `app`|a classe de `app`|la clase de `app`
+
+@trie|Find words by how they start.|Achar palavras pelo começo.|Encontrar palabras por su comienzo.
+create|a word tree: `insert(word)`, `has(word)`, `autocomplete(prefix, limit)`, `remove(word)`, `all_words()`|uma árvore de palavras: `insert(word)`, `has(word)`, `autocomplete(prefix, limit)`, `remove(word)`, `all_words()`|un árbol de palabras: `insert(word)`, `has(word)`, `autocomplete(prefix, limit)`, `remove(word)`, `all_words()`
+Trie|the class of `create`|a classe de `create`|la clase de `create`
+fuzzy_search|words close to what was typed, with its mistakes|palavras próximas do que foi digitado, mesmo com erros|palabras cercanas a lo que se escribió, incluso con errores

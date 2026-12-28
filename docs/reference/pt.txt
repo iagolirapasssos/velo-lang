@@ -1,0 +1,798 @@
+# O que cada módulo, função e método da biblioteca padrão faz, em português. Os nomes são os de en.txt.
+# @nome Sobre o módulo.      nome|o que faz
+
+@builtins Funções e valores que funcionam em qualquer lugar, sem `use`.
+print|mostra valores, com `sep` entre eles e `end` depois do último
+println|o mesmo que `print`
+input|mostra a pergunta e lê uma linha que a pessoa digita, como texto
+len|quantos itens, letras ou chaves um valor tem
+str|o valor como texto
+repr|o valor como você o escreveria no código: textos vêm com aspas
+int|um número inteiro a partir de um texto ou de um número com casas decimais, que perde as casas; também em outras bases: `int("ff", 16)`
+bigint|um número inteiro exato de qualquer tamanho
+float|um número a partir de um texto
+num|o mesmo que `float`
+bool|`false` para `false`, `nil`, 0 e tudo o que está vazio; `true` para o resto
+type|o nome do tipo: `"int"`, `"str"`, `"list"`...
+range|os números de `start` até o anterior a `end`; `range(5)` começa em 0
+list|uma lista com os itens de um texto, conjunto, intervalo ou gerador
+tuple|uma lista que não pode ser mudada
+dict|um mapa feito de uma lista de pares `[chave, valor]`, ou a cópia de um mapa
+set|um conjunto: cada valor uma vez só
+freeze|trava uma lista ou um mapa, e mudar passa a ser erro; devolve o mesmo valor
+abs|o número sem o sinal
+min|o menor valor, também de uma lista; `min(people, key: p => p.age)` compara por uma chave
+max|o maior valor, com as mesmas formas de `min`
+sum|soma os números de uma lista
+round|arredonda para essa quantidade de casas decimais
+floor|o número inteiro logo abaixo
+ceil|o número inteiro logo acima
+sqrt|raiz quadrada
+sign|-1, 0 ou 1, para negativo, zero ou positivo
+clamp|mantém um número entre dois limites
+lerp|o ponto entre `a` e `b`: `t` 0 dá `a`, 1 dá `b`, 0.5 dá o meio
+sorted|uma lista nova em ordem
+reversed|uma lista ou um texto novo, do fim para o começo
+enumerate|pares `[número, item]`, para laços que precisam da posição
+zip|pares com os primeiros itens, os segundos e assim por diante, até acabar a lista mais curta
+keys|as chaves de um mapa, em uma lista
+values|os valores de um mapa, em uma lista
+items|os pares `[chave, valor]` de um mapa
+all|se todos os itens contam como verdadeiro, ou se `f(item)` conta
+any|se pelo menos um item conta como verdadeiro, ou se `f(item)` conta
+filter|os itens para os quais `f(item)` é verdadeiro
+reduce|junta os itens em um valor só: `f(até_agora, item)` para cada um
+each|roda `f(item)` para cada item
+join|os itens em um texto só, com `sep` entre eles
+split|corta um texto em `sep`, ou nos espaços quando não há `sep`
+char_list|os caracteres de um texto, em uma lista
+copy|uma lista, um mapa ou um conjunto novo com os mesmos itens
+deepcopy|uma cópia completa, que copia também as listas e os mapas de dentro
+hash|um número inteiro que é o mesmo para valores iguais; não serve para segurança
+assert|para com um erro quando a condição é falsa
+Error|cria um erro para usar com `throw`; também é um tipo e uma classe que você pode estender
+panic|para com um erro
+sleep|espera, sem parar as outras tarefas
+chr|o caractere com esse número Unicode
+ord|o número Unicode de um caractere
+hex|o número na base 16: `"0xff"`
+bin|o número na base 2: `"0b101"`
+exit|termina o programa
+now|o horário atual, em milissegundos desde 1970
+rand|um número aleatório de 0 até antes de 1
+isnil|se o valor é `nil`
+is_int|se é um número inteiro
+is_float|se é um número com casas decimais
+is_str|se é um texto
+is_list|se é uma lista
+is_map|se é um mapa
+is_fn|se é uma função
+is_object|se tem campos ou itens: um mapa, uma lista, um conjunto ou um objeto de uma classe
+same|se são exatamente o mesmo valor; duas listas iguais são `==`, mas não `same`
+to_js|mapas como objetos comuns do JavaScript, em todos os níveis, para os pacotes que pedem isso
+format|coloca os valores nos `{}` de um modelo, com formatos: `format("\{.2f\}", 3.14159)`
+debug|mostra cada valor com o tipo e devolve o primeiro
+fetch_json|busca um endereço da web e lê a resposta como JSON
+fetch_text|busca um endereço da web e lê a resposta como texto
+pi|3.14159...
+inf|infinito
+nan|"não é um número", o resultado de uma conta sem resposta
+argv|as palavras digitadas depois do arquivo em `velo run file.velo ...`, em uma lista
+
+@list_methods As listas também têm todos os métodos dos arrays do JavaScript: `map`, `filter`, `find`, `some`, `every`, `slice`, `push`, `join` e outros.
+append|coloca um item no fim
+extend|coloca todos os itens de outra lista
+insert|coloca um item na posição `i`
+remove|tira o primeiro item igual a `x`; diz se havia algum
+remove_at|tira o item da posição `i` e o devolve
+clear|tira tudo
+first|o primeiro item, ou `nil`
+last|o último item, ou `nil`
+is_empty|se não há itens
+contains|se algum item é igual a `x`
+count|quantos itens são iguais a `x`, ou para quantos `x(item)` é verdadeiro quando `x` é uma função
+index_of|a posição do primeiro item igual a `x`, ou -1
+sum|soma os números
+avg|a média, ou 0 para uma lista vazia
+min_value|o menor item
+max_value|o maior item
+sorted|uma lista nova em ordem
+sort_by|coloca esta lista em ordem por `f(item)`
+reversed|uma lista nova do fim para o começo
+unique|uma lista nova sem repetições
+shuffled|uma lista nova em ordem aleatória
+chunk|uma lista de listas com até `n` itens cada
+take|os primeiros `n` itens
+skip|tudo depois dos primeiros `n` itens
+each|roda `f(item, posição)` para cada item
+group_by|um mapa de cada `f(item)` para a lista dos itens dele
+sum_by|soma `f(item)`
+zip|pares com os itens das duas listas
+flatten|uma lista só, com os itens das listas de dentro
+join_str|os itens em um texto só
+copy|uma lista nova com os mesmos itens
+len|quantos itens
+to_set|um conjunto com os itens
+
+@text_methods Os textos também têm todos os métodos das strings do JavaScript: `trim`, `slice`, `replace`, `repeat`, `padStart` e outros. Um método devolve um texto novo: o original nunca muda.
+upper|em letras maiúsculas
+lower|em letras minúsculas
+strip|sem os espaços das duas pontas, ou sem esses caracteres
+lstrip|sem os espaços do começo
+rstrip|sem os espaços do fim
+title|com maiúscula no começo de cada palavra
+capitalize|com a primeira letra maiúscula e o resto minúsculo
+contains|se `part` está no texto
+starts_with|se o texto começa com `part`
+ends_with|se o texto termina com `part`
+find|a posição de `part`, ou -1
+count|quantas vezes `part` aparece
+is_digit|se tem só dígitos
+is_alpha|se tem só letras
+is_space|se tem só espaços
+is_empty|se é `""`
+lines|as linhas, em uma lista
+words|as palavras, em uma lista
+chars|os caracteres, em uma lista
+reverse|do fim para o começo
+replace_all|com todo `a` trocado por `b`
+format|coloca os valores nos `{}` do texto
+center|no meio de `width` caracteres
+len|quantos caracteres
+to_int|um número inteiro
+to_float|um número
+
+@number_methods Métodos que todo número tem.
+times|roda `f(i)` para `i` de 0 até `n - 1`
+to_str|o número como texto
+abs|o número sem o sinal
+round|arredonda para essa quantidade de casas decimais
+is_even|se é par
+is_odd|se é ímpar
+
+@math Números: raízes, potências, trigonometria, primos, combinatória.
+pi|3.14159...
+e|2.71828...
+tau|duas vezes pi
+phi|a proporção áurea, 1.618...
+inf|infinito
+nan|"não é um número"
+sqrt|raiz quadrada
+cbrt|raiz cúbica
+pow|`x` elevado a `y`
+exp|`e` elevado a `x`
+log|logaritmo; natural quando não há base
+log2|logaritmo na base 2
+log10|logaritmo na base 10
+sin|seno; os ângulos são em radianos
+cos|cosseno
+tan|tangente
+asin|o ângulo que tem esse seno
+acos|o ângulo que tem esse cosseno
+atan|o ângulo que tem essa tangente
+atan2|o ângulo do ponto (x, y)
+sinh|seno hiperbólico
+cosh|cosseno hiperbólico
+tanh|tangente hiperbólica
+hypot|a raiz quadrada da soma dos quadrados
+floor|o número inteiro logo abaixo
+ceil|o número inteiro logo acima
+round|arredonda para essa quantidade de casas decimais
+trunc|corta as casas decimais
+abs|o número sem o sinal
+sign|-1, 0 ou 1
+min|o menor valor
+max|o maior valor
+clamp|mantém um número entre dois limites
+lerp|o ponto entre `a` e `b`, com `t` de 0 a 1
+radians|graus para radianos
+degrees|radianos para graus
+gcd|máximo divisor comum
+lcm|mínimo múltiplo comum
+factorial|1 × 2 × ... × n
+comb|de quantas formas se escolhem `k` de `n`, quando a ordem não importa
+perm|de quantas formas se escolhem `k` de `n`, quando a ordem importa
+is_prime|se é um número primo
+primes|todos os primos até o limite
+fib|o número de Fibonacci da posição `n`, com `fib(0)` = 0
+is_close|se dois números são quase iguais
+big|um número inteiro como bigint
+map_range|leva um número da escala de `a1` a `a2` para a escala de `b1` a `b2`
+
+@text Ferramentas de texto: maiúsculas e minúsculas, slugs, quebra de linhas, distância, e text.escape_html para textos que os visitantes enviaram.
+escape_html|deixa seguro, para pôr dentro de HTML, um texto que um visitante enviou
+upper|em letras maiúsculas
+lower|em letras minúsculas
+strip|sem os espaços das duas pontas
+title|com maiúscula no começo de cada palavra
+capitalize|com a primeira letra maiúscula e o resto minúsculo
+reverse|do fim para o começo
+repeat|o texto `n` vezes
+pad_left|preenche o lado esquerdo até `width` caracteres
+pad_right|preenche o lado direito até `width` caracteres
+center|no meio de `width` caracteres
+split|corta em `sep`, ou nos espaços quando não há `sep`
+join|os itens em um texto só
+lines|as linhas, em uma lista
+words|as palavras, em uma lista
+chars|os caracteres, em uma lista
+replace|com todo `a` trocado por `b`
+contains|se `part` está no texto
+starts_with|se o texto começa com `part`
+ends_with|se o texto termina com `part`
+count|quantas vezes `part` aparece
+find|a posição de `part`, ou -1
+is_digit|se tem só dígitos
+is_alpha|se tem só letras
+slug|uma forma para endereços da web: `"Olá, mundo!"` vira `"ola-mundo"`
+remove_accents|sem acentos: `"ação"` vira `"acao"`
+truncate|corta um texto longo nesse tamanho, já com `end` incluído
+wrap|quebra em linhas de até `width` caracteres
+snake_case|`"myName"` vira `"my_name"`
+camel_case|`"my name"` vira `"myName"`
+kebab_case|`"myName"` vira `"my-name"`
+is_palindrome|se fica igual lido ao contrário, sem olhar espaços e sinais
+levenshtein|quantas letras é preciso trocar, pôr ou tirar para transformar `a` em `b`
+format|coloca os valores nos `{}` de um modelo
+ord|o número Unicode de um caractere
+chr|o caractere com esse número Unicode
+
+@string O mesmo que text.
+
+@lists Ferramentas para listas.
+range|uma lista de números, sem o `end`
+sum|soma os números
+min|o menor item
+max|o maior item
+sorted|uma lista nova em ordem
+reversed|uma lista nova do fim para o começo
+unique|sem repetições
+flatten|uma lista só, com os itens das listas de dentro
+chunk|uma lista de listas com até `n` itens cada
+zip|pares com os itens das listas
+enumerate|pares `[número, item]`
+shuffle|uma lista nova em ordem aleatória
+first|o primeiro item, ou `nil`
+last|o último item, ou `nil`
+count|quantos itens são iguais a `x`
+index_of|a posição de `x`, ou -1
+group_by|um mapa de cada `f(item)` para a lista dos itens dele
+partition|duas listas: os itens para os quais `f(item)` é verdadeiro, e os outros
+fill|uma lista de `n` valores iguais, ou de `value(i)` quando for uma função
+repeat|a lista `n` vezes, uma depois da outra
+product|multiplica todos os números
+window|cada grupo de `n` vizinhos, em ordem
+binary_search|a posição de `x` em uma lista que está em ordem, ou -1; rápida em listas longas
+
+@maps Ferramentas para mapas.
+keys|as chaves, em uma lista
+values|os valores, em uma lista
+items|os pares `[chave, valor]`
+has|se a chave existe
+get|o valor da chave, ou o valor padrão
+set|dá um valor à chave
+remove|tira a chave; diz se ela existia
+merge|um mapa novo com as chaves de todos; o último vence
+size|quantas chaves
+map_values|um mapa novo com `f(valor, chave)` no lugar de cada valor
+filter|um mapa novo com as entradas para as quais `f(chave, valor)` é verdadeiro
+invert|um mapa novo com os valores como chaves e as chaves como valores
+from_pairs|um mapa a partir de uma lista de pares `[chave, valor]`
+to_pairs|os pares `[chave, valor]` de um mapa
+counter|quantas vezes cada item aparece
+default_get|o valor da chave; quando ela falta, `make()` cria o valor e ele fica no mapa
+
+@sets Operações com conjuntos.
+of|um conjunto com esses itens
+from|um conjunto com os itens de uma lista
+union|os itens de qualquer um dos dois
+intersection|os itens que estão nos dois
+difference|os itens de `a` que não estão em `b`
+symmetric_difference|os itens que estão em apenas um dos dois
+is_subset|se todo item de `a` está em `b`
+add|coloca um item
+remove|tira um item; diz se ele existia
+has|se o item existe
+to_list|os itens, em uma lista
+
+@json Ler e escrever JSON.
+parse|um texto JSON como mapas, listas e valores
+stringify|um valor como texto JSON, com `indent` espaços por nível quando indicado
+pretty|um texto JSON fácil de ler
+read|lê um arquivo JSON
+write|salva um valor em um arquivo JSON
+
+@time Relógios, cronômetros e medição.
+now|milissegundos desde 1970
+seconds|segundos desde 1970
+perf|um relógio preciso em milissegundos, para medir quanto algo demora
+sleep|espera, sem parar as outras tarefas
+measure|roda `f` e devolve `{value, ms}`: o resultado e quanto demorou
+timer|um cronômetro que começa agora; `.elapsed()` dá os milissegundos
+every|roda `f` repetidas vezes; `.stop()` encerra
+after|roda `f` uma vez, mais tarde; `.cancel()` desiste
+
+@date Datas: criar, formatar, comparar. `date.parse("2026-03-05")` e `date.today()` usam o calendário do computador (o fuso horário dele): uma data sem hora é aquele dia, onde quer que você esteja.
+now|a data e a hora de agora
+today|hoje, como texto: `"2026-03-05"`
+parse|uma data a partir de um texto
+of|uma data a partir das partes; janeiro é 1
+year|o ano; em todas estas funções, `d` pode ser uma data, um texto ou milissegundos
+month|o mês, de 1 a 12
+day|o dia do mês
+weekday|o dia da semana, de 0 (domingo) a 6 (sábado)
+hour|a hora, de 0 a 23
+minute|os minutos
+add_days|a data `n` dias depois, ou antes com um número negativo
+diff_days|os dias de `a` até `b`
+format|uma data como texto, com `YYYY`, `MM`, `DD`, `HH`, `mm` e `ss`
+iso|a forma internacional em UTC: `"2026-03-05T12:00:00.000Z"`
+timestamp|milissegundos desde 1970
+is_leap|se o ano tem 366 dias
+days_in_month|quantos dias o mês tem
+
+@random Números aleatórios, sorteios, embaralhar, sementes.
+seed|começa de um número fixo, para ter os mesmos resultados em toda execução
+float|um número com casas decimais, de `a` até antes de `b`
+int|um número inteiro de `a` a `b`, com os dois incluídos
+choice|um item da lista
+shuffle|uma lista nova em ordem aleatória
+sample|`k` itens diferentes
+bool|`true` com essa chance
+gauss|um número da distribuição normal (curva de sino)
+string|letras e dígitos aleatórios; para senhas e segredos use `crypto.token`
+
+@regex Expressões regulares.
+compile|prepara um padrão para usar muitas vezes
+test|se o padrão está no texto
+match|a primeira ocorrência e os grupos dela, em uma lista, ou `nil`
+find_all|todas as ocorrências; quando o padrão tem grupos, uma lista com os grupos de cada uma
+replace|troca cada ocorrência por `new`, um texto ou uma função que recebe a ocorrência e os grupos dela
+split|corta o texto em cada ocorrência
+escape|um texto com os caracteres especiais protegidos, para procurar por ele do jeito que é
+groups|os grupos com nome, `(?<year>\d+)`, em um mapa, ou `nil`
+
+@fs Arquivos e pastas (terminal).
+read|o arquivo inteiro como texto
+write|salva um texto no lugar do que havia
+append|coloca texto no fim
+read_lines|as linhas, em uma lista
+read_bytes|os bytes, em uma lista de números de 0 a 255
+write_bytes|salva uma lista de bytes
+exists|se o arquivo ou a pasta existe
+is_dir|se é uma pasta
+is_file|se é um arquivo
+list|os nomes do que há em uma pasta
+walk|todos os arquivos de uma pasta e das pastas dentro dela
+mkdir|cria uma pasta, e as que ficam acima dela se for preciso
+remove|apaga um arquivo, ou uma pasta com tudo o que há nela, sem perguntar
+copy|copia um arquivo ou uma pasta
+rename|muda o nome ou o lugar
+size|o tamanho em bytes
+cwd|a pasta onde o programa roda
+temp_dir|a pasta de arquivos temporários
+
+@path Caminhos de arquivos.
+join|junta as partes: `"data/a.txt"`
+base|a última parte: `"a.txt"`
+dir|a pasta: `"data"`
+ext|a extensão, com o ponto: `".txt"`
+stem|o nome sem a extensão: `"a"`
+abs|o caminho completo
+normalize|sem `.` e `..` sobrando
+sep|o separador do sistema: `/` ou `\`
+
+@os Informações do sistema e execução de comandos.
+name|`"windows"`, `"macos"`, `"linux"` ou `"web"`
+arch|o tipo do processador, como `"x64"` ou `"arm64"`
+cpus|a quantidade de núcleos da CPU
+memory|a memória do computador, em bytes
+home|a pasta do usuário
+hostname|o nome do computador
+uptime|segundos desde que o computador foi ligado
+run|roda outro programa e espera: devolve `{code, out, err}`. Passe `args` em uma lista: sem ela, o texto vai para o shell do sistema, então nunca coloque nele texto de outras pessoas
+args|as palavras digitadas depois do arquivo, como em `argv`
+exit|termina o programa
+
+@env Variáveis de ambiente.
+get|o valor de uma variável, ou o valor padrão
+set|muda uma variável para este programa e para os que ele iniciar
+has|se a variável existe
+all|todas as variáveis, em um mapa
+
+@process O processo em execução. Tem tudo o que há em `os`, e também:
+pid|o número deste processo
+env|o módulo `env`
+
+@http Cliente HTTP e um pequeno servidor web: http.serve(port, handler, max_body: bytes, host: "0.0.0.0"). Ele atende só este computador, a menos que você passe host: "0.0.0.0"; corpos com mais de 10 MB recebem 413, erros na função recebem 500, e as respostas levam cabeçalhos seguros (nosniff e as políticas de frame e de referrer). Uma resposta de texto é enviada como HTML: passe por text.escape_html os textos que os visitantes enviaram, ou responda {body: ..., type: "text/plain"}.
+get|busca um endereço: devolve `{status, ok, text, json, headers}`. Estas funções precisam de `await`
+post|envia dados; um mapa ou uma lista vai como JSON
+request|qualquer outro pedido: `"PUT"`, `"DELETE"`...
+get_json|só a resposta, lida como JSON
+get_text|só a resposta, como texto
+serve|inicia um servidor; a função recebe `{method, path, query, headers, body, json()}` e devolve um texto, um mapa (enviado como JSON) ou `{status, type, headers, body}`. `.stop()` encerra. Veja [Um servidor seguro](server.html)
+
+@url Ler e montar URLs.
+parse|as partes: `{scheme, host, path, query, hash}`
+encode|deixa um texto pronto para entrar em um endereço
+decode|desfaz o `encode`
+query|um mapa como `"a=1&b=2"`
+join|um endereço a partir de uma base e de um caminho relativo
+
+@crypto Hashes, tokens seguros, senhas protegidas (scrypt), criptografia pós-quântica em crypto.pq (ML-KEM, ML-DSA, SLH-DSA, X-Wing) e criptografia AES-256-GCM (crypto.encrypt(text, password) dificulta a adivinhação com scrypt e um sal aleatório). md5 e sha1 são antigos: não servem para senhas nem assinaturas.
+encrypt|criptografa; a chave é uma senha ou 32 bytes
+decrypt|abre o que `encrypt` fez; dá erro se a chave estiver errada ou se a caixa tiver sido mudada
+hash_password|uma forma segura de guardar, no lugar da senha (terminal)
+verify_password|se a senha combina com a forma guardada (terminal)
+token|um segredo aleatório na base 16, para links e sessões
+random_bytes|`n` bytes aleatórios, bons para chaves
+sha256|a impressão digital SHA-256 de um texto
+hmac|uma impressão digital que só quem tem a chave consegue fazer: HMAC-SHA-256 (terminal)
+sha1|SHA-1, só para sistemas antigos (terminal)
+md5|MD5, só para sistemas antigos (terminal)
+pq|criptografia pós-quântica: veja [a página dela](post-quantum.html)
+
+@base64 Codificação base64.
+encode|texto para base64
+decode|base64 para texto
+url_encode|base64 que pode ir em endereços da web
+
+@uuid Identificadores únicos.
+v4|um identificador único novo, com 36 caracteres
+short|um identificador curto, com 8 caracteres, para listas pequenas
+is_valid|se o texto é um identificador bem formado
+
+@csv Ler e escrever CSV.
+parse|uma lista de mapas, com a primeira linha como chaves. Opções: `{sep: ";"}`, `{header: false}` para listas simples, `{raw: true}` para manter os números como texto
+stringify|uma lista de mapas ou de listas como texto CSV
+read|lê um arquivo CSV
+write|salva um arquivo CSV
+
+@color Cores: hexadecimal, RGB, HSL, mistura.
+rgb|uma cor `{r, g, b}`, com valores de 0 a 255
+hex|o código usado na web: `"#ff8800"`
+from_hex|uma cor `{r, g, b}` a partir do código usado na web
+mix|uma cor entre duas cores
+hsl_to_rgb|uma cor a partir de matiz (0 a 360), saturação e luminosidade (0 a 100)
+luminance|quão clara uma cor parece, de 0 a 1
+
+@vector Vetores matemáticos com os operadores + - *.
+Vec|um vetor. Tem `x`, `y`, `z`, `len()`, `normalized()`, `dist(other)`, `dot(other)`, `cross(other)` e `to_list()`; `v * 2` muda o tamanho e `v * w` é o produto escalar
+of|o mesmo que `Vec`
+zero|um vetor com `n` zeros
+dot|produto escalar
+cross|produto vetorial, em três dimensões
+
+@matrix Matrizes: multiplicar, determinante, inversa, resolver sistemas.
+Mat|uma matriz a partir de uma lista de linhas, com `+`, `-` e `*`. Tem `rows`, `t()`, `det()`, `inverse()`, `solve(b)` e `to_list()`; `m[i]` é uma linha
+of|o mesmo que `Mat`
+zeros|uma matriz de zeros
+identity|a matriz identidade
+det|determinante
+inverse|a inversa; dá erro quando ela não existe
+transpose|as linhas viram colunas
+solve|o `x` do sistema `m * x = b`
+
+@stats Estatística.
+mean|a média
+median|o valor do meio
+mode|o valor que mais aparece
+variance|a variância; `true` para a variância de uma amostra
+stdev|o desvio padrão
+percentile|o valor que tem `p`% dos dados abaixo dele
+correlation|quanto duas listas andam juntas, de -1 a 1
+linear_regression|a reta mais próxima dos pontos: `{slope, intercept}`
+histogram|quantos valores caem em cada uma das faixas iguais
+sum|soma os números
+min|o menor
+max|o maior
+range|o maior menos o menor
+
+@test Testes de unidade. Um programa com um teste que falhou termina com o código de saída 1, então `velo test` e as ferramentas de CI percebem a falha.
+run|roda um teste: ele passa quando `f` termina sem erro
+equal|dá erro se os dois não forem iguais
+not_equal|dá erro se os dois forem iguais
+ok|dá erro se o valor não contar como verdadeiro
+throws|dá erro se `f` não lançar um erro
+close|dá erro se os números não forem quase iguais
+summary|mostra quantos passaram e quantos falharam
+results|`{passed, failed, failures}`
+
+@log Registro de mensagens por nível.
+debug|uma mensagem para quem procura um problema; escondida no início
+info|uma mensagem comum
+warn|um aviso
+error|um erro
+level|o nível menos importante que aparece: `"debug"`, `"info"`, `"warn"` ou `"error"`
+
+@term Cores, tabelas e barras de progresso no terminal.
+red|texto vermelho, para usar dentro de `print`
+green|texto verde
+yellow|texto amarelo
+blue|texto azul
+magenta|texto magenta
+cyan|texto ciano
+gray|texto cinza
+bold|texto em negrito
+dim|texto apagado
+underline|texto sublinhado
+clear|limpa a tela
+width|quantos caracteres cabem em uma linha
+table|mostra uma lista de mapas ou de listas como tabela
+progress|uma barra de progresso, em texto
+
+@ai Inteligência artificial: tensores, redes neurais, aprendizado de máquina, texto, modelos de linguagem.
+tensor|uma tabela de números para contas rápidas, com `+`, `-` e `*`
+zeros|um tensor de zeros
+ones|um tensor de uns
+randn|um tensor de números aleatórios (curva de sino)
+eye|a matriz identidade
+matmul|multiplicação de matrizes
+model|uma rede neural
+dense|uma camada totalmente conectada
+dropout|uma camada que desliga uma parte dos valores durante o treinamento
+load|uma rede salva com `save`
+activations|os nomes das ativações
+losses|os nomes das funções de perda
+sigmoid|leva um número para a faixa de 0 a 1
+relu|o número, ou 0 quando ele é negativo
+tanh|leva um número para a faixa de -1 a 1
+softmax|transforma números em chances que somam 1
+linear_regression|ajusta uma reta, com `coef`, `intercept`, `predict` e `score`
+knn|classifica pelos `k` exemplos mais próximos: `.fit(x, y)`, `.predict(p)`
+kmeans|separa os pontos em `k` grupos: `{labels, centers}`
+naive_bayes|classifica textos pelas palavras: `.predict(text)`
+train_test_split|embaralha e divide os dados: `[x_train, x_test, y_train, y_test]`
+one_hot|cada rótulo como uma lista de zeros com um único 1
+normalize|cada coluna de 0 a 1: `.data`, e `.apply(row)` para dados novos
+standardize|cada coluna com média 0 e desvio 1: `.data` e `.apply(row)`
+accuracy|a fração de respostas certas
+confusion_matrix|quantas vezes cada classe foi tomada por cada uma das outras: `{labels, matrix}`
+seed|começa de um número fixo, para ter os mesmos resultados em toda execução
+tokenize|as palavras de um texto, em minúsculas e sem acentos
+bag_of_words|quantas vezes cada palavra aparece: `{vocab, vectors}`
+tfidf|o mesmo, com mais peso para as palavras raras
+cosine|quanto dois vetores se parecem, de -1 a 1
+markov|um gerador de texto: `.train(text)`, `.generate(words)`
+chat|pergunta a um modelo de linguagem, com `await`
+conversation|uma conversa que lembra do que foi dito: `.ask(text)`, `.clear()`
+embed|um texto como uma lista de números, para comparar significados, com `await`
+providers|os nomes dos serviços
+
+@ml O mesmo que ai.
+
+@ui Interfaces gráficas: janelas, botões, campos, listas, tabelas, gráficos, estado.
+app|inicia um aplicativo; `render` devolve os componentes
+state|dados que a tela mostra: mude `.value` e ela se atualiza
+refresh|desenha de novo agora
+column|componentes um embaixo do outro
+col|o mesmo que `column`
+row|componentes lado a lado
+grid|componentes em uma grade
+card|componentes em uma caixa
+spacer|espaço vazio
+divider|uma linha entre as partes
+title|um título grande
+heading|um título menor, de 1 a 3
+text|um parágrafo
+badge|uma etiqueta pequena
+icon|um ícone do Google Material Symbols
+stat|um número grande com a legenda dele
+link|um link que abre em outra aba
+image|uma imagem; `alt` a descreve para quem não pode vê-la
+button|um botão
+input|um campo para texto ou número
+textarea|um campo com várias linhas
+checkbox|uma caixa de sim ou não
+slider|uma barra para escolher um número
+select|uma lista para escolher uma opção
+tabs|abas; o estado guarda o número da que está aberta
+progress|uma barra de progresso
+list|uma lista; `render(item, posição)` devolve cada linha
+table|uma tabela a partir de uma lista de mapas ou de listas
+chart|um gráfico de barras ou de linha (`"line"`)
+canvas|uma área para desenhar, com `clear`, `rect`, `circle`, `line`, `text` e `polygon`
+element|coloca no aplicativo uma visualização `g3d` ou um elemento da página
+html|HTML puro: nunca passe a ele um texto que uma pessoa digitou
+toast|uma mensagem que some sozinha
+every|um cronômetro que para junto com o aplicativo
+
+@g3d Gráficos 3D escritos do zero: cenas, malhas, luzes, câmeras, animação.
+scene|uma cena: `.add(...)` coloca objetos e luzes nela
+camera|o ponto de vista
+view|a área onde a cena é desenhada: `.loop(f)`, `.draw()`, `.stop()`, `.on_key(f)`
+light|uma luz: `"ambient"`, `"directional"` ou `"point"`
+box|uma caixa
+cube|um cubo
+sphere|uma esfera
+plane|um chão plano
+cylinder|um cilindro; `top` é o raio da ponta de cima
+cone|um cone
+torus|um anel
+mesh|uma forma a partir dos triângulos dela
+obj|um modelo a partir do texto de um arquivo .obj
+group|objetos que se movem juntos
+vec3|um ponto ou uma direção no espaço
+color|as partes de uma cor, a partir do código ou de uma lista
+deg|graus para radianos, para as rotações
+
+@dom Páginas web: elementos, eventos e cronômetros, no lugar de JavaScript.
+get|o primeiro elemento, como `"#id"` ou `".class"`
+all|todos os elementos que servem
+body|o corpo da página
+create|cria um elemento
+add|coloca elementos ou texto dentro de outro elemento
+mount|coloca elementos na página
+remove|tira um elemento da página
+text|lê o texto de um elemento, ou muda
+html|lê ou muda o HTML puro: nunca passe a ele um texto que uma pessoa digitou
+safe_html|coloca HTML sem scripts nem links perigosos
+value|lê ou muda o que está em um campo
+attr|lê ou muda um atributo
+css|muda o estilo, com um mapa
+add_class|coloca uma classe CSS
+remove_class|tira uma classe CSS
+toggle_class|coloca a classe, ou tira se ela já estiver lá
+on|roda `f(evento)` quando algo acontece; `el` pode ser `"window"` ou `"document"`
+ready|roda `f` quando a página terminou de carregar
+style|coloca regras CSS na página
+title|lê ou muda o título da página
+every|um cronômetro; `.stop()` encerra
+frame|roda `f(segundos_desde_o_último)` a cada quadro da tela, para animações; `.stop()` encerra
+url|o endereço da página
+
+@queue Fila: o primeiro que entra é o primeiro que sai.
+Queue|uma fila: `push(x)`, `pop()` (o mais antigo, ou `nil`), `peek()`, `len()`, `is_empty()`, `to_list()`
+new|o mesmo que `Queue`
+
+@stack Pilha: o último que entra é o primeiro que sai.
+Stack|uma pilha: `push(x)`, `pop()` (o mais novo, ou `nil`), `peek()`, `len()`, `is_empty()`, `to_list()`
+new|o mesmo que `Stack`
+
+@heap Fila de prioridade.
+Heap|uma fila que entrega primeiro o menor `key(item)`: `push(x)`, `pop()`, `peek()`, `len()`, `is_empty()`
+new|o mesmo que `Heap`
+min|o menor número sai primeiro
+max|o maior número sai primeiro
+
+@graph Grafos: busca em largura, busca em profundidade, menor caminho.
+Graph|um grafo: `add_node(n)`, `add_edge(a, b, weight = 1)`, `nodes()`, `neighbors(n)`, `bfs(start)`, `dfs(start)` e `shortest_path(a, b)`, que devolve `{path, cost}` ou `nil`
+new|o mesmo que `Graph`
+
+@collections Queue, Stack, Heap, Graph e Counter.
+Counter|conta itens: `add(x, n = 1)`, `get(x)`, `most_common(n)`, `to_map()`
+counter|o mesmo que `Counter`
+Queue|a fila do módulo `queue`
+queue|o mesmo que `Queue`
+Stack|a pilha do módulo `stack`
+stack|o mesmo que `Stack`
+Heap|a fila de prioridade do módulo `heap`
+heap|o mesmo que `Heap`
+Graph|o grafo do módulo `graph`
+new|uma pilha nova; os nomes acima são mais claros
+
+@bits Operações com bits.
+and|bits que são 1 nos dois
+or|bits que são 1 em qualquer um dos dois
+xor|bits que são 1 em apenas um
+not|todos os bits ao contrário
+shl|leva os bits `n` casas para a esquerda
+shr|leva para a direita, mantendo o sinal
+ushr|leva para a direita, preenchendo com zeros
+count|quantos bits são 1
+get|o bit número `i`, 0 ou 1
+set|o número com o bit `i` em 1
+clear|o número com o bit `i` em 0
+to_bin|os bits como texto, com zeros à esquerda até `width`
+from_bin|um número a partir dos bits em texto
+
+@iter Sequências sob demanda, permutações, combinações.
+count|números sem fim, um de cada vez
+cycle|os itens repetidos, sem fim
+repeat|o mesmo valor `n` vezes, ou sem fim
+take|os primeiros `n` valores, em uma lista
+chain|os valores de um depois dos valores do outro
+map|`f(valor)`, calculado só quando é pedido
+filter|os valores para os quais `f(valor)` é verdadeiro, um de cada vez
+pairwise|cada item com o seguinte
+product|todas as formas de pegar um item de cada lista
+permutations|todas as ordens dos itens
+combinations|todos os grupos de `k` itens
+accumulate|a soma até cada ponto, ou `f(até_agora, item)` até cada ponto
+to_list|todos os valores, em uma lista
+
+@async Rodar tarefas ao mesmo tempo, limites de tempo, novas tentativas.
+sleep|espera, sem parar as outras tarefas
+all|espera todas: uma lista de resultados
+race|a primeira que terminar, bem ou com erro
+any|a primeira que terminar bem
+timeout|dá erro se a tarefa demorar mais que isso
+run|inicia uma função sem esperar por ela
+retry|tenta de novo quando dá erro, com `wait` segundos entre as tentativas
+
+@events Emissores de eventos.
+Emitter|envia mensagens entre as partes de um programa: `on(name, f)`, `once(name, f)`, `off(name, f)`, `emit(name, ...values)`
+new|o mesmo que `Emitter`
+
+@format Formatar bytes, durações, ordinais, algarismos romanos.
+number|com separadores: `"1,234"`; `"pt-BR"` dá `"1.234"`
+percent|0.25 como `"25%"`
+bytes|`"1.5 MB"`
+duration|`"2m 5s"`
+ordinal|`"1st"`, `"2nd"`, em inglês
+roman|`"XIV"`
+value|um valor com um formato como `".2f"`
+pad|preenche o lado esquerdo com espaços
+template|coloca os valores nos `{}` de um modelo
+
+@sort Algoritmos e ferramentas de ordenação.
+quick|uma lista nova em ordem
+by|em ordem por `key(item)`
+reverse|do maior para o menor
+natural|textos com números na ordem que as pessoas esperam: `"a2"` antes de `"a10"`
+is_sorted|se a lista está em ordem
+bubble|ordenação por bolha, para estudar: lenta em listas longas
+merge|ordenação por intercalação, para estudar
+
+@geometry Áreas, volumes, distâncias.
+distance|de um ponto a outro
+angle|a direção de um ponto a outro, em radianos
+circle_area|área de um círculo
+circle_perimeter|comprimento em volta de um círculo
+rect_area|área de um retângulo
+triangle_area|área de um triângulo
+heron|área de um triângulo a partir dos três lados
+polygon_area|área de uma forma a partir dos cantos, uma lista de `[x, y]`
+sphere_volume|volume de uma esfera
+cylinder_volume|volume de um cilindro
+cone_volume|volume de um cone
+point_in_rect|se o ponto está dentro do retângulo
+
+@units Converter unidades (comprimento, massa, tempo, temperatura, dados).
+convert|`units.convert(5, "km", "mi")`, `units.convert(30, "c", "f")`
+list|os nomes das unidades
+
+@money Formatos de moeda e contas seguras com dinheiro.
+format|`"$1,234.50"`; `money.format(10, "BRL", "pt-BR")` para reais
+round|com duas casas decimais
+cents|o valor em centavos, um número inteiro
+from_cents|centavos de volta para o valor
+split|divide uma conta em `n` partes sem perder nenhum centavo
+compound|juros compostos: `rate` 0.05 é 5% ao ano, somados `n` vezes por ano
+percent_of|`p`% do valor
+
+@storage Guardar valores pequenos entre uma execução e outra (localStorage na web, ~/.velo no terminal).
+get|o valor guardado, ou o valor padrão
+set|guarda um valor
+remove|esquece o valor
+
+@mem Memória: ver quanto está em uso, liberar agora, objetos reaproveitados, blocos de números, referências fracas.
+usage|`{heap_used, heap_total, rss, external}`, em megabytes
+used|só o `heap_used`
+collect|libera agora a memória sem uso; diz se conseguiu
+floats|um bloco de `n` números com casas decimais
+ints|um bloco de `n` números inteiros de 32 bits
+bytes|um bloco de `n` números de 0 a 255
+pool|objetos para usar de novo: `.take()`, `.give(x)`
+weak|uma referência que não mantém o objeto na memória: `.get()`, `.alive()`
+weak_map|um mapa cujas chaves são objetos que podem ser liberados
+on_free|roda `f(info)` algum tempo depois de o objeto ser liberado
+size_of|um tamanho aproximado, em bytes
+
+@memory O mesmo que mem.
+
+@parallel Programas paralelos: todos os núcleos da CPU (worker threads), memória compartilhada e vários computadores (velo worker).
+cpus|a quantidade de núcleos da CPU
+map|`f(item)` para cada item, em todos os núcleos, com `await`
+ranges|divide os números entre os núcleos: `f(início_da_parte, fim_da_parte, ...args)`
+each|roda `f(worker, workers, ...args)` uma vez em cada worker
+pool|o seu próprio grupo de `n` workers
+floats|números com casas decimais que todos os workers compartilham
+ints|números inteiros que todos os workers compartilham
+bytes|números de 0 a 255 que todos os workers compartilham
+add|soma em um item compartilhado sem perder as mudanças dos outros workers
+load|lê um item compartilhado com segurança
+store|grava um item compartilhado com segurança
+in_worker|se este código roda em um worker
+worker_id|o número do worker, ou -1 fora de um
+cluster|usa os núcleos de outros computadores

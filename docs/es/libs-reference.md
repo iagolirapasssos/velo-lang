@@ -1,0 +1,727 @@
+# Referencia de las bibliotecas de VelloScript
+
+Todas las funciones, clases y valores de las [bibliotecas escritas en VelloScript](velo-libs.html), que cargas por su nombre: `use physics`. En las llamadas, `= valor` marca un argumento que puedes omitir. `tightbinding` tiene [sus propias páginas](https://github.com/iagolirapasssos/velo-lang/tree/main/libs/tightbinding).
+
+| Biblioteca | Para qué sirve |
+|---|---|
+| [`velloscience`](#velloscience) | Métodos numéricos para ciencia, con base en SciPy. |
+| [`physics`](#physics) | Física: constantes, mecánica, órbitas, relatividad, mecánica cuántica y estadística, electromagnetismo, ondas. |
+| [`chemistry`](#chemistry) | Química: elementos, fórmulas, reacciones, termodinámica, ácidos y bases, cinética. |
+| [`biology`](#biology) | Biología: secuencias, proteínas, alineamiento, árboles, poblaciones, expresión génica, redes. |
+| [`medicine`](#medicine) | Estadística médica, para estudio e investigación. |
+| [`velloquantum`](#velloquantum) | Circuitos cuánticos, con base en Qiskit. |
+| [`vellogame`](#vellogame) | Juegos 2D, con base en pygame. |
+| [`vellomobile`](#vellomobile) | Aplicaciones móviles, con base en Capacitor. |
+| [`learn`](#learn) | Aprender con ejemplos, sin internet. |
+| [`neural`](#neural) | Redes neuronales pequeñas para imágenes, sonidos y números. |
+| [`vision`](#vision) | Movimiento, colores, gestos y dibujos, a partir de imágenes. |
+| [`hearing`](#hearing) | Notas, palmadas, y palabras y ruidos que tú enseñas. |
+| [`language`](#language) | Texto en inglés, portugués y español, sin internet. |
+| [`agents`](#agents) | Personajes que aprenden jugando. |
+| [`validate`](#validate) | Revisar correos, direcciones, documentos y formularios. |
+| [`fraction`](#fraction) | Fracciones exactas. |
+| [`complex`](#complex) | Números complejos. |
+| [`cache`](#cache) | Guardar resultados para usarlos de nuevo. |
+| [`markdown`](#markdown) | Markdown a HTML. |
+| [`cli`](#cli) | Argumentos de la línea de comandos. |
+| [`trie`](#trie) | Encontrar palabras por su comienzo. |
+
+## velloscience
+
+Métodos numéricos para ciencia, con base en SciPy.
+
+```velo
+use velloscience
+```
+
+| Cómo se usa | Qué hace |
+|---|---|
+| `velloscience.c` | velocidad de la luz en el vacío, m/s |
+| `velloscience.h` | constante de Planck, J s |
+| `velloscience.hbar` | constante de Planck reducida, J s |
+| `velloscience.G` | constante de gravitación |
+| `velloscience.e` | carga elemental, C |
+| `velloscience.k` | constante de Boltzmann, J/K |
+| `velloscience.N_A` | constante de Avogadro, 1/mol |
+| `velloscience.R` | constante de los gases, J/(mol K) |
+| `velloscience.F` | constante de Faraday, C/mol |
+| `velloscience.m_e` | masa del electrón, kg |
+| `velloscience.m_p` | masa del protón, kg |
+| `velloscience.u` | unidad de masa atómica, kg |
+| `velloscience.sigma` | constante de Stefan-Boltzmann |
+| `velloscience.epsilon_0` | permitividad del vacío, F/m |
+| `velloscience.mu_0` | permeabilidad del vacío, N/A² |
+| `velloscience.g` | gravedad estándar, m/s² |
+| `velloscience.atm` | atmósfera estándar, Pa |
+| `velloscience.zero_Celsius` | 0 °C en kelvin |
+| `velloscience.physical_constant(name)` | cualquier constante de CODATA por su nombre: `{value, unit, uncertainty}` |
+| `velloscience.gamma(x)` | la función gamma |
+| `velloscience.gammaln(x)` | logaritmo de la función gamma |
+| `velloscience.beta(a, b)` | la función beta |
+| `velloscience.betaln(a, b)` | logaritmo de la función beta |
+| `velloscience.erf(x)` | la función error |
+| `velloscience.erfc(a)` | 1 menos la función error, sin perder dígitos |
+| `velloscience.ndtr(a)` | área bajo la curva normal estándar hasta `a` |
+| `velloscience.ndtri(y0)` | el punto cuya área `ndtr` es `y0` |
+| `velloscience.gammainc(a, x)` | función gamma incompleta P(a, x) |
+| `velloscience.gammaincc(a, x)` | su complemento Q(a, x) = 1 - P(a, x) |
+| `velloscience.betainc(aa, bb, xx)` | función beta incompleta |
+| `velloscience.brentq(f, a, b, xtol = 2e-12, rtol = 8.881784197001252e-16, maxiter = 200)` | una raíz de `f` entre `a` y `b`, donde cambia de signo |
+| `velloscience.minimize(f, x0, xatol = 1e-4, fatol = 1e-4, maxiter = nil, adaptive = false)` | el menor valor de una función de varias variables (Nelder-Mead) |
+| `velloscience.solve(a, b)` | la `x` de un sistema de ecuaciones lineales |
+| `velloscience.det(a)` | determinante |
+| `velloscience.inv(a)` | inversa de una matriz |
+| `velloscience.matmul(a, b)` | multiplicación de matrices |
+| `velloscience.eigh(a)` | valores y vectores propios de una matriz simétrica |
+| `velloscience.lstsq(a, b)` | la solución de mínimos cuadrados de un sistema con más ecuaciones que incógnitas |
+| `velloscience.quad(f, a, b, epsabs = 1.49e-8, epsrel = 1.49e-8, limit = 1000)` | la integral de `f` de `a` a `b`, que puede ser `inf`: `{value, error, neval, success}` |
+| `velloscience.trapezoid(y, x)` | el área bajo puntos medidos |
+| `velloscience.OdeResult` | lo que devuelve `solve_ivp`: `t`, `y`, `success`, `message`, `last()` y `series(i)` |
+| `velloscience.solve_ivp(f, t_span, y0, method = "RK45", t_eval = nil, rtol = 1e-3, atol = 1e-6, max_step = inf, jac = nil)` | resuelve la ecuación diferencial `y' = f(t, y)`: `"RK45"` para problemas normales, `"BDF"` para los rígidos |
+| `velloscience.curve_fit(f, xs, ys, p0, sigma = nil, maxiter = 500)` | los parámetros que acercan más una curva a los puntos: `{params, errors, cov, chi2, success}` |
+| `velloscience.cubic_spline(x, y, bc = "not-a-knot")` | una función suave que pasa por los puntos |
+| `velloscience.fft(re, im = nil)` | la transformada discreta de Fourier: `{re, im}` |
+| `velloscience.ifft(re, im)` | la transformada inversa |
+| `velloscience.fftfreq(n, d = 1.0)` | la frecuencia de cada elemento de `fft`, para muestras cada `d` segundos |
+| `velloscience.Distribution` | una distribución de probabilidad: `pdf`, `pmf`, `cdf`, `sf`, `ppf`, `isf`, `std`, `variance` |
+| `velloscience.norm(loc = 0.0, scale = 1.0)` | distribución normal |
+| `velloscience.t(df)` | distribución t de Student |
+| `velloscience.chi2(df)` | distribución ji cuadrado |
+| `velloscience.f(dfn, dfd)` | distribución F |
+| `velloscience.gamma_dist(a, scale = 1.0)` | distribución gamma |
+| `velloscience.expon(scale = 1.0)` | distribución exponencial |
+| `velloscience.beta_dist(a, b)` | distribución beta |
+| `velloscience.binom(n, p)` | distribución binomial |
+| `velloscience.poisson(mu)` | distribución de Poisson |
+| `velloscience.ttest_ind(a, b, equal_var = true)` | ¿dos grupos tienen el mismo promedio? `equal_var: false` usa la prueba de Welch |
+| `velloscience.ttest_1samp(a, popmean)` | ¿un grupo tiene este promedio? |
+| `velloscience.ttest_rel(a, b)` | las mismas personas medidas dos veces |
+| `velloscience.f_oneway(...groups)` | ¿varios grupos tienen el mismo promedio? (análisis de varianza) |
+| `velloscience.rankdata(a)` | la posición de cada valor, desde 1; los valores iguales comparten el promedio |
+| `velloscience.mannwhitneyu(a, b)` | ¿dos grupos vienen de la misma distribución? |
+| `velloscience.kruskal(...groups)` | la misma pregunta para varios grupos |
+| `velloscience.chi2_contingency(table, correction = true)` | ¿son independientes las filas y las columnas de una tabla de conteos? |
+| `velloscience.fisher_exact(table)` | prueba exacta para una tabla 2x2: `{statistic, pvalue}` |
+| `velloscience.linregress(x, y)` | la recta más cercana a los puntos, con su correlación y su valor p |
+| `velloscience.pearsonr(x, y)` | correlación, y su valor p |
+| `velloscience.spearmanr(x, y)` | correlación de las posiciones, y su valor p |
+
+## physics
+
+Física: constantes, mecánica, órbitas, relatividad, mecánica cuántica y estadística, electromagnetismo, ondas. Unidades del SI.
+
+```velo
+use physics
+```
+
+| Cómo se usa | Qué hace |
+|---|---|
+| `physics.G` | constante de gravitación |
+| `physics.g_earth` | gravedad estándar en la Tierra, m/s² |
+| `physics.c` | velocidad de la luz en el vacío, m/s |
+| `physics.h` | constante de Planck, J s |
+| `physics.k_B` | constante de Boltzmann, J/K |
+| `physics.N_A` | constante de Avogadro, 1/mol |
+| `physics.R` | constante de los gases, J/(mol K) |
+| `physics.e_charge` | carga elemental, C |
+| `physics.k_e` | constante de Coulomb, N m²/C² |
+| `physics.eps_0` | permitividad del vacío, F/m |
+| `physics.hbar` | constante de Planck reducida, J s |
+| `physics.sigma_sb` | constante de Stefan-Boltzmann |
+| `physics.mu_0` | permeabilidad del vacío, N/A² |
+| `physics.m_e` | masa del electrón, kg |
+| `physics.m_p` | masa del protón, kg |
+| `physics.u_mass` | unidad de masa atómica, kg |
+| `physics.eV` | un electronvoltio, en julios |
+| `physics.mru_pos(s0, v, t)` | posición en movimiento uniforme |
+| `physics.mruv_pos(s0, v0, a, t)` | posición con aceleración constante |
+| `physics.mruv_vel(v0, a, t)` | velocidad con aceleración constante |
+| `physics.torricelli_v(v0, a, delta_s)` | velocidad después de una distancia con aceleración constante |
+| `physics.free_fall_time(height, gravity = 9.80665)` | cuánto dura una caída |
+| `physics.free_fall_velocity(height, gravity = 9.80665)` | velocidad al final de una caída |
+| `physics.projectile(v0, angle_deg, gravity = 9.80665)` | alcance, altura y tiempo de un lanzamiento |
+| `physics.force(mass, acc)` | masa por aceleración |
+| `physics.weight(mass, gravity = 9.80665)` | la fuerza de la gravedad sobre una masa |
+| `physics.momentum(mass, vel)` | masa por velocidad |
+| `physics.kinetic_energy(mass, vel)` | energía del movimiento |
+| `physics.potential_energy(mass, height, gravity = 9.80665)` | energía de la altura |
+| `physics.elastic_energy(k, x)` | energía en un resorte |
+| `physics.work(f, dist, angle_deg = 0.0)` | trabajo de una fuerza en un ángulo |
+| `physics.power(w, t)` | trabajo por segundo |
+| `physics.gravitational_force(m1, m2, r)` | la atracción entre dos masas |
+| `physics.escape_velocity(mass, radius)` | la velocidad para salir para siempre de un planeta |
+| `physics.orbital_velocity(mass, radius)` | la velocidad de una órbita circular |
+| `physics.ohm_voltage(i, r)` | tensión a partir de corriente y resistencia |
+| `physics.ohm_current(v, r)` | corriente a partir de tensión y resistencia |
+| `physics.ohm_resistance(v, i)` | resistencia a partir de tensión y corriente |
+| `physics.electric_power(v, i)` | tensión por corriente |
+| `physics.rc_time_constant(r, cap)` | qué tan rápido se carga un condensador |
+| `physics.resistors_series(values)` | resistencias una tras otra |
+| `physics.resistors_parallel(values)` | resistencias lado a lado |
+| `physics.coulomb_force(q1, q2, r)` | la fuerza entre dos cargas |
+| `physics.wave_speed(wavelength, freq)` | longitud de onda por frecuencia |
+| `physics.snell_refraction(n1, theta1_deg, n2)` | el ángulo de la luz refractada, en grados; `nil` cuando toda se refleja |
+| `physics.thin_lens_image(focal, obj_dist)` | dónde forma la imagen una lente delgada, y de qué tamaño |
+| `physics.heat_sensible(mass, spec_heat, delta_t)` | el calor que cambia una temperatura |
+| `physics.ideal_gas_pressure(moles, temp_k, volume_m3)` | presión de un gas ideal |
+| `physics.carnot_efficiency(t_cold_k, t_hot_k)` | el mejor rendimiento de una máquina entre dos temperaturas |
+| `physics.oscillator(omega, damping = 0.0, force = 0.0, drive = 0.0,` | un oscilador amortiguado y forzado a lo largo del tiempo |
+| `physics.nbody(bodies, t_end, points = 100, softening = 0.0, big_g = 6.6743e-11)` | planetas, o cualquier cuerpo, que se atraen: una lista de `{mass, position, velocity}` |
+| `physics.vis_viva(mu, r, semi_major)` | velocidad en una órbita a la distancia `r` |
+| `physics.orbital_period(mu, semi_major)` | cuánto dura una vuelta |
+| `physics.kepler_position(semi_major, eccentricity, mu, t)` | dónde está un cuerpo en su órbita en un instante |
+| `physics.hohmann_transfer(mu, r1, r2)` | los dos encendidos que llevan una nave de una órbita circular a otra |
+| `physics.rocket_equation(exhaust_velocity, mass_ratio)` | el cambio de velocidad que permite una razón de masas (Tsiolkovsky) |
+| `physics.lorentz_factor(velocity)` | el factor de Lorentz de una velocidad |
+| `physics.time_dilation(proper_time, velocity)` | el tiempo que mide alguien en reposo |
+| `physics.length_contraction(proper_length, velocity)` | la longitud que mide alguien en reposo |
+| `physics.relativistic_energy(mass, velocity = 0.0)` | energía total de una masa a una velocidad |
+| `physics.rest_energy(mass)` | la energía de una masa en reposo, mc² |
+| `physics.relativistic_momentum(mass, velocity)` | cantidad de movimiento a alta velocidad |
+| `physics.velocity_addition(u, v)` | suma velocidades sin pasar de `c` |
+| `physics.doppler_relativistic(rest_wavelength, velocity)` | la longitud de onda vista cuando la fuente se aleja |
+| `physics.schwarzschild_radius(mass)` | el radio del que la luz no puede salir |
+| `physics.de_broglie_wavelength(mass, velocity)` | la longitud de onda de una partícula en movimiento |
+| `physics.photon_energy(wavelength)` | la energía de la luz de una longitud de onda |
+| `physics.particle_in_box(n, length, mass = 9.1093837139e-31)` | niveles de energía en una caja, J |
+| `physics.harmonic_level(n, omega)` | niveles de energía de un oscilador armónico |
+| `physics.hydrogen_level(n, z = 1)` | niveles de energía de un átomo como el hidrógeno, eV |
+| `physics.hydrogen_transition(n_from, n_to, z = 1)` | la longitud de onda de la luz entre dos niveles |
+| `physics.tunneling_probability(energy, barrier, width, mass = 9.1093837139e-31)` | la probabilidad de que una partícula pase una barrera cuadrada, por debajo o por encima del tope |
+| `physics.heisenberg_momentum(position_uncertainty)` | la menor incertidumbre de la cantidad de movimiento |
+| `physics.schrodinger_1d(potential, x_min, x_max, points = 200, levels = 3, mass = 9.1093837139e-31)` | niveles de energía y ondas en cualquier potencial, una función de `x` en metros que da julios |
+| `physics.maxwell_speeds(temperature, molar_mass_kg)` | las velocidades típicas de las moléculas de un gas |
+| `physics.maxwell_distribution(speed, temperature, molar_mass_kg)` | qué tan común es una velocidad en un gas |
+| `physics.partition_function(energies, temperature, degeneracies = nil)` | cómo se reparten las partículas entre los niveles de energía: probabilidades, energía, entropía |
+| `physics.boltzmann_fraction(energy_gap, temperature, degeneracy_ratio = 1.0)` | qué tan ocupado está un nivel en relación con el de abajo |
+| `physics.planck_spectrum(wavelength, temperature)` | la luz de un cuerpo caliente en una longitud de onda |
+| `physics.wien_peak(temperature)` | la longitud de onda en la que un cuerpo caliente brilla más |
+| `physics.stefan_boltzmann_power(area, temperature, emissivity = 1.0)` | la potencia que emite una superficie caliente |
+| `physics.ising_2d(size, temperature, steps = 200, seed = 1, field = 0.0)` | el modelo de Ising de un imán: `{magnetization, energy, susceptibility, spins, ...}` |
+| `physics.electric_field(charge, distance)` | el campo de una carga puntual |
+| `physics.electric_potential(charge, distance)` | el potencial de una carga puntual |
+| `physics.field_from_charges(charges, point)` | el campo en un punto, de varias cargas |
+| `physics.solenoid_field(turns_per_metre, current, relative_permeability = 1.0)` | el campo magnético dentro de una bobina |
+| `physics.lorentz_force(charge, velocity, magnetic_field, angle_deg = 90.0)` | la fuerza sobre una carga que se mueve en un campo magnético |
+| `physics.cyclotron_radius(mass, velocity, charge, magnetic_field)` | el radio del círculo que hace |
+| `physics.cyclotron_frequency(charge, mass, magnetic_field)` | cuántas vueltas por segundo |
+| `physics.rlc_circuit(resistance, inductance, capacitance)` | dónde resuena un circuito RLC, y con qué nitidez |
+| `physics.diffraction_angle(order, wavelength, spacing)` | adónde va la luz después de una red de difracción, en grados |
+| `physics.rayleigh_resolution(wavelength, aperture)` | el menor detalle que puede ver un telescopio |
+| `physics.brewster_angle(n1, n2)` | el ángulo en el que la luz reflejada queda polarizada |
+| `physics.critical_angle(n1, n2)` | el ángulo a partir del cual toda la luz se refleja |
+| `physics.reynolds_number(density, velocity, length, viscosity)` | qué tan suave o turbulento es un flujo |
+| `physics.speed_of_sound(temperature, molar_mass_kg = 0.0289647, gamma = 1.4)` | la velocidad del sonido en un gas |
+| `physics.doppler_sound(frequency, source_speed, observer_speed = 0.0, sound_speed = 343.0)` | el tono que se oye cuando se mueve la fuente o el oyente |
+| `physics.propagate_uncertainty(f, values, uncertainties)` | cómo pasa a un resultado la incertidumbre de cada medida |
+| `physics.weighted_line_fit(x, y, sigma)` | una recta por puntos que tienen barras de error |
+
+## chemistry
+
+Química: elementos, fórmulas, reacciones, termodinámica, ácidos y bases, cinética.
+
+```velo
+use chemistry
+```
+
+| Cómo se usa | Qué hace |
+|---|---|
+| `chemistry.ELEMENTS` | todos los elementos por su símbolo: `[número, nombre, masa]` |
+| `chemistry.element(name_or_symbol)` | un elemento por su nombre o su símbolo |
+| `chemistry.parse_formula(formula)` | los átomos de una fórmula, y su carga: `"Ca(OH)2"`, `"SO4-2"` |
+| `chemistry.molar_mass(formula)` | la masa de un mol, en gramos |
+| `chemistry.mass_fractions(formula)` | la parte de la masa de cada elemento |
+| `chemistry.empirical_formula(percentages)` | la fórmula más simple a partir de los porcentajes medidos |
+| `chemistry.Reaction` | una reacción balanceada, con `mass_balance()` |
+| `chemistry.balance(reactants, products)` | balancea una reacción con los menores números enteros |
+| `chemistry.limiting_reagent(reaction, amounts, grams = false)` | qué reactivo se acaba primero, y cuánto producto permite |
+| `chemistry.percent_yield(actual, theoretical)` | el rendimiento de una reacción, en porcentaje |
+| `chemistry.moles(grams, formula)` | gramos a moles |
+| `chemistry.grams(moles, formula)` | moles a gramos |
+| `chemistry.molarity(moles, litres)` | moles por litro |
+| `chemistry.dilution(c1, v1 = nil, c2 = nil, v2 = nil)` | lo que falta en C1 V1 = C2 V2 |
+| `chemistry.ideal_gas(pressure = nil, volume = nil, n = nil, temperature = nil)` | lo que falta entre presión (Pa), volumen (m³), moles y temperatura (K) |
+| `chemistry.van_der_waals_pressure(n, volume, temperature, a, b)` | presión de un gas real |
+| `chemistry.gibbs(enthalpy, entropy, temperature = 298.15)` | energía libre de Gibbs: por debajo de cero la reacción avanza sola |
+| `chemistry.reaction_enthalpy(reaction, formation_enthalpies)` | el calor de una reacción, en kJ/mol (ley de Hess) |
+| `chemistry.equilibrium_constant(delta_g, temperature = 298.15)` | la constante de equilibrio a partir de la energía libre |
+| `chemistry.delta_g_from_k(k, temperature = 298.15)` | la energía libre a partir de la constante de equilibrio |
+| `chemistry.vant_hoff(k1, t1, enthalpy, t2)` | la constante de equilibrio a otra temperatura |
+| `chemistry.nernst(e0, n, reaction_quotient, temperature = 298.15)` | la tensión de una pila fuera de las condiciones estándar |
+| `chemistry.membrane_potential(inside, outside, charge = 1.0, temperature = 310.15)` | la tensión entre los lados de una membrana celular |
+| `chemistry.ph_of_strong_acid(concentration)` | pH de un ácido fuerte |
+| `chemistry.ph_of_strong_base(concentration)` | pH de una base fuerte |
+| `chemistry.ph_of_weak_acid(concentration, ka)` | pH de un ácido débil, sin la aproximación habitual |
+| `chemistry.ph_of_weak_base(concentration, kb)` | pH de una base débil |
+| `chemistry.buffer_ph(acid, base, pka)` | pH de una solución amortiguadora |
+| `chemistry.buffer_capacity(acid, base, pka)` | cuánto resiste un cambio una solución amortiguadora |
+| `chemistry.titration_curve(acid_concentration, acid_volume, base_concentration, ka, points = 100, max_ratio = 2.0)` | pH en función del volumen de base fuerte añadido a un ácido débil |
+| `chemistry.solubility(ksp, cation = 1, anion = 1)` | cuánto de una sal se disuelve |
+| `chemistry.ionic_strength(concentrations)` | la fuerza iónica de una solución |
+| `chemistry.activity_coefficient(charge, ionic_strength_value, temperature = 298.15, ion_size = 4.0, model = "davies")` | cómo cambia a un ion la sal que lo rodea |
+| `chemistry.water_density(temperature = 298.15)` | densidad del agua, kg/m³, de 0 a 40 °C |
+| `chemistry.water_viscosity(temperature = 298.15)` | viscosidad del agua, centipoise, de 0 a 100 °C |
+| `chemistry.water_permittivity(temperature = 298.15, pressure_bar = 1.0)` | permitividad relativa del agua |
+| `chemistry.water_pkw(temperature = 298.15)` | pKw del agua, de 0 a 100 °C |
+| `chemistry.water_kw(temperature = 298.15)` | Kw del agua |
+| `chemistry.arrhenius(a, activation_energy, temperature)` | la constante de velocidad a una temperatura |
+| `chemistry.activation_energy(k1, t1, k2, t2)` | la energía de activación a partir de dos medidas |
+| `chemistry.eyring(delta_h, delta_s, temperature, kappa = 1.0)` | la velocidad a partir del estado de transición |
+| `chemistry.integrated_rate(c0, k, t, order = 1)` | cuánto queda después de un tiempo, para orden 0, 1 o 2 |
+| `chemistry.half_life(c0, k, order = 1)` | el tiempo hasta que queda la mitad |
+| `chemistry.michaelis_menten(substrate, vmax, km)` | qué tan rápido trabaja una enzima |
+| `chemistry.fit_michaelis_menten(substrate, rate)` | Vmax y Km a partir de medidas |
+| `chemistry.simulate_kinetics(species, reactions, initial, t_end, points = 100)` | un conjunto de reacciones a lo largo del tiempo |
+
+## biology
+
+Biología: secuencias, proteínas, alineamiento, árboles, poblaciones, expresión génica, redes.
+
+```velo
+use biology
+```
+
+| Cómo se usa | Qué hace |
+|---|---|
+| `biology.complement(seq, rna = false)` | la otra hebra |
+| `biology.reverse_complement(seq, rna = false)` | la otra hebra, en el orden de lectura |
+| `biology.transcribe(dna)` | ADN a ARN |
+| `biology.back_transcribe(rna)` | ARN a ADN |
+| `biology.gc_content(seq)` | la proporción de G y C |
+| `biology.codon_table(table = 1)` | el código genético, por su número del NCBI |
+| `biology.translate(seq, table = 1, to_stop = false, cds = false, stop = "*")` | la proteína de una secuencia codificante |
+| `biology.Orf` | un marco abierto de lectura: `start`, `end`, `strand`, `protein`, `length()` |
+| `biology.find_orfs(seq, table = 1, min_aa = 30, require_start = true)` | los marcos abiertos de lectura de las dos hebras, del más largo al más corto |
+| `biology.kmer_counts(seq, k)` | cuántas veces aparece cada palabra de `k` letras |
+| `biology.melting_temp(seq, table = "DNA_NN3", dnac1 = 25.0, dnac2 = 25.0,` | la temperatura de fusión de un cebador, por los vecinos más cercanos |
+| `biology.salt_correction(length, gc, Na = 50.0, K = 0.0, Tris = 0.0,` | cómo cambia la sal la temperatura de fusión |
+| `biology.molecular_weight(seq, kind = "protein", circular = false, double_stranded = false)` | la masa de una proteína, de ADN o de ARN, en daltons |
+| `biology.ProteinAnalysis` | una proteína: `aromaticity()`, `instability_index()`, `gravy()`, `charge_at_pH(ph)`, `isoelectric_point()` y más |
+| `biology.blosum62(a, b)` | la puntuación BLOSUM62 de dos aminoácidos |
+| `biology.Alignment` | dos secuencias alineadas, con `identity()` |
+| `biology.align(a, b, local = false, match_ = 1.0, mismatch = -1.0,` | alinea dos secuencias: `local: true` para el mejor fragmento, `matrix: "BLOSUM62"` para proteínas |
+| `biology.Motif` | un motivo: `frequencies()`, `pwm()`, `information_content()`, `consensus()`, `scan(seq)` |
+| `biology.motif(sequences, alphabet = nil)` | un motivo a partir de secuencias alineadas del mismo largo |
+| `biology.p_distance(a, b)` | la proporción de posiciones diferentes |
+| `biology.jukes_cantor(a, b)` | sustituciones por posición (Jukes y Cantor, 1969) |
+| `biology.kimura_2p(a, b)` | lo mismo, con dos tasas (Kimura, 1980) |
+| `biology.Tree` | un árbol de especies: `leaves()`, `is_leaf()`, `newick()` |
+| `biology.upgma(names, distances)` | un árbol en el que todas las hojas están a la misma distancia de la raíz |
+| `biology.neighbor_joining(names, distances)` | el árbol que necesita menos cambios |
+| `biology.distance_matrix(names, sequences, model = "kimura")` | las distancias entre todas las secuencias |
+| `biology.hardy_weinberg(counts)` | ¿los conteos `[AA, Aa, aa]` siguen a Hardy-Weinberg? |
+| `biology.fst(allele_frequencies, sizes = nil)` | cuánta de la variación está entre las poblaciones |
+| `biology.nucleotide_diversity(sequences)` | la diferencia promedio entre dos secuencias |
+| `biology.tajima_d(sequences)` | D de Tajima: lejos de 0 cuando hay selección o cambio de tamaño |
+| `biology.fdr_bh(pvalues)` | valores p ajustados por Benjamini y Hochberg |
+| `biology.bonferroni(pvalues)` | valores p ajustados por Bonferroni |
+| `biology.DiffExpression` | el resultado de un gen, con `significant(alpha, min_fold)` |
+| `biology.differential_expression(expression, group_a, group_b, paired = false, log_input = false, prior_count = 1.0)` | qué genes cambian entre dos grupos |
+| `biology.enrichment(hits, universe, gene_set)` | ¿un conjunto de genes aparece más de lo esperado? |
+| `biology.enrichment_many(hits, universe, gene_sets)` | lo mismo para muchos conjuntos, con valores q |
+| `biology.Network` | una red: `nodes()`, `degree(n)`, `clustering(n)`, `shortest_paths(n)`, `betweenness()`, `components()` |
+| `biology.network(edges)` | una red a partir de pares `[[a, b], ...]` |
+
+## medicine
+
+Estadística médica, para estudio e investigación. No diagnostica a nadie ni decide tratamientos.
+
+```velo
+use medicine
+```
+
+| Cómo se usa | Qué hace |
+|---|---|
+| `medicine.SurvivalCurve` | una curva de supervivencia: `at(t)`, `median()`, `rmst(t)` |
+| `medicine.kaplan_meier(durations, observed)` | la curva de supervivencia; `observed` es verdadero cuando ocurrió el evento |
+| `medicine.nelson_aalen(durations, observed)` | el riesgo acumulado |
+| `medicine.logrank_test(durations_a, observed_a, durations_b, observed_b)` | ¿dos grupos tienen la misma supervivencia? |
+| `medicine.CoxModel` | un modelo de Cox: `hazard_ratios()`, `confidence_intervals()`, `pvalues()`, `risk_score(x)`, `summary()` |
+| `medicine.cox_ph(durations, observed, covariates, names = nil, penalizer = 0.0, max_iter = 50, tol = 1e-9)` | qué variables cambian el riesgo, y cuánto |
+| `medicine.concordance_index(durations, predicted_risk, observed = nil)` | con qué frecuencia un modelo pone a dos pacientes en el orden correcto (0.5 es suerte) |
+| `medicine.DoseResponse` | una curva dosis-respuesta: `ic50`, `hill`, `at(dose)`, `dose_for(fraction)` |
+| `medicine.dose_response(doses, response, bottom = nil, top = nil)` | ajusta la curva de cuatro parámetros del efecto de un fármaco |
+| `medicine.combination_index(dose_a, ic50_a, dose_b, ic50_b)` | dos fármacos juntos: por debajo de 1 se ayudan |
+| `medicine.percent_inhibition(treated, control_mean, blank = 0.0)` | cuánto frena un tratamiento, en relación con el control |
+| `medicine.PkResult` | un fármaco en la sangre: `cmax`, `tmax`, `half_life`, `at(t)` |
+| `medicine.pk_one_compartment(dose, ka, ke, volume, times, F = 1.0, infusion = false)` | el modelo habitual de una pastilla |
+| `medicine.pk_two_compartment(dose, ke, k12, k21, volume, t_end, points = 100)` | sangre y tejido, como ecuaciones diferenciales |
+| `medicine.steady_state(dose, interval, ke, volume, F = 1.0)` | un fármaco tomado a intervalos regulares |
+| `medicine.pk_from_data(times, concentration, dose = nil)` | los mismos números a partir de concentraciones medidas |
+| `medicine.risk_ratio(table, level = 0.95)` | razón de riesgos de una tabla 2x2 `[[a, b], [c, d]]` |
+| `medicine.odds_ratio(table, level = 0.95, correction = true)` | razón de momios de la misma tabla |
+| `medicine.diagnostic_test(table, prevalence = nil, level = 0.95)` | sensibilidad, especificidad y valores predictivos de una prueba |
+| `medicine.roc_curve(scores, labels)` | la curva ROC, y el área bajo ella |
+| `medicine.logistic_regression(x, y, names = nil, max_iter = 50, tol = 1e-10, penalizer = 0.0)` | la probabilidad de un resultado a partir de varias variables |
+| `medicine.sample_size_proportions(p1, p2, power = 0.8, alpha = 0.05, ratio = 1.0)` | personas necesarias para ver una diferencia entre dos proporciones |
+| `medicine.sample_size_means(difference, sd, power = 0.8, alpha = 0.05, ratio = 1.0)` | personas necesarias para ver una diferencia entre dos promedios |
+| `medicine.sample_size_survival(hazard_ratio, power = 0.8, alpha = 0.05, event_rate = 1.0, allocation = 0.5)` | eventos que necesita un estudio de supervivencia |
+| `medicine.power_means(difference, sd, n_per_group, alpha = 0.05)` | la probabilidad de que un estudio de este tamaño encuentre la diferencia |
+| `medicine.meta_analysis(effects, errors, method = "random", level = 0.95)` | una estimación a partir de varios estudios, `"fixed"` o `"random"` |
+| `medicine.bland_altman(method_a, method_b, level = 0.95)` | ¿coinciden dos formas de medir? |
+| `medicine.sir_model(beta, gamma, population, infected, days, recovered = 0.0, points = 200)` | una epidemia: susceptibles, infectados, recuperados |
+| `medicine.seir_model(beta, sigma, gamma, population, infected, days, points = 200)` | lo mismo, con un período antes de transmitir |
+| `medicine.effective_r(cases, generation_time = 5.0)` | el número de reproducción a partir de los casos nuevos de cada día |
+
+## velloquantum
+
+Circuitos cuánticos, con base en Qiskit.
+
+```velo
+use velloquantum
+```
+
+| Cómo se usa | Qué hace |
+|---|---|
+| `velloquantum.Complex` | un número complejo |
+| `velloquantum.cpx(re = 0.0, im = 0.0)` | crea un número complejo |
+| `velloquantum.cpx_exp(theta)` | el punto en un ángulo del círculo de radio 1 |
+| `velloquantum.Statevector` | el estado exacto de los qubits: `probabilities()`, `expectation_z(q)`, `bloch_vector(q)`, `fidelity(other)` y más |
+| `velloquantum.QuantumCircuit` | un circuito: puertas como `h`, `x`, `cx`, `rz` y `ccx`, `measure_all()`, `compose()`, `inverse()`, `depth()`, `draw()` |
+| `velloquantum.Result` | lo que devuelve una ejecución: `get_counts()`, `get_statevector()`, `probabilities()` |
+| `velloquantum.AerSimulator` | el simulador: `run(circuit, shots, seed)` |
+| `velloquantum.bell_state(kind = "phi+")` | dos qubits entrelazados: `"phi+"`, `"phi-"`, `"psi+"`, `"psi-"` |
+| `velloquantum.ghz_state(n)` | `n` qubits entrelazados |
+| `velloquantum.qft(n, do_swaps = true)` | la transformada cuántica de Fourier |
+| `velloquantum.iqft(n, do_swaps = true)` | su inversa |
+| `velloquantum.grover_search(target, iterations = nil)` | la búsqueda de Grover de un texto de bits como `"101"` |
+| `velloquantum.deutsch_jozsa(n, oracle_type = "balanced")` | el algoritmo de Deutsch-Jozsa: `"constant_0"`, `"constant_1"` o `"balanced"` |
+| `velloquantum.quantum_teleportation(theta = 1.23, phi = 0.7)` | lleva un estado del qubit 0 al qubit 2 |
+| `velloquantum.circuit(num_qubits, num_clbits = 0, name = "circuit")` | un `QuantumCircuit` nuevo |
+| `velloquantum.simulator(method = "statevector")` | un `AerSimulator` nuevo |
+
+## vellogame
+
+Juegos 2D, con base en pygame. Además de los nombres de abajo: una constante para cada tecla (`K_a` a `K_z`, `K_0` a `K_9`, `K_UP`, `K_DOWN`, `K_LEFT`, `K_RIGHT`, `K_SPACE`, `K_RETURN`, `K_ESCAPE`, `K_TAB`, `K_BACKSPACE`, `K_LSHIFT`, `K_RSHIFT`, `K_LCTRL`, `K_LALT`), para cada tipo de evento (`QUIT`, `KEYDOWN`, `KEYUP`, `MOUSEMOTION`, `MOUSEBUTTONDOWN`, `MOUSEBUTTONUP`, `MOUSEWHEEL`, `WINDOWRESIZED`, `USEREVENT`), las opciones `SRCALPHA`, `RESIZABLE` y `FULLSCREEN`, y los colores `BLACK`, `WHITE`, `RED`, `GREEN`, `BLUE`, `YELLOW`, `CYAN`, `MAGENTA`, `ORANGE`, `PURPLE`, `GRAY`, `DARK_GRAY`, `LIGHT_GRAY` y `TRANSPARENT`.
+
+```velo
+use vellogame
+```
+
+| Cómo se usa | Qué hace |
+|---|---|
+| `vellogame.init()` | inicia la biblioteca |
+| `vellogame.quit()` | la termina |
+| `vellogame.get_init()` | si se inició |
+| `vellogame.run_loop(step_fn, max_headless_frames = 120)` | el bucle del juego: `step(dt)` se ejecuta en cada cuadro de la pantalla, hasta que devuelve `false` |
+| `vellogame.Color` | un color, con `lerp`, `to_hex`, `to_css` y `correct_gamma` |
+| `vellogame.Vector2` | un vector: `length()`, `normalize()`, `dot`, `cross`, `rotate`, `reflect`, `move_towards`, `distance_to` |
+| `vellogame.Vector3` | un vector en tres dimensiones |
+| `vellogame.Rect` | un rectángulo: `move`, `inflate`, `clamp`, `clip`, `union`, `collidepoint`, `colliderect`, `collidelist` |
+| `vellogame.Surface` | una imagen donde se dibuja: `fill`, `blit`, `copy`, `set_alpha`, `get_rect` |
+| `vellogame.draw` | formas: `rect`, `circle`, `ellipse`, `line`, `aaline`, `lines`, `polygon` |
+| `vellogame.transform` | `scale`, `scale_by`, `rotate` y `flip` |
+| `vellogame.Font` | una fuente: `render(text, antialias, color)` y `size(text)` |
+| `vellogame.font` | `SysFont(name, size)` y `Font(name, size)` |
+| `vellogame.Sprite` | un personaje o una cosa del juego, con `image`, `rect`, `update(dt)` y `kill()` |
+| `vellogame.Group` | varios sprites: `add`, `remove`, `update(dt)`, `draw(surface)` |
+| `vellogame.sprite` | colisiones: `spritecollide`, `spritecollideany`, `groupcollide`, `collide_rect`, `collide_circle` |
+| `vellogame.Mask` | colisión punto por punto: `overlap`, `overlap_area`, `count` |
+| `vellogame.Event` | un evento, con su `type` y sus datos |
+| `vellogame.event` | `get()`, `poll()`, `peek()`, `post(event)`, `clear()` |
+| `vellogame.key` | el teclado: `get_pressed()`, `is_down(key)` |
+| `vellogame.mouse` | el ratón: `get_pos()`, `get_rel()`, `get_pressed()`, `set_visible(yes)` |
+| `vellogame.Clock` | mantiene la velocidad del juego: `tick(fps)`, `get_fps()` |
+| `vellogame.time` | `Clock()` y `get_ticks()` |
+| `vellogame.Sound` | un sonido hecho de una frecuencia, una duración y un tipo de onda: `play()`, `set_volume(v)` |
+| `vellogame.mixer` | `init()` y `Sound(...)` |
+| `vellogame.display` | la ventana: `set_mode([width, height])`, `set_caption(text)`, `flip()`, `update()` |
+
+## vellomobile
+
+Aplicaciones móviles, con base en Capacitor.
+
+```velo
+use vellomobile
+```
+
+| Cómo se usa | Qué hace |
+|---|---|
+| `vellomobile.VERSION` | la versión de la línea de comandos |
+| `vellomobile.Capacitor` | el puente nativo |
+| `vellomobile.WebPlugin` | la clase que extiende un plugin |
+| `vellomobile.CapacitorException` | el error de un plugin, con un `code` |
+| `vellomobile.ExceptionCode` | los códigos: `Unimplemented`, `Unavailable` |
+| `vellomobile.Directory` | las carpetas de `Filesystem`, como `Documents` |
+| `vellomobile.Encoding` | los formatos de texto de `Filesystem` |
+| `vellomobile.register_plugin(name, impl)` | añade un plugin tuyo |
+| `vellomobile.register_default_plugins(base_dir = "")` | los plugins listos, en un mapa: `App`, `Device`, `Preferences`, `Filesystem`, `Network`, `Haptics`, `Clipboard`, `Toast`, `StatusBar`, `LocalNotifications` |
+| `vellomobile.get_platform()` | `"web"`, `"android"` o `"ios"` |
+| `vellomobile.is_native_platform()` | si se ejecuta en una aplicación |
+| `vellomobile.is_plugin_available(name)` | si existe un plugin |
+| `vellomobile.convert_file_src(file_path)` | una dirección que la aplicación puede cargar, a partir de la ruta de un archivo |
+| `vellomobile.init_project(project_dir, app_name, app_id, web_dir = "dist")` | escribe la configuración de una aplicación nueva |
+| `vellomobile.add_platform(project_dir, platform)` | crea el proyecto `"android"` o `"ios"` |
+| `vellomobile.copy_web(project_dir, target_platform = nil)` | copia los archivos web dentro de los proyectos |
+| `vellomobile.update_plugins(project_dir, plugin_names = [])` | escribe la lista de plugins |
+| `vellomobile.sync(project_dir, target_platform = nil, plugin_names = [])` | copia y actualiza a la vez |
+| `vellomobile.ls(project_dir)` | las plataformas y los plugins de un proyecto |
+| `vellomobile.doctor(project_dir)` | revisa qué falta |
+
+## learn
+
+Aprender con ejemplos, sin internet. Todo modelo tiene `fit(rows, labels)`, `predict(row)`, `chances(row)` y `to_data()`.
+
+```velo
+use learn
+```
+
+| Cómo se usa | Qué hace |
+|---|---|
+| `learn.nearest(k = 5)` | deciden los `k` ejemplos más parecidos |
+| `learn.Nearest` | la clase de `nearest` |
+| `learn.tree(deep = 8, seed = 1)` | una pregunta a la vez; `rules(names)` las muestra |
+| `learn.Tree` | la clase de `tree` |
+| `learn.forest(n = 30, deep = 10, seed = 1)` | muchos árboles que votan; `matters(rows, labels)` dice qué columnas cuentan |
+| `learn.Forest` | la clase de `forest` |
+| `learn.weights(rounds = 200, rate = 0.5)` | regresión logística: pequeña y rápida, buena con muchas columnas |
+| `learn.Weights` | la clase de `weights` |
+| `learn.scaler()` | lleva todas las columnas al mismo tamaño: `fit(rows)`, `all(rows)`, `one(row)` |
+| `learn.Scaler` | la clase de `scaler` |
+| `learn.predict_number(rows, numbers, row, k = 5)` | un número a partir de los ejemplos cercanos |
+| `learn.groups(rows, k, seed = 1)` | separa ejemplos sin etiquetas: `{centers, groups, of(row)}` |
+| `learn.squeeze(rows, n = 2)` | muchas columnas en `n`: `{to(row), keeps}` |
+| `learn.strange(rows, k = 4)` | una función que dice cuán distinta de los ejemplos es una fila; cerca de 1 es normal |
+| `learn.report(real, answers)` | qué tan buenas son las respuestas: `{right, table, each}` |
+| `learn.trial(make, rows, labels, parts = 5, seed = 1)` | entrena y prueba varias veces, siempre con ejemplos no vistos |
+| `learn.open(data)` | un modelo guardado con `to_data()` |
+| `learn.apart(a, b)` | la distancia entre dos filas |
+| `learn.soft(scores)` | convierte puntuaciones en probabilidades que suman 1 |
+| `learn.dice(seed = 1)` | números aleatorios que se repiten con la misma semilla |
+| `learn.shuffled(list, roll)` | una lista en orden aleatorio |
+
+## neural
+
+Redes neuronales pequeñas para imágenes, sonidos y números.
+
+```velo
+use neural
+```
+
+| Cómo se usa | Qué hace |
+|---|---|
+| `neural.net(shape, layers, names, opts = {})` | una red a partir de la forma de la entrada, de sus capas y de los nombres de las respuestas |
+| `neural.ready_for(size, names, opts = {})` | una red lista para un tipo de cosa: `[height, width, channels]` o una cantidad de columnas |
+| `neural.Net` | la clase de `net`: `lesson`, `predict(x)`, `chances(x)`, `features(x)`, `to_data()` |
+| `neural.dense(n, act = "relu")` | una capa en la que todo está conectado |
+| `neural.conv(n, size = 3, act = "relu")` | una capa que busca formas pequeñas en una imagen |
+| `neural.pool(size = 2)` | una capa que hace más pequeña la imagen |
+| `neural.drop(share = 0.25)` | una capa que apaga una parte de los valores mientras aprende |
+| `neural.open(d)` | una red guardada con `to_data()` |
+| `neural.pack(w)` | números en un texto compacto |
+| `neural.unpack(p)` | deshace `pack` |
+
+## vision
+
+Movimiento, colores, gestos y dibujos, a partir de imágenes.
+
+```velo
+use vision
+```
+
+| Cómo se usa | Qué hace |
+|---|---|
+| `vision.gray(pic)` | una imagen en gris |
+| `vision.resize(g, w, h)` | otro tamaño |
+| `vision.middle(g)` | el cuadrado del medio |
+| `vision.even(list)` | hace parecidas las imágenes oscuras y las claras |
+| `vision.look(pic, size = 24)` | lo que una red recibe de una imagen, en gris |
+| `vision.look_color(pic, size = 24)` | lo mismo, en color |
+| `vision.vary(x, size, roll, channels = 1, mirror = true)` | un poco distinta cada vez, para que pocos ejemplos enseñen más |
+| `vision.lines(g, cells = 4)` | dónde están las líneas de una imagen, y su dirección |
+| `vision.movement(before, now, least = 0.09)` | qué se movió entre dos imágenes: `{much, x, y}` |
+| `vision.hex_color(text)` | un color a partir de su código |
+| `vision.hsv(r, g, b)` | tono, saturación y valor |
+| `vision.find_color(pic, color, loose = 1)` | la parte de la imagen que tiene un color: `{much, x, y, box}` |
+| `vision.palette(pic, n = 5)` | los `n` colores que más ocupan la imagen |
+| `vision.even_points(pts, n = 48)` | `n` puntos a la misma distancia a lo largo de un dibujo |
+| `vision.gestures(data = nil)` | aprende gestos con uno o pocos ejemplos: `learn(name, drawing)`, `guess(drawing)`, `forget(name)` |
+| `vision.Gestures` | la clase de `gestures` |
+| `vision.shapes()` | ya conoce dibujos simples: círculo, cuadrado, estrella, corazón, flecha... |
+| `vision.ink(drawing, size = 28, thick = 1.3)` | un dibujo como una imagen gris pequeña, para una red |
+
+## hearing
+
+Notas, palmadas, y palabras y ruidos que tú enseñas. Un sonido es una lista de muestras, con `rate` muestras por segundo.
+
+```velo
+use hearing
+```
+
+| Cómo se usa | Qué hace |
+|---|---|
+| `hearing.loudness(x)` | qué tan fuerte es un sonido |
+| `hearing.slower(x, from, to)` | el mismo sonido con menos muestras por segundo |
+| `hearing.spectrum(x)` | la fuerza de cada frecuencia; la cantidad de muestras debe ser una potencia de 2 |
+| `hearing.note(x, rate)` | la nota de una voz, un silbido o un instrumento, y cuánta certeza hay |
+| `hearing.picture(x, rate, bands = 20, frames = nil)` | tiempo y frecuencias como una lista de números, para comparar o para una red |
+| `hearing.trim(x, rate)` | sin el silencio de antes y de después |
+| `hearing.match_(a, b)` | cuánto se parecen dos sonidos, incluso a distintas velocidades |
+| `hearing.words(rate, data = nil)` | aprende palabras y ruidos: `learn(name, sound)`, `guess(sound)`, `forget(name)` |
+| `hearing.Words` | la clase de `words` |
+| `hearing.ear(rate, on_sound = nil, opts = {})` | recibe el micrófono por partes con `hear(samples)`, y llama a `on_sound` después de cada sonido |
+| `hearing.Ear` | la clase de `ear` |
+| `hearing.is_clap(x, rate)` | si un sonido es una palmada |
+
+## language
+
+Texto en inglés, portugués y español, sin internet.
+
+```velo
+use language
+```
+
+| Cómo se usa | Qué hace |
+|---|---|
+| `language.plain(text)` | en minúsculas, sin acentos ni signos |
+| `language.words(text)` | las palabras, preparadas para comparar |
+| `language.which(text, other = "en")` | el idioma: `"en"`, `"pt"` o `"es"` |
+| `language.root(word)` | el comienzo que una palabra comparte con las de su familia |
+| `language.feeling(text)` | `{score, name, words}`: `"happy"`, `"sad"` o `"neutral"` |
+| `language.alike(a, b)` | cuánto se parecen dos textos, de 0 a 1; perdona pequeños errores al escribir |
+| `language.closest(text, options, least = 0.4)` | la opción más cercana a un texto, o `nil` |
+| `language.topics(data = nil)` | aprende a separar textos por tema: `learn(text, name)`, `guess(text)`, `forget(name)` |
+| `language.Topics` | la clase de `topics` |
+| `language.chat(data = nil)` | un bot que responde lo que le enseñaste: `learn(question, answer)`, `answer(text)` |
+| `language.Chat` | la clase de `chat` |
+| `language.shorten(text, n = 2)` | un texto largo en `n` frases |
+
+## agents
+
+Personajes que aprenden jugando.
+
+```velo
+use agents
+```
+
+| Cómo se usa | Qué hace |
+|---|---|
+| `agents.learner(actions, opts = {})` | aprende con recompensas: `choose(state)`, `reward(points, next_state)`, `finish(points)` |
+| `agents.Learner` | la clase de `learner` |
+| `agents.open_learner(d)` | un aprendiz guardado con `to_data()` |
+| `agents.evolution(sizes, count = 30, opts = {})` | muchos cerebros, y los mejores tienen hijos: `think(i, inputs)`, `score(i, points)`, `next()`, `champion(inputs)` |
+| `agents.Evolution` | la clase de `evolution` |
+| `agents.open_evolution(d, count = 30)` | una evolución guardada con `to_data()` |
+| `agents.think(genes, inputs, sizes)` | un cerebro: entran números, salen números de -1 a 1 |
+| `agents.best_move(state, rules, deep = 4)` | piensa por adelantado en un juego para dos: `rules` es `{moves, play, score}` |
+| `agents.tic_tac_toe(board, me = "X", deep = 9)` | la mejor jugada del tres en raya, para una lista de 9 casillas |
+
+## validate
+
+Revisar correos, direcciones, documentos y formularios.
+
+```velo
+use validate
+```
+
+| Cómo se usa | Qué hace |
+|---|---|
+| `validate.only_digits(s)` | solo los dígitos de un texto |
+| `validate.is_email(s)` | si parece un correo |
+| `validate.is_url(s)` | si es una dirección web |
+| `validate.is_ipv4(s)` | si es una dirección IPv4 |
+| `validate.is_uuid(s)` | si es un UUID |
+| `validate.is_hex_color(s)` | si es un color como `"#ff8800"` |
+| `validate.is_strong_password(s, min_length = 8)` | si es larga y tiene tipos distintos de caracteres |
+| `validate.in_range(value, low, high)` | si un número está entre dos límites |
+| `validate.is_cpf(raw)` | CPF de Brasil, con sus dígitos de control |
+| `validate.is_cnpj(raw)` | CNPJ de Brasil, también el nuevo con letras |
+| `validate.is_cep(raw)` | código postal de Brasil |
+| `validate.is_phone_br(raw)` | teléfono de Brasil |
+| `validate.format_cpf(raw)` | un CPF con puntos y guion |
+| `validate.format_cnpj(raw)` | un CNPJ con sus signos |
+| `validate.format_cep(raw)` | un CEP con su guion |
+| `validate.schema(rules = {})` | las reglas de un formulario: `field(name, spec)`, `validate(data)` |
+| `validate.Schema` | la clase de `schema` |
+
+## fraction
+
+Fracciones exactas.
+
+```velo
+use fraction
+```
+
+| Cómo se usa | Qué hace |
+|---|---|
+| `fraction.create(num, den = 1)` | una fracción, ya simplificada |
+| `fraction.parse(s)` | una fracción a partir de un texto como `"3/4"` |
+| `fraction.from_float(value, max_den = 1000000)` | la fracción más cercana a un número decimal |
+| `fraction.Fraction` | una fracción, con `+`, `-`, `*`, `div`, `pow`, `inv`, `to_float`, `is_integer` |
+
+## complex
+
+Números complejos.
+
+```velo
+use complex
+```
+
+| Cómo se usa | Qué hace |
+|---|---|
+| `complex.create(re = 0.0, im = 0.0)` | un número complejo a partir de sus dos partes |
+| `complex.from_polar(r, theta)` | un número complejo a partir de su tamaño y su ángulo |
+| `complex.Complex` | un número complejo, con `+`, `-`, `*`, `div`, `conj`, `mag`, `arg`, `polar`, `pow`, `sqrt`, `exp` |
+| `complex.I` | la unidad imaginaria |
+| `complex.ZERO` | 0 |
+| `complex.ONE` | 1 |
+
+## cache
+
+Guardar resultados para usarlos de nuevo.
+
+```velo
+use cache
+```
+
+| Cómo se usa | Qué hace |
+|---|---|
+| `cache.memoize(f, max_size = 128)` | una función que recuerda sus resultados; funciona como `@memoize` |
+| `cache.lru(capacity = 128)` | una caché que olvida lo que se usó hace más tiempo |
+| `cache.ttl(default_ttl_ms = 60000)` | una caché que olvida después de un tiempo |
+| `cache.LRUCache` | la clase de `lru`: `get`, `set`, `has`, `remove`, `clear`, `stats` |
+| `cache.TTLCache` | la clase de `ttl`: `get`, `set(key, value, ttl_ms)`, `has`, `prune`, `clear` |
+
+## markdown
+
+Markdown a HTML.
+
+```velo
+use markdown
+```
+
+| Cómo se usa | Qué hace |
+|---|---|
+| `markdown.to_html(md)` | Markdown como HTML |
+| `markdown.toc(md)` | los títulos: una lista de `{level, text, slug}` |
+| `markdown.strip(md)` | el texto sin las marcas de Markdown |
+| `markdown.frontmatter(md)` | las líneas `key: value` entre `---` al principio |
+| `markdown.escape_html(s)` | texto seguro para poner dentro de HTML |
+
+## cli
+
+Argumentos de la línea de comandos.
+
+```velo
+use cli
+```
+
+| Cómo se usa | Qué hace |
+|---|---|
+| `cli.parse(args, spec = nil)` | lee argumentos como `--key=value`, `--no-flag` y `-abc` |
+| `cli.app(name, description = "", version = "1.0.0")` | un programa con opciones y un `--help` listo: `option(...)`, `flag(...)`, `parse(args)` |
+| `cli.App` | la clase de `app` |
+
+## trie
+
+Encontrar palabras por su comienzo.
+
+```velo
+use trie
+```
+
+| Cómo se usa | Qué hace |
+|---|---|
+| `trie.create(case_sensitive = false)` | un árbol de palabras: `insert(word)`, `has(word)`, `autocomplete(prefix, limit)`, `remove(word)`, `all_words()` |
+| `trie.Trie` | la clase de `create` |
+| `trie.fuzzy_search(query, items, max_distance = 2)` | palabras cercanas a lo que se escribió, incluso con errores |

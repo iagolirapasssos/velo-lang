@@ -2,7 +2,7 @@
 
 This page says what a VelloScript program means. When the compiler does something else, the compiler has a bug. When this page says nothing about a case, the behavior is not promised and may change in a minor version.
 
-It describes VelloScript 1.5. The rules for versions are at the end.
+It describes VelloScript 1.7. The rules for versions are at the end.
 
 ## 1. Source text
 
@@ -67,7 +67,7 @@ From the lowest priority to the highest:
 | 5 | `and` `&&` |
 | 6 | `==` `!=` |
 | 7 | `<` `>` `<=` `>=` `is` `in` `not in` |
-| 8 to 11 | `\|`, `^`, `&`, `<<` `>>` |
+| 8 to 11 | `\|`, `^`, `&`, `<<` `>>` `>>>` |
 | 12 | `..` `..=` (ranges) |
 | 13 | `+` `-` |
 | 14 | `*` `/` `//` `%` |
@@ -93,7 +93,7 @@ So `"5" - 2`, `"5" / 2`, `nil + 1` and `-nil` are runtime errors with a hint.
 - `//` gives the whole part toward minus infinity: `-7 // 2` is `-4`.
 - `%` has the sign of the right side: `-7 % 3` is `2`.
 - `**` with a bigint and a negative power gives a float: `bigint(2) ** -1` is `0.5`.
-- Bit operations (`& | ^ << >> ~`) work on 32-bit whole numbers.
+- Bit operations (`& | ^ << >> >>> ~`) work on 32-bit whole numbers; `>>>` fills with zeros.
 - A value that a type calls `int` (a typed variable, parameter, field or result) must stay a whole number within ±(2^53 - 1); past that it is an `OverflowError`.
 
 ### 4.4 Comparison
@@ -139,13 +139,13 @@ class Point {
 }
 ```
 
-`Point(1.0, 2.0)` gives the fields in order (or by name: `Point(y: 2.0)`), unless the class has an `init` method, which then gets the arguments. Each object gets its own copy of the field values, worked out when the object is made. A field with a type is checked when the object is made and each time it gets a new value (`p.x = "a"` on a `float` field is an error), unless `--release`. `class B extends A` inherits fields and methods; `super.name()` calls the parent's method. A field or method named `constructor`, `prototype` or `__proto__` is a compile error.
+`Point(1.0, 2.0)` gives the fields in order (or by name: `Point(y: 2.0)`), unless the class has an `init` method, which then gets the arguments. Each object gets its own copy of the field values, worked out when the object is made. A field with a type is checked when the object is made and each time it gets a new value (`p.x = "a"` on a `float` field is an error), unless `--release`. `class B extends A` inherits fields and methods; `super.name()` calls the parent's method. `get name() { }` and `set name(v) { }` make a field that runs code when it is read or written. A field or method named `constructor`, `prototype` or `__proto__` is a compile error.
 
 `enum Color { Red, Green }` makes `Color.Red`, with `name`, `value`, `Color.values()` and `Color.from(v)`.
 
 ## 8. Modules
 
-`use name` loads a standard module or a VelloScript library (`use math`, `use learn`). `use "./file.velo" as f` loads one of your files; only its names marked `pub` can be used from outside. `use js "pkg"`, `use py "module"` and `use cpp "./file.cpp"` load code from other languages (see [interop](interop.md)).
+`use name` loads a standard module or a VelloScript library (`use math`, `use learn`). `use "./file.velo" as f` loads one of your files; only its names marked `pub` can be used from outside. `use js "pkg"`, `use py "module"` and `use cpp "./file.cpp"` load code from other languages (see [interop](interop.html)).
 
 ## 9. Errors
 

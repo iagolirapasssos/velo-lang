@@ -1,20 +1,47 @@
-// Every ```velo example in the docs must compile.
+// The documentation: every ```velo example compiles, everything has a description, and the translations say the same as the English pages.
 import { fileURLToPath } from "node:url";
 import fs from "node:fs";
 import path from "node:path";
 import { compile, formatError } from "../src/compiler/index.js";
-const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "docs");
-let n = 0, bad = 0;
+import { missing, GENERATED, LANGS } from "../scripts/docs-reference.mjs";
+import { ORDER, TRANSLATIONS, GENERATED_PAGES, differences, pageIn, readPage, reportStale } from "../scripts/docs-i18n.mjs";
+
+const docs = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "docs");
+let bad = 0;
+const fail = (text) => { bad++; console.log("FAIL " + text); };
+
 // Each example must compile on its own, exactly as the "Try it" button runs it: no hidden names.
-for (const f of fs.readdirSync(dir).filter((f) => f.endsWith(".md"))) {
-  const md = fs.readFileSync(path.join(dir, f), "utf8");
-  for (const m of md.matchAll(/```velo\n([\s\S]*?)```/g)) {
-    n++;
-    const code = m[1];
-    const src = code;
-    try { compile(src, { file: f }); }
-    catch (e) { bad++; console.log("FAIL", f, "\n" + formatError(e, src)); }
+for (const lang of LANGS) {
+  const dir = lang === "en" ? docs : path.join(docs, lang);
+  let n = 0, wrong = 0;
+  for (const f of fs.readdirSync(dir).filter((f) => f.endsWith(".md"))) {
+    const md = fs.readFileSync(path.join(dir, f), "utf8").replace(/\r\n/g, "\n");
+    for (const m of md.matchAll(/```velo\n([\s\S]*?)```/g)) {
+      n++;
+      try { compile(m[1], { file: f }); }
+      catch (e) { wrong++; fail(`${lang} ${f}\n${formatError(e, m[1])}`); }
+    }
   }
+  console.log(`${n - wrong}/${n} doc examples compile (${lang})`);
 }
-console.log(`${n - bad}/${n} doc examples compile`);
+
+// every page of the folder is in the menu, and the other way round
+for (const f of fs.readdirSync(docs).filter((f) => f.endsWith(".md"))) if (!ORDER.includes(f.slice(0, -3))) fail(`docs/${f} is not in ORDER (scripts/docs-i18n.mjs)`);
+for (const p of ORDER) if (readPage(p) === null) fail(`docs/${p}.md does not exist`);
+
+// every function, method and module has a description in the three languages
+for (const m of missing()) fail(`no description: ${m}`);
+for (const [page, make] of Object.entries(GENERATED)) for (const lang of LANGS) {
+  if (readPage(page, lang) !== make(lang)) fail(`docs/${lang === "en" ? "" : lang + "/"}${page}.md is old: run node scripts/docs-reference.mjs`);
+}
+
+// the translations have the same headings, tables and code; one that fell behind only gives a warning
+let same = 0;
+for (const lang of TRANSLATIONS) for (const page of ORDER) {
+  if (pageIn(page, lang).stale || GENERATED_PAGES.includes(page)) continue;
+  const d = differences(page, lang);
+  if (d.length) fail(`docs/${lang}/${page}.md: ${d.join("; ")}`); else same++;
+}
+console.log(`${same} translated pages match the English ones`);
+reportStale();
 process.exit(bad ? 1 : 0);

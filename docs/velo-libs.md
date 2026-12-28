@@ -4,15 +4,15 @@ Besides the standard modules, VelloScript comes with libraries written in VelloS
 
 | Library | What it does | Based on |
 |---|---|---|
-| `scipy` | special functions, linear algebra, integration, ODEs (RK45, BDF), curve fitting, splines, FFT, distributions, statistical tests | [SciPy](https://scipy.org) and [Cephes](https://www.netlib.org/cephes/) (Stephen L. Moshier) |
+| `velloscience` | special functions, linear algebra, integration, ODEs (RK45, BDF), curve fitting, splines, FFT, distributions, statistical tests | [SciPy](https://scipy.org) and [Cephes](https://www.netlib.org/cephes/) (Stephen L. Moshier) |
 | `physics` | constants (CODATA 2022), mechanics, orbits, relativity, quantum mechanics, statistical mechanics, electromagnetism, waves, uncertainty | `scipy.constants` |
 | `chemistry` | the 118 elements, formulas and molar masses, balancing reactions, thermodynamics, acids and bases, kinetics, enzymes | [chempy](https://github.com/bjodah/chempy) |
 | `biology` | sequences and the genetic code, melting temperature, protein analysis, alignment, phylogenetics, population genetics, differential expression, networks | [Biopython](https://biopython.org) |
 | `medicine` | survival analysis (Kaplan-Meier, Cox), dose-response, pharmacokinetics, epidemiology, diagnostic tests, trial design, meta-analysis, epidemics | [lifelines](https://lifelines.readthedocs.io) |
 | `tightbinding` | the tight-binding method for materials: bands, optics, transport, forces, phonons, doping, nanotubes, 23 published parameter sets | |
-| `qiskit` | quantum circuits, statevector simulation, Grover, QFT, teleportation | [Qiskit](https://github.com/Qiskit/qiskit) by IBM and the Qiskit community |
-| `pygame` | 2D games: surfaces, drawing, sprites, collisions, keyboard and mouse, game loop | [pygame](https://www.pygame.org) by Pete Shinners and the pygame community |
-| `capacitor` | mobile apps: native bridge, plugins and the `cap` command line | [Capacitor](https://github.com/ionic-team/capacitor) by the Ionic team (Drifty Co.) |
+| `velloquantum` | quantum circuits, statevector simulation, Grover, QFT, teleportation | [Qiskit](https://github.com/Qiskit/qiskit) by IBM and the Qiskit community |
+| `vellogame` | 2D games: surfaces, drawing, sprites, collisions, keyboard and mouse, game loop | [pygame](https://www.pygame.org) by Pete Shinners and the pygame community |
+| `vellomobile` | mobile apps: native bridge, plugins and the `cap` command line | [Capacitor](https://github.com/ionic-team/capacitor) by the Ionic team (Drifty Co.) |
 | `learn` | trees, forests, most similar examples, logistic regression, groups, reports | |
 | `neural` | small neural networks for pictures, sounds and numbers | |
 | `vision` | movement, colors, gestures and drawings | |
@@ -25,10 +25,13 @@ Besides the standard modules, VelloScript comes with libraries written in VelloS
 | `cache` | LRU and expiring caches, `memoize` | |
 | `markdown` | Markdown to HTML, table of contents, plain text | |
 | `cli` | command line arguments and `--help` | |
-| `physics` | SI constants and physics formulas | |
 | `trie` | prefix tree, autocomplete, fuzzy search | |
 
-## Science: `scipy`, `physics`, `chemistry`, `biology`, `medicine`
+Every function of these libraries, with what it does: [Reference of the VelloScript libraries](libs-reference.html). `tightbinding` has its own pages in its folder.
+
+The four libraries that follow another project had its name before 1.7.0: `scipy`, `qiskit`, `pygame` and `capacitor`. Now they are `velloscience`, `velloquantum`, `vellogame` and `vellomobile`. The old names still work.
+
+## Science: `velloscience`, `physics`, `chemistry`, `biology`, `medicine`
 
 These five are research tools: the arithmetic under a real study, transcribed from libraries that scientists already trust, and checked against them with about 700 comparisons. They describe data; they do not diagnose anybody and they do not decide treatment. [libs/science/README.md](https://github.com/iagolirapasssos/velo-lang/tree/main/libs/science) names every source, paper and licence, and `libs/science/tools/` has the scripts that make the reference values again.
 
@@ -47,7 +50,7 @@ print(bio.melting_temp("GTAAAACGACGGCCAGT"))
 
 A function sent to [`parallel`](parallel.html) can use these libraries, so a parameter sweep runs on every core of the computer, and on every computer of a cluster.
 
-`qiskit`, `pygame` and `capacitor` follow the design and the API of the projects in the last column, and credit their authors in their folders. They are new implementations in VelloScript, and they are not made or endorsed by those authors.
+`velloquantum`, `vellogame` and `vellomobile` follow the design and the API of the projects in the last column, and credit their authors in their folders. They are new implementations in VelloScript, and they are not made or endorsed by those authors.
 
 ## Materials: `tightbinding`
 
@@ -89,66 +92,66 @@ print(agents.tic_tac_toe(["X", "X", "", "O", "O", "", "", "", ""], "X"))
 
 All functions, examples, tests and credits: [libs/offline-ai](https://github.com/iagolirapasssos/velo-lang/tree/main/libs/offline-ai).
 
-## Quantum circuits: `qiskit`
+## Quantum circuits: `velloquantum`
 
 ```velo
-use qiskit
+use velloquantum
 
-let qc = qiskit.bell_state("phi+")
+let qc = velloquantum.bell_state("phi+")
 qc.measure_all()
 print(qc.draw())
-print(qiskit.simulator().run(qc, 1024, 42).get_counts())
+print(velloquantum.simulator().run(qc, 1024, 42).get_counts())
 
-let grover = qiskit.grover_search("101")
-print(qiskit.simulator().run(grover, 1000, 1).get_counts())
+let grover = velloquantum.grover_search("101")
+print(velloquantum.simulator().run(grover, 1000, 1).get_counts())
 ```
 
-## Games: `pygame`
+## Games: `vellogame`
 
-A program that calls `pygame.run_loop` opens a window with `velo run`, and draws in the playground. `await pygame.run_loop(step)` waits until `step` returns `false`. The full game is [examples/22_pygame_game.velo](https://github.com/iagolirapasssos/velo-lang/blob/main/examples/22_pygame_game.velo).
+A program that calls `vellogame.run_loop` opens a window with `velo run`, and draws in the playground. `await vellogame.run_loop(step)` waits until `step` returns `false`. The full game is [examples/22_vellogame.velo](https://github.com/iagolirapasssos/velo-lang/blob/main/examples/22_vellogame.velo).
 
 ```velo
-use pygame
+use vellogame
 
-let a = pygame.Rect(0, 0, 50, 50)
-let b = pygame.Rect(40, 40, 50, 50)
+let a = vellogame.Rect(0, 0, 50, 50)
+let b = vellogame.Rect(40, 40, 50, 50)
 print(a.colliderect(b), a.clip(b))
-let v = pygame.Vector2(3.0, 4.0)
+let v = vellogame.Vector2(3.0, 4.0)
 print(v.length())
 ```
 
-## Mobile apps: `capacitor`
+## Mobile apps: `vellomobile`
 
 ```velo
-use capacitor
+use vellomobile
 
-let plugins = capacitor.register_default_plugins()
+let plugins = vellomobile.register_default_plugins()
 plugins["Preferences"].set("theme", "dark")
 print(plugins["Preferences"].get("theme"))
-print(capacitor.get_platform())
+print(vellomobile.get_platform())
 ```
 
 The `cap` command line makes the Android and iOS project files:
 
 ```
-velo run libs/capacitor/cap.velo init "My App" com.example.myapp dist
-velo run libs/capacitor/cap.velo add android
-velo run libs/capacitor/cap.velo sync
+velo run libs/vellomobile/cap.velo init "My App" com.example.myapp dist
+velo run libs/vellomobile/cap.velo add android
+velo run libs/vellomobile/cap.velo sync
 ```
 
 ## Libraries together
 
-[examples/23_libraries_together.velo](https://github.com/iagolirapasssos/velo-lang/blob/main/examples/23_libraries_together.velo) uses `qiskit` for quantum random numbers, the standard module `stats` to check them, `fraction` for an exact share and `markdown` for the report:
+[examples/23_libraries_together.velo](https://github.com/iagolirapasssos/velo-lang/blob/main/examples/23_libraries_together.velo) uses `velloquantum` for quantum random numbers, the standard module `stats` to check them, `fraction` for an exact share and `markdown` for the report:
 
 ```velo
-use qiskit
+use velloquantum
 use fraction
 use stats
 
-let qc = qiskit.circuit(3)
+let qc = velloquantum.circuit(3)
 for q in 0..3 { qc.h(q) }
 qc.measure_all()
-let counts = qiskit.simulator().run(qc, 800, 7).get_counts()
+let counts = velloquantum.simulator().run(qc, 800, 7).get_counts()
 var numbers = []
 for bits, n in counts {
   for i in 0..n { numbers.append(int("0b" + bits)) }
