@@ -89,6 +89,8 @@ await test("formatter: indentation, strings, extern blocks", () => {
   assert.equal(formatVelo("let s = \"\"\"\n   keep\n      this\n\"\"\"\n", { tabSize: 2 }), "let s = \"\"\"\n   keep\n      this\n\"\"\"\n");
   assert.equal(formatVelo("extern py {\ndef f():\n    return 1\n}\n", { tabSize: 2 }), "extern py {\ndef f():\n    return 1\n}\n");
   assert.equal(formatVelo("let xs = [1, 2]\n  .map(x => x)\n", { tabSize: 2 }), "let xs = [1, 2]\n  .map(x => x)\n");
+  const nested = 'fn f(xs) {\n  return "<ul>{xs.map(x => {\n    let n = "{x}}"\n    return "<li>{n}</li>"\n  }).join("")}</ul>"\n}\n';
+  assert.equal(formatVelo(nested, { tabSize: 2 }), nested, "texts inside the code of a text");
   assert.equal(formatVelo("fn f() {\n", { tabSize: 2 }), null, "unbalanced code is left alone");
   assert.equal(formatVelo("a\r\nb   \r\n", { tabSize: 2 }), "a\r\nb\r\n", "Windows line endings stay");
 });

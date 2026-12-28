@@ -13,7 +13,7 @@ export function formatVelo(src, opts = {}) {
   const lines = src.split(/\r?\n/);
   const out = [];
   let depth = 0;
-  let state = null; // null | { str: quote, triple } | { comment: n } | { extern: depth }
+  let state = null; // null | { str: quote, triple, raw } | { interp: open braces } | { comment: n } | { extern: depth }, each with its parent
   let blank = 0;
   for (let li = 0; li < lines.length; li++) {
     const raw = lines[li];
@@ -32,61 +32,55 @@ export function formatVelo(src, opts = {}) {
     const s = raw;
     while (i < s.length) {
       const c = s[i];
-      if (state && state.str) {
-        if (c === "\\" && !state.raw) { i += 2; continue; }
-        if (state.triple ? s.startsWith(state.str.repeat(3), i) : c === state.str) { i += state.triple ? 3 : 1; state = state.interp ? state.parent : null; continue; }
+      const top = state && state.interp ? null : state;
+      if (top && top.str) {
+        if (c === "\\" && !top.raw) { i += 2; continue; }
+        if (top.triple ? s.startsWith(top.str.repeat(3), i) : c === top.str) { i += top.triple ? 3 : 1; state = top.parent; continue; }
+        // {code} inside the text: it may span lines and hold texts with {code} of their own
+        if (c === "{" && !top.raw) state = { interp: 1, parent: top };
         i++;
         continue;
       }
-      if (state && state.comment) {
-        if (s.startsWith("#[", i)) { state.comment++; i += 2; continue; }
-        if (s.startsWith("]#", i)) { state.comment--; i += 2; if (!state.comment) state = null; continue; }
+      if (top && top.comment) {
+        if (s.startsWith("#[", i)) { top.comment++; i += 2; continue; }
+        if (s.startsWith("]#", i)) { top.comment--; i += 2; if (!top.comment) state = top.parent; continue; }
         i++;
         continue;
       }
-      if (state && state.extern !== undefined) {
+      if (top && top.extern !== undefined) {
         if (c === '"' || c === "'" || c === "`") { const q = c; i++; while (i < s.length && s[i] !== q) { if (s[i] === "\\") i++; i++; } i++; continue; }
-        if (c === "{") state.n++;
-        if (c === "}") { state.n--; if (!state.n) { state = null; } }
+        if (c === "{") top.n++;
+        if (c === "}") { top.n--; if (!top.n) { state = top.parent; } }
         i++;
         continue;
       }
       if (c === "#") {
-        if (s[i + 1] === "[") { state = { comment: 1 }; i += 2; continue; }
+        if (s[i + 1] === "[") { state = { comment: 1, parent: state }; i += 2; continue; }
         break; // line comment
       }
       if (c === '"' || c === "'") {
         const triple = s.startsWith(c.repeat(3), i);
-        if (i > 0 && s[i - 1] === "r" && !/\w/.test(s[i - 2] || "")) { // raw string
-          if (triple) { state = { str: c, triple: true, raw: true }; i += 3; continue; } // r"""...""" may span lines
-          const j = s.indexOf(c, i + 1);
-          i = j < 0 ? s.length : j + 1;
-          continue;
-        }
-        state = { str: c, triple };
+        state = { str: c, triple, raw: i > 0 && s[i - 1] === "r" && !/\w/.test(s[i - 2] || ""), parent: state };
         i += triple ? 3 : 1;
-        // single-line strings: skip to the end, minding interpolation braces
-        if (!triple) {
-          while (i < s.length) {
-            if (s[i] === "\\") { i += 2; continue; }
-            if (s[i] === c) { i++; break; }
-            if (s[i] === "{") { let n = 1; i++; while (i < s.length && n) { if (s[i] === "{") n++; else if (s[i] === "}") n--; else if (s[i] === '"' || s[i] === "'") { const q = s[i]; i++; while (i < s.length && s[i] !== q) { if (s[i] === "\\") i++; i++; } } i++; } continue; }
-            i++;
-          }
-          state = null;
-        }
+        continue;
+      }
+      if (state) { // code inside a text: only its braces matter
+        if (c === "{") state.interp++;
+        else if (c === "}" && !--state.interp) state = state.parent;
+        i++;
         continue;
       }
       if (s.startsWith("extern", i) && !/\w/.test(s[i - 1] || "") && !/\w/.test(s[i + 6] || "")) {
         const j = s.indexOf("{", i);
-        if (j >= 0) { state = { extern: depth, n: 1 }; i = j + 1; continue; }
+        if (j >= 0) { state = { extern: depth, n: 1, parent: null }; i = j + 1; continue; }
       }
       if ("([{".includes(c)) depth++;
       else if (")]}".includes(c)) depth--;
       if (depth < 0) return null;
       i++;
     }
-    if (state && state.str && !state.triple) state = null;
+    // a text in quotes ends with its line, also when the closing quote is missing
+    while (state && state.str && !state.triple) { state = state.parent; if (state && state.interp) state = state.parent; }
     let text;
     if (startsRaw) text = raw.replace(/[ \t]+$/, (m) => (state && state.str ? m : "")); // inside a string, keep spaces
     else if (!trimmed) text = "";
