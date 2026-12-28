@@ -1,6 +1,6 @@
 # Runs a command in a pseudo terminal, for tests/cli.mjs: the input is JSON on stdin,
 # {"cmd": [...], "steps": [[text to wait for, what to type], ...]}; the output is JSON {"out", "missing", "code"}.
-import json, os, pty, select, sys, time
+import json, os, pty, select, sys, termios, time
 job = json.load(sys.stdin)
 pid, fd = pty.fork()
 if pid == 0:
@@ -24,8 +24,14 @@ for wait, text in job["steps"]:
     if not read(wait.encode(), 20): missing = wait; break
     time.sleep(0.03)
     os.write(fd, text.encode())
+modes = None
+if missing is not None: # how the terminal was when it stopped answering
+    try:
+        a = termios.tcgetattr(fd)
+        modes = {"lines": bool(a[3] & termios.ICANON), "echo": bool(a[3] & termios.ECHO), "signals": bool(a[3] & termios.ISIG)}
+    except Exception as e: modes = str(e)
 code = None
 if missing is None and read(None, 10): code = os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
 else:
     os.kill(pid, 9); os.waitpid(pid, 0)
-json.dump({"out": out.decode("utf8", "replace"), "missing": missing, "code": code}, sys.stdout)
+json.dump({"out": out.decode("utf8", "replace"), "missing": missing, "modes": modes, "code": code}, sys.stdout)

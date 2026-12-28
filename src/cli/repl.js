@@ -78,6 +78,37 @@ export function completions(line, known) {
   return starts([...KEYWORDS, ...BUILTINS, ...Object.keys(known)], m[0]);
 }
 
+// input() inside the editor. The editor reads the keyboard key by key; the line is read here in the same way, with
+// the keys shown, Backspace and Ctrl+C, so it does not depend on the terminal going back to whole lines in time.
+export function readTyped({ readByte, write }) {
+  const bytes = [];
+  const text = () => Buffer.from(bytes).toString("utf8");
+  for (;;) {
+    const b = readByte();
+    if (b === null || (b === 4 && !bytes.length)) { write("\r\n"); return text(); } // the end, or Ctrl+D
+    if (b === 13 || b === 10) { write("\r\n"); return text(); }
+    if (b === 3) { write("^C\r\n"); throw new Error(t("replStopped")); }
+    if (b === 127 || b === 8) {
+      if (!bytes.length) continue;
+      while ((bytes.pop() & 0xc0) === 0x80); // a letter with an accent has more than one byte
+      write("\b \b");
+    } else if (b === 27) { // an arrow or another special key: skip it
+      const next = readByte();
+      if (next === 91 || next === 79) for (let c = readByte(); c !== null && (c < 64 || c > 126); c = readByte());
+    } else if (b >= 32 || b === 9) { bytes.push(b); write(Buffer.from([b])); }
+  }
+}
+function readKeyboard() {
+  const buf = Buffer.alloc(1);
+  process.stdin.setRawMode(true);
+  try {
+    return readTyped({
+      readByte() { for (;;) { try { return fs.readSync(0, buf, 0, 1, null) ? buf[0] : null; } catch (e) { if (e.code !== "EAGAIN") return null; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10); } } },
+      write: (s) => fs.writeSync(1, s),
+    });
+  } finally { process.stdin.setRawMode(false); }
+}
+
 // session: { run(src, known) -> value, repr, showError(e, src), color: { cyan, dim }, version }
 export async function repl(session) {
   const { cyan, dim } = session.color;
@@ -85,6 +116,7 @@ export async function repl(session) {
   const out = (s) => process.stdout.write(s);
   out(cyan(t("replHello", session.version)) + "\n");
   const known = {};
+  if (tty && process.platform !== "win32") session.setReadLine(readKeyboard);
   const history = tty ? historyStore() : { lines: [], add() {} };
   const rl = readline.createInterface({
     input: process.stdin, output: process.stdout, terminal: tty, prompt: PROMPT,
@@ -137,7 +169,7 @@ export async function repl(session) {
     busy = true;
     while (src !== null) {
       // while the program runs the terminal goes back to normal, so input() and Ctrl+C work as in any program
-      if (tty) { rl.pause(); process.stdin.setRawMode?.(false); }
+      if (tty) { rl.pause(); process.stdin.setRawMode?.(false); await new Promise((ok) => setImmediate(ok)); }
       try {
         const value = await session.run(src, known);
         if (value !== undefined && value !== null) out(cyan(session.repr(value)) + "\n");

@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { isUnfinished, completions } from "../src/cli/repl.js";
+import { isUnfinished, completions, readTyped } from "../src/cli/repl.js";
 import { newer, assetName } from "../src/cli/update.js";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const cli = path.join(root, "src/cli/velo.js");
@@ -59,11 +59,17 @@ fs.writeFileSync(path.join(tmp, "tools.velo"), "pub fn twice(x) = x * 2\npub cla
   const known = { __cliTools: {}, total: {} };
   check("Tab completes variables, words, members and modules", completions("x = tot", known)[0].join() === "total" && completions("whi", known)[0].join() === "while" && completions("__cliTools.t", known)[0].join() === "twice" && completions("use phys", known)[0].join() === "physics" && completions('"a".padSt', known)[0].join() === "padStart");
 }
+{
+  const type = (s) => { const b = [...Buffer.from(s)]; let shown = ""; const line = readTyped({ readByte: () => (b.length ? b.shift() : null), write: (x) => { shown += x.toString("latin1"); } }); return { line, shown, left: b.length }; };
+  check("input() in the editor: accents, Backspace and arrows", type("Joãó\x7fo\x1b[A\x1b[3~!\rrest").line === "João!" && type("ab\rcd").left === 2 && type("\x7fa\n").line === "a" && type("\x04").line === "");
+  let stopped = ""; try { type("ab\x03"); } catch (e) { stopped = e.message; }
+  check("input() in the editor: Ctrl+C stops the program", /Ctrl\+C/.test(stopped));
+}
 // 5. in a real terminal: arrows, Tab, input(), Ctrl+C and Ctrl+D (Linux and macOS)
 if (process.platform !== "win32") {
   const term = (steps) => { const r = spawnSync("python3", [path.join(root, "tests/terminal.py")], { encoding: "utf8", env, cwd: tmp, input: JSON.stringify({ cmd: [process.execPath, cli], steps }), timeout: 90000 }); try { return JSON.parse(r.stdout); } catch { return { out: r.stdout + r.stderr, missing: "?" }; } };
   const P = "velo> ";
-  const a = term([[P, "let total = 21\r"], [P, "tota"], ["tota", "\t"], ["l", " * 2\r"], ["42", ""], [P, 'let n = input("name? ")\r'], ["name? ", "Ana\r"], [P, "n\r"], ['"Ana"', ""], [P, "abc"], ["abc", "\x03"], ["^C", ""], [P, "fn f(a) {\n  return a\n}\nf(77)\n"], ["\n77", ""], [P, "exit\r"]]);
+  const a = term([[P, "let total = 21\r"], [P, "tota"], ["tota", "\t"], ["l", " * 2\r"], ["42", ""], [P, 'let n = input("name? ")\r'], ["name? ", "Anx\x7fa\r"], [P, "n\r"], ['"Ana"', ""], [P, 'input("again? ")\r'], ["again? ", "\x03"], ["Stopped", ""], [P, "abc"], ["abc", "\x03"], ["^C", ""], [P, "fn f(a) {\n  return a\n}\nf(77)\n"], ["\n77", ""], [P, "exit\r"]]);
   check("velo opens the editor: Tab, input(), Ctrl+C, pasted text and exit", a.missing === null && a.code === 0, JSON.stringify(a));
   const b = term([[P, "\x1b[A"], ["exit", "\x1b[A"], ["f(77)", "\x15"], [P, "\x04"]]);
   check("the up arrow brings lines of another day, and Ctrl+D leaves", b.missing === null && b.code === 0, JSON.stringify(b));
