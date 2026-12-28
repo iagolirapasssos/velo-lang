@@ -4,7 +4,14 @@ import { __v } from "../runtime/esm.js";
 
 const seen = new Map();
 export const found = [];
-const where = () => (String(new Error().stack).split("\n").slice(1).find((l) => !/convert\/watch|runtime\/(esm|core|builtins|runtime)|velo-runtime/.test(l)) || "").trim();
+// The place in the program: the first lines of the stack that are not this helper or the runtime. In a bundle they
+// all come from the same file, so the frames of this helper are counted instead.
+const where = () => {
+  const lines = String(new Error().stack).split("\n").slice(1).map((l) => l.trim());
+  const mine = /convert\/watch|runtime\/(esm|core|builtins|runtime)|velo-runtime/;
+  const out = lines.filter((l, i) => i > 1 && !mine.test(l) && !/^at (tell|where|wrap|__v\.\w+|Object\.\w+) /.test(l));
+  return out.slice(0, 2).join("\n    ");
+};
 function tell(kind, detail) {
   const at = where(), key = kind + at;
   if (seen.has(key)) { seen.get(key).times++; return; }

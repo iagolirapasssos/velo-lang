@@ -53,6 +53,7 @@ const RT = {
   clusterNoHosts: ["parallel.cluster needs at least one address, like \"192.168.0.10:7070\"", "parallel.cluster precisa de pelo menos um endereço, como \"192.168.0.10:7070\"", "parallel.cluster necesita al menos una dirección, como \"192.168.0.10:7070\""],
   stepZero: ["The step cannot be 0", "O passo não pode ser 0", "El paso no puede ser 0"],
   chunkSize: ["chunk() needs a size of 1 or more, got {0}", "chunk() precisa de um tamanho 1 ou maior, recebeu {0}", "chunk() necesita un tamaño de 1 o más, recibió {0}"],
+  notFn: ["{0} is not a function here", "{0} não é uma função aqui", "{0} no es una función aquí"],
   indexInt: ["Index {0} must be a whole number", "O índice {0} precisa ser um número inteiro", "El índice {0} debe ser un número entero"],
   type: ["'{0}' should be {1} but got {2}", "'{0}' deveria ser {1} mas recebeu {2}", "'{0}' debería ser {1} pero recibió {2}"],
   notIter: ["Cannot loop over {0}", "Não é possível percorrer {0}", "No se puede recorrer {0}"],
@@ -541,6 +542,12 @@ export function idx(o, i) {
   if (o && typeof o.op_index === "function") return o.op_index(i);
   if (o === null || o === undefined) throw new TypeError(`nil[${repr(i)}]`);
   return o[i];
+}
+// obj[name](x): the function gets obj as its object, as in obj.name(x)
+export function callAt(o, i, ...args) {
+  const f = idx(o, i);
+  if (typeof f !== "function") throw new TypeError(rt("notFn", repr(i)));
+  return f.apply(o, args);
 }
 export function setIdx(o, i, v) {
   if (typeof i === "string" && o !== null && typeof o === "object" && Object.getPrototypeOf(o) === MAP_PROTO) { o[i] = v; return v; }

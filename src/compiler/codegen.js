@@ -1424,6 +1424,12 @@ export class CodeGen {
     pos.push(`__v.named({ ${named.map((n) => `${JSON.stringify(n.name)}: ${this.expr(n.value)}`).join(", ")} })`);
     return pos.join(", ");
   }
+  // obj[name](x) is a call of a method of obj, like obj.name(x): the method knows its object. null for other callees.
+  callAt(c, args) {
+    if (c.type !== "Index" || c.optional || this.infer(c.index) === "num") return null;
+    const a = typeof args === "function" ? args() : args;
+    return `__v.callAt(${this.expr(c.obj)}, ${this.expr(c.index)}${a ? ", " + a : ""})`;
+  }
   isLit(e) { return e.type === "Num" || e.type === "Str" || e.type === "Bool" || e.type === "Nil"; }
 
   expr(e) {
@@ -1529,17 +1535,21 @@ export class CodeGen {
         const r = e.right;
         const l = this.expr(e.left);
         if (r.type === "Call") {
-          const callee = this.expr(r.callee);
           const rest = this.callArgs(r.args);
+          const at = this.callAt(r.callee, `${l}${rest ? ", " + rest : ""}`);
+          if (at) return at;
+          const callee = this.expr(r.callee);
           return `${callee}(${l}${rest ? ", " + rest : ""})`;
         }
-        return `${this.expr(r)}(${l})`;
+        return this.callAt(r, l) || `${this.expr(r)}(${l})`;
       }
       case "Call": {
         let info = null;
         if (e.callee.type === "Name") info = this.ctx.scope.lookup(e.callee.name);
         // xs.sort() orders a list like sorted(xs), and xs.sort(x => x.v) by a key; xs.sort((a, b) => ...) compares
         if (e.callee.type === "Member" && e.callee.prop === "sort" && !e.callee.optional && !e.optional && e.args.length < 2 && !e.args.some((a) => a.type === "NamedArg" || a.type === "Spread")) return `__v.sortIn(${[e.callee.obj, ...e.args].map((a) => this.expr(a)).join(", ")})`;
+        const at = e.optional ? null : this.callAt(e.callee, () => this.callArgs(e.args));
+        if (at) return at;
         const callee = this.expr(e.callee);
         if (e.callee.type === "Name" && info === null && ["sleep", "fetch_json", "fetch_text"].includes(e.callee.name) && (this.ctx.isAsync || !this.ctx.fn)) {
           return `(await ${callee}(${this.callArgs(e.args)}))`;

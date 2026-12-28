@@ -84,3 +84,14 @@ try {
 } catch e {
   print(e.message)
 }
+# obj[name](x) is a method call too: the method knows its object
+class Robot {
+  fn init(n) { self.n = n }
+  fn go(k = 1) { return "robot {self.n} goes {k}" }
+}
+let r = Robot(7)
+let how = "go"
+print(r[how](3), 5 |> r[how], r[how]())
+let acts = {twice: fn(x) => x * 2}
+print(acts["twice"](4), [fn(x) => x + 1][0](1), "abc"["toUpperCase"]())
+try { r["fly"]() } catch e { print(e.message) }
