@@ -694,7 +694,8 @@ class Printer {
     if (!items.length) return open + close;
     const pad = open === "{" && close === "}" ? " " : "";
     const multi = (a, b) => this.newlineBetween(a, b);
-    this.ind++;
+    // only the items on lines of their own go one step to the right
+    const base = this.ind;
     let out = open, prev = items[0] ? this.src.lastIndexOf(open, items[0].start) : node.start;
     if (prev < node.start) prev = node.start;
     let broke = false;
@@ -702,12 +703,12 @@ class Printer {
       if (!x) { out += i ? ", nil" : "nil"; return; }
       const nl = multi(prev, x.start), cm = this.commentsWithin(prev, x.start);
       if (i) out += ",";
-      if (nl || cm) { broke = true; out += this.trailing(prev) + "\n" + this.commentsBefore(x.start) + this.pad(); } else out += i ? " " : pad;
+      if (nl || cm) { broke = true; this.ind = base + 1; out += this.trailing(prev) + "\n" + this.commentsBefore(x.start) + this.pad(); } else out += i ? " " : pad;
       out += print(x);
       prev = x.end;
     });
     const end = node.end - 1;
-    if (broke && multi(prev, end)) { out += this.trailing(prev) + "\n" + this.commentsBefore(end); this.ind--; out += this.pad() + close; } else { this.ind--; out += pad + close; }
+    if (broke && multi(prev, end)) { out += this.trailing(prev) + "\n" + this.commentsBefore(end); this.ind = base; out += this.pad() + close; } else { this.ind = base; out += pad + close; }
     return out;
   }
   sep(a, b) { return this.newlineBetween(a.end, b.start) ? "\n" + this.pad(this.ind + 1) : " "; }
@@ -943,7 +944,10 @@ class Printer {
       const tt = this.typeTest(n);
       if (tt) return tt;
       const out = op[0] === "!" ? "!=" : "==";
-      for (const [a, b] of [[n.left, n.right], [n.right, n.left]]) if (this.isNil(b)) return [`${this.maybe(a, 6)} ${out} nil`, PREC["=="]];
+      for (const [a, b] of [[n.left, n.right], [n.right, n.left]]) if (this.isNil(b)) {
+        if (op.length === 3 && !this.quiet && a.type === "MemberExpression") this.note(n, "nil", "null and undefined are both nil: \"x\" in m says whether the name is there");
+        return [`${this.maybe(a, 6)} ${out} nil`, PREC["=="]];
+      }
       const ka = this.kind(n.left), kb = this.kind(n.right), prim = (k) => k === "num" || k === "str" || k === "bool";
       if (!prim(ka) && !prim(kb)) {
         if (ka === "obj" || kb === "obj") return [`${op[0] === "!" ? "not " : ""}same(${this.maybe(n.left, 0)}, ${this.maybe(n.right, 0)})`, op[0] === "!" ? UNARY : POSTFIX];
@@ -977,8 +981,9 @@ class Printer {
       return [`${this.maybe(n.left, 1)} ??${this.sep(n.left, n.right)}${this.branch(() => this.maybe(n.right, 2))}`, 1];
     }
     if (kl === "obj" || kl === null) this.valueNote(n.left, op);
-    const right = this.branch(() => this.maybe(n.right, p + 1));
-    return [`${this.maybe(n.left, p)} ${word}${this.sep(n.left, n.right)}${right}`, p];
+    const right = this.branch(() => this.maybe(n.right, p + 1)), left = this.maybe(n.left, p);
+    if (left === right && /(==|!=) nil$/.test(left)) return this.ex(n.left);
+    return [`${left} ${word}${this.sep(n.left, n.right)}${right}`, p];
   }
   valueNote(n, op) { this.note(n, "truth", `an empty list or map is false in VelloScript (${op}): x != nil asks only whether there is a value`); }
 
@@ -991,6 +996,8 @@ class Printer {
     if (n.type === "LogicalExpression" && n.operator !== "??") {
       const word = n.operator === "&&" ? "and" : "or", p = PREC[word];
       const l = this.truth(n.left, p), r = this.branch(() => this.truth(n.right, p + 1));
+      // x === null || x === undefined
+      if (l === r && /(==|!=) nil$/.test(l)) return this.truth1(n.left);
       return [`${l} ${word}${this.sep(n.left, n.right)}${r}`, p];
     }
     if (n.type === "UnaryExpression" && n.operator === "!") return this.notTruth(n.argument);
