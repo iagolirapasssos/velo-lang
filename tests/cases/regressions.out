@@ -130,6 +130,7 @@ true true a.txt
 true false Bad: bad 3
 true false Error: plain
 true false TypeError: Cannot read properties
+false true false true true
 [stderr]
 warning: '-' does not work with str and int
   --> tests/cases/regressions.velo:277:20

@@ -497,9 +497,9 @@ export function eq(a, b, seen) {
     }
     const C = a.constructor;
     if (C && C === b.constructor && C.__veloData) {
-      const fs = C.__veloFields;
-      for (let i = 0; i < fs.length; i++) if (!eq(a[fs[i]], b[fs[i]], seen)) return false;
-      return true;
+      // every field the object has, also the ones that only init or a method gives it (self.x = x)
+      const ka = Object.keys(a);
+      return ka.length === Object.keys(b).length && ka.every((k) => k in b && eq(a[k], b[k], seen));
     }
     return false;
   } finally { seen.pop(); }

@@ -423,3 +423,7 @@ fn kwhy(e: Error) = "{e.name}: {e.message}"
 for f in [fn() { throw NotFound("no file", "a.txt") }, fn() { throw Bad(3) }, fn() { throw Error("plain") }, fn() { return nil.x }] {
   try { f() } catch e { print(e is Error, e is NotFound, e is NotFound ? e.path : kwhy(e).split(" of ")[0]) }
 }
+# fields made only in init count when two objects are compared
+class Tag { fn init(x) { self.x = x } }
+class Tag2 { z = 0; fn init(x) { self.x = x } }
+print(Tag(1) == Tag(2), Tag(1) == Tag(1), Tag2(1) == Tag2(2), Tag2(1) == Tag2(1), Tag(1) in [Tag(2), Tag(1)])
