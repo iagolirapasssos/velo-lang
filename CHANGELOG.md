@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 1.7.0
 
 - **The documentation is in English, Portuguese and Spanish**, at `/docs/`, `/docs/pt/` and `/docs/es/`. Every standard module, built-in function and method now says how it is called and what it does, and there is a [reference of the libraries](docs/libs-reference.md) written in VelloScript. New pages show how to make a [web page with nothing to download](docs/web.md) and a [secure server](docs/server.md).
 - **`velo.js` is in the npm package** (`web/velo.js`, with `velo-libs.json` and `velo-pq.mjs`), so a page can load it from a CDN: `https://cdn.jsdelivr.net/npm/velo-lang@1.7.0/web/velo.js`.

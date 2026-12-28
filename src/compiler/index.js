@@ -9,7 +9,7 @@ export { BUILTINS, STD_MODULES, VELO_LIBS } from "./names.js";
 export { moduleRecord } from "./modules.js";
 export { VeloError, tokenize, parse, typecheck };
 
-export const VERSION = "1.6.9";
+export const VERSION = "1.7.0";
 
 /**
  * Compile VelloScript source to JavaScript.
