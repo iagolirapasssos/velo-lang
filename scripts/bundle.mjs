@@ -39,6 +39,9 @@ await build({ entryPoints: [path.join(root, "web/src/velo-web.js")], bundle: tru
 const vj = await build({ entryPoints: [path.join(root, "web/src/velo-script.js")], bundle: true, format: "iife", platform: "browser", write: false, minify: true, legalComments: "none", plugins: [webOnly] });
 const veloJs = "/* velo.js - run VelloScript in web pages. https://github.com/iagolirapasssos/velo-lang */\n" + vj.outputFiles[0].text;
 fs.writeFileSync(path.join(root, "web/assets/velo.js"), veloJs);
+// the same three files at /web/ go in the npm package: pages load them from a CDN with nothing to download,
+// https://cdn.jsdelivr.net/npm/velo-lang@VERSION/web/velo.js (velo.js finds the other two next to it)
+for (const f of ["velo.js", "velo-libs.json", "velo-pq.mjs"]) fs.copyFileSync(path.join(root, "web/assets", f), path.join(root, "web", f));
 // the benchmark example in four languages, for `velo bench --example`
 const benchExample = {
   "primes.velo": fs.readFileSync(path.join(root, "examples/19_benchmark.velo"), "utf8"),

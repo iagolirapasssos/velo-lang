@@ -56,6 +56,9 @@
     "CHANGELOG.md",
     "src",
     "scripts",
+    "web/velo.js",
+    "web/velo-libs.json",
+    "web/velo-pq.mjs",
     "README.md",
     "LICENSE",
     "NOTICE"

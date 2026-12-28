@@ -7,3 +7,6 @@ web/assets/velo.web.js
 .DS_Store
 web/assets/velo.js
 web/assets/velo-pq.mjs
+web/velo.js
+web/velo-libs.json
+web/velo-pq.mjs
