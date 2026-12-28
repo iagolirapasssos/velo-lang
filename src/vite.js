@@ -90,7 +90,7 @@ export default function velo(options = {}) {
         });
         for (const w of res.warnings) {
           if (options.strict) throw w;
-          this.warn(formatError(w, src, false, "warning").trimEnd());
+          this.warn(formatError(w, src, false, "warning").trimEnd().replace(/^warning: /, ""));
         }
         const pq = /\.pq\b/.test(res.code) ? 'import "velo-lang/src/runtime/esm-pq.js"; ' : "";
         return { code: pq + res.code, map: sourceMap(res.map, slashes(file), src) };
