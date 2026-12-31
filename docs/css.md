@@ -1,6 +1,6 @@
 # VelloCSS: a modern style sheet
 
-VelloCSS makes web pages look good. It is one style sheet of 13 KB (compressed), with no JavaScript. Plain HTML already looks right with it, in light and dark, and classes add buttons, cards, menus, dialogs and the rest. It comes with VelloScript, and it is also a package of its own, for people who use any other tool. [See every component](https://iagolirapasssos.github.io/velo-lang/css.html).
+VelloCSS makes web pages look good. It is one style sheet of 14 KB (compressed), with no JavaScript. Plain HTML already looks right with it, in light and dark, and classes add buttons, cards, menus, dialogs and the rest. It comes with VelloScript, and it is also a package of its own, for people who use any other tool. [See every component](https://iagolirapasssos.github.io/velo-lang/css.html).
 
 ## Use it in a page
 

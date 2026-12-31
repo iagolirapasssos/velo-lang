@@ -15,6 +15,7 @@ let TT_LIST = TT_NAMES.split(" ")
 # the character of a name of a letter, or ""
 pub fn char_of(n: str) -> str {
   if n == "" or n == nil { return "" }
+  if n in ["ff", "fi", "fl", "ffi", "ffl", "fj"] { return n }
   let u = UNI["/" + n]
   if u != nil { return String.fromCodePoint(u) }
   let m = n.match(RegExp("^uni([0-9A-Fa-f]\{4\})+$"))

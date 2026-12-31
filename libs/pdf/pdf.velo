@@ -440,14 +440,17 @@ pub class Page {
         # along and across the direction of the line
         let along = (t.x - now.ex) * now.dx + (t.y - now.ey) * now.dy
         let across = Math.abs(-(t.x - now.ex) * now.dy + (t.y - now.ey) * now.dx)
-        let same = across < 0.35 * Math.max(t.size, now.height) and Math.abs(t.dx - now.dx) + Math.abs(t.dy - now.dy) < 0.1
+        # small letters above or below the line belong to it: x2, notes
+        let small = Math.min(t.size, now.height) < 0.85 * Math.max(t.size, now.height) and across < 0.6 * Math.max(t.size, now.height) and Math.abs(along) < Math.max(t.size, now.height)
+        let same = (across < 0.35 * Math.max(t.size, now.height) or small) and Math.abs(t.dx - now.dx) + Math.abs(t.dy - now.dy) < 0.1
         if same and along > -0.6 * t.size - 1 and along < 12 * t.size {
           let gap = along > t.gap and not now.text.ends_with(" ") and not t.s.starts_with(" ")
           if gap { now.text += " " }
           for q in t.parts { now.parts.push([now.text.length + q[0], q[1]]) }
           now.text += t.s
           now.ex = t.x1
-          now.ey = t.y1
+          # the line stays where its large letters are
+          if not small or t.size > now.height { now.ey = t.y1 }
           now.x1 = Math.max(now.x1, t.x, t.x1)
           now.height = Math.max(now.height, t.size)
           continue

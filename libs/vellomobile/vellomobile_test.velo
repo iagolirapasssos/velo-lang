@@ -133,4 +133,13 @@ test.run("@capacitor/cli: init, add android/ios, sync, ls and doctor", fn() {
   fs.remove(proj)
 })
 
+test.run("errors keep their code when caught", fn() {
+  try {
+    throw cap.CapacitorException("no", cap.ExceptionCode.Unimplemented)
+  } catch e {
+    assert(e.message == "no" and e.code == cap.ExceptionCode.Unimplemented and e.value.code == e.code)
+    assert(str(e) == "CapacitorException [ExceptionCode.Unimplemented]: no")
+  }
+})
+
 test.summary()

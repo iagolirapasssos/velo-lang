@@ -9,15 +9,17 @@ pub enum ExceptionCode {
   Unavailable
 }
 
-pub class CapacitorException {
-  message: str = ""
+pub class CapacitorException extends Error {
   code = nil
   data = nil
 
   fn init(message: str, code = nil, data = nil) {
-    self.message = message
+    super.init(message)
+    self.name = "CapacitorException"
     self.code = code
     self.data = data
+    # until version 1.9 a caught error had these in e.value
+    Object.defineProperty(self, "value", {value: self})
   }
 
   fn to_str() -> str {

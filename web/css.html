@@ -13,7 +13,7 @@
 <header class="vl-bar vl-sticky">
   <a class="vl-brand" href="index.html">VelloCSS</a>
   <nav class="vl-nav" aria-label="Sections">
-    <a href="#buttons">Buttons</a><a href="#forms">Forms</a><a href="#content">Content</a><a href="#navigation">Navigation</a><a href="#overlays">Overlays</a><a href="#layout">Layout</a>
+    <a href="#buttons">Buttons</a><a href="#forms">Forms</a><a href="#content">Content</a><a href="#navigation">Navigation</a><a href="#overlays">Overlays</a><a href="#layout">Layout</a><a href="#phones">Phones</a>
   </nav>
   <div class="vl-choices" role="radiogroup" aria-label="Color mode">
     <label><input type="radio" name="mode" value="auto" checked>Auto</label><label><input type="radio" name="mode" value="light">Light</label><label><input type="radio" name="mode" value="dark">Dark</label>
@@ -99,6 +99,23 @@
   <h2>Layout</h2>
   <div class="vl-split"><aside class="vl-card"><strong>.vl-split</strong><p>A side column that goes on top when there is no room.</p></aside><div class="vl-card"><strong>The main part</strong><p>No screen sizes to think about: the space decides.</p></div></div>
   <div class="grid cols-2 md:cols-4 gap-3"><div class="p-4 bg-primary-soft rounded">cols-2</div><div class="p-4 bg-accent-soft rounded">md:cols-4</div><div class="p-4 bg-success-soft rounded">gap-3</div><div class="p-4 bg-warning-soft rounded">p-4</div></div>
+</section>
+
+<section id="phones" class="vl-stack">
+  <h2>Phones</h2>
+  <p>Buttons and fields grow under a finger. These parts make a page look like an app, with room for the camera and for rounded corners.</p>
+  <div class="vl-row" style="align-items: flex-start; --vl-gap: 2rem">
+    <div class="vl-card p-0" style="inline-size: min(100%, 22rem); overflow: hidden"><div class="vl-app" style="height: 34rem; min-height: 0">
+      <header class="vl-bar"><strong>Robots</strong></header>
+      <div class="vl-stack p-4" style="overflow: auto; flex: 1">
+        <div class="vl-slides"><div class="vl-card"><strong>Carcar&aacute;</strong><p>95 points</p></div><div class="vl-card"><strong>Asa Branca</strong><p>88 points</p></div><div class="vl-card"><strong>Sabi&aacute;</strong><p>81 points</p></div></div>
+        <label class="vl-field">Team<input class="vl-input" placeholder="Name of the team"></label>
+        <button class="vl-btn" command="show-modal" commandfor="sheet">Open a sheet</button>
+      </div>
+      <nav class="vl-tabbar" aria-label="Example of tabs"><a href="#phones" aria-current="page">Home</a><a href="#phones">Rounds</a><a href="#phones">Me</a></nav>
+    </div></div>
+  </div>
+  <dialog class="vl-dialog vl-sheet" id="sheet" aria-label="Round"><h3>Round 3</h3><p>It slides up from the bottom and is easy to reach with the thumb.</p><footer><button class="vl-btn" command="close" commandfor="sheet">Close</button></footer></dialog>
 </section>
 </main>
 <script>

@@ -1,8 +1,8 @@
-<!-- translated from docs/css.md, sha256 f05d0c3ad4ae421e -->
+<!-- translated from docs/css.md, sha256 2464abdf239d6036 -->
 
 # VelloCSS: una hoja de estilos moderna
 
-VelloCSS hace que las páginas web se vean bien. Es una sola hoja de estilos de 13 KB (comprimida), sin JavaScript. El HTML simple ya queda bien con ella, en claro y en oscuro, y las clases añaden botones, tarjetas, menús, diálogos y lo demás. Viene con VelloScript y también es un paquete propio, para quien usa cualquier otra herramienta. [Mira todos los componentes](https://iagolirapasssos.github.io/velo-lang/css.html).
+VelloCSS hace que las páginas web se vean bien. Es una sola hoja de estilos de 14 KB (comprimida), sin JavaScript. El HTML simple ya queda bien con ella, en claro y en oscuro, y las clases añaden botones, tarjetas, menús, diálogos y lo demás. Viene con VelloScript y también es un paquete propio, para quien usa cualquier otra herramienta. [Mira todos los componentes](https://iagolirapasssos.github.io/velo-lang/css.html).
 
 ## Usarla en una página
 

@@ -19,6 +19,7 @@ let N = fn(v) {
 }
 let MATRIX = m => "matrix(" + m.map(N).join(" ") + ")"
 let SAME = [1, 0, 0, 1, 0, 0]
+let JOINED = {ff: "\u{fb00}", fi: "\u{fb01}", fl: "\u{fb02}", ffi: "\u{fb03}", ffl: "\u{fb04}"}
 let TT_LIST = TT_NAMES.split(" ")
 pub fn safe(s) = str(s).replace(RegExp("[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\ufffe\\uffff]", "g"), "").replace_all("&", "&amp;").replace_all("<", "&lt;").replace_all(">", "&gt;").replace_all("\"", "&quot;")
 
@@ -284,7 +285,7 @@ pub class Letters {
     let mac = x.map_of(1, 0)
     if x.cff != nil and x.t.cmap == nil { r.path = x.cff.path(x.cff.by_name(n)); return }
     if (self.has_names and (not self.symbolic or sym == nil or self.changed[code] == true)) or (self.guessed and not self.symbolic) {
-      let u = char_of(n)
+      let u = JOINED[n] ?? char_of(n)
       if u != "" and win != nil { g = win.get(u.codePointAt(0)) ?? 0 }
       if g == 0 and mac != nil and n != "" { let k = standard_table("MacRomanEncoding").indexOf(n); if k >= 0 { g = mac.get(k) ?? 0 } }
       if g == 0 and n != "" { g = x.by_name(n) }
