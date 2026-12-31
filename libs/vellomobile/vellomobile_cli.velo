@@ -1,13 +1,19 @@
-# vellomobile_cli.velo — command line and Android/iOS project generator, like @capacitor/cli, in pure VelloScript
-# Commands: init, add (android/ios), copy, update, sync, ls, doctor
+# vellomobile_cli.velo — makes and updates the Android and iOS projects, in pure VelloScript
+# Commands: init, new, add (android/ios), copy, update, sync, workflow, ls, doctor. Building is in vellomobile_build.velo
 use fs
 use path
 use json
 use text
 use regex
 use os
+use "./vellomobile_android" as droid
+use "./vellomobile_ios" as apple
+use "../advanced/png" as png
+use "../vellocss/vellocss" as vellocss
 
-pub let CAP_VERSION = "6.0.0-velo"
+pub let CAP_VERSION = "2.0.0"
+# the versions of Android that the projects use
+pub let ANDROID = {agp: "8.13.2", gradle: "8.14.9", sha: "a74b0d619ee5e00f660528209c00d653b176ff2bdd98f449573c5817c74cb8ff", sdk: 36, min: 24}
 
 fn _ensure_dir(dir_path: str) {
   if not fs.exists(dir_path) {
@@ -19,6 +25,12 @@ fn _write_file(file_path: str, content: str) {
   _ensure_dir(path.dir(file_path))
   fs.write(file_path, content)
 }
+fn _write_bytes(file_path: str, content) {
+  _ensure_dir(path.dir(file_path))
+  fs.write_bytes(file_path, content)
+}
+# the file only when it is not there: it belongs to the person
+fn _write_once(file_path: str, content: str) { if not fs.exists(file_path) { _write_file(file_path, content) } }
 
 fn _copy_dir_recursive(src_dir: str, dst_dir: str) -> int {
   _ensure_dir(dst_dir)
@@ -36,23 +48,57 @@ fn _copy_dir_recursive(src_dir: str, dst_dir: str) -> int {
   return copied
 }
 
+# names that Java does not take as part of a package
+let JAVA_WORDS = "abstract assert boolean break byte case catch char class const continue default do double else enum extends final finally float for goto if implements import instanceof int interface long native new null package private protected public return short static strictfp super switch synchronized this throw throws transient true try void volatile while false".words()
 pub fn is_valid_app_id(app_id: str) -> bool {
-  return regex.test(r"^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)+$", app_id)
+  return regex.test(r"^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)+$", app_id) and not app_id.split(".").some(p => p in JAVA_WORDS)
 }
 
 pub fn load_config(project_dir: str) {
   let cfg_path = path.join(project_dir, "capacitor.config.json")
   if not fs.exists(cfg_path) {
-    throw Error("capacitor.config.json not found in {project_dir}. Run cap_init first.")
+    throw Error("capacitor.config.json not found in {project_dir}. Run init first: velo mobile init \"My App\" com.example.app")
   }
-  return json.parse(fs.read(cfg_path))
+  let cfg = json.parse(fs.read(cfg_path))
+  if not is_valid_app_id(str(cfg["appId"])) { throw Error("Invalid appId '{cfg["appId"]}' in capacitor.config.json. Use a form like 'com.example.app'.") }
+  if cfg["version"] != nil and not regex.test(r"^\d+(\.\d+){0,2}$", str(cfg["version"])) { throw Error("The version in capacitor.config.json is like \"1.0.2\": three numbers at most") }
+  if cfg["build"] != nil and (cfg["build"] is not int or cfg["build"] < 1) { throw Error("The build in capacitor.config.json is a whole number that grows with each version sent to the store: 1, 2, 3...") }
+  for p in cfg["permissions"] ?? [] { if PERMISSIONS[p] == nil { throw Error("There is no permission called \"{p}\". Use {", ".join(keys(PERMISSIONS))}.") } }
+  if cfg["orientation"] ?? "any" not in ["any", "portrait", "landscape"] { throw Error("The orientation is \"any\", \"portrait\" or \"landscape\"") }
+  if cfg["scheme"] != nil and not regex.test(r"^[a-z][a-z0-9+.-]*$", str(cfg["scheme"])) { throw Error("The scheme is a word like \"myapp\", with small letters") }
+  return cfg
+}
+
+fn _xml(s) = str(s).replace_all("&", "&amp;").replace_all("<", "&lt;").replace_all(">", "&gt;").replace_all("\"", "&quot;")
+# a text inside strings.xml of Android, where ' \ @ and ? have a meaning
+fn _android_text(s) {
+  let t = _xml(str(s).replace_all("\\", "\\\\").replace_all("'", "\\'"))
+  return t.starts_with("@") or t.starts_with("?") ? "\\" + t : t
+}
+# a name with only what every system takes in the name of a file
+pub fn plain_name(name) -> str {
+  let s = regex.replace(r"[^A-Za-z0-9 _.-]", str(name).normalize("NFD"), "").strip()
+  return s == "" ? "App" : s
+}
+fn _fill(template: str, values: map) -> str {
+  var out = template
+  for k, v in values { out = out.split("__{k}__").join(str(v)) }
+  return out
+}
+
+# what the app may ask the phone for: "permissions" in capacitor.config.json. The texts say why, and the person reads them
+let PERMISSIONS = {
+  camera: {android: ["CAMERA"], ios: ["NSCameraUsageDescription"], why: "This app uses the camera when you ask for it."},
+  microphone: {android: ["RECORD_AUDIO", "MODIFY_AUDIO_SETTINGS"], ios: ["NSMicrophoneUsageDescription"], why: "This app uses the microphone when you ask for it."},
+  location: {android: ["ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION"], ios: ["NSLocationWhenInUseUsageDescription"], why: "This app uses your location when you ask for it."},
+  photos: {android: [], ios: ["NSPhotoLibraryUsageDescription", "NSPhotoLibraryAddUsageDescription"], why: "This app opens and saves your photos when you ask for it."}
 }
 
 # ============================================================================
-# cap init
+# cap init, and a new app with a page
 # ============================================================================
 
-pub fn cap_init(project_dir: str, app_name: str, app_id: str, web_dir: str = "dist") {
+pub fn cap_init(project_dir: str, app_name: str, app_id: str, web_dir: str = "dist", more = {}) {
   if not is_valid_app_id(app_id) {
     throw Error("Invalid appId '{app_id}'. Use reverse-DNS form, like 'com.example.app'.")
   }
@@ -61,101 +107,222 @@ pub fn cap_init(project_dir: str, app_name: str, app_id: str, web_dir: str = "di
     appId: app_id,
     appName: app_name,
     webDir: web_dir,
-    bundledWebRuntime: false,
-    server: {
-      androidScheme: "https"
-    }
+    version: "1.0.0",
+    build: 1,
+    ...more
   }
   let cfg_path = path.join(project_dir, "capacitor.config.json")
   _write_file(cfg_path, json.pretty(cfg))
   return {ok: true, configPath: cfg_path, config: cfg}
 }
 
+let NEW_PROGRAM = r"""# The program of the app. Build it with: velo mobile sync
+use vellomobile
+use vellocss
+
+let phone = vellomobile.register_default_plugins()
+let el = id => document.getElementById(id)
+
+let saved = await phone.Preferences.get("count")
+var count = int(saved.value ?? "0")
+fn show() { el("count").textContent = str(count) }
+show()
+
+el("more").addEventListener("click", async fn(_e) {
+  count += 1
+  show()
+  await phone.Preferences.set("count", str(count))
+  await phone.Haptics.impact("LIGHT")
+})
+el("tell").addEventListener("click", async fn(_e) {
+  let info = await phone.Device.get_info()
+  await phone.Toast.show({text: "{info.model} ({info.platform})"})
+})
+el("mode").addEventListener("click", fn(_e) { vellocss.toggle_mode() })
+"""
+let NEW_PAGE = r"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>__NAME__</title>
+<link rel="stylesheet" href="vello.css">
+<script type="module" src="app.js"></script>
+</head>
+<body class="vl-app">
+<header class="vl-bar"><strong class="vl-brand">__NAME__</strong><button class="vl-btn vl-ghost" id="mode">Light or dark</button></header>
+<main class="vl-wrap vl-stack">
+  <section class="vl-card">
+    <p class="text-muted">You tapped</p>
+    <p class="text-5xl font-bold" id="count">0</p>
+    <button class="vl-btn vl-lg vl-block" id="more">Tap here</button>
+  </section>
+  <button class="vl-btn vl-soft vl-block" id="tell">Which phone is this?</button>
+</main>
+</body>
+</html>
+"""
+# a new app: a folder with app.velo, web/index.html and the configuration
+pub fn cap_new(folder: str, app_name: str, app_id: str) {
+  if fs.exists(path.join(folder, "capacitor.config.json")) { throw Error("There is an app in {folder} already") }
+  cap_init(folder, app_name, app_id, "dist", {source: "app.velo", pages: "web"})
+  _write_once(path.join(folder, "app.velo"), NEW_PROGRAM)
+  _write_once(path.join(folder, "web", "index.html"), _fill(NEW_PAGE, {NAME: _xml(app_name)}))
+  _write_once(path.join(folder, ".gitignore"), "dist/\nout/\nandroid/.gradle/\nandroid/build/\nandroid/app/build/\nandroid/local.properties\nios/build/\n*.keystore\n*.jks\n")
+  return {ok: true, path: folder}
+}
+
+# ============================================================================
+# The icon: icon.png of the project, or one made here
+# ============================================================================
+
+fn _default_icon(color) {
+  # the letter V, in white
+  let n = 512
+  let im = png.blank(n, n, color)
+  for y in 130..382 {
+    let t = (y - 130) / 252
+    for x in 110..402 {
+      let left = 110 + t * 116
+      let right = 402 - t * 116
+      if (x >= left and x < left + 60) or (x < right and x >= right - 60) { let a = (y * n + x) * 4; im.data[a] = 255; im.data[a + 1] = 255; im.data[a + 2] = 255 }
+    }
+  }
+  return im
+}
+fn _hex(c) = "#" + c[0:3].map(v => v.toString(16).padStart(2, "0")).join("")
+fn _icon(project_dir, cfg) {
+  let file = path.join(project_dir, cfg["icon"] ?? "icon.png")
+  let own = fs.exists(file)
+  if cfg["icon"] != nil and not own { throw Error("The icon {cfg["icon"]} is not in {project_dir}") }
+  var im = own ? png.decode(fs.read_bytes(file)) : _default_icon(cfg["iconColor"] ?? "#5b4bdb")
+  if im.width != im.height { throw Error("The icon has to be a square, and {path.base(file)} is {im.width} x {im.height}") }
+  let corner = png.dot(im, 0, 0)
+  let full = corner[3] > 250
+  return {image: im, full: full, color: cfg["iconColor"] ?? (full ? _hex(corner) : "#ffffff")}
+}
+# the picture over its background, at a size
+fn _icon_at(icon, size: int, part: float = 1.0, back = nil) {
+  let out = png.blank(size, size, back ?? "#00000000")
+  let inner = max(1, Math.round(size * part))
+  return png.draw(out, png.resize(icon.image, inner, inner), (size - inner) // 2, (size - inner) // 2)
+}
+
 # ============================================================================
 # cap add android / cap add ios
 # ============================================================================
 
-fn _scaffold_android(project_dir: str, cfg) {
-  let app_id = cfg["appId"]
-  let app_name = cfg["appName"]
-  let pkg_path = text.replace(app_id, ".", path.sep)
-  let android_dir = path.join(project_dir, "android")
-
-  if fs.exists(android_dir) {
-    throw Error("The android platform already exists in {android_dir}")
-  }
-
-  _write_file(path.join(android_dir, "settings.gradle"),
-    "rootProject.name = \"{app_name}\"\ninclude ':app'\n"
-  )
-
-  _write_file(path.join(android_dir, "build.gradle"),
-    "buildscript \{\n  repositories \{ google(); mavenCentral() \}\n  dependencies \{ classpath 'com.android.tools.build:gradle:8.5.0' \}\n\}\nallprojects \{\n  repositories \{ google(); mavenCentral() \}\n\}\n"
-  )
-
-  _write_file(path.join(android_dir, "app", "build.gradle"),
-    "plugins \{\n  id 'com.android.application'\n\}\nandroid \{\n  namespace \"{app_id}\"\n  compileSdk 35\n  defaultConfig \{\n    applicationId \"{app_id}\"\n    minSdk 23\n    targetSdk 35\n    versionCode 1\n    versionName \"1.0\"\n  \}\n\}\n"
-  )
-
-  let manifest = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n" +
-    "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\">\n" +
-    "  <uses-permission android:name=\"android.permission.INTERNET\" />\n" +
-    "  <application android:label=\"@string/app_name\" android:allowBackup=\"true\">\n" +
-    "    <activity android:name=\".MainActivity\" android:exported=\"true\">\n" +
-    "      <intent-filter>\n" +
-    "        <action android:name=\"android.intent.action.MAIN\" />\n" +
-    "        <category android:name=\"android.intent.category.LAUNCHER\" />\n" +
-    "      </intent-filter>\n" +
-    "    </activity>\n" +
-    "  </application>\n" +
-    "</manifest>\n"
-  _write_file(path.join(android_dir, "app", "src", "main", "AndroidManifest.xml"), manifest)
-
-  let main_activity = "package {app_id};\n\n" +
-    "import com.getcapacitor.BridgeActivity;\n\n" +
-    "public class MainActivity extends BridgeActivity \{\n\}\n"
-  _write_file(path.join(android_dir, "app", "src", "main", "java", pkg_path, "MainActivity.java"), main_activity)
-
-  let strings_xml = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n" +
-    "<resources>\n" +
-    "  <string name=\"app_name\">{app_name}</string>\n" +
-    "  <string name=\"title_activity_main\">{app_name}</string>\n" +
-    "  <string name=\"package_name\">{app_id}</string>\n" +
-    "</resources>\n"
-  _write_file(path.join(android_dir, "app", "src", "main", "res", "values", "strings.xml"), strings_xml)
-
-  _ensure_dir(path.join(android_dir, "app", "src", "main", "assets", "public"))
-  _write_file(path.join(android_dir, "app", "src", "main", "assets", "capacitor.config.json"), json.pretty(cfg))
-
-  return {platform: "android", path: android_dir}
+# the folder made by the first version of this library had no way to build
+fn _too_old(project_dir, plat) {
+  let mark = plat == "android" ? path.join(project_dir, "android", "app", "vello.properties") : path.join(project_dir, "ios", "App", "App", "Vello.xcconfig")
+  return not fs.exists(mark)
 }
 
-fn _scaffold_ios(project_dir: str, cfg) {
-  let app_id = cfg["appId"]
-  let app_name = cfg["appName"]
-  let ios_dir = path.join(project_dir, "ios")
+fn _android_dirs(project_dir) {
+  let app = path.join(project_dir, "android", "app")
+  return {root: path.join(project_dir, "android"), app: app, main: path.join(app, "src", "main"), res: path.join(app, "src", "main", "res")}
+}
+# what comes from the configuration: written again at each sync
+fn _android_config(project_dir, cfg) {
+  let d = _android_dirs(project_dir)
+  let shell = path.join(d.main, "java", "vellomobile")
+  _write_file(path.join(shell, "VelloActivity.java"), droid.ACTIVITY)
+  _write_file(path.join(shell, "VelloNotices.java"), droid.NOTICES)
+  _write_file(path.join(shell, "VelloFiles.java"), droid.FILES)
+  _write_file(path.join(d.app, "vello.properties"), "# written by cap sync, from capacitor.config.json\nversion={cfg["version"] ?? "1.0.0"}\nbuild={cfg["build"] ?? 1}\n")
+  let need = (cfg["permissions"] ?? []).flatMap(p => PERMISSIONS[p].android)
+  # a phone with no camera can have the app too
+  let extra = "camera" in (cfg["permissions"] ?? []) ? "  <uses-feature android:name=\"android.hardware.camera\" android:required=\"false\" />\n" : ""
+  let turn = cfg["orientation"] ?? "any"
+  _write_file(path.join(d.main, "AndroidManifest.xml"), _fill(droid.MANIFEST, {
+    ID: cfg["appId"],
+    PERMISSIONS: need.map(p => "  <uses-permission android:name=\"android.permission.{p}\" />\n").join("") + extra,
+    ORIENTATION: turn == "any" ? "" : "\n      android:screenOrientation=\"{turn}\"",
+    SCHEME: cfg["scheme"] == nil ? "" : "\n      <intent-filter>\n        <action android:name=\"android.intent.action.VIEW\" />\n        <category android:name=\"android.intent.category.DEFAULT\" />\n        <category android:name=\"android.intent.category.BROWSABLE\" />\n        <data android:scheme=\"{cfg["scheme"]}\" />\n      </intent-filter>"
+  }))
+  _write_file(path.join(d.res, "values", "strings.xml"), "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<resources>\n  <string name=\"app_name\">{_android_text(cfg["appName"])}</string>\n</resources>\n")
+  let icon = _icon(project_dir, cfg)
+  let light = cfg["backgroundColor"] ?? "#ffffff"
+  let dark = cfg["backgroundColorDark"] ?? cfg["backgroundColor"] ?? "#101014"
+  let colors = c => "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<resources>\n  <color name=\"background\">{_xml(c)}</color>\n  <color name=\"icon\">{icon.color}</color>\n</resources>\n"
+  _write_file(path.join(d.res, "values", "colors.xml"), colors(light))
+  _write_file(path.join(d.res, "values-night", "colors.xml"), colors(dark))
+  _write_file(path.join(d.res, "values", "styles.xml"), _fill(droid.STYLES, {THEME: "Light.", LIGHT: "true"}))
+  _write_file(path.join(d.res, "values-night", "styles.xml"), _fill(droid.STYLES, {THEME: "", LIGHT: "false"}))
+  _write_file(path.join(d.res, "drawable", "vello_notice.xml"), droid.NOTICE_ICON)
+  _write_file(path.join(d.res, "mipmap-anydpi-v26", "ic_launcher.xml"), droid.ADAPTIVE)
+  for name, scale in {mdpi: 1, hdpi: 1.5, xhdpi: 2, xxhdpi: 3, xxxhdpi: 4} {
+    let to = path.join(d.res, "mipmap-{name}")
+    _write_bytes(path.join(to, "ic_launcher.png"), png.encode(_icon_at(icon, Math.round(48 * scale), icon.full ? 1.0 : 0.8, icon.color)))
+    # of the 108 of the front, a phone shows the 72 in the middle
+    _write_bytes(path.join(to, "ic_launcher_front.png"), png.encode(_icon_at(icon, Math.round(108 * scale), icon.full ? 0.68 : 0.5)))
+  }
+}
+fn _scaffold_android(project_dir: str, cfg) {
+  let d = _android_dirs(project_dir)
+  if fs.exists(d.root) {
+    throw Error("The android platform already exists in {d.root}")
+  }
+  let id = cfg["appId"]
+  let values = {
+    ID: id, AGP: ANDROID.agp, SDK: ANDROID.sdk, MIN: ANDROID.min, GRADLE: ANDROID.gradle, SHA: ANDROID.sha,
+    PROJECT: plain_name(cfg["appName"])
+  }
+  _write_file(path.join(d.root, "settings.gradle"), _fill(droid.GRADLE_SETTINGS, values))
+  _write_file(path.join(d.root, "build.gradle"), _fill(droid.GRADLE_ROOT, values))
+  _write_file(path.join(d.root, "gradle.properties"), droid.GRADLE_PROPERTIES)
+  _write_file(path.join(d.root, "gradle", "wrapper", "gradle-wrapper.properties"), _fill(droid.WRAPPER, values))
+  _write_file(path.join(d.app, "build.gradle"), _fill(droid.GRADLE_APP, values))
+  _write_file(path.join(d.main, "java", ...id.split("."), "MainActivity.java"), _fill(droid.MAIN, values))
+  _ensure_dir(path.join(d.main, "assets", "public"))
+  _android_config(project_dir, cfg)
+  return {platform: "android", path: d.root}
+}
 
+# Apple does not take _ in the name of an app
+pub fn ios_app_id(app_id: str) -> str = app_id.replace_all("_", "-")
+
+fn _ios_config(project_dir, cfg) {
+  let app = path.join(project_dir, "ios", "App", "App")
+  _write_file(path.join(app, "VelloScreen.swift"), apple.SCREEN)
+  _write_file(path.join(app, "PrivacyInfo.xcprivacy"), apple.PRIVACY)
+  let team = cfg["ios"]?.team ?? ""
+  _write_file(path.join(app, "Vello.xcconfig"), "// written by cap sync, from capacitor.config.json\nPRODUCT_BUNDLE_IDENTIFIER = {ios_app_id(cfg["appId"])}\nMARKETING_VERSION = {cfg["version"] ?? "1.0.0"}\nCURRENT_PROJECT_VERSION = {cfg["build"] ?? 1}\nIPHONEOS_DEPLOYMENT_TARGET = 15.0\nTARGETED_DEVICE_FAMILY = 1,2\nDEVELOPMENT_TEAM = {team}\n")
+  let turn = cfg["orientation"] ?? "any"
+  let sides = turn == "portrait" ? ["Portrait"] : (turn == "landscape" ? ["LandscapeLeft", "LandscapeRight"] : ["Portrait", "LandscapeLeft", "LandscapeRight"])
+  var more = ""
+  let why = cfg["why"] ?? {}
+  for p in cfg["permissions"] ?? [] { for k in PERMISSIONS[p].ios { more += "  <key>{k}</key><string>{_xml(why[p] ?? PERMISSIONS[p].why)}</string>\n" } }
+  if cfg["scheme"] != nil { more += "  <key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>{ios_app_id(cfg["appId"])}</string><key>CFBundleURLSchemes</key><array><string>{cfg["scheme"]}</string></array></dict></array>\n" }
+  _write_file(path.join(app, "Info.plist"), _fill(apple.PLIST, {
+    NAME: _xml(cfg["appName"]),
+    ORIENTATIONS: sides.map(s => "    <string>UIInterfaceOrientation{s}</string>\n").join(""),
+    MORE: more
+  }))
+  let icon = _icon(project_dir, cfg)
+  let assets = path.join(app, "Assets.xcassets")
+  let info = {author: "xcode", version: 1}
+  _write_file(path.join(assets, "Contents.json"), json.pretty({info: info}))
+  _write_file(path.join(assets, "AppIcon.appiconset", "Contents.json"), json.pretty({images: [{filename: "icon.png", idiom: "universal", platform: "ios", size: "1024x1024"}], info: info}))
+  _write_bytes(path.join(assets, "AppIcon.appiconset", "icon.png"), png.encode(_icon_at(icon, 1024, icon.full ? 1.0 : 0.8, icon.color), 2))
+  let part = c => { let n = png.dot(png.blank(1, 1, c), 0, 0); return {"color-space": "srgb", components: {red: str(n[0] / 255), green: str(n[1] / 255), blue: str(n[2] / 255), alpha: "1.0"}} }
+  let light = cfg["backgroundColor"] ?? "#ffffff"
+  _write_file(path.join(assets, "Background.colorset", "Contents.json"), json.pretty({colors: [
+    {idiom: "universal", color: part(light)},
+    {idiom: "universal", appearances: [{appearance: "luminosity", value: "dark"}], color: part(cfg["backgroundColorDark"] ?? cfg["backgroundColor"] ?? "#101014")}
+  ], info: info}))
+}
+fn _scaffold_ios(project_dir: str, cfg) {
+  let ios_dir = path.join(project_dir, "ios")
   if fs.exists(ios_dir) {
     throw Error("The ios platform already exists in {ios_dir}")
   }
-
-  let podfile = "platform :ios, '14.0'\nuse_frameworks!\n\ntarget 'App' do\n  pod 'Capacitor', '~> 6.0'\nend\n"
-  _write_file(path.join(ios_dir, "App", "Podfile"), podfile)
-
-  let info_plist = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" +
-    "<plist version=\"1.0\">\n<dict>\n" +
-    "  <key>CFBundleDisplayName</key><string>{app_name}</string>\n" +
-    "  <key>CFBundleIdentifier</key><string>{app_id}</string>\n" +
-    "  <key>CFBundleShortVersionString</key><string>1.0</string>\n" +
-    "</dict>\n</plist>\n"
-  _write_file(path.join(ios_dir, "App", "App", "Info.plist"), info_plist)
-
-  let app_delegate = "import UIKit\nimport Capacitor\n\n@UIApplicationMain\nclass AppDelegate: UIResponder, UIApplicationDelegate \{\n  var window: UIWindow?\n\}\n"
-  _write_file(path.join(ios_dir, "App", "App", "AppDelegate.swift"), app_delegate)
-
-  _ensure_dir(path.join(ios_dir, "App", "App", "public"))
-  _write_file(path.join(ios_dir, "App", "App", "capacitor.config.json"), json.pretty(cfg))
-
+  let root = path.join(ios_dir, "App")
+  _write_file(path.join(root, "App.xcodeproj", "project.pbxproj"), apple.PROJECT)
+  _write_file(path.join(root, "App.xcodeproj", "xcshareddata", "xcschemes", "App.xcscheme"), _fill(apple.SCHEME, {TARGET: apple.TARGET}))
+  _write_file(path.join(root, "App", "Main.swift"), apple.MAIN)
+  _ensure_dir(path.join(root, "App", "public"))
+  _ios_config(project_dir, cfg)
   return {platform: "ios", path: ios_dir}
 }
 
@@ -188,44 +355,133 @@ pub fn cap_copy(project_dir: str, target_platform = nil) {
 
   var report = {}
   for plat in platforms {
-    if plat == "android" {
-      let assets_dir = path.join(project_dir, "android", "app", "src", "main", "assets")
-      let n = _copy_dir_recursive(web_src, path.join(assets_dir, "public"))
-      _write_file(path.join(assets_dir, "capacitor.config.json"), json.pretty(cfg))
-      report["android"] = n
-    } else if plat == "ios" {
-      let app_dir = path.join(project_dir, "ios", "App", "App")
-      let n = _copy_dir_recursive(web_src, path.join(app_dir, "public"))
-      _write_file(path.join(app_dir, "capacitor.config.json"), json.pretty(cfg))
-      report["ios"] = n
-    }
+    if not fs.exists(path.join(project_dir, plat)) { throw Error("There is no {plat} project here. Run: velo mobile add {plat}") }
+    if _too_old(project_dir, plat) { throw Error("The {plat} folder was made by an older version that could not build. Keep what you changed in it, delete it and run: velo mobile add {plat}") }
+    let into = plat == "android" ? path.join(project_dir, "android", "app", "src", "main", "assets", "public") : path.join(project_dir, "ios", "App", "App", "public")
+    # files that left the page leave the app too
+    if fs.exists(into) { fs.remove(into) }
+    report[plat] = _copy_dir_recursive(web_src, into)
+    if plat == "android" { _android_config(project_dir, cfg) } else { _ios_config(project_dir, cfg) }
   }
   return {copied: report, platforms: platforms}
 }
 
+# the style sheet of the page: when it asks for vello.css and there is none, VelloCSS writes it with what the page uses
+pub fn write_css(project_dir: str) {
+  let cfg = load_config(project_dir)
+  let web = path.join(project_dir, cfg["webDir"])
+  let page = path.join(web, "index.html")
+  let css = path.join(web, "vello.css")
+  if not fs.exists(page) or "vello.css" not in fs.read(page) { return false }
+  let made = fs.exists(css) ? fs.read(css) : ""
+  if made != "" and not made.starts_with("/* made by velo mobile */") { return false }
+  let texts = []
+  let look = fn(dir) {
+    for e in fs.list(dir) {
+      let f = path.join(dir, e)
+      if e.starts_with(".") or e in ["node_modules", "android", "ios", "out", "velo-libs", "velo-runtime.mjs", "vello.css"] { continue }
+      if fs.is_dir(f) { look(f) } else if regex.test(r"\.(html?|m?js|velo|vello|md)$", e) { texts.append(fs.read(f)) }
+    }
+  }
+  look(project_dir)
+  fs.write(css, "/* made by velo mobile */\n" + vellocss.build(texts, cfg["theme"]))
+  return true
+}
+
+# every plugin is part of the app already: this writes the native files again, with this version of the library
 pub fn cap_update(project_dir: str, plugin_names = []) {
-  let plugins_manifest = [
-    {pkg: "@capacitor/{text.lower(name)}", classpath: "com.capacitorjs.plugins.{text.lower(name)}.{name}Plugin"}
-    for name in plugin_names
-  ]
-  var updated = []
-  let android_assets = path.join(project_dir, "android", "app", "src", "main", "assets")
-  if fs.exists(android_assets) {
-    _write_file(path.join(android_assets, "capacitor.plugins.json"), json.pretty(plugins_manifest))
-    updated.append("android")
-  }
-  let ios_app = path.join(project_dir, "ios", "App", "App")
-  if fs.exists(ios_app) {
-    _write_file(path.join(ios_app, "capacitor.plugins.json"), json.pretty(plugins_manifest))
-    updated.append("ios")
-  }
-  return {updated: updated, pluginsCount: len(plugins_manifest)}
+  let cfg = load_config(project_dir)
+  let updated = cap_ls(project_dir)["platforms"].filter(p => not _too_old(project_dir, p))
+  if "android" in updated { _android_config(project_dir, cfg) }
+  if "ios" in updated { _ios_config(project_dir, cfg) }
+  return {updated: updated, pluginsCount: len(plugin_names)}
 }
 
 pub fn cap_sync(project_dir: str, target_platform = nil, plugin_names = []) {
+  write_css(project_dir)
   let copy_res = cap_copy(project_dir, target_platform)
-  let upd_res = cap_update(project_dir, plugin_names)
+  let upd_res = {updated: copy_res["platforms"], pluginsCount: len(plugin_names)}
   return {copy: copy_res, update: upd_res}
+}
+
+# ============================================================================
+# cap workflow: GitHub builds the apps, with nothing to install on your computer
+# ============================================================================
+
+let WORKFLOW = r"""# Builds the app on GitHub: open Actions > Mobile app > Run workflow. The files are at the end of the page of each run.
+# Made by: velo mobile workflow
+name: Mobile app
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: read
+jobs:
+__JOBS__"""
+let JOB_ANDROID = r"""  android:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: __FOLDER__
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - run: npm install -g velo-lang@__VELO__
+      - run: test -d android || velo mobile add android
+      - run: velo mobile sync android
+      - run: velo mobile build android
+      # The app for the Play Store, signed with your key. It needs four secrets (Settings > Secrets and variables > Actions):
+      # ANDROID_KEYSTORE (the .jks file in base64), ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD.
+      - name: Signed app for the store
+        env:
+          KEY_FILE: ${{ secrets.ANDROID_KEYSTORE }}
+          VELLO_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          VELLO_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          VELLO_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEY_FILE" ]; then echo "No key yet: only the test APK was made"; exit 0; fi
+          echo "$KEY_FILE" | base64 -d > "$RUNNER_TEMP/key.jks"
+          export VELLO_KEYSTORE="$RUNNER_TEMP/key.jks"
+          velo mobile build android --release
+          velo mobile build android --aab
+          rm "$RUNNER_TEMP/key.jks"
+      - uses: actions/upload-artifact@v4
+        with: { name: android, path: "__FOLDER__/out/*" }
+"""
+let JOB_IOS = r"""  ios:
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: __FOLDER__
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: npm install -g velo-lang@__VELO__
+      - run: test -d ios || velo mobile add ios
+      - run: velo mobile sync ios
+      # Without an Apple developer account: the app for the iPhone simulator, and an .ipa that still has to be signed
+      - run: velo mobile build ios --simulator
+      - run: velo mobile build ios
+      - uses: actions/upload-artifact@v4
+        with: { name: ios, path: "__FOLDER__/out/*" }
+"""
+# writes .github/workflows/mobile.yml. `repo_dir` is the folder of the repository, when the app is in a folder inside it
+pub fn cap_workflow(project_dir: str, version: str = "latest", platforms = ["android", "ios"], repo_dir = nil) {
+  load_config(project_dir)
+  let repo = repo_dir ?? project_dir
+  let top = path.abs(repo)
+  let here = path.abs(project_dir)
+  if here != top and not here.starts_with(top + path.sep) { throw Error("{project_dir} is not inside {repo}") }
+  let folder = here == top ? "." : here[len(top) + 1:].replace_all("\\", "/")
+  let file = path.join(repo, ".github", "workflows", "mobile.yml")
+  let jobs = platforms.map(p => p == "android" ? JOB_ANDROID : JOB_IOS).join("\n")
+  _write_file(file, _fill(_fill(WORKFLOW, {JOBS: jobs}), {VELO: version, FOLDER: folder}))
+  return {ok: true, path: file}
 }
 
 # ============================================================================
@@ -249,6 +505,7 @@ pub fn cap_doctor(project_dir: str) {
     web_dir_ok = fs.exists(path.join(project_dir, cfg["webDir"]))
   }
   let plats = cap_ls(project_dir)["platforms"]
+  let old = plats.filter(p => _too_old(project_dir, p))
   return {
     version: CAP_VERSION,
     os: os.name(),
@@ -257,6 +514,7 @@ pub fn cap_doctor(project_dir: str) {
     appId: app_id,
     webDirExists: web_dir_ok,
     platforms: plats,
-    healthy: has_cfg and web_dir_ok and len(plats) > 0
+    madeByOldVersion: old,
+    healthy: has_cfg and web_dir_ok and len(plats) > 0 and len(old) == 0
   }
 }

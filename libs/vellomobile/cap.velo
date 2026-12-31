@@ -1,64 +1,84 @@
-# cap.velo — the VelloMobile command line, like Capacitor's, in VelloScript
-# Usage:
-#   velo run cap.velo init "My App" com.example.app [dist]
-#   velo run cap.velo add android|ios
-#   velo run cap.velo copy [android|ios]
-#   velo run cap.velo update
-#   velo run cap.velo sync [android|ios]
-#   velo run cap.velo ls
-#   velo run cap.velo doctor
+# cap.velo — the VelloMobile command line. With VelloScript installed, it is `velo mobile`:
+#   velo mobile new my-app "My App" com.example.app
+#   cd my-app
+#   velo mobile add android
+#   velo mobile sync
+#   velo mobile build android
 use os
 use fs
 use json
 
 use "./vellomobile_cli" as cli
-use "./vellomobile_plugins" as plugins
+use "./vellomobile_build" as builder
 
-let args = os.args()
+let HELP = """VelloMobile {cli.CAP_VERSION}: Android and iPhone apps from a web page
+
+  new <folder> <name> <id>     A new app: app.velo, web/index.html and the configuration
+  init <name> <id> [webDir]    Only capacitor.config.json, for a page that you have already
+  add <android|ios>            Make the Android or the iOS project
+  sync [android|ios]           Build the page and put it, the icon and the configuration in the projects
+  build android [--release]    An APK: for tests, or for people (--release)
+  build android --aab          The bundle for the Play Store
+  build ios [--team ID]        An .ipa for iPhone and iPad (Mac with Xcode); signed when you give your Apple team
+  build ios --simulator        The app for the iPhone simulator
+  run <android|ios>            Build, install and open on the phone connected (or on the simulator)
+  workflow [folder]            GitHub builds the apps: writes .github/workflows/mobile.yml. With a folder, that of the repository
+  copy [android|ios]           Only copy webDir into the projects
+  ls                           The projects that there are
+  doctor                       Look for problems
+
+The key of the store goes in VELLO_KEYSTORE, VELLO_KEYSTORE_PASSWORD, VELLO_KEY_ALIAS and VELLO_KEY_PASSWORD."""
+
+let all = os.args()
 let cwd = fs.cwd()
+# the command that started this program, to build the page with the same VelloScript
+let velo = process.env.VELO_SELF == nil ? ["velo"] : json.parse(process.env.VELO_SELF)
+let options = {}
+let args = []
+var i = 0
+while i < len(all) {
+  let a = all[i]
+  if a in ["--team", "--method"] { options[a[2:]] = all[i + 1]; i += 1 }
+  else if a.starts_with("--") { options[a[2:]] = true }
+  else { args.append(a) }
+  i += 1
+}
+fn need(n, what) { if len(args) <= n { throw Error("{what} is missing. See: velo mobile --help") } ; return args[n] }
+fn both(plat) { if plat not in ["android", "ios"] { throw Error("Say android or ios") } ; return plat }
 
-if len(args) == 0 or args[0] == "--help" or args[0] == "-h" {
-  print("VelloMobile CLI v{cli.CAP_VERSION}")
-  print("Commands:")
-  print("  init <appName> <appId> [webDir]  Create capacitor.config.json")
-  print("  add <android|ios>                Make the Android or iOS native project")
-  print("  copy [android|ios]               Copy webDir into the native projects")
-  print("  update                           Update capacitor.plugins.json")
-  print("  sync [android|ios]               Run copy + update")
-  print("  ls                               List the platforms added")
-  print("  doctor                           Check the project")
-} else {
-  let cmd = args[0]
-  let default_plugins = ["App", "Device", "Preferences", "Filesystem", "Network", "Haptics", "Clipboard", "Toast", "StatusBar", "LocalNotifications"]
-
-  if cmd == "init" {
-    let app_name = len(args) > 1 ? args[1] : "VeloApp"
-    let app_id = len(args) > 2 ? args[2] : "com.velo.app"
-    let web_dir = len(args) > 3 ? args[3] : "dist"
-    let res = cli.cap_init(cwd, app_name, app_id, web_dir)
-    print("Created: {res['configPath']}")
-  } else if cmd == "add" {
-    let plat = len(args) > 1 ? args[1] : "android"
-    let res = cli.cap_add(cwd, plat)
-    print("Platform {res['platform']} added in {res['path']}")
-  } else if cmd == "copy" {
-    let plat = len(args) > 1 ? args[1] : nil
-    let res = cli.cap_copy(cwd, plat)
-    print("Files copied:", json.stringify(res["copied"]))
-  } else if cmd == "update" {
-    let res = cli.cap_update(cwd, default_plugins)
-    print("Plugins updated ({res['pluginsCount']}) in:", res["updated"])
-  } else if cmd == "sync" {
-    let plat = len(args) > 1 ? args[1] : nil
-    let res = cli.cap_sync(cwd, plat, default_plugins)
-    print("Sync done:", json.stringify(res))
-  } else if cmd == "ls" {
-    let res = cli.cap_ls(cwd)
-    print("Platforms added:", res["platforms"])
-  } else if cmd == "doctor" {
-    let res = cli.cap_doctor(cwd)
-    print(json.pretty(res))
-  } else {
-    print("Unknown command: {cmd}. Use --help to see the list.")
+async fn main() {
+  let cmd = len(args) == 0 or options.help == true ? "help" : args[0]
+  let plat = len(args) > 1 ? args[1] : nil
+  if cmd == "help" { print(HELP) }
+  else if cmd == "new" {
+    let folder = need(1, "The folder")
+    cli.cap_new(folder, need(2, "The name of the app"), need(3, "The id, like com.example.app,"))
+    print("Made {folder}. Now:\n  cd {folder}\n  velo mobile add android\n  velo mobile sync\n  velo mobile build android")
   }
+  else if cmd == "init" { print("Created: {cli.cap_init(cwd, need(1, "The name of the app"), need(2, "The id, like com.example.app,"), len(args) > 3 ? args[3] : "dist")["configPath"]}") }
+  else if cmd == "add" {
+    let res = cli.cap_add(cwd, both(need(1, "The platform (android or ios)")))
+    print("Platform {res["platform"]} added in {res["path"]}")
+  }
+  else if cmd == "copy" { print("Files copied:", json.stringify(cli.cap_copy(cwd, plat)["copied"])) }
+  else if cmd == "update" { print("Updated:", cli.cap_update(cwd)["updated"]) }
+  else if cmd == "sync" {
+    builder.build_page(cwd, velo)
+    print("In the projects:", json.stringify(cli.cap_sync(cwd, plat)["copy"]["copied"]))
+  }
+  else if cmd == "build" or cmd == "run" {
+    both(need(1, "The platform (android or ios)"))
+    let made = cmd == "run" ? (plat == "android" ? await builder.run_android(cwd) : builder.run_ios(cwd)) : (plat == "android"
+      ? await builder.build_android(cwd, options.aab == true ? "aab" : (options.release == true ? "release" : "debug"))
+      : builder.build_ios(cwd, options.simulator == true ? "simulator" : "device", options.team, options.method ?? "debugging"))
+    print("Ready: {made.file}{made.signed or options.simulator == true or cmd == "run" ? "" : " (not signed yet)"}")
+  }
+  else if cmd == "workflow" { print("Created: {cli.cap_workflow(cwd, process.env.VELO_VERSION ?? "latest", options.android == true ? ["android"] : (options.ios == true ? ["ios"] : ["android", "ios"]), len(args) > 1 ? args[1] : nil)["path"]}") }
+  else if cmd == "ls" { print("Platforms added:", cli.cap_ls(cwd)["platforms"]) }
+  else if cmd == "doctor" { print(json.pretty(cli.cap_doctor(cwd))) }
+  else { throw Error("Unknown command: {cmd}. See: velo mobile --help") }
+}
+try { await main() } catch e {
+  console.error("velo mobile: {e.message}")
+  process.exitCode = 1
 }

@@ -57,7 +57,7 @@ pub let BASE = r"""
 
 # A tone sets the color of a component and of everything inside it. A look says how the color is used.
 pub let COMPONENTS = r"""
-.vl-wrap { width: min(100% - 2 * var(--vl-gutter), var(--vl-wide)); margin-inline: auto; }
+.vl-wrap { width: min(100% - max(var(--vl-gutter), var(--vl-safe-left)) - max(var(--vl-gutter), var(--vl-safe-right)), var(--vl-wide)); margin-inline: auto; }
 .vl-wrap.vl-narrow { --vl-wide: 44rem; }
 .vl-stack { display: flex; flex-direction: column; gap: var(--vl-gap, 1rem); }
 .vl-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--vl-gap, 0.75rem); }
@@ -77,14 +77,14 @@ pub let COMPONENTS = r"""
   font-size: var(--vl-size-md); font-weight: 600; line-height: 1.2; text-decoration: none; white-space: nowrap;
   cursor: pointer; user-select: none; -webkit-tap-highlight-color: transparent;
   transition: background-color var(--vl-fast), border-color var(--vl-fast), box-shadow var(--vl-fast), translate var(--vl-fast);
-  &:hover { background: var(--vl-tone-hover); }
+  @media (hover: hover) { &:hover { background: var(--vl-tone-hover); } }
   &:active { translate: 0 1px; }
   &:disabled, &[aria-disabled="true"] { opacity: 0.55; pointer-events: none; }
   &.vl-soft { background: var(--vl-tone-soft); color: var(--vl-tone-text); }
-  &.vl-soft:hover { background: var(--vl-tone-soft-hover); }
+  @media (hover: hover) { &.vl-soft:hover { background: var(--vl-tone-soft-hover); } }
   &.vl-outline { background: transparent; border-color: var(--vl-tone-line); color: var(--vl-tone-text); }
   &.vl-ghost { background: transparent; color: var(--vl-tone-text); }
-  &:is(.vl-outline, .vl-ghost):hover { background: var(--vl-tone-soft); }
+  @media (hover: hover) { &:is(.vl-outline, .vl-ghost):hover { background: var(--vl-tone-soft); } }
   &.vl-sm { min-height: 2rem; font-size: var(--vl-size-sm); padding: 0.35em 0.8em; }
   &.vl-lg { min-height: 3rem; font-size: var(--vl-size-lg); padding: 0.6em 1.4em; }
   &.vl-round { border-radius: 99rem; }
@@ -116,7 +116,7 @@ pub let COMPONENTS = r"""
   background: var(--vl-surface); color: var(--vl-text); border: 1px solid var(--vl-line-strong); border-radius: var(--vl-radius);
   transition: border-color var(--vl-fast), box-shadow var(--vl-fast);
   &::placeholder { color: var(--vl-muted); opacity: 1; }
-  &:hover:not(:disabled) { border-color: var(--vl-muted); }
+  @media (hover: hover) { &:hover:not(:disabled) { border-color: var(--vl-muted); } }
   &:focus-visible { outline: none; border-color: var(--vl-focus); box-shadow: 0 0 0 3px color-mix(in oklab, var(--vl-focus) 25%, transparent); }
   &:user-invalid, &[aria-invalid="true"] { border-color: var(--vl-danger); }
   &:disabled { background: var(--vl-surface-2); opacity: 0.7; }
@@ -195,7 +195,7 @@ a.vl-card { color: inherit; text-decoration: none; }
 .vl-chip {
   display: inline-flex; align-items: center; gap: 0.4em; padding: 0.3em 0.8em; border: 1px solid var(--vl-line-strong); border-radius: 99rem;
   background: var(--vl-surface); color: var(--vl-text); font-size: var(--vl-size-sm); font-weight: 500; text-decoration: none; cursor: pointer;
-  &:hover { background: var(--vl-surface-2); }
+  @media (hover: hover) { &:hover { background: var(--vl-surface-2); } }
   &:is([aria-pressed="true"], [aria-current]) { background: var(--vl-tone-soft); border-color: var(--vl-tone-line); color: var(--vl-tone-text); }
 }
 .vl-kbd { display: inline-block; padding: 0.1em 0.45em; border: 1px solid var(--vl-line-strong); border-block-end-width: 2px; border-radius: 0.35em; background: var(--vl-surface); font-family: var(--vl-font-mono); font-size: 0.82em; }
@@ -210,7 +210,7 @@ a.vl-card { color: inherit; text-decoration: none; }
   width: 100%; font-variant-numeric: tabular-nums;
   thead th { background: var(--vl-surface-2); color: var(--vl-muted); font-size: var(--vl-size-sm); font-weight: 600; white-space: nowrap; }
   tbody tr:last-child > * { border-block-end: 0; }
-  tbody tr:hover { background: color-mix(in oklab, var(--vl-surface-2) 60%, transparent); }
+  @media (hover: hover) { tbody tr:hover { background: color-mix(in oklab, var(--vl-surface-2) 60%, transparent); } }
   tbody tr[aria-selected="true"] { background: var(--vl-tone-soft); }
   .vl-num { text-align: end; }
   &.vl-zebra tbody tr:nth-child(even) { background: color-mix(in oklab, var(--vl-surface-2) 55%, transparent); }
@@ -229,10 +229,37 @@ a.vl-card { color: inherit; text-decoration: none; }
   > .vl-brand { font-weight: 750; font-size: var(--vl-size-lg); color: var(--vl-text); text-decoration: none; margin-inline-end: auto; }
   @media (width < 40rem) { flex-wrap: wrap; > .vl-nav { order: 9; width: 100%; } }
 }
+/* the page of an app: the bar on top, the content, and the main places at the bottom, near the thumb */
+.vl-app {
+  display: flex; flex-direction: column; min-height: 100dvh; overscroll-behavior-y: none;
+  > main { flex: 1; width: 100%; padding-block: 1rem max(1rem, var(--vl-safe-bottom)); }
+  > main.vl-wrap { width: min(100% - max(var(--vl-gutter), var(--vl-safe-left)) - max(var(--vl-gutter), var(--vl-safe-right)), var(--vl-wide)); }
+  > .vl-bar { position: sticky; inset-block-start: 0; z-index: 40; flex-wrap: nowrap; }
+  &:has(> .vl-tabbar) > main { padding-block-end: 1rem; }
+}
+:is(body, .vl-app) > .vl-bar:first-child { padding-block-start: calc(0.5rem + var(--vl-safe-top)); padding-inline: max(var(--vl-gutter), var(--vl-safe-left)) max(var(--vl-gutter), var(--vl-safe-right)); }
+.vl-tabbar {
+  position: sticky; inset-block-end: 0; z-index: 40; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); width: 100%;
+  padding: 0.3rem max(0.5rem, var(--vl-safe-right)) calc(0.3rem + var(--vl-safe-bottom)) max(0.5rem, var(--vl-safe-left));
+  background: color-mix(in oklab, var(--vl-surface) 88%, transparent); backdrop-filter: blur(14px) saturate(1.5); border-block-start: 1px solid var(--vl-line);
+  > :is(a, button) {
+    position: relative; display: grid; place-items: center; place-content: center; gap: 0.1rem; min-height: 3.25rem; padding: 0.25rem; border: 0; border-radius: var(--vl-radius); background: none;
+    color: var(--vl-muted); font-size: var(--vl-size-xs); font-weight: 600; line-height: 1.25; text-align: center; text-decoration: none; cursor: pointer; -webkit-tap-highlight-color: transparent; user-select: none;
+  }
+  > :is(a, button):active { background: var(--vl-surface-2); }
+  > :is(a, button):focus-visible { outline-offset: -2px; }
+  > :is([aria-current], [aria-selected="true"], [aria-pressed="true"]) { color: var(--vl-tone-text); }
+  .vl-badge { position: absolute; inset-block-start: 0.15rem; inset-inline-start: calc(50% + 0.4rem); padding: 0 0.4em; }
+}
+/* things side by side that slide with the finger, and stop on each one */
+.vl-slides {
+  display: flex; gap: var(--vl-gap, 0.75rem); overflow-x: auto; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; scrollbar-width: none; padding-block: 0.25rem;
+  > * { flex: 0 0 min(100%, var(--vl-slide, 85%)); scroll-snap-align: center; }
+}
 .vl-nav {
   display: flex; gap: 0.15rem; min-width: 0; overflow-x: auto; scrollbar-width: none;
   a { padding: 0.4rem 0.75rem; border-radius: calc(var(--vl-radius) * 0.8); color: var(--vl-muted); font-weight: 550; text-decoration: none; white-space: nowrap; }
-  a:hover { color: var(--vl-text); background: var(--vl-surface-2); }
+  @media (hover: hover) { a:hover { color: var(--vl-text); background: var(--vl-surface-2); } }
   a[aria-current] { color: var(--vl-tone-text); background: var(--vl-tone-soft); }
   &.vl-vertical { flex-direction: column; overflow: visible; }
 }
@@ -244,13 +271,13 @@ a.vl-card { color: inherit; text-decoration: none; }
 .vl-pages {
   display: flex; flex-wrap: wrap; gap: 0.25rem;
   > * { min-width: 2.4rem; min-height: 2.4rem; display: inline-grid; place-items: center; padding-inline: 0.5rem; border-radius: calc(var(--vl-radius) * 0.8); color: var(--vl-text); text-decoration: none; font-weight: 550; }
-  > a:hover { background: var(--vl-surface-2); }
+  @media (hover: hover) { > a:hover { background: var(--vl-surface-2); } }
   > [aria-current] { background: var(--vl-tone); color: var(--vl-tone-on); }
 }
 .vl-tabs {
   display: flex; gap: 0.25rem; overflow-x: auto; border-block-end: 1px solid var(--vl-line);
   > [role="tab"] { padding: 0.65rem 0.9rem; background: none; border: 0; border-block-end: 2px solid transparent; color: var(--vl-muted); font-weight: 600; white-space: nowrap; cursor: pointer; }
-  > [role="tab"]:hover { color: var(--vl-text); }
+  @media (hover: hover) { > [role="tab"]:hover { color: var(--vl-text); } }
   > [role="tab"][aria-selected="true"] { color: var(--vl-tone-text); border-color: var(--vl-tone-text); }
   > [role="tab"]:focus-visible { outline-offset: -2px; }
 }
@@ -277,7 +304,7 @@ a.vl-card { color: inherit; text-decoration: none; }
   > summary::-webkit-details-marker { display: none; }
   > summary::after { content: ""; flex: none; width: 0.5rem; height: 0.5rem; border: solid var(--vl-muted); border-width: 0 2px 2px 0; rotate: 45deg; translate: 0 -0.15rem; transition: rotate var(--vl-fast); }
   &[open] > summary::after { rotate: 225deg; translate: 0 0.15rem; }
-  > summary:hover { background: var(--vl-surface-2); }
+  @media (hover: hover) { > summary:hover { background: var(--vl-surface-2); } }
   > summary:focus-visible { outline-offset: -2px; }
   > :not(summary) { padding: 0 1rem 1rem; }
   &::details-content { height: 0; overflow: clip; transition: height var(--vl-slow), content-visibility var(--vl-slow) allow-discrete; }
@@ -295,6 +322,15 @@ a.vl-card { color: inherit; text-decoration: none; }
   &.vl-drawer { margin: 0 0 0 auto; height: 100dvh; max-height: none; width: min(100%, var(--vl-width, 22rem)); border-radius: 0; border-block: 0; border-inline-end: 0; scale: 1; translate: 100% 0; }
   &.vl-drawer[open] { translate: 0 0; }
   @starting-style { &.vl-drawer[open] { translate: 100% 0; scale: 1; } }
+}
+.vl-dialog.vl-drawer { padding-block: max(1.5rem, var(--vl-safe-top)) max(1.5rem, var(--vl-safe-bottom)); padding-inline-end: max(1.5rem, var(--vl-safe-right)); }
+/* a dialog that comes up from the bottom of the screen, near the thumb */
+.vl-dialog.vl-sheet {
+  margin: auto auto 0; width: min(100%, var(--vl-width, 36rem)); max-width: none; max-height: calc(92dvh - var(--vl-safe-top)); padding: 1.6rem 1.25rem max(1.25rem, var(--vl-safe-bottom));
+  border-inline: 0; border-block-end: 0; border-radius: calc(var(--vl-radius) * 2) calc(var(--vl-radius) * 2) 0 0; scale: 1; opacity: 1; translate: 0 100%;
+  &::before { content: ""; position: absolute; inset-block-start: 0.55rem; inset-inline-start: calc(50% - 1.25rem); width: 2.5rem; height: 0.28rem; border-radius: 99rem; background: var(--vl-line-strong); }
+  &[open] { translate: 0 0; }
+  @starting-style { &[open] { translate: 0 100%; opacity: 1; scale: 1; } }
 }
 html:has(dialog.vl-dialog:modal) { overflow: hidden; }
 .vl-menu {
@@ -317,7 +353,7 @@ html:has(dialog.vl-dialog:modal) { overflow: hidden; }
   }
   &:is(:hover, :focus-visible)::after { opacity: 1; visibility: visible; translate: -50% 0; }
 }
-.vl-toasts { position: fixed; inset-block-end: 1rem; inset-inline-end: 1rem; z-index: 100; display: grid; gap: 0.5rem; width: min(24rem, 100vw - 2rem); }
+.vl-toasts { position: fixed; inset-block-end: calc(1rem + var(--vl-safe-bottom)); inset-inline-end: calc(1rem + var(--vl-safe-right)); z-index: 100; display: grid; gap: 0.5rem; width: min(24rem, 100vw - 2rem); }
 .vl-toast {
   display: flex; align-items: center; gap: 0.75rem; padding: 0.8rem 1rem; border: 1px solid var(--vl-line); border-inline-start: 4px solid var(--vl-tone); border-radius: var(--vl-radius); background: var(--vl-surface); box-shadow: var(--vl-shadow-lg);
   transition: opacity var(--vl-slow), translate var(--vl-slow);
@@ -358,19 +394,42 @@ html:has(dialog.vl-dialog:modal) { overflow: hidden; }
 @media (prefers-reduced-motion: no-preference) {
   @supports (animation-timeline: view()) { .vl-reveal { animation: vl-reveal linear both; animation-timeline: view(); animation-range: entry 0% entry 60%; } }
 }
+/* a finger is wider than the arrow of a mouse: 48 px for what is tapped the most, 44 for the rest */
+.vl-btn, .vl-input, .vl-check, .vl-switch, .vl-chip, .vl-tabbar > *, .vl-nav a, .vl-tabs > *, .vl-menu > *, summary { touch-action: manipulation; }
+@media (pointer: coarse) {
+  .vl-btn { min-height: 3rem; }
+  .vl-btn.vl-lg { min-height: 3.35rem; }
+  .vl-btn.vl-sm { min-height: 2.75rem; }
+  .vl-input { min-height: 3rem; font-size: max(1rem, 16px); }
+  .vl-input[type="color"] { width: 4rem; }
+  :is(.vl-check, .vl-switch) { min-height: 2.75rem; }
+  .vl-check > input { width: 1.4rem; height: 1.4rem; }
+  .vl-switch > input { width: 3rem; height: 1.75rem; }
+  .vl-switch > input::before { width: 1.35rem; }
+  .vl-switch > input:checked::before { inset-inline-start: 1.45rem; }
+  .vl-range { height: 2.75rem; }
+  .vl-choices > label { display: grid; align-items: center; min-height: 2.75rem; }
+  .vl-chip { min-height: 2.75rem; }
+  .vl-nav a { display: inline-flex; align-items: center; min-height: 2.75rem; }
+  .vl-tabs > [role="tab"] { min-height: 3rem; }
+  .vl-pages > * { min-width: 2.75rem; min-height: 2.75rem; }
+  .vl-menu > :is(a, button) { min-height: 3rem; }
+  .vl-list > li { min-height: 3rem; }
+  .vl-fold > summary { min-height: 3rem; }
+}
 @keyframes vl-spin { to { rotate: 360deg; } }
 @keyframes vl-slide { from { background-position: 100% 0; } to { background-position: -100% 0; } }
 @keyframes vl-reveal { from { opacity: 0; translate: 0 2rem; } }
-@media print { .vl-bar, .vl-toasts, .vl-menu, .vl-skip { display: none; } .vl-card { box-shadow: none; break-inside: avoid; } }
+@media print { .vl-bar, .vl-tabbar, .vl-toasts, .vl-menu, .vl-skip { display: none; } .vl-card { box-shadow: none; break-inside: avoid; } }
 """
 
 # every component class, for the documentation and for editors
 pub let CLASSES = {
-  layout: ["vl-wrap", "vl-stack", "vl-row", "vl-grid", "vl-split", "vl-center", "vl-box"],
+  layout: ["vl-wrap", "vl-stack", "vl-row", "vl-grid", "vl-split", "vl-center", "vl-box", "vl-app", "vl-slides"],
   forms: ["vl-btn", "vl-group", "vl-field", "vl-input", "vl-check", "vl-switch", "vl-range", "vl-choices"],
   content: ["vl-card", "vl-badge", "vl-alert", "vl-icon", "vl-avatar", "vl-avatars", "vl-chip", "vl-kbd", "vl-stat", "vl-table", "vl-table-box", "vl-list", "vl-hero", "vl-glow", "vl-prose", "vl-empty"],
-  navigation: ["vl-bar", "vl-nav", "vl-crumbs", "vl-pages", "vl-tabs", "vl-steps", "vl-timeline"],
-  overlays: ["vl-fold", "vl-dialog", "vl-drawer", "vl-menu", "vl-toasts", "vl-toast"],
+  navigation: ["vl-bar", "vl-tabbar", "vl-nav", "vl-crumbs", "vl-pages", "vl-tabs", "vl-steps", "vl-timeline"],
+  overlays: ["vl-fold", "vl-dialog", "vl-drawer", "vl-sheet", "vl-menu", "vl-toasts", "vl-toast"],
   feedback: ["vl-progress", "vl-spinner", "vl-skeleton"],
   helpers: ["vl-hidden-text", "vl-skip", "vl-reveal"],
   tones: ["vl-primary", "vl-accent", "vl-neutral", "vl-success", "vl-warning", "vl-danger", "vl-info"],

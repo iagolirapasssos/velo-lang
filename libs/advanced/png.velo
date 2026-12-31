@@ -1,0 +1,304 @@
+# png.velo - open, make, change and save PNG pictures, with no other program (ISO/IEC 15948)
+# A picture is a map: {width, height, data}, with four bytes for each dot: red, green, blue and alpha.
+use "./zip" as zip
+
+let MARK = [137, 80, 78, 71, 13, 10, 26, 10]
+let CHANNELS = {"0": 1, "2": 3, "3": 1, "4": 2, "6": 4}
+
+fn _u32(b, at) = ((b[at] << 24) | (b[at + 1] << 16) | (b[at + 2] << 8) | b[at + 3]) >>> 0
+
+# is it a PNG file?
+pub fn is_png(data) -> bool {
+  let b = Uint8Array(data)
+  return b.length > 8 and MARK.every((v, i) => b[i] == v)
+}
+
+# put the filters of the lines away: `raw` is one byte of filter and `line` bytes, for each line (PDF files use this too)
+pub fn unfilter(raw, line: int, step: int, height: int) {
+  let out = Uint8Array(line * height)
+  var from = 0
+  for y in 0..height {
+    if from >= raw.length { break }
+    let kind = raw[from]
+    from += 1
+    let at = y * line
+    let up = at - line
+    let n = min(line, raw.length - from)
+    if kind == 0 { out.set(raw.subarray(from, from + n), at) }
+    else if kind == 1 { for x in 0..n { out[at + x] = raw[from + x] + (x >= step ? out[at + x - step] : 0) } }
+    else if kind == 2 { for x in 0..n { out[at + x] = raw[from + x] + (y > 0 ? out[up + x] : 0) } }
+    else if kind == 3 { for x in 0..n { out[at + x] = raw[from + x] + (((x >= step ? out[at + x - step] : 0) + (y > 0 ? out[up + x] : 0)) >> 1) } }
+    else if kind == 4 {
+      for x in 0..n {
+        let a = x >= step ? out[at + x - step] : 0
+        let b = y > 0 ? out[up + x] : 0
+        let c = x >= step and y > 0 ? out[up + x - step] : 0
+        let p = a + b - c
+        let pa = Math.abs(p - a)
+        let pb = Math.abs(p - b)
+        let pc = Math.abs(p - c)
+        out[at + x] = raw[from + x] + (pa <= pb and pa <= pc ? a : (pb <= pc ? b : c))
+      }
+    }
+    else { throw Error("png: the picture is broken (filter {kind})") }
+    from += n
+  }
+  return out
+}
+
+# open a PNG file: {width, height, data}
+pub fn decode(data) -> map {
+  let b = Uint8Array(data)
+  if not is_png(b) { throw Error("png: this is not a PNG file") }
+  var at = 8
+  var head = nil
+  var palette = nil
+  var clear = nil
+  let parts = []
+  while at + 12 <= b.length {
+    let size = _u32(b, at)
+    let kind = String.fromCharCode(b[at + 4], b[at + 5], b[at + 6], b[at + 7])
+    if at + 12 + size > b.length { throw Error("png: the file is cut short") }
+    let body = b.subarray(at + 8, at + 8 + size)
+    if zip.crc32(b.subarray(at + 4, at + 8 + size)) != _u32(b, at + 8 + size) and kind[0] == kind[0].upper() { throw Error("png: the {kind} part is broken") }
+    if kind == "IHDR" { head = {width: _u32(body, 0), height: _u32(body, 4), depth: body[8], color: body[9], woven: body[12]} }
+    else if kind == "PLTE" { palette = body }
+    else if kind == "tRNS" { clear = body }
+    else if kind == "IDAT" { parts.append(body) }
+    else if kind == "IEND" { break }
+    at += 12 + size
+  }
+  if head == nil or len(parts) == 0 { throw Error("png: the file has no picture") }
+  let {width as w, height as h, depth, color} = head
+  if w == 0 or h == 0 or w * h > 200_000_000 { throw Error("png: a picture of {w} x {h} dots cannot be opened") }
+  let ch = CHANNELS[str(color)] ?? 0
+  if ch == 0 or depth not in [1, 2, 4, 8, 16] { throw Error("png: this kind of picture does not exist (color {color}, {depth} bits)") }
+  if color == 3 and palette == nil { throw Error("png: the list of colors is missing") }
+  let packed = Uint8Array(sum(parts.map(p => p.length)))
+  var put = 0
+  for p in parts { packed.set(p, put); put += p.length }
+  let raw = zip.inflate(packed.subarray(2), (w * ch * depth // 8 + 9) * h + 4096)
+  let out = Uint8Array(w * h * 4)
+  let step = max(1, ch * depth // 8)
+  let most = (1 << depth) - 1
+  # the color that counts as clear, in pictures with no alpha
+  let hole = clear != nil and color in [0, 2] ? list(range(ch)).map(i => (clear[i * 2] << 8) | clear[i * 2 + 1]) : nil
+  let paint = fn(lines, line, wide, high, x0, y0, dx, dy) {
+    for y in 0..high {
+      for x in 0..wide {
+        let to = ((y0 + y * dy) * w + x0 + x * dx) * 4
+        let v = [0, 0, 0, 0]
+        for c in 0..ch {
+          let k = x * ch + c
+          v[c] = depth == 8 ? lines[y * line + k] : (depth == 16 ? (lines[y * line + k * 2] << 8) | lines[y * line + k * 2 + 1] : (lines[y * line + ((k * depth) >> 3)] >> (8 - depth - ((k * depth) & 7))) & most)
+        }
+        let a = hole != nil and list(range(ch)).every(c => v[c] == hole[c]) ? 0 : 255
+        if color == 3 {
+          let i = v[0]
+          out[to] = palette[i * 3] ?? 0
+          out[to + 1] = palette[i * 3 + 1] ?? 0
+          out[to + 2] = palette[i * 3 + 2] ?? 0
+          out[to + 3] = clear != nil and i < clear.length ? clear[i] : 255
+        } else {
+          let eight = n => depth == 8 ? n : Math.round(n * 255 / most)
+          let gray = color == 0 or color == 4
+          out[to] = eight(v[0])
+          out[to + 1] = eight(gray ? v[0] : v[1])
+          out[to + 2] = eight(gray ? v[0] : v[2])
+          out[to + 3] = color == 4 ? eight(v[1]) : (color == 6 ? eight(v[3]) : a)
+        }
+      }
+    }
+  }
+  let line_of = n => (n * ch * depth + 7) >> 3
+  if head.woven == 0 {
+    let line = line_of(w)
+    if raw.length < (line + 1) * h { throw Error("png: the picture is cut short") }
+    let lines = unfilter(raw, line, step, h)
+    if depth == 8 and color == 6 { out.set(lines) } else { paint(lines, line, w, h, 0, 0, 1, 1) }
+  } else {
+    var from = 0
+    for pass in [[0, 0, 8, 8], [4, 0, 8, 8], [0, 4, 4, 8], [2, 0, 4, 4], [0, 2, 2, 4], [1, 0, 2, 2], [0, 1, 1, 2]] {
+      let wide = Math.ceil((w - pass[0]) / pass[2])
+      let high = Math.ceil((h - pass[1]) / pass[3])
+      if wide <= 0 or high <= 0 { continue }
+      let line = line_of(wide)
+      paint(unfilter(raw.subarray(from), line, step, high), line, wide, high, pass[0], pass[1], pass[2], pass[3])
+      from += (line + 1) * high
+    }
+  }
+  return {width: w, height: h, data: out}
+}
+
+fn _part(kind, body) {
+  let out = Uint8Array(12 + body.length)
+  let v = DataView(out.buffer)
+  v.setUint32(0, body.length)
+  for i in 0..4 { out[4 + i] = kind.charCodeAt(i) }
+  out.set(body, 8)
+  v.setUint32(8 + body.length, zip.crc32(out.subarray(4, 8 + body.length)))
+  return out
+}
+fn _join(list_of) {
+  let out = Uint8Array(sum(list_of.map(p => p.length)))
+  var at = 0
+  for p in list_of { out.set(p, at); at += p.length }
+  return out
+}
+# the bytes, inside the zlib wrap that PNG and PDF use
+pub fn zlib(data, effort: int = 6) {
+  let b = Uint8Array(data)
+  var s1 = 1
+  var s2 = 0
+  for i in 0..b.length { s1 += b[i]; if s1 >= 65521 { s1 -= 65521 } ; s2 += s1; if s2 >= 65521 { s2 -= 65521 } }
+  return _join([Uint8Array([0x78, 0x9c]), zip.deflate(b, effort), Uint8Array([s2 >> 8, s2 & 255, s1 >> 8, s1 & 255])])
+}
+
+# the bytes of a PNG file with the picture
+pub fn encode(image, effort: int = 6) {
+  let {width as w, height as h, data} = image
+  if data.length != w * h * 4 { throw Error("png: a picture of {w} x {h} needs {w * h * 4} bytes, and it has {data.length}") }
+  var solid = true
+  var i = 3
+  while i < data.length { if data[i] != 255 { solid = false; break } ; i += 4 }
+  let ch = solid ? 3 : 4
+  let line = w * ch
+  let raw = Uint8Array((line + 1) * h)
+  let now = Uint8Array(line)
+  let last = Uint8Array(line)
+  for y in 0..h {
+    if ch == 4 { now.set(data.subarray(y * w * 4, (y + 1) * w * 4)) }
+    else { for x in 0..w { let a = (y * w + x) * 4; let b = x * 3; now[b] = data[a]; now[b + 1] = data[a + 1]; now[b + 2] = data[a + 2] } }
+    # the filter whose bytes are the smallest: none, left or up
+    var best = 0
+    var least = Infinity
+    for f in 0..3 {
+      var n = 0
+      for x in 0..line {
+        let v = (now[x] - (f == 0 ? 0 : (f == 1 ? (x >= ch ? now[x - ch] : 0) : last[x]))) & 255
+        n += v < 128 ? v : 256 - v
+      }
+      if n < least { least = n; best = f }
+    }
+    let at = y * (line + 1)
+    raw[at] = best
+    for x in 0..line { raw[at + 1 + x] = now[x] - (best == 0 ? 0 : (best == 1 ? (x >= ch ? now[x - ch] : 0) : last[x])) }
+    last.set(now)
+  }
+  let head = Uint8Array(13)
+  DataView(head.buffer).setUint32(0, w)
+  DataView(head.buffer).setUint32(4, h)
+  head[8] = 8
+  head[9] = solid ? 2 : 6
+  return _join([Uint8Array(MARK), _part("IHDR", head), _part("IDAT", zlib(raw, effort)), _part("IEND", Uint8Array(0))])
+}
+
+# "#0b6bcb", "#fff", "#0b6bcb80" or [r, g, b, a]
+fn _color(c) {
+  if c is not str { return [c[0], c[1], c[2], len(c) > 3 ? c[3] : 255] }
+  let s = c.replace("#", "")
+  let long = len(s) <= 4 ? list(s).map(x => x + x).join("") : s
+  let n = list(range(0, len(long), 2)).map(i => parseInt(long[i:i + 2], 16))
+  if len(n) not in [3, 4] or n.some(v => isNaN(v)) { throw Error("png: \"{c}\" is not a color. Use \"#rrggbb\" or \"#rrggbbaa\"") }
+  return [n[0], n[1], n[2], len(n) > 3 ? n[3] : 255]
+}
+
+# a new picture of one color (with nothing in it, if you give no color)
+pub fn blank(width: int, height: int, color = "#00000000") -> map {
+  if width < 1 or height < 1 { throw Error("png: the width and the height start at 1") }
+  let data = Uint8Array(width * height * 4)
+  let c = _color(color)
+  if c.some(v => v != 0) { for i in 0..(width * height) { let a = i * 4; data[a] = c[0]; data[a + 1] = c[1]; data[a + 2] = c[2]; data[a + 3] = c[3] } }
+  return {width: width, height: height, data: data}
+}
+# the color of one dot, [r, g, b, a]
+pub fn dot(image, x: int, y: int) -> list {
+  let a = (y * image.width + x) * 4
+  return [image.data[a], image.data[a + 1], image.data[a + 2], image.data[a + 3]]
+}
+# draw `top` over `image`, with its corner at (x, y). Changes `image`
+pub fn draw(image, top, x: int = 0, y: int = 0) {
+  for j in 0..top.height {
+    let ty = y + j
+    if ty < 0 or ty >= image.height { continue }
+    for i in 0..top.width {
+      let tx = x + i
+      if tx < 0 or tx >= image.width { continue }
+      let s = (j * top.width + i) * 4
+      let d = (ty * image.width + tx) * 4
+      let sa = top.data[s + 3] / 255
+      let da = image.data[d + 3] / 255
+      let a = sa + da * (1 - sa)
+      if a == 0 { continue }
+      for c in 0..3 { image.data[d + c] = Math.round((top.data[s + c] * sa + image.data[d + c] * da * (1 - sa)) / a) }
+      image.data[d + 3] = Math.round(a * 255)
+    }
+  }
+  return image
+}
+# a piece of the picture
+pub fn crop(image, x: int, y: int, width: int, height: int) -> map {
+  let out = blank(width, height)
+  for j in 0..height {
+    for i in 0..width {
+      if x + i < 0 or y + j < 0 or x + i >= image.width or y + j >= image.height { continue }
+      let s = ((y + j) * image.width + x + i) * 4
+      let d = (j * width + i) * 4
+      for c in 0..4 { out.data[d + c] = image.data[s + c] }
+    }
+  }
+  return out
+}
+# the picture in another size. Smaller ones take the average of the dots, so they stay clean
+pub fn resize(image, width: int, height: int) -> map {
+  let out = blank(width, height)
+  let sx = image.width / width
+  let sy = image.height / height
+  # how much of each old line or column goes into each new one
+  let shares = fn(n, old, scale) {
+    let all = []
+    for i in 0..n {
+      let list_of = []
+      if scale >= 1 {
+        let from = i * scale
+        let to = min(old, (i + 1) * scale)
+        var k = Math.floor(from)
+        while k < to { let part = min(k + 1, to) - max(k, from); if part > 1e-9 { list_of.append([k, part]) } ; k += 1 }
+      } else {
+        let at = clamp((i + 0.5) * scale - 0.5, 0, old - 1)
+        let k = Math.floor(at)
+        list_of.append([k, 1 - (at - k)])
+        if at > k { list_of.append([k + 1, at - k]) }
+      }
+      all.append(list_of)
+    }
+    return all
+  }
+  let columns = shares(width, image.width, sx)
+  let lines = shares(height, image.height, sy)
+  let d = image.data
+  for y in 0..height {
+    for x in 0..width {
+      var r = 0.0
+      var g = 0.0
+      var b = 0.0
+      var a = 0.0
+      var total = 0.0
+      for l in lines[y] {
+        for c in columns[x] {
+          let k = (l[0] * image.width + c[0]) * 4
+          let part = l[1] * c[1]
+          let seen = part * d[k + 3]
+          r += d[k] * seen
+          g += d[k + 1] * seen
+          b += d[k + 2] * seen
+          a += seen
+          total += part
+        }
+      }
+      let to = (y * width + x) * 4
+      if a > 0 { out.data[to] = Math.round(r / a); out.data[to + 1] = Math.round(g / a); out.data[to + 2] = Math.round(b / a); out.data[to + 3] = Math.round(a / total) }
+    }
+  }
+  return out
+}

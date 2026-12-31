@@ -1,0 +1,165 @@
+# vellomobile_build.velo — builds the APK, the AAB and the iPhone app with the tools of Google and Apple.
+# Only the command line uses this file (it runs other programs), so a page never loads it.
+use fs
+use path
+use os
+use json
+use regex
+use "./vellomobile_cli" as cli
+use js "node:child_process" as proc
+use js "node:crypto" as nodecrypto
+use js "node:fs" as nodefs
+
+let WINDOWS = os.name() == "windows"
+
+# runs a program, showing what it says. Gives back whether it went well
+fn _run(cmd: str, args: list, folder: str, env = {}) -> bool {
+  print("> {path.base(cmd)} {args.join(" ")}")
+  # .bat files only start through the shell on Windows
+  let shell = WINDOWS and regex.test(r"\.(bat|cmd)$", cmd)
+  let quote = a => regex.test(r"[\s&()^]", a) ? "\"" + a + "\"" : a
+  let r = proc.spawnSync(shell ? quote(cmd) : cmd, shell ? args.map(quote) : args, to_js({cwd: folder, stdio: "inherit", shell: shell, env: {...process.env, ...env}}))
+  if r.error != nil { throw Error("{path.base(cmd)} did not start: {r.error.message}") }
+  return r.status == 0
+}
+fn _which(name: str) {
+  let r = proc.spawnSync(WINDOWS ? "where" : "which", [name], to_js({encoding: "utf8"}))
+  return r.status == 0 ? r.stdout.split("\n")[0].strip() : nil
+}
+
+# ---------- Android ----------
+fn _sdk() {
+  let home = os.home()
+  let env = process.env
+  let places = [env.ANDROID_HOME, env.ANDROID_SDK_ROOT, path.join(home, "Android", "Sdk"), path.join(home, "Library", "Android", "sdk"), path.join(home, "AppData", "Local", "Android", "Sdk"), "/usr/lib/android-sdk", "/opt/android-sdk"]
+  return places.find(p => p != nil and p != "" and fs.exists(p))
+}
+fn _java_ok() -> bool {
+  let bin = process.env.JAVA_HOME != nil ? path.join(process.env.JAVA_HOME, "bin", WINDOWS ? "java.exe" : "java") : "java"
+  let r = proc.spawnSync(bin, ["-version"], to_js({encoding: "utf8"}))
+  if r.error != nil { return false }
+  let m = str(r.stderr).match(RegExp("version \"(\\d+)"))
+  return m != nil and int(m[1]) >= 17
+}
+# Gradle: the wrapper of the project, or the version that the project asks for, downloaded once and checked
+async fn _gradle(android_dir: str) -> str {
+  let wrapper = path.join(android_dir, WINDOWS ? "gradlew.bat" : "gradlew")
+  if fs.exists(wrapper) and fs.exists(path.join(android_dir, "gradle", "wrapper", "gradle-wrapper.jar")) { return wrapper }
+  let v = cli.ANDROID.gradle
+  let box = path.join(os.home(), ".vello", "gradle")
+  let bin = path.join(box, "gradle-{v}", "bin", WINDOWS ? "gradle.bat" : "gradle")
+  if fs.exists(bin) { return bin }
+  print("Downloading Gradle {v} (about 130 MB, only this time)...")
+  nodefs.mkdirSync(box, to_js({recursive: true}))
+  let answer = await fetch("https://services.gradle.org/distributions/gradle-{v}-bin.zip")
+  if not answer.ok { throw Error("Gradle could not be downloaded (answer {answer.status}). Look at your connection and try again") }
+  let zip = Buffer.from(await answer.arrayBuffer())
+  if nodecrypto.createHash("sha256").update(zip).digest("hex") != cli.ANDROID.sha { throw Error("The Gradle that arrived is not the one expected, so it was not used. Try again") }
+  let file = path.join(box, "gradle-{v}.zip")
+  nodefs.writeFileSync(file, zip)
+  let ok = WINDOWS ? _run("powershell", ["-NoProfile", "-Command", "Expand-Archive -Force -LiteralPath '{file}' -DestinationPath '{box}'"], box) : _run("unzip", ["-q", "-o", file, "-d", box], box)
+  fs.remove(file)
+  if not ok or not fs.exists(bin) { throw Error("Gradle could not be opened in {box}") }
+  return bin
+}
+fn _out(project_dir, cfg, end) {
+  let out = path.join(project_dir, "out")
+  if not fs.exists(out) { fs.mkdir(out) }
+  return path.join(out, "{cli.plain_name(cfg["appName"]).replace_all(" ", "-")}-{cfg["version"] ?? "1.0.0"}{end}")
+}
+
+# kind: "debug" (an APK to install and test), "release" (an APK for people) or "aab" (the bundle of the Play Store)
+pub async fn build_android(project_dir: str, kind: str = "debug") {
+  let cfg = cli.load_config(project_dir)
+  let dir = path.join(project_dir, "android")
+  if not fs.exists(dir) { throw Error("There is no android project here. Run: velo mobile add android") }
+  if not _java_ok() { throw Error("Building for Android needs Java 17 or newer (https://adoptium.net), or run: velo mobile workflow, and GitHub builds it for you") }
+  let sdk = _sdk()
+  if sdk == nil { throw Error("The Android SDK was not found. Install Android Studio (https://developer.android.com/studio), or run: velo mobile workflow, and GitHub builds it for you") }
+  let task = {debug: "assembleDebug", release: "assembleRelease", aab: "bundleRelease"}[kind]
+  let gradle = await _gradle(dir)
+  if not _run(gradle, ["--no-daemon", "--console=plain", ":app:{task}"], dir, {ANDROID_HOME: sdk}) { throw Error("Gradle found a problem: its message is above") }
+  let base = path.join(dir, "app", "build", "outputs")
+  let signed = kind != "debug" and process.env.VELLO_KEYSTORE != nil and process.env.VELLO_KEYSTORE != ""
+  let made = kind == "debug" ? path.join(base, "apk", "debug", "app-debug.apk") : (kind == "aab" ? path.join(base, "bundle", "release", "app-release.aab") : path.join(base, "apk", "release", signed ? "app-release.apk" : "app-release-unsigned.apk"))
+  let to = _out(project_dir, cfg, kind == "debug" ? "-test.apk" : ((signed ? "" : "-unsigned") + (kind == "aab" ? ".aab" : ".apk")))
+  fs.copy(made, to)
+  return {file: to, signed: signed or kind == "debug"}
+}
+
+# ---------- iPhone and iPad ----------
+# kind: "device" (an .ipa, signed when there is a team) or "simulator" (an .app, zipped)
+pub fn build_ios(project_dir: str, kind: str = "device", team = nil, method: str = "debugging") {
+  let cfg = cli.load_config(project_dir)
+  let dir = path.join(project_dir, "ios")
+  if not fs.exists(dir) { throw Error("There is no ios project here. Run: velo mobile add ios") }
+  if os.name() != "macos" or _which("xcodebuild") == nil { throw Error("Apps for iPhone are only built on a Mac with Xcode. With no Mac, run: velo mobile workflow, and GitHub builds it for you") }
+  let who = team ?? cfg["ios"]?.team
+  let build = path.join(dir, "build")
+  let base = ["-project", path.join(dir, "App", "App.xcodeproj"), "-scheme", "App", "-derivedDataPath", build, "-quiet"]
+  if kind == "simulator" {
+    if not _run("xcodebuild", [...base, "-configuration", "Debug", "-sdk", "iphonesimulator", "-destination", "generic/platform=iOS Simulator", "build"], dir) { throw Error("Xcode found a problem: its message is above") }
+    let to = _out(project_dir, cfg, "-simulator.zip")
+    if fs.exists(to) { fs.remove(to) }
+    let app = path.join(build, "Build", "Products", "Debug-iphonesimulator", "App.app")
+    if not _run("ditto", ["-c", "-k", "--keepParent", app, to], dir) { throw Error("The app could not be zipped") }
+    return {file: to, app: app, signed: false}
+  }
+  if who == nil or who == "" {
+    if not _run("xcodebuild", [...base, "-configuration", "Release", "-sdk", "iphoneos", "-destination", "generic/platform=iOS", "CODE_SIGNING_ALLOWED=NO", "build"], dir) { throw Error("Xcode found a problem: its message is above") }
+    let box = path.join(build, "ipa")
+    if fs.exists(box) { fs.remove(box) }
+    nodefs.mkdirSync(path.join(box, "Payload"), to_js({recursive: true}))
+    if not _run("cp", ["-R", path.join(build, "Build", "Products", "Release-iphoneos", "App.app"), path.join(box, "Payload")], dir) { throw Error("The app could not be copied") }
+    let to = _out(project_dir, cfg, "-unsigned.ipa")
+    if fs.exists(to) { fs.remove(to) }
+    if not _run("ditto", ["-c", "-k", "--keepParent", path.join(box, "Payload"), to], dir) { throw Error("The .ipa could not be made") }
+    return {file: to, signed: false}
+  }
+  let archive = path.join(build, "App.xcarchive")
+  if not _run("xcodebuild", [...base, "-configuration", "Release", "-destination", "generic/platform=iOS", "-archivePath", archive, "-allowProvisioningUpdates", "DEVELOPMENT_TEAM={who}", "archive"], dir) { throw Error("Xcode found a problem: its message is above") }
+  let options = path.join(build, "export.plist")
+  fs.write(options, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict><key>method</key><string>{method}</string><key>teamID</key><string>{who}</string><key>signingStyle</key><string>automatic</string></dict></plist>\n")
+  let folder = path.join(build, "export")
+  if not _run("xcodebuild", ["-exportArchive", "-archivePath", archive, "-exportOptionsPlist", options, "-exportPath", folder, "-allowProvisioningUpdates"], dir) { throw Error("Xcode could not sign the app: its message is above") }
+  let made = fs.list(folder).find(f => f.ends_with(".ipa"))
+  if made == nil { throw Error("Xcode made no .ipa (with the method app-store-connect it may have sent the app already)") }
+  let to = _out(project_dir, cfg, ".ipa")
+  fs.copy(path.join(folder, made), to)
+  return {file: to, signed: true}
+}
+
+# ---------- installing and opening ----------
+pub async fn run_android(project_dir: str) {
+  let cfg = cli.load_config(project_dir)
+  let made = await build_android(project_dir, "debug")
+  let sdk = _sdk()
+  let adb = _which("adb") ?? path.join(sdk, "platform-tools", WINDOWS ? "adb.exe" : "adb")
+  if not _run(adb, ["install", "-r", made.file], project_dir) { throw Error("The app was built, but no phone took it. Turn on USB debugging on the phone, connect it and look at: adb devices") }
+  _run(adb, ["shell", "am", "start", "-n", "{cfg["appId"]}/.MainActivity"], project_dir)
+  return made
+}
+pub fn run_ios(project_dir: str) {
+  let cfg = cli.load_config(project_dir)
+  let made = build_ios(project_dir, "simulator")
+  proc.spawnSync("open", ["-a", "Simulator"])
+  if not _run("xcrun", ["simctl", "install", "booted", made.app], project_dir) { throw Error("The app was built, but no simulator is open. Open one in Xcode and try again") }
+  _run("xcrun", ["simctl", "launch", "booted", cli.ios_app_id(cfg["appId"])], project_dir)
+  return made
+}
+
+# ---------- the page ----------
+# builds the page from the program of the app ("source" in the configuration) with the velo command, and puts the files of "pages" over it
+pub fn build_page(project_dir: str, velo: list) {
+  let cfg = cli.load_config(project_dir)
+  if cfg["source"] == nil { return false }
+  let source = path.join(project_dir, cfg["source"])
+  if not fs.exists(source) { throw Error("The program {cfg["source"]} is not in {project_dir}") }
+  let web = path.join(project_dir, cfg["webDir"])
+  if path.abs(web) == path.abs(project_dir) { throw Error("webDir has to be a folder of its own, like \"dist\"") }
+  if fs.exists(web) { fs.remove(web) }
+  if not _run(velo[0], [...velo[1:], "build", source, "--web", "--precompile", "-o", web], project_dir) { throw Error("The program has a problem: the message is above") }
+  let pages = cfg["pages"] == nil ? nil : path.join(project_dir, cfg["pages"])
+  if pages != nil and fs.exists(pages) { nodefs.cpSync(pages, web, to_js({recursive: true})) }
+  return true
+}

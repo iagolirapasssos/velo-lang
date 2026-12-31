@@ -15,3 +15,7 @@ packages/vellocss/index.js
 packages/vellocss/*.css
 packages/vellocss/themes/
 packages/vellocss/LICENSE
+tests/mobile/android/
+tests/mobile/ios/
+tests/mobile/dist/
+tests/mobile/out/

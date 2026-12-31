@@ -1,0 +1,343 @@
+# vellomobile_page.velo - the plugins as a page uses them. Inside the app they talk to the phone;
+# in a browser they use what the browser has, so the same program runs in both. Every method is async: use await.
+use "./vellomobile_core" as core
+
+let root = globalThis
+# is the program in a page (in the app or in a browser), and not in the terminal?
+pub fn in_page() -> bool = root.document != nil and root.navigator != nil and root.document.createElement != nil
+# "android", "ios" or nil: the app that shows this page
+pub fn app_platform() {
+  if not in_page() { return nil }
+  let m = str(root.navigator.userAgent).match(RegExp("VelloMobile/\\d+ \\((android|ios)\\)"))
+  return m == nil ? nil : m[1]
+}
+if app_platform() != nil { core.Capacitor.set_platform(app_platform()) }
+
+# ---------- the bridge ----------
+let state = {port: nil, next: 1, waiting: {}, listeners: {}}
+var linking = nil
+
+fn _event(m) {
+  for f in (state.listeners["{m.plugin}.{m.event}"] ?? []).copy() { f(m.data) }
+}
+fn _failed(answer) = core.CapacitorException(answer.error, answer.code == "Unimplemented" ? core.ExceptionCode.Unimplemented : core.ExceptionCode.Unavailable)
+
+fn _link() {
+  if linking != nil { return linking }
+  linking = Promise(fn(done, fail) {
+    if app_platform() == "ios" {
+      Reflect.set(root, "__vellomobile", m => _event(m))
+      done(nil)
+      return
+    }
+    root.addEventListener("message", fn(e) {
+      # only the app itself has no window behind the message: a page inside a frame cannot pretend to be the phone
+      if e.data != "vellomobile" or e.source != nil or len(e.ports) == 0 { return }
+      state.port = e.ports[0]
+      state.port.onmessage = fn(answer) {
+        let m = JSON.parse(answer.data)
+        if m.event != nil { _event(m); return }
+        let wait = state.waiting[str(m.id)]
+        if wait == nil { return }
+        state.waiting.remove(str(m.id))
+        if m.error != nil { wait[1](_failed(m)) } else { wait[0](m.value) }
+      }
+      done(nil)
+    })
+    if root.prompt("vellomobile:connect") != "ok" { fail(core.CapacitorException("The page cannot reach the phone", core.ExceptionCode.Unavailable)) }
+  })
+  return linking
+}
+
+# call a plugin of the phone: await call("Haptics", "impact", {style: "LIGHT"}). Works for plugins of your own too
+pub async fn call(plugin: str, method: str, options = {}) {
+  if app_platform() == nil { throw core.CapacitorException("{plugin}.{method} only works inside the app", core.ExceptionCode.Unavailable) }
+  await _link()
+  if app_platform() == "ios" {
+    let answer = JSON.parse(await root.webkit.messageHandlers.vellomobile.postMessage(JSON.parse(JSON.stringify({plugin: plugin, method: method, options: options}))))
+    if answer.error != nil { throw _failed(answer) }
+    return answer.value
+  }
+  return await Promise(fn(done, fail) {
+    let id = state.next
+    state.next += 1
+    state.waiting[str(id)] = [done, fail]
+    state.port.postMessage(JSON.stringify({id: id, plugin: plugin, method: method, options: options}))
+  })
+}
+
+# ---------- bytes and texts ----------
+pub fn to_base64(data) -> str {
+  let b = Uint8Array(data)
+  var s = ""
+  var i = 0
+  while i < b.length { s += String.fromCharCode(...list(b.subarray(i, i + 8190))); i += 8190 }
+  return root.btoa(s)
+}
+pub fn from_base64(s: str) {
+  let raw = root.atob(s)
+  let out = Uint8Array(raw.length)
+  for i in 0..raw.length { out[i] = raw.charCodeAt(i) }
+  return out
+}
+# what goes to the phone: a text as it is, bytes as base64
+fn _body(data) = data is str ? {data: data} : {data: to_base64(data), encoding: "base64"}
+fn _mime(name) {
+  let end = name.split(".")[-1].lower()
+  return {pdf: "application/pdf", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", svg: "image/svg+xml", txt: "text/plain", csv: "text/csv", json: "application/json", html: "text/html", zip: "application/zip"}[end] ?? "application/octet-stream"
+}
+fn _folder(options) { let d = options.directory; return d == nil ? "Data" : (d is str ? d : d.name) }
+
+pub class PagePlugin extends core.WebPlugin {
+  fn init(name: str) { super.init(name) }
+  # in the app, ask the phone; in a browser, run `web`
+  async fn go(method: str, options, web) {
+    if app_platform() != nil { return await call(self.name, method, options) }
+    return await web()
+  }
+  fn add_listener(event_name: str, callback) {
+    let key = "{self.name}.{event_name}"
+    if app_platform() == nil { return super.add_listener(event_name, callback) }
+    if state.listeners[key] == nil { state.listeners[key] = [] }
+    state.listeners[key].append(callback)
+    # the phone keeps the back button and the links to itself until the page asks for them
+    if self.name == "App" { call("App", "listen", {event: event_name}).catch(_e => nil) } else { _link().catch(_e => nil) }
+    return {remove: fn() { state.listeners[key] = state.listeners[key].filter(f => f != callback) }}
+  }
+  fn remove_all_listeners() {
+    super.remove_all_listeners()
+    for k in keys(state.listeners) { if k.starts_with(self.name + ".") { state.listeners[k] = [] } }
+  }
+}
+
+pub class AppPage extends PagePlugin {
+  fn init() {
+    super.init("App")
+    if app_platform() == nil { root.document.addEventListener("visibilitychange", _e => self.notify_listeners("appStateChange", {isActive: not root.document.hidden})) }
+  }
+  async fn get_info() = await self.go("get_info", {}, () => ({name: root.document.title, id: root.location.host, version: "", build: ""}))
+  async fn get_state() = await self.go("get_state", {}, () => ({isActive: not root.document.hidden}))
+  async fn open_url(url: str) = await self.go("open_url", {url: url}, () => ({completed: root.open(url, "_blank", "noopener") == nil}))
+  async fn minimize_app() = await self.go("minimize_app", {}, () => ({minimized: false}))
+  async fn exit_app() = await self.go("exit_app", {}, () => ({exited: false}))
+}
+
+pub class DevicePage extends PagePlugin {
+  fn init() { super.init("Device") }
+  async fn get_id() = await self.go("get_id", {}, fn() {
+    var id = root.localStorage.getItem("vellomobile.id")
+    if id == nil { id = str(root.crypto.randomUUID()); root.localStorage.setItem("vellomobile.id", id) }
+    return {identifier: id}
+  })
+  async fn get_info() = await self.go("get_info", {}, () => ({model: root.navigator.platform ?? "", platform: "web", operatingSystem: "web", osVersion: "", manufacturer: root.navigator.vendor ?? "", isVirtual: false, webViewVersion: root.navigator.userAgent}))
+  async fn get_battery_info() = await self.go("get_battery_info", {}, async fn() {
+    if root.navigator.getBattery == nil { throw self.unavailable("This browser does not tell the battery") }
+    let b = await root.navigator.getBattery()
+    return {batteryLevel: b.level, isCharging: b.charging}
+  })
+  async fn get_language_code() = await self.go("get_language_code", {}, () => ({value: root.navigator.language.split("-")[0]}))
+  async fn get_language_tag() = await self.go("get_language_tag", {}, () => ({value: root.navigator.language}))
+}
+
+pub class PreferencesPage extends PagePlugin {
+  group = "CapacitorStorage"
+  fn init() { super.init("Preferences") }
+  fn configure(group: str) { self.group = group }
+  fn _key(key) = "{self.group}.{key}"
+  fn _all() = list(range(root.localStorage.length)).map(i => root.localStorage.key(i)).filter(k => k.starts_with(self.group + "."))
+  async fn set(key: str, value: str) { await self.go("set", {key: key, value: value, group: self.group}, fn() { root.localStorage.setItem(self._key(key), value) }) }
+  async fn get(key: str) = await self.go("get", {key: key, group: self.group}, () => ({value: root.localStorage.getItem(self._key(key))}))
+  async fn remove(key: str) { await self.go("remove", {key: key, group: self.group}, fn() { root.localStorage.removeItem(self._key(key)) }) }
+  async fn clear() { await self.go("clear", {group: self.group}, fn() { for k in self._all() { root.localStorage.removeItem(k) } }) }
+  async fn keys() = await self.go("keys", {group: self.group}, () => ({keys: sorted(self._all().map(k => k[len(self.group) + 1:]))}))
+}
+
+# the files of the app. In a browser they are kept in IndexedDB
+fn _db(mode, act) {
+  return Promise(fn(done, fail) {
+    let open = root.indexedDB.open("vellomobile.files", 1)
+    open.onupgradeneeded = _e => open.result.createObjectStore("files")
+    open.onerror = _e => fail(Error("The browser does not let this page keep files"))
+    open.onsuccess = fn(_e) {
+      let db = open.result
+      let ask = act(db.transaction("files", mode).objectStore("files"))
+      ask.onsuccess = fn(_e2) { db.close(); done(ask.result) }
+      ask.onerror = fn(_e2) { db.close(); fail(Error(str(ask.error))) }
+    }
+  })
+}
+pub class FilesystemPage extends PagePlugin {
+  fn init() { super.init("Filesystem") }
+  fn _path(o) = (_folder(o) + "/" + (o.path ?? "")).split("/").filter(p => p != "" and p != ".").join("/")
+  fn _options(o) {
+    let out = {...o, directory: _folder(o)}
+    if o.data != nil { for k, v in _body(o.data) { out[k] = v } }
+    if o.encoding != nil and o.encoding is not str { out.remove("encoding") }
+    return out
+  }
+  fn _bytes(d) = d is str ? TextEncoder().encode(d) : Uint8Array(d)
+  # data: a text or bytes
+  async fn write_file(options) = await self.go("write_file", self._options(options), async fn() {
+    await _db("readwrite", s => s.put(self._bytes(options.data), self._path(options)))
+    return {uri: ""}
+  })
+  async fn append_file(options) = await self.go("append_file", self._options(options), async fn() {
+    let old = await _db("readonly", s => s.get(self._path(options)))
+    let more = self._bytes(options.data)
+    let all = Uint8Array((old?.length ?? 0) + more.length)
+    if old != nil { all.set(old) }
+    all.set(more, old?.length ?? 0)
+    await _db("readwrite", s => s.put(all, self._path(options)))
+    return {uri: ""}
+  })
+  # {data}: a text. With bytes: true, the bytes of the file
+  async fn read_file(options) {
+    let raw = options.bytes == true
+    let got = await self.go("read_file", {path: options.path, directory: _folder(options), encoding: raw ? "base64" : "utf8"}, async fn() {
+      let b = await _db("readonly", s => s.get(self._path(options)))
+      if b == nil { throw core.CapacitorException("File not found: {options.path}") }
+      return {data: raw ? b : TextDecoder().decode(b), ready: true}
+    })
+    return raw and got.ready != true ? {data: from_base64(got.data)} : {data: got.data}
+  }
+  async fn delete_file(options) {
+    await self.go("delete_file", self._options(options), async fn() {
+      let p = self._path(options)
+      for k in list(await _db("readonly", s => s.getAllKeys())) { if k == p or k.starts_with(p + "/") { await _db("readwrite", s => s.delete(k)) } }
+    })
+  }
+  async fn mkdir(options) { await self.go("mkdir", self._options(options), () => nil) }
+  async fn readdir(options) = await self.go("readdir", self._options(options), async fn() {
+    let p = self._path(options) + "/"
+    let seen = {}
+    for k in list(await _db("readonly", s => s.getAllKeys())) {
+      if not k.starts_with(p) { continue }
+      let rest = k[len(p):].split("/")
+      seen[rest[0]] = {name: rest[0], type: len(rest) > 1 ? "directory" : "file", size: len(rest) > 1 ? 0 : (await _db("readonly", s => s.get(k))).length}
+    }
+    return {files: sorted(keys(seen)).map(k => seen[k])}
+  })
+  async fn stat(options) = await self.go("stat", self._options(options), async fn() {
+    let b = await _db("readonly", s => s.get(self._path(options)))
+    if b == nil { throw core.CapacitorException("Path not found: {options.path}") }
+    return {type: "file", size: b.length, uri: ""}
+  })
+}
+
+# the files of the person: they choose which to open and where to save
+pub class FilesPage extends PagePlugin {
+  fn init() { super.init("Files") }
+  # opens the chooser: [{name, mime, size, data}], or [] when nothing was chosen. `accept` is like ".pdf" or "image/*"
+  async fn pick(accept: str = "", multiple: bool = false) {
+    let input = root.document.createElement("input")
+    input.type = "file"
+    input.accept = accept
+    input.multiple = multiple
+    input.style.display = "none"
+    root.document.body.append(input)
+    let files = await Promise(fn(done, _fail) {
+      input.addEventListener("change", _e => done(list(input.files)))
+      input.addEventListener("cancel", _e => done([]))
+      input.click()
+    })
+    input.remove()
+    let out = []
+    for f in files { out.append({name: f.name, mime: f.type, size: f.size, data: Uint8Array(await f.arrayBuffer())}) }
+    return out
+  }
+  # asks where to save and saves: {saved: true or false}
+  async fn save(name: str, data, mime = nil) = await self.go("save", {name: name, mime: mime ?? _mime(name), ..._body(data)}, fn() {
+    let a = root.document.createElement("a")
+    a.href = URL.createObjectURL(Reflect.construct(Blob, [[data], {type: mime ?? _mime(name)}]))
+    a.download = name
+    a.click()
+    root.setTimeout(() => URL.revokeObjectURL(a.href), 60000)
+    return {saved: true}
+  })
+}
+
+pub class SharePage extends PagePlugin {
+  fn init() { super.init("Share") }
+  # share({title, text, url, files: [{name, data}]})
+  async fn share(options) {
+    let files = (options.files ?? []).map(f => ({name: f.name, mime: f.mime ?? _mime(f.name), ..._body(f.data)}))
+    await self.go("share", {...options, files: files}, async fn() {
+      if root.navigator.share == nil { throw self.unavailable("This browser does not share") }
+      let o = {}
+      for k in ["title", "text", "url"] { if options[k] != nil { o[k] = options[k] } }
+      if options.files != nil { o.files = options.files.map(f => Reflect.construct(File, [[f.data], f.name, {type: f.mime ?? _mime(f.name)}])) }
+      await root.navigator.share(o)
+    })
+  }
+  async fn can_share() -> bool = app_platform() != nil or root.navigator.share != nil
+}
+
+pub class NetworkPage extends PagePlugin {
+  fn init() {
+    super.init("Network")
+    if app_platform() == nil { for e in ["online", "offline"] { root.addEventListener(e, _e => self.notify_listeners("networkStatusChange", self._now())) } }
+  }
+  fn _now() = {connected: root.navigator.onLine, connectionType: root.navigator.onLine ? "unknown" : "none"}
+  async fn get_status() = await self.go("get_status", {}, () => self._now())
+}
+pub class HapticsPage extends PagePlugin {
+  fn init() { super.init("Haptics") }
+  fn _buzz(ms) { if root.navigator.vibrate != nil { root.navigator.vibrate(ms) } }
+  async fn impact(style: str = "MEDIUM") { await self.go("impact", {style: style}, () => self._buzz(style == "HEAVY" ? 50 : 20)) }
+  async fn notification(kind: str = "SUCCESS") { await self.go("notification", {type: kind}, () => self._buzz(40)) }
+  async fn vibrate(duration: int = 300) { await self.go("vibrate", {duration: duration}, () => self._buzz(duration)) }
+}
+pub class ClipboardPage extends PagePlugin {
+  fn init() { super.init("Clipboard") }
+  async fn write(options) { await self.go("write", options, () => root.navigator.clipboard.writeText(str(options.string ?? options.url ?? ""))) }
+  async fn read() = await self.go("read", {}, async () => ({value: await root.navigator.clipboard.readText(), type: "text/plain"}))
+}
+pub class ToastPage extends PagePlugin {
+  fn init() { super.init("Toast") }
+  async fn show(options) {
+    await self.go("show", options, fn() {
+      let box = root.document.createElement("div")
+      box.setAttribute("role", "status")
+      box.textContent = str(options.text)
+      box.style.cssText = "position:fixed;left:50%;translate:-50% 0;{options.position == "top" ? "top" : "bottom"}:calc(1.5rem + env(safe-area-inset-{options.position == "top" ? "top" : "bottom"},0px));z-index:99999;max-width:min(26rem,90vw);padding:.7rem 1.1rem;border-radius:.9rem;background:#1c1e26;color:#fff;font:500 1rem/1.4 system-ui,sans-serif;box-shadow:0 8px 30px rgb(0 0 0/.3)"
+      root.document.body.append(box)
+      root.setTimeout(() => box.remove(), options.duration == "long" ? 3500 : 2000)
+    })
+  }
+}
+pub class StatusBarPage extends PagePlugin {
+  fn init() { super.init("StatusBar") }
+  # "DARK": light text, for a dark page. "LIGHT": dark text, for a light page. "DEFAULT": as the phone is
+  async fn set_style(style: str) { await self.go("set_style", {style: style}, () => nil) }
+  async fn hide() { await self.go("hide", {}, () => nil) }
+  async fn show() { await self.go("show", {}, () => nil) }
+}
+pub class LocalNotificationsPage extends PagePlugin {
+  fn init() { super.init("LocalNotifications") }
+  # {display: "granted" or "denied"}
+  async fn request_permissions() = await self.go("request_permissions", {}, async fn() {
+    if root.Notification == nil { return {display: "denied"} }
+    return {display: await root.Notification.requestPermission()}
+  })
+  # each one: {id, title, body, at}. `at` is a time.now() (seconds), or leave it out to show it now. In the app the phone shows it even
+  # with the app closed (Android may take some minutes); in a browser, only with the page open
+  async fn schedule(notifications: list) {
+    let items = notifications.map(n => ({id: n.id, title: n.title ?? "", body: n.body ?? "", at: n.at == nil ? 0 : Math.round(n.at * 1000)}))
+    return await self.go("schedule", {notifications: items}, fn() {
+      if root.Notification == nil or root.Notification.permission != "granted" { throw self.unavailable("Notifications were not allowed") }
+      for n in items { root.setTimeout(() => Reflect.construct(root.Notification, [n.title, {body: n.body}]), max(0, n.at - Date.now())) }
+      return {notifications: items.map(n => ({id: n.id}))}
+    })
+  }
+  async fn get_pending() = await self.go("get_pending", {}, () => ({notifications: []}))
+  async fn cancel(ids: list) { await self.go("cancel", {ids: ids}, () => nil) }
+}
+
+pub fn page_plugins() -> map {
+  let all = {
+    App: AppPage(), Device: DevicePage(), Preferences: PreferencesPage(), Filesystem: FilesystemPage(), Files: FilesPage(), Share: SharePage(),
+    Network: NetworkPage(), Haptics: HapticsPage(), Clipboard: ClipboardPage(), Toast: ToastPage(), StatusBar: StatusBarPage(), LocalNotifications: LocalNotificationsPage()
+  }
+  for name, p in all { core.register_plugin(name, p) }
+  return all
+}

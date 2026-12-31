@@ -2,6 +2,7 @@
 use "./vellomobile_core" as core
 use "./vellomobile_plugins" as plugins
 use "./vellomobile_cli" as cli
+use "./vellomobile_page" as page
 
 pub let VERSION = cli.CAP_VERSION
 pub let Capacitor = core.Capacitor
@@ -12,7 +13,14 @@ pub let Directory = plugins.Directory
 pub let Encoding = plugins.Encoding
 
 pub fn register_plugin(name: str, impl) = core.register_plugin(name, impl)
-pub fn register_default_plugins(base_dir: str = "") = plugins.register_default_plugins(base_dir)
+# the plugins, by name. In a page (the app or a browser) every method is async: use await. In the terminal they are simulated, for tests
+pub fn register_default_plugins(base_dir: str = "") = page.in_page() ? page.page_plugins() : plugins.register_default_plugins(base_dir)
+# call a plugin of the phone by its name, one of yours too: await call("Hello", "say", {name: "Ana"})
+pub fn call(plugin: str, method: str, options = {}) = page.call(plugin, method, options)
+# "android" or "ios" when the page is inside the app, or nil
+pub fn app_platform() = page.app_platform()
+pub fn to_base64(data) -> str = page.to_base64(data)
+pub fn from_base64(s: str) = page.from_base64(s)
 pub fn get_platform() -> str = core.get_platform()
 pub fn is_native_platform() -> bool = core.is_native_platform()
 pub fn is_plugin_available(name: str) -> bool = core.is_plugin_available(name)
@@ -22,6 +30,8 @@ pub fn convert_file_src(file_path: str) -> str = core.convert_file_src(file_path
 pub fn init_project(project_dir: str, app_name: str, app_id: str, web_dir: str = "dist") {
   return cli.cap_init(project_dir, app_name, app_id, web_dir)
 }
+pub fn new_app(folder: str, app_name: str, app_id: str) = cli.cap_new(folder, app_name, app_id)
+pub fn write_workflow(project_dir: str, version: str = "latest", platforms = ["android", "ios"], repo_dir = nil) = cli.cap_workflow(project_dir, version, platforms, repo_dir)
 pub fn add_platform(project_dir: str, platform: str) = cli.cap_add(project_dir, platform)
 pub fn copy_web(project_dir: str, target_platform = nil) = cli.cap_copy(project_dir, target_platform)
 pub fn update_plugins(project_dir: str, plugin_names = []) = cli.cap_update(project_dir, plugin_names)

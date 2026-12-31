@@ -1,0 +1,11 @@
+{
+  "appId": "com.example.vello_test",
+  "appName": "Teste D'Água & <Cia>",
+  "webDir": "dist",
+  "source": "app.velo",
+  "pages": "web",
+  "version": "2.5.1",
+  "build": 7,
+  "permissions": ["camera", "microphone", "location", "photos"],
+  "scheme": "vellotest"
+}
