@@ -25,11 +25,28 @@ use "./tb_linalg" { inverse, dense }
 let PI = Math.PI
 
 # ---------- the system ----------
+# The part of v at right angles to the others, one long; if nothing is left of it, any direction that serves
+fn square(v, others) {
+  let base = []
+  for o in others { var w = o.map(x => x)
+    for b in base { let f = dot3(w, b)
+      w = w.map((x, i) => x - f * b[i]) }
+    base.push(unit3(w)) }
+  for tried in [v, [0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]] {
+    var w = tried.map(x => x)
+    for b in base { let f = dot3(w, b)
+      w = w.map((x, i) => x - f * b[i]) }
+    if norm3(w) > 0.1 * norm3(tried) { return unit3(w) } }
+  return unit3(v)
+}
 # A cell with room around what does not repeat: plane waves repeat everything
 pub fn roomy(s, room: float) {
   let t = s.copy()
+  # the empty directions at right angles to the ones that repeat: along a slanted axis the copies would come too close
+  let taken = [0, 1, 2].filter(a => s.pbc[a]).map(a => s.cell[a])
   for a in 0..3 { if s.pbc[a] { continue }
-    let u = s.cell[a].map(x => x / norm3(s.cell[a]))
+    let u = taken.length == 0 ? unit3(s.cell[a]) : square(s.cell[a], taken)
+    taken.push(u)
     let along = Array.from({length: s.count()}, (_, i) => dot3(s.at(i), u))
     let need = Math.max(...along) - Math.min(...along) + room
     t.cell[a] = u.map(x => x * need)
