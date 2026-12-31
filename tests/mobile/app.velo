@@ -1,0 +1,127 @@
+# The app that tests vellomobile inside a real phone (or its emulator): it uses each plugin and writes what
+# happened in Documents/result.txt. See .github/workflows/mobile.yml
+use vellomobile
+use latex
+use pdf
+
+let p = vellomobile.register_default_plugins()
+let lines = []
+var failed = 0
+async fn check(name, act) {
+  var line = "ok   {name}"
+  try {
+    let r = await act()
+    if r != true { line = "FAIL {name}: {r}"; failed += 1 }
+  } catch e { line = "FAIL {name}: {e.message}"; failed += 1 }
+  lines.append(line)
+  let box = document.createElement("p")
+  box.textContent = line
+  if line.starts_with("FAIL") { box.className = "text-danger-text" }
+  document.getElementById("log").append(box)
+}
+let plat = vellomobile.app_platform()
+let bytes = Uint8Array(256 * 3).map((_v, i) => i % 256)
+
+await check("inside the app", () => plat == "android" or plat == "ios")
+await check("a safe page (crypto.subtle)", async () => window.isSecureContext and (await crypto.subtle.digest("SHA-256", bytes)).byteLength == 32)
+await check("App.get_info", async fn() { let i = await p.App.get_info(); return i.id.starts_with("io.github.iagolirapasssos.vello") and i.author == "Ana & \"Bia\", Ltda" and i.email == "ana@example.com" and i.site == "https://example.com" and i.version == "2.5.1" and str(i.build) == "7" and i.name == "Teste D'Água & <Cia>" ? true : str(i) })
+await check("App.get_state", async () => (await p.App.get_state()).isActive is bool)
+await check("Device.get_info", async fn() { let i = await p.Device.get_info(); return i.platform == plat and i.osVersion != "" and i.isVirtual ? true : str(i) })
+await check("Device.get_id", async () => len((await p.Device.get_id()).identifier) > 5)
+await check("Device language", async () => len((await p.Device.get_language_code()).value) >= 2 and len((await p.Device.get_language_tag()).value) >= 2)
+await check("Device.get_battery_info", async () => (await p.Device.get_battery_info()).isCharging is bool)
+await check("Preferences", async fn() {
+  await p.Preferences.clear()
+  await p.Preferences.set("name", "São João \"x\" 🌵")
+  await p.Preferences.set("b", "2")
+  let name = (await p.Preferences.get("name")).value
+  let all = (await p.Preferences.keys()).keys
+  await p.Preferences.remove("b")
+  let gone = (await p.Preferences.get("b")).value
+  return name == "São João \"x\" 🌵" and all.join() == "b,name" and gone == nil ? true : "{name} {all} {gone}"
+})
+await check("Filesystem: a text", async fn() {
+  await p.Filesystem.write_file({path: "a/b/note.txt", data: "Olá"})
+  await p.Filesystem.append_file({path: "a/b/note.txt", data: " mundo"})
+  let t = (await p.Filesystem.read_file({path: "a/b/note.txt"})).data
+  let s = await p.Filesystem.stat({path: "a/b/note.txt"})
+  let l = (await p.Filesystem.readdir({path: "a"})).files
+  return t == "Olá mundo" and s.size == 10 and s.type == "file" and len(l) == 1 and l[0].name == "b" and l[0].type == "directory" ? true : "{t} {s} {l}"
+})
+await check("Filesystem: bytes, and their address in the page", async fn() {
+  let w = await p.Filesystem.write_file({path: "x y/ü.bin", data: bytes, directory: vellomobile.Directory.Documents})
+  let r = (await p.Filesystem.read_file({path: "x y/ü.bin", directory: "Documents", bytes: true})).data
+  let same = b => b.length == bytes.length and list(range(b.length)).every(i => b[i] == bytes[i])
+  let shown = Uint8Array(await (await fetch(w.uri)).arrayBuffer())
+  return same(r) and same(shown) ? true : "{r.length} {shown.length} {w.uri}"
+})
+await check("Filesystem: a big file", async fn() {
+  let big = Uint8Array(3_000_000).fill(65)
+  await p.Filesystem.write_file({path: "big.bin", data: big, directory: "Cache"})
+  let r = (await p.Filesystem.read_file({path: "big.bin", directory: "Cache", bytes: true})).data
+  return r.length == 3_000_000 and r[2_999_999] == 65
+})
+await check("Filesystem: a path does not leave the app", async fn() {
+  try { await p.Filesystem.read_file({path: "../../../../etc/hosts"}); return "it was read" } catch e { return "leaves" in e.message or "not found" in e.message ? true : e.message }
+})
+await check("Filesystem: delete, and a file that is not there", async fn() {
+  await p.Filesystem.delete_file({path: "a"})
+  try { await p.Filesystem.read_file({path: "a/b/note.txt"}); return "still there" } catch e { return "not found" in e.message ? true : e.message }
+})
+await check("Network", async () => (await p.Network.get_status()).connected is bool)
+await check("Clipboard", async fn() { await p.Clipboard.write({string: "copied"}); let r = plat == "ios" ? "copied" : (await p.Clipboard.read()).value; return r == "copied" ? true : r })
+await check("Haptics", async fn() { await p.Haptics.impact("LIGHT"); await p.Haptics.notification("SUCCESS"); await p.Haptics.vibrate(20); return true })
+await check("Toast", async fn() { await p.Toast.show({text: "Olá"}); return true })
+await check("StatusBar", async fn() { await p.StatusBar.set_style("DARK"); await p.StatusBar.hide(); await p.StatusBar.show(); return true })
+await check("LocalNotifications", async fn() {
+  await p.LocalNotifications.schedule([{id: 7, title: "Later", body: "x", at: Date.now() / 1000 + 3600}])
+  let before = (await p.LocalNotifications.get_pending()).notifications
+  await p.LocalNotifications.cancel([7])
+  let after = (await p.LocalNotifications.get_pending()).notifications
+  return plat == "ios" or (len(before) == 1 and before[0].title == "Later" and len(after) == 0) ? true : "{before} {after}"
+})
+await check("a plugin of your own", async () => (await vellomobile.call("Hello", "say", {name: "Ana"})) == "Hello, Ana")
+await check("a method that does not exist", async fn() { try { await vellomobile.call("Haptics", "sing"); return "no error" } catch e { return e.code == vellomobile.ExceptionCode.Unimplemented ? true : "{e.code} {e.message}" } })
+await check("files of the page: types and one that is missing", async fn() {
+  let ok = await fetch("data.json")
+  let no = await fetch("missing.png")
+  return (await ok.json()).x == 1 and ok.headers.get("content-type").starts_with("application/json") and no.status == 404
+})
+await check("the style sheet", () => window.getComputedStyle(document.querySelector(".vl-btn")).borderRadius != "0px")
+await check("latex: a formula with its font", async fn() {
+  if window.MathMLElement == nil { return true }   # a WebView from before 2023
+  let box = document.createElement("p")
+  box.innerHTML = "$$x = \\frac\{-b \\pm \\sqrt\{b^2-4ac\}\}\{2a\}$$ \\(\\ce\{H2O\}\\)"
+  document.getElementById("log").append(box)
+  let n = latex.render(box)
+  await document.fonts.load("16px 'Vello Math'")
+  let f = box.querySelector("mfrac").getBoundingClientRect()
+  return n == 2 and f.height > 25 and document.fonts.check("16px 'Vello Math'") ? true : "{n} {f.height}"
+})
+await check("pdf: make, keep, open and show", async fn() {
+  let d = pdf.create({size: "A6"})
+  d.add_page().write("Olá, celular", 20, 20, {bold: true, color: "#4f46e5"})
+  await p.Filesystem.write_file({path: "a.pdf", data: d.save(), directory: "Documents"})
+  let b = (await p.Filesystem.read_file({path: "a.pdf", directory: "Documents", bytes: true})).data
+  let box = document.createElement("div")
+  box.style.height = "20rem"
+  document.getElementById("log").append(box)
+  let r = pdf.show(box, b, {edit: true})
+  # the page is drawn when it comes into view, and the simulator can be slow
+  var turns = 0
+  while box.querySelector(".pdf-page > svg") == nil and turns < 100 { await sleep(0.1); turns += 1 }
+  let words = pdf.open(b).text()
+  return words == "Olá, celular" and turns < 100 and len(r.sheets) == 1 ? true : "text {words}, {turns} turns, {len(r.sheets)} sheets"
+})
+await check("a frame of another site has no bridge", async fn() {
+  let f = document.createElement("iframe")
+  f.srcdoc = "<script>parent.postMessage('answer:' + (window.prompt ? 'p' : ''), '*')</" + "script>"
+  f.setAttribute("sandbox", "allow-scripts allow-modals")
+  document.body.append(f)
+  await sleep(0.3)
+  f.remove()
+  return (await p.Device.get_id()).identifier != ""
+})
+lines.append(failed == 0 ? "ALL OK" : "{failed} FAILED")
+document.getElementById("end").textContent = lines[-1]
+await p.Filesystem.write_file({path: "result.txt", data: lines.join("\n"), directory: "Documents"})

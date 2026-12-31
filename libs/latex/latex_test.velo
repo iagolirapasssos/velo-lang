@@ -1,0 +1,80 @@
+# latex_test.velo - formulas, chemistry, units, documents, and texts that try to do harm
+use test
+use time
+use "./latex" as latex
+let inner = f => latex.math(f).split("<semantics>")[1].split("<annotation")[0]
+let clean = r"""\documentclass{article}
+\newcommand{\norm}[1]{\left\lVert #1 \right\rVert}
+\newtheorem{teo}{Teorema}
+\title{Um relat\'orio}\author{Ana \and Bia}
+\begin{document}\maketitle\tableofcontents
+\section{Um}\label{s} Ver \ref{t}, \eqref{e} e \cite{k}. 50\% % fora
+\begin{equation}\label{e} E=mc^2 \end{equation}
+\begin{align} a&=\norm{b}\label{a}\\ c&=d \nonumber\\ e&=f\end{align}
+\begin{itemize}\item um\item dois \begin{enumerate}\item[x)] a\end{enumerate}\end{itemize}
+\begin{teo}[Nome]\label{t} Texto.\end{teo}
+\begin{table}\caption{T}\begin{tabular}{l|r}\hline A&B\\\hline 1 & \multicolumn{1}{c}{2}\\\hline\end{tabular}\end{table}
+\verb|\x{<b>}| \begin{verbatim}
+<i> % fica
+\end{verbatim}
+\begin{thebibliography}{9}\bibitem{k} Livro.\end{thebibliography}
+\end{document}"""
+
+test.run("latex: formulas", fn() {
+  test.equal(inner("x^2"), "<mrow><msup><mi>x</mi><mn>2</mn></msup></mrow>")
+  test.equal(inner(r"\frac12"), "<mrow><mfrac><mn>1</mn><mn>2</mn></mfrac></mrow>")
+  test.equal(inner(r"x^10"), "<mrow><msup><mi>x</mi><mn>1</mn></msup><mn>0</mn></mrow>")
+  test.equal(inner(r"1{,}5"), "<mrow><mn>1,5</mn></mrow>")
+  test.ok("<mroot>" in inner(r"\sqrt[3]{x}"))
+  test.ok("ℝ" in inner(r"\mathbb{R}") and "∉" in inner(r"\not\in"))
+  test.ok("color:red" in inner(r"\textcolor{red}{x}") and "color:#00ff00" in inner(r"\color{#00ff00} x"))
+  test.equal(latex.problems(r"\begin{pmatrix}1&2\\3&4\end{pmatrix}\left(\frac{a}{b}\right)\sum_{i=0}^n\begin{cases}1&x\\2&y\end{cases}"), [])
+  test.ok("ℝ" in latex.math(r"\R^2", false, {R: r"\mathbb{R}"}))
+  test.ok("display=\"block\"" in latex.math("x", true) and "(7)" in latex.math(r"x\tag{7}", true))
+})
+test.run("latex: chemistry and units", fn() {
+  test.ok("<msub><mi mathvariant=\"normal\">H</mi><mn>2</mn></msub><mi mathvariant=\"normal\">O</mi>" in inner(r"\ce{H2O}"))
+  test.ok("<msubsup>" in inner(r"\ce{SO4^2-}") and "→" in inner(r"\ce{A -> B}") and "⇌" in inner(r"\ce{A <=>[k] B}"))
+  test.ok("<msup><mi mathvariant=\"normal\">Na</mi>" in inner(r"\ce{Na+ + Cl-}"))
+  test.ok("<mn>10</mn><mrow><mn>23</mn>" in inner(r"\num{6.02e23}") and "°C" in inner(r"\SI{25}{\degreeCelsius}"))
+})
+test.run("latex: what is wrong is shown, and the rest still appears", fn() {
+  test.equal(latex.problems(r"\foo + 1"), [r"\foo"])
+  test.ok("latex-error" in inner("\\foo") or "color" in inner("\\foo"))
+  for s in ["\\", "\{", "\}", "^", "_", "\\frac", "\\left(", "\\right)", "\\begin\{matrix\}", "\\end\{x\}", "&", "\\\\", "$", "\\sqrt[", "\\ce\{", "\\ce\{^\}", "\\SI", "", "\\constructor", "\\hasOwnProperty", "\\begin\{constructor\}x\\end\{constructor\}", "\\big", "\\not", "x^^y", "\\color", "\\kern"] {
+    test.ok(latex.math(s).starts_with("<math"), s)
+    test.ok(latex.to_html(s) is str, s)
+  }
+})
+test.run("latex: a document", fn() {
+  let h = latex.to_html(clean, {lang: "pt"})
+  test.equal(latex.problems(clean), [])
+  for part in ["<h1>Um relatório</h1>", "Sumário", "<span class=\"latex-n\">1</span> Um", "50%", "(<a href=\"#latex-eq-1\">1</a>)", "[<a href=\"#latex-cite-1\">1</a>]", "<strong>Teorema 1 (Nome).</strong>", "<a href=\"#latex-teo-1\">1</a>", "Tabela 1: T", "<code>\\x\{&lt;b&gt;\}</code>", "&lt;i&gt; % fica", "Referências"] { test.ok(part in h, part) }
+  test.ok("fora" not in h)
+  test.ok("<html lang=\"pt\">" in latex.to_html(clean, {lang: "pt", page: true}) and "font/woff2" in latex.css())
+  test.ok("Um relatório" in latex.to_html(clean, {page: true}).split("</title>")[0])
+  test.equal(latex.text("Custa R\\$ 5 & a<b, $x$").split("<math")[0], "Custa R$ 5 &amp; a&lt;b, ")
+})
+test.run("latex: nothing of the text becomes code", fn() {
+  for s in ["<script>alert(1)</script>", "\\href\{javascript:alert(1)\}\{x\}", "\\href\{ JaVa\tScript:alert(1)\}\{x\}", "\\url\{javascript:alert(1)\}", "\\includegraphics\{x\" onerror=\"alert(1)\}", "$\\text\{<img src=x onerror=alert(1)>\}$", "$\\color\{red;background:url(x)\}x$", "$\\href\{javascript:alert(1)\}\{x\}$", "\\label\{\"><img src=x>\}\\ref\{\"><img src=x>\}", "\\section\{\"><script>\}", "\\begin\{\"><script>\}\\end\{\"><script>\}", "$\\mathrm\{<script>\}\\operatorname\{<script>\}\\tag\{<script>\}\\ce\{<script>\}\\SI\{<b>\}\{<script>\}$", "\\newtheorem\{a\"b\}\{<script>\}\\begin\{a\"b\}x\\end\{a\"b\}", "\\bibitem\{<script>\}", "\u{0003}cite:<script>\u{0003}", "\u{0001}0\u{0001}"] {
+    let h = latex.to_html(s) + latex.math(s)
+    test.ok("<script" not in h and "<img src=x" not in h and " onerror=\"" not in h and h.match(RegExp("href=\"\\s*java", "i")) == nil and "url(x)" not in h.split("<annotation")[0], s + "  " + h)
+  }
+})
+test.run("latex: texts made to stop the program", fn() {
+  let start = time.now()
+  latex.math("\{" * 20000)
+  latex.math("\\frac" * 20000)
+  latex.math("x^" * 5000 + "1")
+  latex.math("\\left(" * 3000)
+  latex.math("\\begin\{matrix\}" * 500 + "\\end\{matrix\}" * 500)
+  latex.math("\\newcommand\{\\a\}\{\\a\\a\}\\a")
+  latex.math("\\newcommand\{\\a\}\{x\}\\newcommand\{\\b\}\{\\a\\a\\a\\a\\a\\a\\a\\a\\a\\a\}\\newcommand\{\\c\}\{\\b\\b\\b\\b\\b\\b\\b\\b\\b\\b\}\\newcommand\{\\d\}\{\\c\\c\\c\\c\\c\\c\\c\\c\\c\\c\}\\newcommand\{\\e\}\{\\d\\d\\d\\d\\d\\d\\d\\d\\d\\d\}\\e\\e\\e")
+  latex.to_html("\\newcommand\{\\a\}\{\\a\\a\}\\a")
+  latex.to_html("\\textbf\{" * 5000)
+  latex.to_html("\\begin\{quote\}" * 1000)
+  latex.to_html("$" * 9999)
+  latex.to_html("\\section\{a\}\n\n" * 2000)
+  test.ok(time.now() - start < 20000, "{time.now() - start} ms")
+  print("  {time.now() - start} ms")
+})

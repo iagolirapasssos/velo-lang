@@ -41,6 +41,9 @@ Todas as funções, classes e valores das [bibliotecas escritas em VelloScript](
 | [`robotics`](#robotics) | Controle e movimento para robôs: PID, rodas, sensores, filtros, caminhos e braços. |
 | [`search`](#search) | Um buscador para os seus próprios textos, que entende acentos, erros de digitação e começos de palavras. |
 | [`zip`](#zip) | Criar e abrir arquivos `.zip` e `.gz`, e comprimir dados. |
+| [`png`](#png) | Abrir, desenhar e gravar imagens PNG. |
+| [`latex`](#latex) | LaTeX em páginas e em aplicativos, sem internet: fórmulas, química, unidades e documentos inteiros. |
+| [`pdf`](#pdf) | Abrir, mostrar, editar e criar arquivos PDF, sem internet e sem outros programas. |
 
 ## velloscience
 
@@ -461,7 +464,7 @@ use vellomobile
 | `vellomobile.Directory` | as pastas de `Filesystem`, como `Documents` |
 | `vellomobile.Encoding` | os formatos de texto de `Filesystem` |
 | `vellomobile.register_plugin(name, impl)` | coloca um plugin seu |
-| `vellomobile.register_default_plugins(base_dir = "")` | os plugins prontos, em um mapa: `App`, `Device`, `Preferences`, `Filesystem`, `Network`, `Haptics`, `Clipboard`, `Toast`, `StatusBar`, `LocalNotifications` |
+| `vellomobile.register_default_plugins(base_dir = "")` | os plugins prontos, em um mapa: `App`, `Device`, `Preferences`, `Filesystem`, `Network`, `Haptics`, `Clipboard`, `Toast`, `StatusBar`, `LocalNotifications`, `Files` e `Share` |
 | `vellomobile.get_platform()` | `"web"`, `"android"` ou `"ios"` |
 | `vellomobile.is_native_platform()` | se roda em um aplicativo |
 | `vellomobile.is_plugin_available(name)` | se um plugin existe |
@@ -473,6 +476,12 @@ use vellomobile
 | `vellomobile.sync(project_dir, target_platform = nil, plugin_names = [])` | copia e atualiza de uma vez |
 | `vellomobile.ls(project_dir)` | as plataformas e os plugins de um projeto |
 | `vellomobile.doctor(project_dir)` | confere o que está faltando |
+| `vellomobile.new_app(folder, app_name, app_id)` | cria a pasta de um aplicativo novo, pronta para abrir |
+| `vellomobile.write_workflow(project_dir, version = "latest", platforms = ["android", "ios"], repo_dir = nil)` | grava o workflow do GitHub que monta o APK, o AAB e o app de iOS |
+| `vellomobile.app_platform()` | onde a página roda agora: `"web"`, `"android"` ou `"ios"` |
+| `vellomobile.call(plugin, method, options = {})` | chama um método de um plugin nativo, também um seu: `await call("Hello", "say", {name: "Ana"})` |
+| `vellomobile.to_base64(data)` | bytes como texto base64 |
+| `vellomobile.from_base64(s)` | texto base64 como bytes |
 
 ## learn
 
@@ -1044,7 +1053,7 @@ use zip
 |---|---|
 | `zip.MAX_SIZE` | o máximo que é aberto, em bytes, a não ser que você passe `max_size` |
 | `zip.crc32(data)` | o número de conferência dos arquivos zip e gzip |
-| `zip.inflate(data, max_size = MAX_SIZE)` | desfaz o `deflate` |
+| `zip.inflate(data, max_size = MAX_SIZE, partial = false)` | desfaz o `deflate` |
 | `zip.deflate(data, effort = 6)` | comprime bytes ou texto; `effort` de 1 a 9 |
 | `zip.gzip(data, effort = 6)` | um arquivo `.gz`, em bytes |
 | `zip.gunzip(data, max_size = MAX_SIZE)` | o conteúdo de um arquivo `.gz` |
@@ -1054,3 +1063,64 @@ use zip
 | `zip.to_text(data)` | bytes como texto |
 | `zip.pack(source, file, effort = 6)` | põe uma pasta ou arquivos em um `.zip` (terminal) |
 | `zip.unpack(file, folder = ".", max_size = MAX_SIZE)` | abre um `.zip` em uma pasta e recusa nomes que saem dela (terminal) |
+
+## png
+
+Abrir, desenhar e gravar imagens PNG. Uma imagem é `{width, height, data}`, com quatro números (vermelho, verde, azul e opacidade, de 0 a 255) para cada ponto.
+
+```velo
+use png
+```
+
+| Como usar | O que faz |
+|---|---|
+| `png.is_png(data)` | se os bytes são um PNG |
+| `png.decode(data)` | abre um PNG de qualquer tipo |
+| `png.encode(image, effort = 6)` | uma imagem como os bytes de um PNG; `effort` de 1 a 9 |
+| `png.blank(width, height, color = "#00000000")` | uma imagem nova de uma cor |
+| `png.dot(image, x, y)` | a cor de um ponto, como `[vermelho, verde, azul, opacidade]` |
+| `png.draw(image, top, x = 0, y = 0)` | põe uma imagem sobre outra |
+| `png.crop(image, x, y, width, height)` | um pedaço de uma imagem |
+| `png.resize(image, width, height)` | uma imagem em outro tamanho |
+| `png.zlib(data, effort = 6)` | comprime bytes no formato zlib, usado por PNG e PDF |
+| `png.unfilter(raw, line, step, height)` | desfaz os filtros das linhas de um PNG |
+
+## latex
+
+LaTeX em páginas e em aplicativos, sem internet: fórmulas, química, unidades e documentos inteiros. Ela tem [página própria](latex.html).
+
+```velo
+use latex
+```
+
+| Como usar | O que faz |
+|---|---|
+| `latex.math(source, display = false, macros = {})` | o MathML de uma fórmula; `display: true` a põe sozinha, maior |
+| `latex.text(source, options = {})` | um texto com fórmulas entre `$ $`, como HTML seguro |
+| `latex.to_html(source, options = {})` | um documento como HTML; opções: `lang`, `macros`, `page`, `images`, `font` |
+| `latex.render(target = nil, macros = {}, font = nil)` | desenha as fórmulas entre `$ $` em uma parte da página; diz quantas |
+| `latex.install(font = nil)` | põe o estilo e a fonte na página |
+| `latex.css(font = nil)` | o estilo e a fonte, para gravar em um arquivo |
+| `latex.font_bytes()` | a fonte das fórmulas, como os bytes de um `.woff2` |
+| `latex.problems(source)` | o que não foi entendido, em uma lista |
+
+## pdf
+
+Abrir, mostrar, editar e criar arquivos PDF, sem internet e sem outros programas. Ela tem [página própria](pdf.html).
+
+```velo
+use pdf
+```
+
+| Como usar | O que faz |
+|---|---|
+| `pdf.open(data, password = "")` | abre os bytes de um arquivo, com a senha se houver |
+| `pdf.load(path, password = "")` | abre um arquivo do disco (terminal) |
+| `pdf.create(options = {})` | um documento novo; opções: `size`, `landscape` |
+| `pdf.merge(docs)` | vários documentos em um |
+| `pdf.show(target, doc, options = {})` | um leitor em uma página: zoom, busca e ferramentas para escrever, desenhar, marcar e preencher formulários |
+| `pdf.Document` | um documento: `pages`, `add_page`, `remove_page`, `move_page`, `append`, `extract`, `info`, `set_info`, `outline`, `set_outline`, `text`, `find`, `fields`, `fill`, `flatten`, `font`, `measure`, `flow`, `save`, `write` |
+| `pdf.Page` | uma página: `text`, `lines`, `find`, `svg`, `images`, `links`, `notes`, `width`, `height`, `rotate`, `crop`, `write`, `image`, `rect`, `line`, `circle`, `ellipse`, `path`, `draw`, `highlight`, `link`, `note` |
+| `pdf.SIZES` | os tamanhos de papel, em pontos: `A3`, `A4`, `A5`, `A6`, `Letter`, `Legal`, `Tabloid` |
+| `pdf.cm(n)` | centímetros em pontos |
+| `pdf.mm(n)` | milímetros em pontos |

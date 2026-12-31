@@ -1,0 +1,795 @@
+# vellomobile_android.velo - the files of the Android app: one screen with the web page, and the native side of the plugins.
+# It needs nothing but the Android SDK: no npm package and no other library.
+
+pub let ACTIVITY = r"""package vellomobile;
+
+import android.Manifest;
+import android.app.*;
+import android.content.*;
+import android.content.pm.*;
+import android.content.res.Configuration;
+import android.graphics.*;
+import android.net.*;
+import android.os.*;
+import android.provider.Settings;
+import android.util.Base64;
+import android.view.*;
+import android.webkit.*;
+import android.widget.*;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+import java.util.concurrent.*;
+import org.json.*;
+
+/**
+ * The screen of the app: a WebView that shows the files of assets/public at https://localhost/,
+ * and the plugins that the page calls. Made by VelloMobile (VelloScript). `cap sync` writes this file again:
+ * put your own code in MainActivity, which extends this class.
+ */
+public class VelloActivity extends Activity {
+  public static final String HOME = "https://localhost/";
+  static final String FILES = "/_vello_file_/";
+  static final Object LATER = new Object();
+  static boolean active = false;
+
+  /** A plugin of your own: return the answer (a JSONObject, a text, a number or null). It runs outside the main thread. */
+  public interface Plugin { Object call(String method, JSONObject options) throws Exception; }
+  /** Where the answer of a call goes. */
+  public interface Reply { void send(Object value, Exception error); }
+
+  protected WebView web;
+  private FrameLayout root;
+  private WebMessagePort port;
+  private final Map<String, Plugin> plugins = new HashMap<>();
+  private final Set<String> heard = new HashSet<>();
+  private final ArrayList<String> early = new ArrayList<>();
+  private final ExecutorService work = Executors.newSingleThreadExecutor();
+  private final Handler main = new Handler(Looper.getMainLooper());
+  private final Map<Integer, Reply> asked = new HashMap<>();
+  private final Map<Integer, byte[]> saving = new HashMap<>();
+  private int nextCode = 100;
+  private ValueCallback<Uri[]> choosing;
+  private View full;
+  private WebChromeClient.CustomViewCallback fullDone;
+  private String firstUrl;
+
+  /** Call it in onCreate, before super.onCreate, to give the page a plugin of your own. */
+  protected void add(String name, Plugin plugin) { plugins.put(name, plugin); }
+
+  @Override protected void onCreate(Bundle state) {
+    super.onCreate(state);
+    root = new FrameLayout(this);
+    web = new WebView(this);
+    web.setBackgroundColor(Color.TRANSPARENT);
+    root.addView(web, new FrameLayout.LayoutParams(-1, -1));
+    setContentView(root);
+    if (Build.VERSION.SDK_INT >= 30) {
+      getWindow().setDecorFitsSystemWindows(false);
+      if (Build.VERSION.SDK_INT < 35) { getWindow().setStatusBarColor(Color.TRANSPARENT); getWindow().setNavigationBarColor(Color.TRANSPARENT); }
+    }
+    root.setOnApplyWindowInsetsListener((v, insets) -> { room(insets); return insets; });
+    boolean test = (getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
+    WebView.setWebContentsDebuggingEnabled(test);
+    WebSettings s = web.getSettings();
+    s.setJavaScriptEnabled(true);
+    s.setDomStorageEnabled(true);
+    s.setAllowFileAccess(false);
+    s.setAllowContentAccess(false);
+    s.setGeolocationEnabled(true);
+    s.setMediaPlaybackRequiresUserGesture(false);
+    s.setUserAgentString(s.getUserAgentString() + " VelloMobile/1 (android)");
+    web.setWebViewClient(new Pages());
+    web.setWebChromeClient(new Chrome());
+    if (getIntent().getData() != null) firstUrl = getIntent().getDataString();
+    watchNetwork();
+    if (state == null || web.restoreState(state) == null) web.loadUrl(HOME);
+    java.util.regex.Matcher old = java.util.regex.Pattern.compile("Chrome/([0-9]+)").matcher(s.getUserAgentString());
+    if (old.find() && Integer.parseInt(old.group(1)) < OLDEST_WEBVIEW) askForUpdate();
+    // since Android 17 the person allows, or not, talking to other devices of the same network
+    if (Build.VERSION.SDK_INT >= 37 && wants("android.permission.ACCESS_LOCAL_NETWORK")) allow(Collections.singletonList("android.permission.ACCESS_LOCAL_NETWORK"), (ok, e) -> { });
+  }
+  private boolean wants(String permission) {
+    try {
+      String[] all = getPackageManager().getPackageInfo(getPackageName(), PackageManager.GET_PERMISSIONS).requestedPermissions;
+      return all != null && Arrays.asList(all).contains(permission);
+    } catch (PackageManager.NameNotFoundException e) { return false; }
+  }
+  /** Pages of VelloScript need the WebView of 2022 or newer. It is updated by the Play Store, not with Android. */
+  static final int OLDEST_WEBVIEW = 99;
+  private void askForUpdate() {
+    String l = Locale.getDefault().getLanguage();
+    boolean pt = l.equals("pt"), es = l.equals("es");
+    PackageInfo v = Build.VERSION.SDK_INT >= 26 ? WebView.getCurrentWebViewPackage() : null;
+    String id = v == null ? "com.google.android.webview" : v.packageName;
+    new android.app.AlertDialog.Builder(this)
+      .setMessage(pt ? "Este aplicativo precisa de um Android System WebView mais novo. Atualize-o na Play Store." : es ? "Esta aplicaci\u00f3n necesita un Android System WebView m\u00e1s reciente. Actual\u00edzalo en Play Store." : "This app needs a newer Android System WebView. Update it in the Play Store.")
+      .setPositiveButton(pt ? "Atualizar" : es ? "Actualizar" : "Update", (d, w) -> outside(Uri.parse("market://details?id=" + id)))
+      .setNegativeButton(android.R.string.cancel, null).show();
+  }
+  @Override protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); web.saveState(out); }
+
+  // the room taken by the status bar, the camera, the gesture bar and the keyboard, given to the page as --vl-safe-top, ...
+  private float[] safe = new float[4];
+  private void room(WindowInsets insets) {
+    int top, right, bottom, left, keys = 0;
+    if (Build.VERSION.SDK_INT >= 30) {
+      Insets b = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+      top = b.top; right = b.right; bottom = b.bottom; left = b.left;
+      keys = insets.getInsets(WindowInsets.Type.ime()).bottom;
+    } else { top = right = bottom = left = 0; }
+    root.setPadding(0, 0, 0, keys);
+    float d = getResources().getDisplayMetrics().density;
+    safe = new float[] { top / d, right / d, keys > 0 ? 0 : bottom / d, left / d };
+    tellRoom();
+  }
+  private void tellRoom() {
+    String[] side = { "top", "right", "bottom", "left" };
+    StringBuilder js = new StringBuilder("if(document.documentElement){");
+    for (int i = 0; i < 4; i++) js.append("document.documentElement.style.setProperty('--vl-safe-").append(side[i]).append("','").append(String.format(Locale.ROOT, "%.2f", safe[i])).append("px');");
+    web.evaluateJavascript(js.append("}").toString(), null);
+  }
+
+  // ---------- the files of the page ----------
+  private class Pages extends WebViewClient {
+    @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
+      Uri u = r.getUrl();
+      if (!"https".equals(u.getScheme()) || !"localhost".equals(u.getHost())) return null;
+      String p = u.getPath() == null ? "/" : u.getPath();
+      try {
+        if (p.startsWith(FILES)) {
+          String rest = p.substring(FILES.length());
+          int cut = rest.indexOf('/');
+          return answer(200, "OK", type(rest), new FileInputStream(file(cut < 0 ? rest : rest.substring(0, cut), cut < 0 ? "" : rest.substring(cut + 1))));
+        }
+        if (p.endsWith("/")) p += "index.html";
+        try { return answer(200, "OK", type(p), getAssets().open("public" + p)); }
+        catch (IOException none) {
+          // an address of a page that the program itself draws, such as /settings
+          if (r.isForMainFrame() && p.lastIndexOf('.') < p.lastIndexOf('/')) return answer(200, "OK", "text/html", getAssets().open("public/index.html"));
+          throw none;
+        }
+      } catch (Exception e) { return answer(404, "Not Found", "text/plain", new ByteArrayInputStream(new byte[0])); }
+    }
+    @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+      Uri u = r.getUrl();
+      if ("https".equals(u.getScheme()) && "localhost".equals(u.getHost())) return false;
+      if (!r.isForMainFrame()) return false;
+      outside(u);
+      return true;
+    }
+    @Override public void onPageStarted(WebView v, String url, Bitmap icon) { port = null; heard.clear(); }
+    @Override public void onPageCommitVisible(WebView v, String url) { tellRoom(); }
+    @Override public void onPageFinished(WebView v, String url) { tellRoom(); }
+    @Override public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) { recreate(); return true; }
+  }
+  private WebResourceResponse answer(int code, String why, String type, InputStream body) {
+    Map<String, String> head = new HashMap<>();
+    head.put("Cache-Control", "no-cache");
+    boolean words = type.startsWith("text/") || type.contains("javascript") || type.contains("json") || type.contains("xml");
+    return new WebResourceResponse(type, words ? "utf-8" : null, code, why, head, body);
+  }
+  static String type(String path) {
+    String end = path.substring(path.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT);
+    switch (end) {
+      case "js": case "mjs": return "text/javascript";
+      case "json": case "map": return "application/json";
+      case "wasm": return "application/wasm";
+      case "svg": return "image/svg+xml";
+      case "webmanifest": return "application/manifest+json";
+      case "woff2": return "font/woff2";
+      case "woff": return "font/woff";
+      case "md": case "velo": case "vello": return "text/plain";
+    }
+    String t = MimeTypeMap.getSingleton().getMimeTypeFromExtension(end);
+    return t == null ? "application/octet-stream" : t;
+  }
+  // links to other places open in the browser, the phone or the mail app
+  private boolean outside(Uri u) {
+    String s = u.getScheme() == null ? "" : u.getScheme().toLowerCase(Locale.ROOT);
+    if (!Arrays.asList("http", "https", "mailto", "tel", "sms", "geo", "market", "whatsapp", "tg").contains(s)) return false;
+    try { startActivity(new Intent(Intent.ACTION_VIEW, u).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return true; }
+    catch (ActivityNotFoundException e) { return false; }
+  }
+
+  // ---------- what the page asks of the screen ----------
+  private class Chrome extends WebChromeClient {
+    // the page asks for the bridge. Only the pages of the app have it: a page of another site inside a frame does not
+    @Override public boolean onJsPrompt(WebView v, String url, String message, String value, JsPromptResult result) {
+      if (!"vellomobile:connect".equals(message)) return false;
+      if (url != null && url.startsWith(HOME)) { connect(); result.confirm("ok"); } else result.cancel();
+      return true;
+    }
+    @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> done, FileChooserParams p) {
+      if (choosing != null) choosing.onReceiveValue(null);
+      choosing = done;
+      ArrayList<String> types = new ArrayList<>();
+      for (String group : p.getAcceptTypes()) for (String a : group.split(",")) {
+        a = a.trim();
+        if (a.startsWith(".")) a = type("x" + a);
+        if (a.contains("/") && !a.equals("application/octet-stream")) types.add(a);
+      }
+      Intent i = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType(types.size() == 1 ? types.get(0) : "*/*");
+      if (types.size() > 1) i.putExtra(Intent.EXTRA_MIME_TYPES, types.toArray(new String[0]));
+      i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, p.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE);
+      try { startActivityForResult(i, 1); return true; } catch (ActivityNotFoundException e) { choosing = null; return false; }
+    }
+    @Override public void onPermissionRequest(PermissionRequest r) {
+      if (!HOME.equals(r.getOrigin().toString()) && !"https://localhost".equals(r.getOrigin().toString())) { r.deny(); return; }
+      ArrayList<String> need = new ArrayList<>(), give = new ArrayList<>();
+      for (String x : r.getResources()) {
+        String p = x.equals(PermissionRequest.RESOURCE_VIDEO_CAPTURE) ? Manifest.permission.CAMERA : x.equals(PermissionRequest.RESOURCE_AUDIO_CAPTURE) ? Manifest.permission.RECORD_AUDIO : null;
+        if (p != null) { need.add(p); give.add(x); } else if (x.equals(PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID)) give.add(x);
+      }
+      allow(need, (ok, e) -> { if (Boolean.TRUE.equals(ok) && !give.isEmpty()) r.grant(give.toArray(new String[0])); else r.deny(); });
+    }
+    @Override public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback done) {
+      boolean ours = HOME.equals(origin) || "https://localhost".equals(origin);
+      if (!ours) { done.invoke(origin, false, false); return; }
+      allow(Arrays.asList(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION), (ok, e) -> done.invoke(origin, checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED, false));
+    }
+    @Override public void onShowCustomView(View v, CustomViewCallback done) {
+      if (full != null) { done.onCustomViewHidden(); return; }
+      full = v; fullDone = done;
+      v.setBackgroundColor(Color.BLACK);
+      root.addView(v, new FrameLayout.LayoutParams(-1, -1));
+      bars(false);
+    }
+    @Override public void onHideCustomView() { small(); }
+    @Override public boolean onConsoleMessage(ConsoleMessage m) {
+      if (m.messageLevel() == ConsoleMessage.MessageLevel.ERROR) android.util.Log.e("VelloMobile", m.message() + " (" + m.sourceId() + ":" + m.lineNumber() + ")");
+      else android.util.Log.i("VelloMobile", m.message());
+      return true;
+    }
+  }
+
+  // the end of a video in the whole screen
+  private void small() {
+    if (full == null) return;
+    root.removeView(full);
+    full = null;
+    fullDone.onCustomViewHidden();
+    bars(true);
+  }
+
+  // asks for permissions of Android; the answer is true when all were given. Those that are not in the manifest are a no
+  private void allow(List<String> need, Reply done) {
+    ArrayList<String> miss = new ArrayList<>();
+    for (String p : need) if (checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) miss.add(p);
+    if (miss.isEmpty()) { done.send(true, null); return; }
+    int code = nextCode++;
+    asked.put(code, done);
+    requestPermissions(miss.toArray(new String[0]), code);
+  }
+  @Override public void onRequestPermissionsResult(int code, String[] names, int[] results) {
+    Reply done = asked.remove(code);
+    if (done == null) return;
+    boolean ok = results.length > 0;
+    for (int r : results) ok &= r == PackageManager.PERMISSION_GRANTED;
+    done.send(ok, null);
+  }
+
+  // ---------- the bridge ----------
+  private void connect() {
+    WebMessagePort[] pair = web.createWebMessageChannel();
+    pair[0].setWebMessageCallback(new WebMessagePort.WebMessageCallback() {
+      @Override public void onMessage(WebMessagePort p, WebMessage m) { if (p == port) take(m.getData()); }
+    });
+    port = pair[0];
+    web.postWebMessage(new WebMessage("vellomobile", new WebMessagePort[] { pair[1] }), Uri.parse("https://localhost"));
+    for (String m : early) port.postMessage(new WebMessage(m));
+    early.clear();
+  }
+  private void take(String data) {
+    final WebMessagePort from = port;
+    try {
+      JSONObject call = new JSONObject(data);
+      final Object id = call.get("id");
+      final String plugin = call.getString("plugin"), method = call.getString("method");
+      final JSONObject o = call.optJSONObject("options") == null ? new JSONObject() : call.optJSONObject("options");
+      final Reply reply = (value, error) -> main.post(() -> {
+        try {
+          JSONObject out = new JSONObject().put("id", id);
+          if (error == null) out.put("value", value == null ? JSONObject.NULL : value);
+          else out.put("error", error.getMessage() == null ? error.toString() : error.getMessage()).put("code", error instanceof UnsupportedOperationException ? "Unimplemented" : "Error");
+          if (from == port && from != null) from.postMessage(new WebMessage(out.toString()));
+        } catch (Exception e) { android.util.Log.e("VelloMobile", "answer", e); }
+      });
+      final Plugin own = plugins.get(plugin);
+      boolean slow = own != null || plugin.equals("Filesystem") || plugin.equals("Preferences");
+      Runnable run = () -> {
+        try {
+          Object v = own != null ? own.call(method, o) : call(plugin + "." + method, o, reply);
+          if (v != LATER) reply.send(v, null);
+        } catch (Exception e) { reply.send(null, e); }
+      };
+      if (slow) work.execute(run); else run.run();
+    } catch (JSONException e) { android.util.Log.e("VelloMobile", "a call that cannot be read", e); }
+  }
+  /** Tells the page that something happened. */
+  public void tell(String plugin, String event, JSONObject data) {
+    main.post(() -> {
+      try {
+        String m = new JSONObject().put("plugin", plugin).put("event", event).put("data", data).toString();
+        if (port != null) port.postMessage(new WebMessage(m)); else if (early.size() < 50) early.add(m);
+      } catch (JSONException e) { android.util.Log.e("VelloMobile", "event", e); }
+    });
+  }
+  /** A text of the configuration, from strings.xml. */
+  private String words(String name) {
+    int id = getResources().getIdentifier(name, "string", getPackageName());
+    return id == 0 ? "" : getString(id);
+  }
+  /** Android only gives the clipboard to the app in front, and at the start the page can be faster than the window. */
+  private void inFront(int tries, Reply reply, java.util.concurrent.Callable<Object> act) {
+    if (hasWindowFocus()) { try { reply.send(act.call(), null); } catch (Exception e) { reply.send(null, e); } }
+    else if (tries == 0) reply.send(null, new IllegalStateException("The clipboard only works while the app is in front"));
+    else main.postDelayed(() -> inFront(tries - 1, reply, act), 50);
+  }
+  private static JSONObject map(Object... pairs) throws JSONException {
+    JSONObject o = new JSONObject();
+    for (int i = 0; i < pairs.length; i += 2) o.put((String) pairs[i], pairs[i + 1] == null ? JSONObject.NULL : pairs[i + 1]);
+    return o;
+  }
+
+  // ---------- the plugins ----------
+  private Object call(String name, JSONObject o, Reply reply) throws Exception {
+    switch (name) {
+      case "App.listen": heard.add(o.getString("event")); if (firstUrl != null && o.getString("event").equals("appUrlOpen")) { tell("App", "appUrlOpen", map("url", firstUrl)); firstUrl = null; } return null;
+      case "App.get_info": {
+        PackageInfo p = getPackageManager().getPackageInfo(getPackageName(), 0);
+        return map("name", getApplicationInfo().loadLabel(getPackageManager()).toString(), "id", getPackageName(), "version", p.versionName, "build", String.valueOf(Build.VERSION.SDK_INT >= 28 ? p.getLongVersionCode() : p.versionCode), "author", words("vello_author"), "email", words("vello_email"), "site", words("vello_site"));
+      }
+      case "App.get_state": return map("isActive", active);
+      case "App.open_url": return map("completed", outside(Uri.parse(o.getString("url"))));
+      case "App.minimize_app": return map("minimized", moveTaskToBack(true));
+      case "App.exit_app": finishAndRemoveTask(); return null;
+
+      case "Device.get_id": return map("identifier", Settings.Secure.getString(getContentResolver(), Settings.Secure.ANDROID_ID));
+      case "Device.get_info": {
+        PackageInfo v = Build.VERSION.SDK_INT >= 26 ? WebView.getCurrentWebViewPackage() : null;
+        return map("model", Build.MODEL, "platform", "android", "operatingSystem", "android", "osVersion", Build.VERSION.RELEASE, "androidSdk", Build.VERSION.SDK_INT, "manufacturer", Build.MANUFACTURER,
+          "isVirtual", Build.FINGERPRINT.contains("generic") || Build.PRODUCT.contains("sdk"), "arch", Build.SUPPORTED_ABIS[0], "webViewVersion", v == null ? "" : v.versionName);
+      }
+      case "Device.get_battery_info": {
+        BatteryManager b = (BatteryManager) getSystemService(BATTERY_SERVICE);
+        return map("batteryLevel", b.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) / 100.0, "isCharging", b.isCharging());
+      }
+      case "Device.get_language_code": return map("value", Locale.getDefault().getLanguage());
+      case "Device.get_language_tag": return map("value", Locale.getDefault().toLanguageTag());
+
+      case "Preferences.set": store(o).edit().putString(o.getString("key"), o.getString("value")).commit(); return null;
+      case "Preferences.get": return map("value", store(o).getString(o.getString("key"), null));
+      case "Preferences.remove": store(o).edit().remove(o.getString("key")).commit(); return null;
+      case "Preferences.clear": store(o).edit().clear().commit(); return null;
+      case "Preferences.keys": return map("keys", new JSONArray(new TreeSet<>(store(o).getAll().keySet())));
+
+      case "Filesystem.write_file": case "Filesystem.append_file": {
+        File f = file(o.optString("directory", "Data"), o.getString("path"));
+        if (f.getParentFile() != null) f.getParentFile().mkdirs();
+        try (FileOutputStream w = new FileOutputStream(f, name.endsWith("append_file"))) { w.write(bytes(o)); }
+        return map("uri", uri(o));
+      }
+      case "Filesystem.read_file": {
+        File f = file(o.optString("directory", "Data"), o.getString("path"));
+        if (!f.isFile()) throw new FileNotFoundException("File not found: " + o.getString("path"));
+        byte[] all = all(new FileInputStream(f));
+        return map("data", "base64".equals(o.optString("encoding")) ? Base64.encodeToString(all, Base64.NO_WRAP) : new String(all, StandardCharsets.UTF_8));
+      }
+      case "Filesystem.delete_file": delete(file(o.optString("directory", "Data"), o.getString("path"))); return null;
+      case "Filesystem.mkdir": file(o.optString("directory", "Data"), o.getString("path")).mkdirs(); return null;
+      case "Filesystem.readdir": {
+        JSONArray out = new JSONArray();
+        File[] in = file(o.optString("directory", "Data"), o.optString("path", "")).listFiles();
+        if (in != null) { Arrays.sort(in); for (File f : in) out.put(map("name", f.getName(), "type", f.isDirectory() ? "directory" : "file", "size", f.isFile() ? f.length() : 0, "mtime", f.lastModified())); }
+        return map("files", out);
+      }
+      case "Filesystem.stat": {
+        File f = file(o.optString("directory", "Data"), o.getString("path"));
+        if (!f.exists()) throw new FileNotFoundException("Path not found: " + o.getString("path"));
+        return map("type", f.isDirectory() ? "directory" : "file", "size", f.isFile() ? f.length() : 0, "mtime", f.lastModified(), "uri", uri(o));
+      }
+
+      case "Files.save": {
+        int code = nextCode++;
+        saving.put(code, bytes(o));
+        asked.put(code, reply);
+        startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(o.optString("mime", type(o.getString("name")))).putExtra(Intent.EXTRA_TITLE, o.getString("name")), code);
+        return LATER;
+      }
+      case "Share.share": {
+        Intent i = new Intent(Intent.ACTION_SEND).setType("text/plain");
+        String words = (o.optString("text") + " " + o.optString("url")).trim();
+        if (!words.isEmpty()) i.putExtra(Intent.EXTRA_TEXT, words);
+        if (o.has("title")) i.putExtra(Intent.EXTRA_SUBJECT, o.getString("title")).putExtra(Intent.EXTRA_TITLE, o.getString("title"));
+        JSONArray files = o.optJSONArray("files");
+        if (files != null && files.length() > 0) {
+          File box = new File(getCacheDir(), "vello-share");
+          delete(box);
+          box.mkdirs();
+          ArrayList<Uri> uris = new ArrayList<>();
+          String mime = null;
+          for (int k = 0; k < files.length(); k++) {
+            JSONObject f = files.getJSONObject(k);
+            String clean = new File(f.getString("name")).getName();
+            try (FileOutputStream w = new FileOutputStream(new File(box, clean))) { w.write(bytes(f)); }
+            uris.add(new Uri.Builder().scheme("content").authority(getPackageName() + ".vellofiles").appendPath(clean).build());
+            String t = f.optString("mime", type(clean));
+            mime = mime == null || mime.equals(t) ? t : "*/*";
+          }
+          i.setType(mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+          ClipData clip = ClipData.newRawUri("", uris.get(0));
+          for (int k = 1; k < uris.size(); k++) clip.addItem(new ClipData.Item(uris.get(k)));
+          i.setClipData(clip);
+          if (uris.size() == 1) i.putExtra(Intent.EXTRA_STREAM, uris.get(0));
+          else i.setAction(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris);
+        }
+        startActivity(Intent.createChooser(i, o.has("title") ? o.getString("title") : null));
+        return null;
+      }
+
+      case "Network.get_status": return network();
+      case "Haptics.impact": buzz(o.optString("style").equals("LIGHT") ? 15 : o.optString("style").equals("HEAVY") ? 50 : 30, o.optString("style").equals("LIGHT") ? 80 : o.optString("style").equals("HEAVY") ? 255 : 160); return null;
+      case "Haptics.notification": buzz(o.optString("type").equals("ERROR") ? 80 : 40, 200); return null;
+      case "Haptics.vibrate": buzz(Math.max(1, Math.min(10000, o.optInt("duration", 300))), 255); return null;
+      case "Clipboard.write": {
+        String words = o.has("string") ? o.getString("string") : o.optString("url");
+        inFront(100, reply, () -> { ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("", words)); return null; });
+        return LATER;
+      }
+      case "Clipboard.read": {
+        inFront(100, reply, () -> {
+          ClipData c = ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).getPrimaryClip();
+          return map("value", c == null || c.getItemCount() == 0 ? "" : String.valueOf(c.getItemAt(0).coerceToText(this)), "type", "text/plain");
+        });
+        return LATER;
+      }
+      case "Toast.show": Toast.makeText(this, o.getString("text"), o.optString("duration").equals("long") ? Toast.LENGTH_LONG : Toast.LENGTH_SHORT).show(); return null;
+
+      case "StatusBar.hide": bars(false); return null;
+      case "StatusBar.show": bars(true); return null;
+      case "StatusBar.set_style": {
+        // DARK is light text for dark pages, LIGHT is dark text for light pages, as in Capacitor
+        boolean dark = o.optString("style").equals("DARK") || (!o.optString("style").equals("LIGHT") && (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES);
+        if (Build.VERSION.SDK_INT >= 30) { int f = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS; getWindow().getInsetsController().setSystemBarsAppearance(dark ? 0 : f, f); }
+        else { View d = getWindow().getDecorView(); int f = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR; d.setSystemUiVisibility(dark ? d.getSystemUiVisibility() & ~f : d.getSystemUiVisibility() | f); }
+        return null;
+      }
+
+      case "LocalNotifications.request_permissions":
+        if (Build.VERSION.SDK_INT < 33) return map("display", "granted");
+        allow(Collections.singletonList("android.permission.POST_NOTIFICATIONS"), (ok, e) -> { try { reply.send(map("display", Boolean.TRUE.equals(ok) ? "granted" : "denied"), null); } catch (JSONException x) { reply.send(null, x); } });
+        return LATER;
+      case "LocalNotifications.schedule": {
+        JSONArray in = o.getJSONArray("notifications"), out = new JSONArray();
+        for (int k = 0; k < in.length(); k++) { JSONObject n = in.getJSONObject(k); VelloNotices.plan(this, n); out.put(map("id", n.getInt("id"))); }
+        return map("notifications", out);
+      }
+      case "LocalNotifications.get_pending": return map("notifications", VelloNotices.pending(this));
+      case "LocalNotifications.cancel": { JSONArray ids = o.getJSONArray("ids"); for (int k = 0; k < ids.length(); k++) VelloNotices.cancel(this, ids.getInt(k)); return null; }
+    }
+    throw new UnsupportedOperationException(name + " does not exist in this app");
+  }
+
+  private SharedPreferences store(JSONObject o) { return getSharedPreferences("vellomobile." + o.optString("group", "CapacitorStorage"), MODE_PRIVATE); }
+  /** A file of the app. A path never leaves its folder. */
+  File file(String directory, String path) throws IOException {
+    File base;
+    switch (directory) {
+      case "Data": base = new File(getFilesDir(), "data"); break;
+      case "Documents": base = new File(getFilesDir(), "documents"); break;
+      case "Library": base = new File(getFilesDir(), "library"); break;
+      case "Cache": base = new File(getCacheDir(), "files"); break;
+      case "External": base = getExternalFilesDir(null); if (base != null) break;
+      default: throw new IOException("There is no folder called " + directory);
+    }
+    base.mkdirs();
+    File f = new File(base, path).getCanonicalFile();
+    String home = base.getCanonicalPath();
+    if (!f.getPath().equals(home) && !f.getPath().startsWith(home + File.separator)) throw new IOException("The path leaves the folder of the app: " + path);
+    return f;
+  }
+  private static String uri(JSONObject o) throws JSONException { return "https://localhost" + FILES + o.optString("directory", "Data") + "/" + Uri.encode(o.getString("path"), "/"); }
+  private static byte[] bytes(JSONObject o) throws JSONException {
+    String d = o.getString("data");
+    return "base64".equals(o.optString("encoding")) ? Base64.decode(d, Base64.DEFAULT) : d.getBytes(StandardCharsets.UTF_8);
+  }
+  static byte[] all(InputStream in) throws IOException {
+    try (InputStream i = in) { ByteArrayOutputStream b = new ByteArrayOutputStream(); byte[] part = new byte[65536]; int n; while ((n = i.read(part)) > 0) b.write(part, 0, n); return b.toByteArray(); }
+  }
+  private static void delete(File f) { File[] in = f.listFiles(); if (in != null) for (File x : in) delete(x); f.delete(); }
+  private void buzz(int ms, int force) {
+    Vibrator v = (Vibrator) getSystemService(VIBRATOR_SERVICE);
+    if (v == null || !v.hasVibrator()) return;
+    if (Build.VERSION.SDK_INT >= 26) v.vibrate(VibrationEffect.createOneShot(ms, v.hasAmplitudeControl() ? force : VibrationEffect.DEFAULT_AMPLITUDE)); else v.vibrate(ms);
+  }
+  private void bars(boolean show) {
+    if (Build.VERSION.SDK_INT >= 30) {
+      WindowInsetsController c = getWindow().getInsetsController();
+      c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+      if (show) c.show(WindowInsets.Type.systemBars()); else c.hide(full != null ? WindowInsets.Type.systemBars() : WindowInsets.Type.statusBars());
+    } else if (show) getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN); else getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+  }
+  private JSONObject network() throws JSONException {
+    ConnectivityManager m = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+    NetworkCapabilities c = m.getNetworkCapabilities(m.getActiveNetwork());
+    boolean on = c != null && c.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
+    return map("connected", on, "connectionType", !on ? "none" : c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ? "wifi" : c.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ? "cellular" : "unknown");
+  }
+  private ConnectivityManager.NetworkCallback watch;
+  private void watchNetwork() {
+    watch = new ConnectivityManager.NetworkCallback() {
+      private void now() { try { tell("Network", "networkStatusChange", network()); } catch (Exception e) { android.util.Log.e("VelloMobile", "network", e); } }
+      @Override public void onAvailable(Network n) { main.postDelayed(this::now, 100); }
+      @Override public void onLost(Network n) { main.postDelayed(this::now, 100); }
+    };
+    ((ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE)).registerNetworkCallback(new NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build(), watch);
+  }
+
+  // ---------- the life of the screen ----------
+  @Override protected void onActivityResult(int code, int result, Intent data) {
+    if (code == 1) {
+      if (choosing == null) return;
+      ArrayList<Uri> all = new ArrayList<>();
+      if (result == RESULT_OK && data != null) {
+        if (data.getClipData() != null) for (int i = 0; i < data.getClipData().getItemCount(); i++) all.add(data.getClipData().getItemAt(i).getUri());
+        else if (data.getData() != null) all.add(data.getData());
+      }
+      choosing.onReceiveValue(all.isEmpty() ? null : all.toArray(new Uri[0]));
+      choosing = null;
+      return;
+    }
+    byte[] body = saving.remove(code);
+    Reply reply = asked.remove(code);
+    if (reply == null) { super.onActivityResult(code, result, data); return; }
+    if (result != RESULT_OK || data == null || data.getData() == null) { try { reply.send(map("saved", false), null); } catch (JSONException e) { reply.send(null, e); } return; }
+    work.execute(() -> {
+      try (OutputStream w = getContentResolver().openOutputStream(data.getData(), "wt")) { w.write(body); reply.send(map("saved", true), null); }
+      catch (Exception e) { reply.send(null, e); }
+    });
+  }
+  @Override protected void onNewIntent(Intent i) {
+    super.onNewIntent(i);
+    if (i.getData() == null) return;
+    try { if (heard.contains("appUrlOpen")) tell("App", "appUrlOpen", map("url", i.getDataString())); else firstUrl = i.getDataString(); } catch (JSONException e) { throw new IllegalStateException(e); }
+  }
+  @SuppressWarnings("deprecation") @Override public void onBackPressed() {
+    if (full != null) { small(); return; }
+    if (heard.contains("backButton")) { try { tell("App", "backButton", map("canGoBack", web.canGoBack())); } catch (JSONException e) { throw new IllegalStateException(e); } return; }
+    if (web.canGoBack()) web.goBack(); else super.onBackPressed();
+  }
+  private void state(boolean on) { active = on; try { tell("App", "appStateChange", map("isActive", on)); } catch (JSONException e) { throw new IllegalStateException(e); } }
+  @Override protected void onResume() { super.onResume(); web.onResume(); state(true); }
+  @Override protected void onPause() { state(false); web.onPause(); super.onPause(); }
+  @Override protected void onDestroy() {
+    ((ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE)).unregisterNetworkCallback(watch);
+    work.shutdown();
+    root.removeAllViews();
+    web.destroy();
+    super.onDestroy();
+  }
+}
+"""
+
+pub let NOTICES = r"""package vellomobile;
+
+import android.app.*;
+import android.content.*;
+import android.os.Build;
+import java.util.*;
+import org.json.*;
+
+/** The local notifications: kept in the app, shown at their hour, and planned again when the phone restarts. */
+public class VelloNotices extends BroadcastReceiver {
+  private static SharedPreferences store(Context c) { return c.getSharedPreferences("vellomobile.notices", Context.MODE_PRIVATE); }
+  private static PendingIntent alarm(Context c, int id) {
+    return PendingIntent.getBroadcast(c, id, new Intent(c, VelloNotices.class).setAction("vellomobile.SHOW").putExtra("id", id), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+  }
+  static void plan(Context c, JSONObject n) throws JSONException {
+    int id = n.getInt("id");
+    long at = n.optLong("at", 0);
+    if (at <= System.currentTimeMillis()) { show(c, n); return; }
+    store(c).edit().putString(String.valueOf(id), n.toString()).commit();
+    ((AlarmManager) c.getSystemService(Context.ALARM_SERVICE)).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, alarm(c, id));
+  }
+  static JSONArray pending(Context c) throws JSONException {
+    JSONArray out = new JSONArray();
+    for (Object v : new TreeMap<String, Object>(store(c).getAll()).values()) out.put(new JSONObject((String) v));
+    return out;
+  }
+  static void cancel(Context c, int id) {
+    ((AlarmManager) c.getSystemService(Context.ALARM_SERVICE)).cancel(alarm(c, id));
+    store(c).edit().remove(String.valueOf(id)).commit();
+    ((NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE)).cancel(id);
+  }
+  private static void show(Context c, JSONObject n) throws JSONException {
+    NotificationManager m = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+    if (Build.VERSION.SDK_INT >= 26) m.createNotificationChannel(new NotificationChannel("default", c.getApplicationInfo().loadLabel(c.getPackageManager()), NotificationManager.IMPORTANCE_DEFAULT));
+    Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(c, "default") : new Notification.Builder(c);
+    int icon = c.getResources().getIdentifier("vello_notice", "drawable", c.getPackageName());
+    Intent open = c.getPackageManager().getLaunchIntentForPackage(c.getPackageName());
+    b.setSmallIcon(icon == 0 ? android.R.drawable.ic_dialog_info : icon).setContentTitle(n.optString("title")).setContentText(n.optString("body"))
+      .setStyle(new Notification.BigTextStyle().bigText(n.optString("body"))).setAutoCancel(true);
+    if (open != null) b.setContentIntent(PendingIntent.getActivity(c, n.getInt("id"), open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
+    m.notify(n.getInt("id"), b.build());
+  }
+  @Override public void onReceive(Context c, Intent i) {
+    try {
+      if (Intent.ACTION_BOOT_COMPLETED.equals(i.getAction())) { JSONArray all = pending(c); store(c).edit().clear().commit(); for (int k = 0; k < all.length(); k++) plan(c, all.getJSONObject(k)); return; }
+      String id = String.valueOf(i.getIntExtra("id", 0)), kept = store(c).getString(id, null);
+      if (kept == null) return;
+      store(c).edit().remove(id).commit();
+      show(c, new JSONObject(kept));
+    } catch (JSONException e) { android.util.Log.e("VelloMobile", "notification", e); }
+  }
+}
+"""
+
+pub let FILES = r"""package vellomobile;
+
+import android.content.*;
+import android.database.*;
+import android.net.Uri;
+import android.os.ParcelFileDescriptor;
+import android.provider.OpenableColumns;
+import java.io.*;
+
+/** Lends the files that the user chose to share to the app that receives them, and no other file. */
+public class VelloFiles extends ContentProvider {
+  private File find(Uri u) throws FileNotFoundException {
+    File f = new File(new File(getContext().getCacheDir(), "vello-share"), new File(String.valueOf(u.getLastPathSegment())).getName());
+    if (!f.isFile()) throw new FileNotFoundException(String.valueOf(u));
+    return f;
+  }
+  @Override public boolean onCreate() { return true; }
+  @Override public String getType(Uri u) { return VelloActivity.type(String.valueOf(u.getLastPathSegment())); }
+  @Override public ParcelFileDescriptor openFile(Uri u, String mode) throws FileNotFoundException { return ParcelFileDescriptor.open(find(u), ParcelFileDescriptor.MODE_READ_ONLY); }
+  @Override public Cursor query(Uri u, String[] want, String where, String[] args, String order) {
+    try {
+      File f = find(u);
+      MatrixCursor c = new MatrixCursor(new String[] { OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE });
+      c.addRow(new Object[] { f.getName(), f.length() });
+      return c;
+    } catch (FileNotFoundException e) { return null; }
+  }
+  @Override public Uri insert(Uri u, ContentValues v) { return null; }
+  @Override public int delete(Uri u, String w, String[] a) { return 0; }
+  @Override public int update(Uri u, ContentValues v, String w, String[] a) { return 0; }
+}
+"""
+
+pub let MAIN = r"""package __ID__;
+
+import android.os.Bundle;
+import vellomobile.VelloActivity;
+
+public class MainActivity extends VelloActivity {
+  @Override protected void onCreate(Bundle state) {
+    // A plugin of your own, called in VelloScript with: await vellomobile.call("Hello", "say", {name: "Ana"})
+    // add("Hello", (method, options) -> "Hello, " + options.getString("name"));
+    super.onCreate(state);
+  }
+}
+"""
+
+pub let GRADLE_ROOT = r"""// Made by VelloMobile (VelloScript)
+plugins {
+  id 'com.android.application' version '__AGP__' apply false
+}
+"""
+pub let GRADLE_SETTINGS = r"""pluginManagement {
+  repositories { google(); mavenCentral(); gradlePluginPortal() }
+}
+dependencyResolutionManagement {
+  repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+  repositories { google(); mavenCentral() }
+}
+rootProject.name = '__PROJECT__'
+include ':app'
+"""
+pub let GRADLE_APP = r"""plugins {
+  id 'com.android.application'
+}
+// the id, the version and the SDK, written by `velo mobile sync` from capacitor.config.json
+def vello = new Properties()
+file('vello.properties').withInputStream { vello.load(it) }
+// the key that signs the app for the store: give it in these four variables, never in a file of the project
+def key = System.getenv('VELLO_KEYSTORE')
+
+android {
+  namespace '__ID__'
+  compileSdk vello['sdk'] as int
+  defaultConfig {
+    applicationId vello['id']
+    minSdk vello['min'] as int
+    targetSdk vello['sdk'] as int
+    versionCode vello['build'] as int
+    versionName vello['version']
+  }
+  compileOptions {
+    sourceCompatibility JavaVersion.VERSION_17
+    targetCompatibility JavaVersion.VERSION_17
+  }
+  if (key) {
+    signingConfigs {
+      release {
+        storeFile file(key)
+        storePassword System.getenv('VELLO_KEYSTORE_PASSWORD')
+        keyAlias System.getenv('VELLO_KEY_ALIAS')
+        keyPassword System.getenv('VELLO_KEY_PASSWORD') ?: System.getenv('VELLO_KEYSTORE_PASSWORD')
+        enableV2Signing true
+        enableV3Signing true
+      }
+    }
+  }
+  buildTypes {
+    release { if (key) signingConfig signingConfigs.release }
+  }
+  // the files of the page go in as they are, names that start with _ too
+  androidResources { ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:!CVS:!thumbs.db:!picasa.ini:!*~' }
+  lint { abortOnError false; checkReleaseBuilds false }
+}
+"""
+pub let GRADLE_PROPERTIES = "# the key of the store goes to Gradle in variables: do not keep them in a cache\norg.gradle.configuration-cache=false\norg.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8\nandroid.useAndroidX=true\n"
+pub let WRAPPER = r"""distributionBase=GRADLE_USER_HOME
+distributionPath=wrapper/dists
+distributionSha256Sum=__SHA__
+distributionUrl=https\://services.gradle.org/distributions/gradle-__GRADLE__-bin.zip
+networkTimeout=60000
+validateDistributionUrl=true
+zipStoreBase=GRADLE_USER_HOME
+zipStorePath=wrapper/dists
+"""
+
+pub let MANIFEST = r"""<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <uses-permission android:name="android.permission.INTERNET" />
+  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+  <uses-permission android:name="android.permission.VIBRATE" />
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+__PERMISSIONS__  <application
+    android:label="@string/app_name"
+    android:icon="@mipmap/ic_launcher"
+    android:theme="@style/Vello"
+    android:allowBackup="true"
+    android:supportsRtl="true"
+    android:enableOnBackInvokedCallback="false">
+    <activity
+      android:name=".MainActivity"
+      android:exported="true"
+      android:launchMode="singleTask"
+      android:windowSoftInputMode="adjustResize"__ORIENTATION__
+      android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|screenLayout|uiMode|density|navigation|locale|layoutDirection|fontScale">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN" />
+        <category android:name="android.intent.category.LAUNCHER" />
+      </intent-filter>__SCHEME__
+    </activity>
+    <receiver android:name="vellomobile.VelloNotices" android:exported="false">
+      <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /></intent-filter>
+    </receiver>
+    <provider android:name="vellomobile.VelloFiles" android:authorities="__ID__.vellofiles" android:exported="false" android:grantUriPermissions="true" />
+  </application>
+</manifest>
+"""
+pub let STYLES = r"""<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <style name="Vello" parent="@android:style/Theme.Material.__THEME__NoActionBar">
+    <item name="android:windowBackground">@color/background</item>
+    <item name="android:statusBarColor">@android:color/transparent</item>
+    <item name="android:windowLightStatusBar">__LIGHT__</item>
+  </style>
+</resources>
+"""
+pub let NOTICE_ICON = r"""<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+  <path android:fillColor="#FFFFFFFF" android:pathData="M12,22c1.1,0 2,-0.9 2,-2h-4c0,1.1 0.9,2 2,2zM18,16v-5c0,-3.07 -1.63,-5.64 -4.5,-6.32V4c0,-0.83 -0.67,-1.5 -1.5,-1.5S10.5,3.17 10.5,4v0.68C7.64,5.36 6,7.92 6,11v5l-2,2v1h16v-1l-2,-2z" />
+</vector>
+"""
+pub let ADAPTIVE = r"""<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+  <background android:drawable="@color/icon" />
+  <foreground android:drawable="@mipmap/ic_launcher_front" />
+</adaptive-icon>
+"""

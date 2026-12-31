@@ -1,0 +1,328 @@
+# pdf_view.velo - part of pdf.velo: a reader for pages and apps, with tools to search, write, draw, mark and fill in forms
+let WORDS = {
+  en: {out: "Smaller", in_: "Larger", fit: "Fit the width", find: "Search", next_: "Next", text: "Write a text", pen: "Draw", marker: "Mark", undo: "Undo", save: "Save", hand: "Read", page: "Page \{n\} of \{all\}", here: "Type here", none: "Not found", failed: "This page could not be shown"},
+  pt: {out: "Diminuir", in_: "Aumentar", fit: "Ajustar à largura", find: "Buscar", next_: "Próximo", text: "Escrever um texto", pen: "Desenhar", marker: "Marcar", undo: "Desfazer", save: "Salvar", hand: "Ler", page: "Página \{n\} de \{all\}", here: "Escreva aqui", none: "Não encontrado", failed: "Esta página não pôde ser mostrada"},
+  es: {out: "Reducir", in_: "Ampliar", fit: "Ajustar al ancho", find: "Buscar", next_: "Siguiente", text: "Escribir un texto", pen: "Dibujar", marker: "Marcar", undo: "Deshacer", save: "Guardar", hand: "Leer", page: "Página \{n\} de \{all\}", here: "Escribe aquí", none: "No encontrado", failed: "No se pudo mostrar esta página"}
+}
+let ICONS = {
+  out: "M5 12h14", in_: "M5 12h14M12 5v14", fit: "M3 6v12M21 6v12M7 12h10M10 9l-3 3 3 3M14 9l3 3-3 3", find: "M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13M15.5 15.5 20 20", next_: "M6 9l6 6 6-6",
+  text: "M5 7V5h14v2M12 5v14M9 19h6", pen: "M4 20l1-4L16 5l3 3L8 19zM14 7l3 3", marker: "M6 14l8-9 5 5-9 8H6zM4 21h16", undo: "M9 7 5 11l4 4M5 11h9a5 5 0 0 1 0 10h-3", save: "M12 4v11M7 11l5 5 5-5M5 20h14", hand: "M6 4l12 8-5 1 3 6-2 1-3-6-4 4z"
+}
+let CSS = r"""
+.pdf-view{--p-back:var(--vl-surface-2,#e9e8f0);--p-bar:var(--vl-surface,#fff);--p-ink:var(--vl-text,#1c1c24);--p-edge:var(--vl-line,#d5d3e0);--p-on:var(--vl-tone,#4f46e5);--p-on-ink:var(--vl-tone-on,#fff);display:flex;flex-direction:column;height:100%;min-height:20rem;color:var(--p-ink);background:var(--p-back);font:15px/1.4 system-ui,sans-serif;position:relative;overflow:hidden}
+.pdf-bar{display:flex;flex-wrap:wrap;gap:2px;align-items:center;background:var(--p-bar);border-bottom:1px solid var(--p-edge);padding:4px 8px;z-index:2}
+.pdf-bar button{all:unset;box-sizing:border-box;width:40px;height:40px;display:grid;place-items:center;border-radius:10px;cursor:pointer}
+.pdf-bar button:focus-visible{outline:2px solid var(--p-on);outline-offset:-2px}
+.pdf-bar button[aria-pressed=true]{background:var(--p-on);color:var(--p-on-ink)}
+.pdf-bar button:disabled{opacity:.35;cursor:default}
+@media (hover:hover){.pdf-bar button:not(:disabled):not([aria-pressed=true]):hover{background:color-mix(in srgb,var(--p-ink) 9%,transparent)}}
+@media (pointer:coarse){.pdf-bar button{width:46px;height:46px}}
+@media (max-width:620px){.pdf-bar{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.pdf-bar>*{flex:none}.pdf-bar button{width:44px;height:44px}.pdf-bar .pdf-save{order:-1}.pdf-bar input[type=search]{width:7.5rem}}
+.pdf-bar svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.pdf-bar input[type=search]{width:9rem;min-width:0;height:36px;border:1px solid var(--p-edge);border-radius:9px;padding:0 10px;font:inherit;background:transparent;color:inherit}
+.pdf-bar input[type=color]{width:36px;height:36px;border:0;padding:4px;background:none;cursor:pointer}
+.pdf-count{margin-inline:auto 6px;font-variant-numeric:tabular-nums;font-size:14px;white-space:nowrap}
+.pdf-pages{flex:1;overflow:auto;padding:14px;outline:none;-webkit-overflow-scrolling:touch}
+.pdf-page{position:relative;margin:0 auto 14px;background:#fff;box-shadow:0 1px 4px #0003;overflow:hidden}
+.pdf-page>svg{display:block;width:100%;height:100%;position:absolute;inset:0}
+.pdf-words{user-select:text;-webkit-user-select:text}.pdf-words text{cursor:text}
+.pdf-words text::selection{background:#3b82f655;fill:transparent}
+.pdf-page a{position:absolute}
+.pdf-page .pdf-hit{position:absolute;background:#ffb30066;outline:2px solid #ff9800;pointer-events:none}
+.pdf-page .pdf-field{position:absolute;box-sizing:border-box;border:1px solid #4f46e566;background:#4f46e514;color:#111;font-family:Helvetica,Arial,sans-serif;padding:0 2px;margin:0;border-radius:2px}
+.pdf-page textarea.pdf-field{resize:none}
+.pdf-page .pdf-new{position:absolute;min-width:3em;border:1px dashed #4f46e5;background:#fffc;outline:none;padding:0;margin:0;white-space:pre;font-family:Helvetica,Arial,sans-serif;line-height:1.3;user-select:text;-webkit-user-select:text}
+.pdf-view[data-tool=text] .pdf-page{cursor:text}.pdf-view[data-tool=pen] .pdf-page,.pdf-view[data-tool=marker] .pdf-page{cursor:crosshair;touch-action:none}
+.pdf-view:not([data-tool=hand]) .pdf-words,.pdf-view:not([data-tool=hand]) .pdf-page a{pointer-events:none;user-select:none;-webkit-user-select:none}
+.pdf-ink{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+"""
+let SPACE = "http://www.w3.org/2000/svg"
+fn _icon(d) { let s = document.createElementNS(SPACE, "svg"); s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("aria-hidden", "true"); let p = document.createElementNS(SPACE, "path"); p.setAttribute("d", d); s.append(p); return s }
+
+pub class Reader {
+  root = nil
+  doc = nil
+  o = {}
+  area = nil
+  sheets = []
+  zoom = 1
+  fitted = true
+  tool = "hand"
+  color = "#d3222f"
+  done = []          # what can be undone: [page, how many commands there were]
+  hits = []
+  hit = -1
+  words = nil
+  buttons = {}
+  watch = nil
+  count = nil
+  now = 0
+  id = ""
+
+  fn init(target, doc, o) {
+    let place = target is str ? document.querySelector(target) : target
+    if place == nil { throw Error("pdf: there is no {target} in the page") }
+    self.doc = doc
+    self.o = o
+    let lang = (o.lang ?? (document.documentElement.lang || navigator.language || "en"))[0:2].lower()
+    self.words = WORDS[lang] ?? WORDS.en
+    self.id = "v" + str(Math.floor(Math.random() * 1000000)) + "-"
+    if document.getElementById("pdf-view-style") == nil { let s = document.createElement("style"); s.id = "pdf-view-style"; s.textContent = CSS; document.head.append(s) }
+    let root = document.createElement("div")
+    root.className = "pdf-view"
+    root.dataset.tool = "hand"
+    self.root = root
+    if o.toolbar != false { root.append(self._bar()) }
+    self.area = document.createElement("div")
+    self.area.className = "pdf-pages"
+    self.area.tabIndex = 0
+    root.append(self.area)
+    place.replaceChildren(root)
+    self.area.addEventListener("scroll", _e => self._place(), to_js({passive: true}))
+    self.watch = IntersectionObserver(fn(all_) { for e in all_ { let s = self.sheets[int(e.target.dataset.page)]; if s == nil { continue } ; s.near = e.isIntersecting; if s.near { self._draw(s) } else if s.shown and len(self.sheets) > 12 { s.box.replaceChildren(); s.shown = false } } }, to_js({root: self.area, rootMargin: "120% 0px"}))
+    let size = ResizeObserver(_l => self.fitted ? self.fit() : nil)
+    size.observe(self.area)
+    self.refresh()
+  }
+  fn _button(key, act, tool = false) {
+    let b = document.createElement("button")
+    b.type = "button"
+    b.title = self.words[key]
+    b.setAttribute("aria-label", self.words[key])
+    if tool { b.setAttribute("aria-pressed", "false") }
+    b.append(_icon(ICONS[key]))
+    b.addEventListener("click", _e => act())
+    self.buttons[key] = b
+    return b
+  }
+  fn _bar() {
+    let bar = document.createElement("div")
+    bar.className = "pdf-bar"
+    bar.setAttribute("role", "toolbar")
+    bar.append(self._button("out", () => self.set_zoom(self.zoom / 1.25)), self._button("in_", () => self.set_zoom(self.zoom * 1.25)), self._button("fit", () => self.fit()))
+    if self.o.edit == true {
+      for t in ["hand", "text", "pen", "marker"] { bar.append(self._button(t, () => self.use_tool(t), true)) }
+      self.buttons.hand.setAttribute("aria-pressed", "true")
+      let c = document.createElement("input")
+      c.type = "color"
+      c.value = self.color
+      c.title = "Color"
+      c.addEventListener("input", fn(_e) { self.color = c.value })
+      bar.append(c, self._button("undo", () => self.undo()))
+      self.buttons.undo.disabled = true
+    }
+    if self.o.search != false {
+      let q = document.createElement("input")
+      q.type = "search"
+      q.placeholder = self.words.find
+      q.setAttribute("aria-label", self.words.find)
+      q.addEventListener("keydown", fn(e) { if e.key == "Enter" { e.preventDefault(); self.search(q.value) } })
+      q.addEventListener("input", fn(_e) { if q.value == "" { self.search("") } })
+      bar.append(q, self._button("next_", () => self.search(q.value)))
+    }
+    self.count = document.createElement("span")
+    self.count.className = "pdf-count"
+    self.count.setAttribute("aria-live", "polite")
+    bar.append(self.count)
+    if self.o.edit == true or self.o.save == true { let b = self._button("save", () => self.save()); b.className = "pdf-save"; bar.append(b) }
+    return bar
+  }
+  # after pages were added, removed or changed by the program
+  fn refresh() {
+    self.watch.disconnect()
+    self.sheets = self.doc.pages.map((p, i) => ({page: p, i: i, box: document.createElement("div"), shown: false, near: false}))
+    for s in self.sheets { s.box.className = "pdf-page"; s.box.dataset.page = str(s.i); s.box.setAttribute("role", "img"); s.box.setAttribute("aria-label", self._page_name(s.i)); self._hands(s) }
+    self.area.replaceChildren(...self.sheets.map(s => s.box))
+    if self.fitted { self.fit() } else { self._sizes() }
+    # what shows at the start is drawn now: a browser that is not painting yet only tells what is in view later
+    var room = self.area.clientHeight
+    for s in self.sheets[0:3] {
+      s.near = true
+      self._draw(s)
+      room -= s.page.height() * self.zoom
+      if room <= 0 { break }
+    }
+    for s in self.sheets { self.watch.observe(s.box) }
+    self._place()
+  }
+  fn _page_name(i) = self.words.page.replace("\{n\}", str(i + 1)).replace("\{all\}", str(len(self.sheets) == 0 ? len(self.doc.pages) : len(self.sheets)))
+  fn _sizes() { for s in self.sheets { s.box.style.width = "{s.page.width() * self.zoom}px"; s.box.style.height = "{s.page.height() * self.zoom}px"; s.box.style.setProperty("--k", str(self.zoom)) } }
+  fn set_zoom(z: num) {
+    let middle = (self.area.scrollTop + self.area.clientHeight / 2) / max(1, self.area.scrollHeight)
+    self.fitted = false
+    self.zoom = min(8, max(0.1, z))
+    self._sizes()
+    self.area.scrollTop = middle * self.area.scrollHeight - self.area.clientHeight / 2
+    for s in self.sheets { if s.shown { self._over(s) } }
+  }
+  # as wide as the room
+  fn fit() {
+    if len(self.sheets) == 0 { return }
+    let wide = max(self.sheets.map(s => s.page.width()))
+    let z = min(self.o.max_zoom ?? 2.2, max(0.1, (self.area.clientWidth - 28) / wide))
+    self.fitted = true
+    if Math.abs(z - self.zoom) < 0.001 and self.sheets[0].box.style.width != "" { return }
+    self.zoom = z
+    self._sizes()
+    for s in self.sheets { if s.shown { self._over(s) } }
+  }
+  fn _place() {
+    let top = self.area.scrollTop + self.area.clientHeight * 0.4
+    var i = 0
+    while i + 1 < len(self.sheets) and self.sheets[i + 1].box.offsetTop - self.area.offsetTop <= top { i += 1 }
+    self.now = i
+    if self.count != nil { self.count.textContent = (self.hit >= 0 ? "{self.hit + 1} / {len(self.hits)}, " : "") + self._page_name(i) }
+  }
+  # go to a page, from 0
+  fn go(i: int, y: num = 0) { let s = self.sheets[min(max(0, i), len(self.sheets) - 1)]; self.area.scrollTop = s.box.offsetTop - self.area.offsetTop + max(0, y * self.zoom - self.area.clientHeight * 0.3) - 8 }
+  fn _draw(s, again = false) {
+    if s.shown and not again { return }
+    s.shown = true
+    try { s.box.innerHTML = s.page.svg({text: true, id: self.id + str(s.i) + "-", forms: self.o.forms == false}) }
+    catch e { let p = document.createElement("p"); p.textContent = self.words.failed; s.box.replaceChildren(p); console.warn("pdf", e) }
+    let l = s.page.problems()
+    if len(l) > 0 { console.warn("pdf: page {s.i + 1}: {l.join("; ")}") }
+    self._over(s)
+  }
+  # what stands over the drawing: links, fields and what was found
+  fn _over(s) {
+    for e in list(s.box.querySelectorAll("a,.pdf-hit,.pdf-field")) { e.remove() }
+    let k = self.zoom
+    let put = fn(e, b) { e.style.left = "{b.x * k}px"; e.style.top = "{b.y * k}px"; e.style.width = "{b.width * k}px"; e.style.height = "{b.height * k}px"; s.box.append(e) }
+    for l in s.page.links() {
+      let a = document.createElement("a")
+      if l.url != nil {
+        if l.url.match(RegExp("^(https?|mailto|tel):", "i")) == nil { continue }
+        a.href = l.url
+        a.target = "_blank"
+        a.rel = "noopener noreferrer"
+        a.setAttribute("aria-label", l.url)
+      } else { a.href = "#"; a.setAttribute("aria-label", self._page_name(l.page)); a.addEventListener("click", fn(e) { e.preventDefault(); self.go(l.page) }) }
+      put(a, l)
+    }
+    if self.o.forms != false { for f in self._fields().filter(f => f.page == s.i and f.box != nil) { let e = self._field(f, k); if e != nil { put(e, f.box) } } }
+    for i, h in self.hits { if h.page == s.i { let e = document.createElement("div"); e.className = "pdf-hit"; if i != self.hit { e.style.outline = "none" } ; put(e, h) } }
+  }
+  known_fields = nil
+  fn _fields() { if self.known_fields == nil { self.known_fields = self.doc.fields() } ; return self.known_fields }
+  fn _field(f, k) {
+    var e = nil
+    if f.type == "text" { e = document.createElement(f.multiline ? "textarea" : "input"); e.value = f.value; e.style.fontSize = "{min(12, max(6, f.box.height * 0.65)) * k}px" }
+    else if f.type == "checkbox" { e = document.createElement("input"); e.type = "checkbox"; e.checked = f.value == true }
+    else if f.type in ["combo", "list", "radio"] {
+      e = document.createElement("select")
+      for v in ["", ...(f.options ?? [])] { let o = document.createElement("option"); o.value = v; o.textContent = v; e.append(o) }
+      e.value = f.value is list ? (f.value[0] ?? "") : f.value
+      e.style.fontSize = "{min(12, max(6, f.box.height * 0.65)) * k}px"
+    }
+    if e == nil { return nil }
+    e.className = "pdf-field"
+    e.setAttribute("aria-label", f.name)
+    e.disabled = f.read_only
+    e.addEventListener("change", fn(_e) {
+      let v = f.type == "checkbox" ? e.checked : e.value
+      try { let one = {}; one[f.name] = v; self.doc.fill(one); f.value = v; e.setCustomValidity(""); self._changed() } catch x { e.setCustomValidity(x.message); e.reportValidity() }
+    })
+    return e
+  }
+  fn _changed() { if self.o.on_change != nil { self.o.on_change(self.doc) } }
+  # find words, and go to the next place where they are. Gives back how many places
+  fn search(words: str) -> int {
+    if words == self.asked and len(self.hits) > 0 { self.hit = (self.hit + 1) % len(self.hits) }
+    else { self.asked = words; self.hits = words.strip() == "" ? [] : self.doc.find(words); self.hit = len(self.hits) > 0 ? max(0, self.hits.findIndex(h => h.page >= self.now)) : -1 }
+    for s in self.sheets { if s.shown { self._over(s) } }
+    if self.hit >= 0 { let h = self.hits[self.hit]; self.go(h.page, h.y); self._place() }
+    else if self.count != nil { self.count.textContent = words == "" ? self._page_name(self.now) : self.words.none }
+    return len(self.hits)
+  }
+  asked = nil
+  # "hand", "text", "pen" or "marker"
+  fn use_tool(t: str) { self.tool = t; self.root.dataset.tool = t; for k in ["hand", "text", "pen", "marker"] { self.buttons[k]?.setAttribute("aria-pressed", str(k == t)) } }
+  fn _spot(s, e) { let r = s.box.getBoundingClientRect(); return [(e.clientX - r.left) / self.zoom, (e.clientY - r.top) / self.zoom] }
+  fn _before(s) { self.done.push([s, len(s.page.commands)]); if self.buttons.undo != nil { self.buttons.undo.disabled = false } }
+  fn _after(s) { self._draw(s, true); self._changed() }
+  # takes away the last thing that was put with the tools
+  fn undo() { if len(self.done) == 0 { return } ; let [s, n] = self.done.pop(); s.page.commands = s.page.commands.slice(0, n); if self.buttons.undo != nil { self.buttons.undo.disabled = len(self.done) == 0 } ; self._after(s) }
+  fn _hands(s) {
+    var points = nil
+    var ink = nil
+    var finger = nil
+    let paint = fn() { ink.firstChild.setAttribute("d", "M" + points.map(p => "{p[0]} {p[1]}").join("L") + (len(points) == 1 ? "l.01 0" : "")) }
+    s.box.addEventListener("pointerdown", fn(e) {
+      if self.tool not in ["pen", "marker"] or (e.button ?? 0) != 0 { return }
+      e.preventDefault()
+      finger = e.pointerId
+      s.box.setPointerCapture(e.pointerId)
+      points = [self._spot(s, e)]
+      ink = document.createElementNS(SPACE, "svg")
+      ink.setAttribute("class", "pdf-ink")
+      ink.setAttribute("viewBox", "0 0 {s.page.width()} {s.page.height()}")
+      let p = document.createElementNS(SPACE, "path")
+      p.setAttribute("fill", "none")
+      p.setAttribute("stroke", self.tool == "pen" ? self.color : "#ffe066")
+      p.setAttribute("stroke-width", self.tool == "pen" ? "2" : "14")
+      p.setAttribute("stroke-linecap", "round")
+      p.setAttribute("stroke-linejoin", "round")
+      if self.tool == "marker" { ink.style.mixBlendMode = "multiply" }
+      ink.append(p)
+      s.box.append(ink)
+      paint()
+    })
+    s.box.addEventListener("pointermove", fn(e) { if points != nil and e.pointerId == finger { let p = self._spot(s, e); let l = points[len(points) - 1]; if Math.hypot(p[0] - l[0], p[1] - l[1]) * self.zoom > 2 { points.push(p); paint() } } })
+    let stop = fn(e) {
+      if points == nil or e.pointerId != finger { return }
+      let all_ = points
+      points = nil
+      ink.remove()
+      if e.type == "pointercancel" { return }
+      self._before(s)
+      if self.tool == "pen" { s.page.draw(all_, {color: self.color}) } else { s.page.draw(all_, {color: "#ffe066", width: 14, blend: "Multiply"}) }
+      self._after(s)
+    }
+    s.box.addEventListener("pointerup", stop)
+    s.box.addEventListener("pointercancel", stop)
+    s.box.addEventListener("click", fn(e) { if self.tool == "text" and e.target.closest(".pdf-new,.pdf-field") == nil { self._type(s, self._spot(s, e)) } })
+  }
+  fn _type(s, spot) {
+    let size = self.o.text_size ?? 14
+    let e = document.createElement("div")
+    e.className = "pdf-new"
+    e.contentEditable = "plaintext-only"
+    if e.contentEditable != "plaintext-only" { e.contentEditable = "true" }
+    e.setAttribute("role", "textbox")
+    e.setAttribute("aria-label", self.words.here)
+    e.style.left = "{spot[0] * self.zoom}px"
+    e.style.top = "{(spot[1] - size * 0.65) * self.zoom}px"
+    e.style.fontSize = "{size * self.zoom}px"
+    e.style.color = self.color
+    s.box.append(e)
+    e.focus()
+    var closed = false
+    let end = fn(keep) {
+      if closed { return }
+      closed = true
+      let t = e.innerText.replace(RegExp("\\n+$"), "")
+      e.remove()
+      if not keep or t.strip() == "" { return }
+      self._before(s)
+      try { s.page.write(t, spot[0], spot[1] - size * 0.65, {size: size, color: self.color, font: self.o.font}) }
+      catch x { self.done.pop(); if self.o.on_error != nil { self.o.on_error(x) } else { window.alert(x.message) } ; return }
+      self._after(s)
+    }
+    e.addEventListener("blur", _e => end(true))
+    e.addEventListener("keydown", fn(k) { k.stopPropagation(); if k.key == "Escape" { end(false) } ; if k.key == "Enter" and not k.shiftKey { k.preventDefault(); end(true) } })
+  }
+  # gives the new file to on_save(bytes), or to the person as a download
+  fn save() {
+    let b = self.doc.save()
+    if self.o.on_save != nil { self.o.on_save(b); return b }
+    let a = document.createElement("a")
+    a.href = URL.createObjectURL(Blob([b], to_js({type: "application/pdf"})))
+    a.download = self.o.name ?? "document.pdf"
+    a.click()
+    window.setTimeout(() => URL.revokeObjectURL(a.href), 60000)
+    return b
+  }
+  fn close() { self.watch.disconnect(); self.root.remove() }
+}
+pub fn show(target, doc, options) = Reader(target, doc, options)

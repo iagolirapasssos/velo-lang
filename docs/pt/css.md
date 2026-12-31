@@ -1,8 +1,8 @@
-<!-- translated from docs/css.md, sha256 0cbd5deae63dcbb5 -->
+<!-- translated from docs/css.md, sha256 2464abdf239d6036 -->
 
 # VelloCSS: uma folha de estilos moderna
 
-O VelloCSS deixa páginas web bonitas. É uma única folha de estilos de 13 KB (comprimida), sem JavaScript. O HTML puro já fica bem com ela, no claro e no escuro, e as classes acrescentam botões, cartões, menus, diálogos e o resto. Ele vem com a VelloScript e também é um pacote próprio, para quem usa qualquer outra ferramenta. [Veja todos os componentes](https://iagolirapasssos.github.io/velo-lang/css.html).
+O VelloCSS deixa páginas web bonitas. É uma única folha de estilos de 14 KB (comprimida), sem JavaScript. O HTML puro já fica bem com ela, no claro e no escuro, e as classes acrescentam botões, cartões, menus, diálogos e o resto. Ele vem com a VelloScript e também é um pacote próprio, para quem usa qualquer outra ferramenta. [Veja todos os componentes](https://iagolirapasssos.github.io/velo-lang/css.html).
 
 ## Usar em uma página
 
@@ -14,7 +14,7 @@ Cole isto em um arquivo chamado `index.html` e abra:
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/velo-lang@1.9.0/web/vello.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/velo-lang@1.10.0/web/vello.css">
 </head>
 <body>
   <main class="vl-wrap vl-stack">
@@ -78,6 +78,19 @@ Classes pequenas, cada uma para uma coisa. Um tamanho de tela na frente (`sm:`, 
 | Quando | `hover:`, `focus:`, `dark:`, `print:`, `first:`, `md:`, e `@md:` para a largura de uma `vl-box` |
 
 O `vello.css` tem as mais comuns. A biblioteca e o comando `vellocss` fazem qualquer outra, só as que as suas páginas usam.
+
+## Celulares e aplicativos
+
+A folha sabe quando a pessoa usa o dedo: botões e campos crescem para 48 pixels, e nada depende do mouse parado em cima. Para páginas com cara de aplicativo:
+
+| Classe | O que é |
+|---|---|
+| `vl-app` | a tela inteira, com uma barra no alto, o conteúdo que rola e abas embaixo |
+| `vl-tabbar` | as abas de baixo |
+| `vl-sheet` | um painel que sobe de baixo |
+| `vl-slides` | cartões lado a lado que andam com o dedo |
+
+Elas deixam espaço para a câmera e para os cantos arredondados da tela. A mesma folha vem nos [aplicativos para Android e iPhone](mobile.html).
 
 ## As suas cores
 

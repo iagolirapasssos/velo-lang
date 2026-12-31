@@ -6,6 +6,9 @@ use json
 use text
 
 use "./vellomobile" as cap
+use "./vellomobile_cli" as cli
+use "./vellomobile_build" as builder
+use js "node:child_process" as proc
 
 test.run("@capacitor/core: native bridge, platform and convert_file_src", fn() {
   cap.Capacitor.set_platform("android")
@@ -131,6 +134,90 @@ test.run("@capacitor/cli: init, add android/ios, sync, ls and doctor", fn() {
   test.equal(doc["appId"], "com.iago.velomobile")
 
   fs.remove(proj)
+})
+
+test.run("who the app is: changes, what the stores refuse, and projects of another time", fn() {
+  let proj = path.join(fs.temp_dir(), "velo_cap_info_test")
+  if fs.exists(proj) { fs.remove(proj) }
+  cap.new_app(proj, "Robô \"X\" D'Água", "com.example.robo")
+  let file = path.join(proj, "capacitor.config.json")
+  test.ok("com.example" in cli.store_problem(cli.load_config(proj)))
+  let cfg = cli.cap_info(proj, {id: "com.ana.robo", version: "1.2", build: "4", author: "Ana, Ltda", email: "ana@site.com", country: "BR", team: "ABCDE12345"})
+  test.equal([cfg["appId"], cfg["version"], cfg["build"], cfg["author"]["name"], cfg["ios"]["team"], cli.store_problem(cfg)], ["com.ana.robo", "1.2", 4, "Ana, Ltda", "ABCDE12345", nil])
+  # what is wrong does not stay in the file
+  let before = fs.read(file)
+  for wrong in [{id: "robo"}, {id: "com.class.x"}, {version: "1.2.beta"}, {build: "-1"}, {build: "0"}, {email: "ana"}, {site: "javascript:x"}, {country: "Brasil"}, {team: "x"}, {name: " "}, {color: "red"}, {name: nil}] {
+    test.throws(() => cli.cap_info(proj, wrong))
+    test.equal(fs.read(file), before)
+  }
+  fs.mkdir(path.join(proj, "dist"))
+  fs.write(path.join(proj, "dist", "index.html"), "<h1>x</h1>")
+  cap.add_platform(proj, "android")
+  cap.add_platform(proj, "ios")
+  # another id later: the Java files stay where they are, and the app has the new one
+  cli.cap_info(proj, {id: "com.bia.robo"})
+  let top = path.join(proj, "android", "build.gradle")
+  let wrap = path.join(proj, "android", "gradle", "wrapper", "gradle-wrapper.properties")
+  fs.write(top, "// mine\n" + fs.read(top).replace(cli.ANDROID.agp, "8.13.2"))
+  fs.write(wrap, fs.read(wrap).replace("gradle-{cli.ANDROID.gradle}", "gradle-8.14.9").replace(cli.ANDROID.sha, "old"))
+  cap.sync(proj)
+  let props = fs.read(path.join(proj, "android", "app", "vello.properties"))
+  test.ok("id=com.bia.robo" in props and "sdk={cli.ANDROID.sdk}" in props and "build=4" in props)
+  test.equal(cli.android_namespace(proj), "com.ana.robo")
+  test.ok("PRODUCT_BUNDLE_IDENTIFIER = com.bia.robo" in fs.read(path.join(proj, "ios", "App", "App", "Vello.xcconfig")))
+  test.ok("// mine" in fs.read(top) and "'{cli.ANDROID.agp}'" in fs.read(top))
+  test.ok("gradle-{cli.ANDROID.gradle}-bin" in fs.read(wrap) and "Sum={cli.ANDROID.sha}\n" in fs.read(wrap))
+  # newer versions, chosen by the person, stay
+  fs.write(top, fs.read(top).replace(cli.ANDROID.agp, "99.0.0"))
+  cap.sync(proj)
+  test.ok("'99.0.0'" in fs.read(top))
+  test.ok(r"Robô \&quot;X\&quot; D\'Água" in fs.read(path.join(proj, "android", "app", "src", "main", "res", "values", "strings.xml")))
+  fs.remove(proj)
+})
+
+let has = cmd => proc.spawnSync(cmd, ["-help"], to_js({stdio: "ignore"})).error == nil
+if has("keytool") and has("jarsigner") {
+  test.run("the key of the store: made once, checked, and always the same", fn() {
+    let proj = path.join(fs.temp_dir(), "velo_cap_key_test")
+    if fs.exists(proj) { fs.remove(proj) }
+    cap.new_app(proj, "Robo", "com.ana.robo")
+    let old = process.env.VELLO_KEYSTORE_PASSWORD
+    process.env.VELLO_KEYSTORE_PASSWORD = "secret-1"
+    test.throws(() => builder.make_key(proj, path.join(proj, "a.jks")))
+    cli.cap_info(proj, {author: "Ana, \"Ltda\" + 1=2", country: "BR"})
+    let a = builder.make_key(proj, path.join(proj, "keys", "a.jks"))
+    let b = builder.make_key(proj, path.join(proj, "keys", "b.jks"))
+    test.throws(() => builder.make_key(proj, a.file))
+    # an .aab is a zip that jarsigner signs
+    let bundle = fn(name, key) {
+      let f = path.join(proj, name)
+      proc.spawnSync("jar", ["cf", f, "-C", proj, "app.velo"])
+      if key != nil { proc.spawnSync("jarsigner", ["-keystore", key.file, "-storepass:env", "VELLO_KEYSTORE_PASSWORD", f, key.alias]) }
+      return f
+    }
+    let one = builder.signature(bundle("one.aab", a))
+    test.ok("Ana, " in one.owner and "C=BR" in one.owner and len(one.sha) == 64)
+    builder.check_owner(proj, one)
+    test.equal(cli.load_config(proj)["android"]["key"], one.sha)
+    builder.check_owner(proj, builder.signature(bundle("again.aab", a)))
+    let other = builder.signature(bundle("other.aab", b))
+    test.throws(() => builder.check_owner(proj, other))
+    let bare = bundle("bare.aab", nil)
+    test.throws(() => builder.signature(bare))
+    test.throws(() => builder.check_owner(proj, {...one, owner: "C=US, O=Android, CN=Android Debug"}))
+    test.throws(() => builder.check_owner(proj, {...one, until: "Fri Jan 01 10:00:00 BRT 2030"}))
+    if old == nil { Reflect.deleteProperty(process.env, "VELLO_KEYSTORE_PASSWORD") } else { process.env.VELLO_KEYSTORE_PASSWORD = old }
+    fs.remove(proj)
+  })
+}
+
+test.run("errors keep their code when caught", fn() {
+  try {
+    throw cap.CapacitorException("no", cap.ExceptionCode.Unimplemented)
+  } catch e {
+    assert(e.message == "no" and e.code == cap.ExceptionCode.Unimplemented and e.value.code == e.code)
+    assert(str(e) == "CapacitorException [ExceptionCode.Unimplemented]: no")
+  }
 })
 
 test.summary()

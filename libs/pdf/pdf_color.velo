@@ -1,0 +1,433 @@
+# pdf_color.velo - part of pdf.velo: colors, functions and pictures
+use "./pdf_objects" { PdfFile, Name, Ref, Cmd, PdfText, Stream, Lexer, latin, is_name }
+use "../advanced/png" as png
+
+let _b = v => v <= 0 ? 0 : (v >= 1 ? 255 : Math.round(v * 255))
+pub fn hex(rgb) -> str = "#" + rgb.map(v => v.toString(16).padStart(2, "0")).join("")
+# the colors that full inks give on paper, alone and one over the other; between them, each ink counts for its part
+let INKS = [[255, 255, 255], [0, 174, 239], [236, 0, 140], [46, 49, 146], [255, 242, 0], [0, 166, 81], [237, 28, 36], [54, 54, 57]]
+pub fn cmyk(c, m, y, k) {
+  let out = [0, 0, 0]
+  for i in 0..8 {
+    let w = ((i & 1) != 0 ? c : 1 - c) * ((i & 2) != 0 ? m : 1 - m) * ((i & 4) != 0 ? y : 1 - y) * (1 - k)
+    if w > 0 { for j in 0..3 { out[j] += w * INKS[i][j] } }
+  }
+  return out.map(v => Math.round(v))
+}
+
+# ---------- functions ----------
+# gives fn(list of numbers) -> list of numbers
+pub fn function_of(f, x) {
+  let o = f.get(x)
+  if o is list { let all_ = o.map(y => function_of(f, y)); return v => all_.map(g => g(v)[0]) }
+  let d = o is Stream ? o.dict : o
+  if not is_map(d) { return v => v }
+  let nums = k => { let l = f.get(d[k]); return l == nil ? nil : l.map(y => f.get(y)) }
+  let domain = nums("Domain") ?? [0, 1]
+  let range_ = nums("Range")
+  let hold = fn(v, lim) { return lim == nil ? v : v.map((a, i) => i * 2 + 1 < len(lim) ? Math.min(Math.max(a, lim[i * 2]), lim[i * 2 + 1]) : a) }
+  let kind = f.get(d.FunctionType)
+  if kind == 2 {
+    let c0 = nums("C0") ?? [0]
+    let c1 = nums("C1") ?? [1]
+    let n = f.get(d.N) ?? 1
+    return fn(v) { let t = hold(v, domain)[0] ** n; return hold(c0.map((a, i) => a + t * (c1[i] - a)), range_) }
+  }
+  if kind == 3 {
+    let parts = f.get(d.Functions).map(y => function_of(f, y))
+    let bounds = nums("Bounds")
+    let encode = nums("Encode")
+    return fn(v) {
+      let t = hold(v, domain)[0]
+      var k = 0
+      while k < len(bounds) and t >= bounds[k] { k += 1 }
+      k = min(k, len(parts) - 1)
+      let a = k == 0 ? domain[0] : bounds[k - 1]
+      let b = k == len(bounds) ? domain[1] : bounds[k]
+      let e = encode[k * 2]
+      return hold(parts[k]([b == a ? e : e + (t - a) * (encode[k * 2 + 1] - e) / (b - a)]), range_)
+    }
+  }
+  if kind == 0 {
+    let size = nums("Size")
+    let bits = f.get(d.BitsPerSample)
+    let data = f.data(o).data
+    let m = len(size)
+    let n = len(range_) / 2
+    let encode = nums("Encode") ?? size.flatMap(s => [0, s - 1])
+    let decode = nums("Decode") ?? range_
+    let top = 2 ** bits - 1
+    let sample = fn(at) { var v = 0; var p = at * bits; for _i in 0..bits { let byte = p >> 3; v = v * 2 + (byte < data.length ? (data[byte] >> (7 - (p & 7))) & 1 : 0); p += 1 } ; return v }
+    let quick = bits == 8 ? (at => at < data.length ? data[at] : 0) : sample
+    return fn(v) {
+      let x = hold(v, domain).map((a, i) => min(max(encode[i * 2] + (a - domain[i * 2]) * (encode[i * 2 + 1] - encode[i * 2]) / ((domain[i * 2 + 1] - domain[i * 2]) || 1), 0), size[i] - 1))
+      let low = x.map(a => Math.floor(a))
+      let out = Array(n).fill(0)
+      for corner in 0..(1 << m) {
+        var w = 1
+        var at = 0
+        var step = 1
+        for i in 0..m {
+          let up = (corner >> i) & 1
+          let part = x[i] - low[i]
+          w *= up == 1 ? part : 1 - part
+          at += min(low[i] + up, size[i] - 1) * step
+          step *= size[i]
+        }
+        if w > 0 { for j in 0..n { out[j] += w * quick(at * n + j) } }
+      }
+      return hold(out.map((a, j) => decode[j * 2] + a * (decode[j * 2 + 1] - decode[j * 2]) / top), range_)
+    }
+  }
+  if kind == 4 {
+    let lx = Lexer(f.data(o).data)
+    lx.next()
+    let program = _program(lx, 0)
+    return fn(v) { let s = hold(v, domain); try { _calc(program, s, [0]) } catch _e { } ; let n = len(range_) / 2; while len(s) < n { s.push(0) } ; return hold(s.slice(-n), range_) }
+  }
+  return v => v
+}
+fn _program(lx, deep) {
+  let out = []
+  loop {
+    let t = lx.next()
+    if t is Cmd {
+      if t.name == "" or t.name == "\}" or deep > 30 { return out }
+      out.push(t.name == "\{" ? _program(lx, deep + 1) : t.name)
+    } else { out.push(t) }
+  }
+}
+fn _calc(program, s, steps) {
+  var i = 0
+  while i < len(program) {
+    let t = program[i]
+    i += 1
+    steps[0] += 1
+    if steps[0] > 100000 { return }
+    if t is num or t is bool { s.push(t); continue }
+    if t is list {
+      # { } if, or { } { } ifelse
+      if i < len(program) and program[i] is list { let other = program[i]; i += 2; _calc(s.pop() == true ? t : other, s, steps) }
+      else { i += 1; if s.pop() == true { _calc(t, s, steps) } }
+      continue
+    }
+    let one = fn(g) { s.push(g(s.pop())) }
+    let two = fn(g) { let b = s.pop(); let a = s.pop(); s.push(g(a, b)) }
+    let deg = Math.PI / 180
+    match t {
+      "add" => two((a, b) => a + b)
+      "sub" => two((a, b) => a - b)
+      "mul" => two((a, b) => a * b)
+      "div" => two((a, b) => b == 0 ? 0 : a / b)
+      "idiv" => two((a, b) => b == 0 ? 0 : Math.trunc(a / b))
+      "mod" => two((a, b) => b == 0 ? 0 : a - b * Math.trunc(a / b))
+      "neg" => one(a => -a)
+      "abs" => one(a => Math.abs(a))
+      "ceiling" => one(a => Math.ceil(a))
+      "floor" => one(a => Math.floor(a))
+      "round" => one(a => Math.round(a))
+      "truncate" | "cvi" => one(a => Math.trunc(a))
+      "cvr" => {}
+      "sqrt" => one(a => Math.sqrt(max(0, a)))
+      "sin" => one(a => Math.sin(a * deg))
+      "cos" => one(a => Math.cos(a * deg))
+      "atan" => two((a, b) => (Math.atan2(a, b) / deg + 360) % 360)
+      "exp" => two((a, b) => a ** b)
+      "ln" => one(a => Math.log(a))
+      "log" => one(a => Math.log10(a))
+      "eq" => two((a, b) => a == b)
+      "ne" => two((a, b) => a != b)
+      "gt" => two((a, b) => a > b)
+      "ge" => two((a, b) => a >= b)
+      "lt" => two((a, b) => a < b)
+      "le" => two((a, b) => a <= b)
+      "and" => two((a, b) => a is bool ? a and b : a & b)
+      "or" => two((a, b) => a is bool ? a or b : a | b)
+      "xor" => two((a, b) => a is bool ? a != b : a ^ b)
+      "not" => one(a => a is bool ? not a : ~a)
+      "bitshift" => two((a, b) => b > 0 ? a << b : a >> -b)
+      "pop" => { s.pop() }
+      "exch" => { let b = s.pop(); let a = s.pop(); s.push(b, a) }
+      "dup" => { let a = s.pop(); s.push(a, a) }
+      "copy" => { let n = s.pop(); if n > 0 and n <= len(s) { s.push(...s.slice(-n)) } }
+      "index" => { let n = s.pop(); s.push(s[len(s) - 1 - n]) }
+      "roll" => { let j = s.pop(); let n = s.pop(); if n > 0 and n <= len(s) { let part = s.splice(len(s) - n, n); let k = ((j % n) + n) % n; s.push(...part.slice(n - k), ...part.slice(0, n - k)) } }
+      _ => {}
+    }
+  }
+}
+
+# ---------- color spaces ----------
+# {n: how many numbers, rgb: fn(numbers) -> [r, g, b], start: the first color, decode}
+let GRAY = {kind: "gray", n: 1, start: [0], rgb: v => { let g = _b(v[0]); return [g, g, g] }}
+let RGB = {kind: "rgb", n: 3, start: [0, 0, 0], rgb: v => [_b(v[0]), _b(v[1]), _b(v[2])]}
+let CMYK = {kind: "cmyk", n: 4, start: [0, 0, 0, 1], rgb: v => cmyk(...v.map(x => min(max(x, 0), 1)))}
+pub fn space_of(f, x, resources = nil, deep = 0) {
+  var o = f.get(x)
+  if o == nil or deep > 8 { return GRAY }
+  if o is Name {
+    match o.name {
+      "DeviceGray" | "G" | "CalGray" => { return GRAY }
+      "DeviceRGB" | "RGB" | "CalRGB" => { return RGB }
+      "DeviceCMYK" | "CMYK" => { return CMYK }
+      "Pattern" => { return {kind: "pattern", n: 0, start: [], rgb: _v => [0, 0, 0], under: nil} }
+      _ => {}
+    }
+    let named = f.get((f.get(resources?.ColorSpace) ?? {})[o.name])
+    return named == nil ? GRAY : space_of(f, named, resources, deep + 1)
+  }
+  if o is not list or len(o) == 0 { return GRAY }
+  let kind = f.get(o[0])?.name
+  let under = i => space_of(f, o[i], resources, deep + 1)
+  match kind {
+    "ICCBased" => {
+      let s = f.get(o[1])
+      let n = f.get(s?.dict?.N) ?? 3
+      let alt = f.get(s?.dict?.Alternate)
+      if alt is list and is_name(f.get(alt[0]), "Lab") { return space_of(f, alt, resources, deep + 1) }
+      return n == 1 ? GRAY : (n == 4 ? CMYK : RGB)
+    }
+    "CalGray" => { return GRAY }
+    "CalRGB" => { return RGB }
+    "Lab" => {
+      let d = f.get(o[1])
+      let white = f.get(d.WhitePoint) ?? [0.95, 1, 1.09]
+      let lim = f.get(d.Range) ?? [-100, 100, -100, 100]
+      return {kind: "lab", n: 3, start: [0, 0, 0], decode: [0, 100, ...lim], rgb: fn(v) {
+        let m = (v[0] + 16) / 116
+        let g = t => t >= 6 / 29 ? t * t * t : (108 / 841) * (t - 4 / 29)
+        # to the white of screens (D65)
+        let X = 0.9505 * g(m + v[1] / 500)
+        let Y = g(m)
+        let Z = 1.089 * g(m - v[2] / 200)
+        let s = t => t <= 0.0031308 ? 12.92 * t : 1.055 * t ** (1 / 2.4) - 0.055
+        return [_b(s(max(0, 3.2406 * X - 1.5372 * Y - 0.4986 * Z))), _b(s(max(0, -0.9689 * X + 1.8758 * Y + 0.0415 * Z))), _b(s(max(0, 0.0557 * X - 0.204 * Y + 1.057 * Z)))]
+      }}
+    }
+    "Indexed" | "I" => {
+      let base = under(1)
+      let top = f.get(o[2])
+      let t = f.get(o[3])
+      let data = t is Stream ? f.data(t).data : (t is PdfText ? Uint8Array.from(list(range(t.s.length)).map(i => t.s.charCodeAt(i))) : Uint8Array(0))
+      let colors = []
+      for i in 0..(min(top, 255) + 1) { let v = []; for k in 0..base.n { let q = (i * base.n + k < data.length ? data[i * base.n + k] : 0) / 255; v.push(base.decode == nil ? q : base.decode[k * 2] + q * (base.decode[k * 2 + 1] - base.decode[k * 2])) } ; colors.push(base.rgb(v)) }
+      return {kind: "indexed", n: 1, start: [0], colors: colors, rgb: v => colors[min(max(0, Math.round(v[0])), len(colors) - 1)]}
+    }
+    "Separation" | "DeviceN" => {
+      let names = f.get(o[1])
+      let n = kind == "DeviceN" ? len(names) : 1
+      let alt = under(2)
+      let tint = function_of(f, o[3])
+      let none = kind == "Separation" and names is Name and names.name == "None"
+      return {kind: "tint", n: n, start: Array(n).fill(1), none: none, rgb: v => alt.rgb(tint(v))}
+    }
+    "Pattern" => { return {kind: "pattern", n: 0, start: [], rgb: _v => [0, 0, 0], under: len(o) > 1 ? under(1) : nil} }
+    _ => { return space_of(f, o[0], resources, deep + 1) }
+  }
+}
+
+# ---------- pictures ----------
+pub fn base64(b) -> str {
+  let parts = []
+  var i = 0
+  while i < b.length { parts.push(btoa(String.fromCharCode.apply(nil, b.subarray(i, min(i + 6144, b.length))))); i += 6144 }
+  return parts.join("")
+}
+# a picture of the file: {href, width, height, mask: href}, or {problem}
+pub fn picture(f, s, resources, fill = [0, 0, 0], as_mask = false) {
+  let d = s.dict
+  let get = (a, b) => f.get(d[a] ?? d[b])
+  let w = get("Width", "W") ?? 0
+  let h = get("Height", "H") ?? 0
+  if w < 1 or h < 1 or w * h > 200_000_000 { return {problem: "a picture without a size"} }
+  let r = f.data(s)
+  let stencil = get("ImageMask", "IM") == true
+  let decode = get("Decode", "D")?.map(x => f.get(x))
+  var mask = nil
+  let soft = f.get(d.SMask)
+  let hard = f.get(d.Mask)
+  if not as_mask and soft is Stream { mask = picture(f, soft, resources, fill, true) }
+  else if not as_mask and hard is Stream { mask = picture(f, hard, resources, [0, 0, 0], true); }
+  var data = r.data
+  var bits = stencil ? 1 : (get("BitsPerComponent", "BPC") ?? 8)
+  var cs = stencil ? GRAY : (get("ColorSpace", "CS") == nil ? nil : space_of(f, d.ColorSpace ?? d.CS, resources))
+  if r.filter in ["DCTDecode", "DCT"] {
+    # browsers open it by themselves
+    return {href: "data:image/jpeg;base64," + base64(data), width: w, height: h, mask: mask?.href, jpeg: data, inverted: decode != nil and len(decode) > 0 and decode[0] == 1}
+  }
+  if r.filter == "JPXDecode" { return {href: "data:image/jp2;base64," + base64(data), width: w, height: h, mask: mask?.href, problem: "a JPEG 2000 picture: only Safari shows it"} }
+  if r.filter == "JBIG2Decode" { return {problem: "a JBIG2 picture"} }
+  if r.filter in ["CCITTFaxDecode", "CCF"] {
+    let o = r.options
+    data = fax(data, f.get(o.K) ?? 0, f.get(o.Columns) ?? 1728, h, f.get(o.EncodedByteAlign) == true, f.get(o.BlackIs1) == true)
+    bits = 1
+  }
+  if cs == nil { cs = GRAY }
+  let n = cs.n
+  let line = (w * n * bits + 7) >> 3
+  let out = Uint8ClampedArray(w * h * 4)
+  let top = 2 ** bits - 1
+  let turned = decode != nil and len(decode) >= 2 and decode[0] > decode[1]
+  let keyed = hard is list and not stencil ? hard.map(x => f.get(x)) : nil
+  let size = data.length
+  if stencil or (as_mask and hard == nil and stencil) {
+    # the color shows where the bit is 0
+    let show = turned ? 1 : 0
+    for y in 0..h {
+      for x in 0..w {
+        let at = y * line + (x >> 3)
+        let bit = at < size ? (data[at] >> (7 - (x & 7))) & 1 : 1 - show
+        let p = (y * w + x) * 4
+        if as_mask { let v = bit == show ? 255 : 0; out[p] = v; out[p + 1] = v; out[p + 2] = v; out[p + 3] = 255 }
+        else if bit == show { out[p] = fill[0]; out[p + 1] = fill[1]; out[p + 2] = fill[2]; out[p + 3] = 255 }
+      }
+    }
+  } else {
+    # few different values: the colors are made once
+    var ready = nil
+    if n == 1 and bits <= 8 {
+      ready = []
+      for v in 0..(top + 1) {
+        let a = decode != nil and len(decode) >= 2 ? decode[0] + v * (decode[1] - decode[0]) / top : (cs.kind == "indexed" ? v : (cs.decode != nil ? cs.decode[0] + v * (cs.decode[1] - cs.decode[0]) / top : v / top))
+        ready.push(cs.rgb([a]))
+      }
+    }
+    let plain = n == 3 and bits == 8 and cs.kind == "rgb" and not turned
+    let limits = decode ?? cs.decode ?? list(range(n * 2)).map(i => i % 2)
+    let seen = Map()
+    let raw = Array(n).fill(0)
+    for y in 0..h {
+      var at = y * line
+      var bit = 0
+      for x in 0..w {
+        let p = (y * w + x) * 4
+        out[p + 3] = 255
+        if plain and keyed == nil {
+          if at + 2 < size { out[p] = data[at]; out[p + 1] = data[at + 1]; out[p + 2] = data[at + 2] } else { out[p + 3] = 0 }
+          at += 3
+          continue
+        }
+        for k in 0..n {
+          if bits == 8 { raw[k] = at < size ? data[at] : 0; at += 1 }
+          else if bits == 16 { raw[k] = at + 1 < size ? data[at] * 256 + data[at + 1] : 0; at += 2 }
+          else { raw[k] = at < size ? (data[at] >> (8 - bits - bit)) & top : 0; bit += bits; if bit >= 8 { bit = 0; at += 1 } }
+        }
+        var c = nil
+        if ready != nil { c = ready[raw[0]] }
+        else {
+          let id = n <= 4 and bits <= 8 ? raw[0] + raw[1] * 256 + (n > 2 ? raw[2] * 65536 : 0) + (n > 3 ? raw[3] * 16777216 : 0) : -1
+          c = id < 0 ? nil : seen.get(id)
+          if c == nil { c = cs.rgb(raw.map((v, k) => limits[k * 2] + v * (limits[k * 2 + 1] - limits[k * 2]) / top)); if id >= 0 and seen.size < 100000 { seen.set(id, c) } }
+        }
+        out[p] = c[0]
+        out[p + 1] = c[1]
+        out[p + 2] = c[2]
+        if keyed != nil and raw.every((v, k) => v >= keyed[k * 2] and v <= keyed[k * 2 + 1]) { out[p + 3] = 0 }
+      }
+    }
+  }
+  let shot = {width: w, height: h, data: out}
+  return {href: "data:image/png;base64," + base64(png.encode(shot, 1)), width: w, height: h, mask: mask?.href, dots: shot}
+}
+
+# ---------- fax (CCITT groups 3 and 4): scanned pages ----------
+let WHITE_RUNS = "00110101 000111 0111 1000 1011 1100 1110 1111 10011 10100 00111 01000 001000 000011 110100 110101 101010 101011 0100111 0001100 0001000 0010111 0000011 0000100 0101000 0101011 0010011 0100100 0011000 00000010 00000011 00011010 00011011 00010010 00010011 00010100 00010101 00010110 00010111 00101000 00101001 00101010 00101011 00101100 00101101 00000100 00000101 00001010 00001011 01010010 01010011 01010100 01010101 00100100 00100101 01011000 01011001 01011010 01011011 01001010 01001011 00110010 00110011 00110100".split(" ")
+let WHITE_BIG = "11011 10010 010111 0110111 00110110 00110111 01100100 01100101 01101000 01100111 011001100 011001101 011010010 011010011 011010100 011010101 011010110 011010111 011011000 011011001 011011010 011011011 010011000 010011001 010011010 011000 010011011".split(" ")
+let BLACK_RUNS = "0000110111 010 11 10 011 0011 0010 00011 000101 000100 0000100 0000101 0000111 00000100 00000111 000011000 0000010111 0000011000 0000001000 00001100111 00001101000 00001101100 00000110111 00000101000 00000010111 00000011000 000011001010 000011001011 000011001100 000011001101 000001101000 000001101001 000001101010 000001101011 000011010010 000011010011 000011010100 000011010101 000011010110 000011010111 000001101100 000001101101 000011011010 000011011011 000001010100 000001010101 000001010110 000001010111 000001100100 000001100101 000001010010 000001010011 000000100100 000000110111 000000111000 000000100111 000000101000 000001011000 000001011001 000000101011 000000101100 000001011010 000001100110 000001100111".split(" ")
+let BLACK_BIG = "0000001111 000011001000 000011001001 000001011011 000000110011 000000110100 000000110101 0000001101100 0000001101101 0000001001010 0000001001011 0000001001100 0000001001101 0000001110010 0000001110011 0000001110100 0000001110101 0000001110110 0000001110111 0000001010010 0000001010011 0000001010100 0000001010101 0000001011010 0000001011011 0000001100100 0000001100101".split(" ")
+let MORE_BIG = "00000001000 00000001100 00000001101 000000010010 000000010011 000000010100 000000010101 000000010110 000000010111 000000011100 000000011101 000000011110 000000011111".split(" ")
+fn _runs(small, big) {
+  let m = Map()
+  let put = fn(code, v) { m.set(parseInt("1" + code, 2), v) }
+  for i, c in small { put(c, i) }
+  for i, c in big { put(c, (i + 1) * 64) }
+  for i, c in MORE_BIG { put(c, 1792 + i * 64) }
+  return m
+}
+let RUNS = [_runs(WHITE_RUNS, WHITE_BIG), _runs(BLACK_RUNS, BLACK_BIG)]
+pub fn fax(d, k, columns, rows, aligned, black_is_1) {
+  let line = (columns + 7) >> 3
+  let out = Uint8Array(line * rows).fill(black_is_1 ? 0 : 255)
+  var p = 0
+  let end = d.length * 8
+  let peek = fn(n) { var v = 0; for i in 0..n { let q = p + i; v = v * 2 + (q < end ? (d[q >> 3] >> (7 - (q & 7))) & 1 : 0) } ; return v }
+  let run = fn(color) {
+    var total = 0
+    loop {
+      var code = 1
+      var v = nil
+      for _i in 0..13 { if p >= end { return -1 } ; code = code * 2 + ((d[p >> 3] >> (7 - (p & 7))) & 1); p += 1; v = RUNS[color].get(code); if v != nil { break } }
+      if v == nil { return -1 }
+      total += v
+      if v < 64 { return total }
+    }
+  }
+  var last = [columns, columns]       # where the color changes in the line above
+  var y = 0
+  while y < rows and p < end {
+    if aligned { p = (p + 7) & ~7 }
+    # the mark of the end of a line
+    var two = k < 0
+    if k >= 0 {
+      var zeros = 0
+      while p + zeros + 12 <= end and zeros < 64 and peek(12) == 0 { p += 1; zeros += 1 }
+      if peek(12) == 1 { p += 12; if k > 0 { two = peek(1) == 0; p += 1 } ; if peek(12) == 1 { break } }
+      else if k > 0 { two = peek(1) == 0; p += 1 }
+    } else if peek(24) == 0x1001 { break }
+    let now = []
+    var a0 = 0
+    var color = 0
+    var bad = false
+    if not two {
+      while a0 < columns { let n = run(color); if n < 0 { bad = true; break } ; a0 += n; now.push(min(a0, columns)); color = 1 - color }
+    } else {
+      var first = true
+      var bi = 0
+      while a0 < columns {
+        # b1: the first change above, to the right, of the other color
+        bi = 0
+        while bi < len(last) and (last[bi] <= a0 and not (first and last[bi] == 0 and a0 == 0) or bi % 2 != color) { if last[bi] >= columns { break } ; bi += 1 }
+        let b1 = bi < len(last) ? last[bi] : columns
+        let b2 = bi + 1 < len(last) ? last[bi + 1] : columns
+        var move = nil
+        if peek(1) == 1 { p += 1; move = 0 }
+        else if peek(3) == 3 { p += 3; move = 1 }
+        else if peek(3) == 2 { p += 3; move = -1 }
+        else if peek(3) == 1 {
+          p += 3
+          let n1 = run(color)
+          let n2 = run(1 - color)
+          if n1 < 0 or n2 < 0 { bad = true; break }
+          now.push(min(a0 + n1, columns), min(a0 + n1 + n2, columns))
+          a0 = a0 + n1 + n2
+          first = false
+          continue
+        }
+        else if peek(4) == 1 { p += 4; a0 = b2; first = false; continue }
+        else if peek(6) == 3 { p += 6; move = 2 }
+        else if peek(6) == 2 { p += 6; move = -2 }
+        else if peek(7) == 3 { p += 7; move = 3 }
+        else if peek(7) == 2 { p += 7; move = -3 }
+        else { bad = true; break }
+        a0 = max(0, b1 + move)
+        now.push(a0)
+        color = 1 - color
+        first = false
+      }
+    }
+    # black from the changes of odd order
+    var i = 0
+    while i < len(now) {
+      let from = now[i]
+      let to = i + 1 < len(now) ? now[i + 1] : columns
+      for x in from..to { let at = y * line + (x >> 3); let bit = 128 >> (x & 7); if black_is_1 { out[at] |= bit } else { out[at] &= ~bit } }
+      i += 2
+    }
+    if bad and k < 0 { break }
+    while len(now) < 2 or now[-1] < columns { now.push(columns) }
+    now.push(columns)
+    last = now
+    y += 1
+  }
+  return out
+}

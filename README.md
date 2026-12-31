@@ -33,7 +33,7 @@ for i in cart.sorted(key: fn(i) => i.price) {
 print(total > 100 ? "free shipping" : "shipping: 9.90")
 ```
 
-VelloScript also talks to JavaScript, Python and C++, runs on every CPU core, has its own AI, UI and 3D libraries, and has post-quantum cryptography. The whole list is in [What VelloScript has](docs/features.md). It also has a modern style sheet of its own, [VelloCSS](docs/css.md), which works in any web project: `npm install vellocss`.
+VelloScript also talks to JavaScript, Python and C++, runs on every CPU core, has its own AI, UI and 3D libraries, and has post-quantum cryptography. The whole list is in [What VelloScript has](docs/features.md). It also has a modern style sheet of its own, [VelloCSS](docs/css.md), which works in any web project: `npm install vellocss`. One command turns a page into [an app for Android and iPhone](docs/mobile.md), and pages and apps can show [LaTeX](docs/latex.md) and open and edit [PDF files](docs/pdf.md).
 
 ## Install
 

@@ -1,6 +1,6 @@
 {
   "name": "vellocss",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "A modern style sheet: components without JavaScript, light and dark, whole themes from one color, and utility classes on demand.",
   "keywords": ["css", "css-framework", "components", "design-system", "dark-mode", "utility-classes", "theme", "accessibility", "velloscript"],
   "homepage": "https://iagolirapasssos.github.io/velo-lang/css.html",

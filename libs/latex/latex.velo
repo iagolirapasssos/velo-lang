@@ -1,0 +1,1216 @@
+# latex.velo - LaTeX in web pages and in apps: formulas become MathML, which browsers draw by themselves,
+# and texts and documents become HTML. It works with no internet and no other program.
+#   latex.math("\\frac{a}{b}")     one formula
+#   latex.text("The area is $\\pi r^2$.")    a text with formulas
+#   latex.to_html(source)          a whole document
+#   latex.render("#lesson")        the formulas between $ in a page
+use "./latex_font" { FONT }
+
+# ---------- the symbols ----------
+fn _pairs(s) {
+  let w = s.words()
+  let m = {}
+  for i in range(0, len(w), 2) { m[w[i]] = w[i + 1] }
+  return m
+}
+# letters: drawn slanted when small
+let GREEK = _pairs(r"""alpha α beta β gamma γ delta δ epsilon ϵ varepsilon ε zeta ζ eta η theta θ vartheta ϑ iota ι kappa κ varkappa ϰ lambda λ mu μ nu ν xi ξ omicron ο pi π varpi ϖ rho ρ varrho ϱ sigma σ varsigma ς tau τ upsilon υ phi ϕ varphi φ chi χ psi ψ omega ω ell ℓ hbar ℏ hslash ℏ imath ı jmath ȷ partial ∂ wp ℘""")
+let UPRIGHT = _pairs(r"""Gamma Γ Delta Δ Theta Θ Lambda Λ Xi Ξ Pi Π Sigma Σ Upsilon Υ Phi Φ Psi Ψ Omega Ω infty ∞ nabla ∇ emptyset ∅ varnothing ∅ aleph ℵ beth ℶ Re ℜ Im ℑ forall ∀ exists ∃ nexists ∄ top ⊤ bot ⊥ angle ∠ measuredangle ∡ sphericalangle ∢ triangle △ square □ Box □ blacksquare ■ qed ∎ diamondsuit ♢ heartsuit ♡ clubsuit ♣ spadesuit ♠ flat ♭ natural ♮ sharp ♯ checkmark ✓ dagger † ddagger ‡ S § P ¶ copyright © pounds £ yen ¥ euro € degree ° prime ′ backprime ‵ complement ∁ mho ℧ Finv Ⅎ eth ð surd √ diagup ╱ diagdown ╲ bigstar ★ lozenge ◊ AA Å ohm Ω celsius ℃ % % $ $ # # & & _ _ dots … ldots … dotsc … cdots ⋯ dotsb ⋯ dotsm ⋯ dotsi ⋯ vdots ⋮ ddots ⋱""")
+# signs between things: binary operations, relations and arrows
+let SIGNS = _pairs(r"""times × div ÷ cdot ⋅ cdotp · pm ± mp ∓ ast ∗ star ⋆ circ ∘ bullet ∙ oplus ⊕ ominus ⊖ otimes ⊗ oslash ⊘ odot ⊙ wedge ∧ land ∧ vee ∨ lor ∨ neg ¬ lnot ¬ cap ∩ cup ∪ uplus ⊎ sqcap ⊓ sqcup ⊔ setminus ∖ smallsetminus ∖ wr ≀ amalg ⨿ bigtriangleup △ bigtriangledown ▽ triangleleft ◁ triangleright ▷ boxplus ⊞ boxtimes ⊠ boxminus ⊟ ltimes ⋉ rtimes ⋊ dotplus ∔ intercal ⊺
+le ≤ leq ≤ ge ≥ geq ≥ leqslant ⩽ geqslant ⩾ ne ≠ neq ≠ ll ≪ gg ≫ lll ⋘ ggg ⋙ approx ≈ approxeq ≊ sim ∼ simeq ≃ cong ≅ equiv ≡ propto ∝ varpropto ∝ asymp ≍ doteq ≐ triangleq ≜ coloneqq ≔ eqqcolon ≕ prec ≺ succ ≻ preceq ⪯ succeq ⪰ lesssim ≲ gtrsim ≳ lessgtr ≶ gtrless ≷ in ∈ notin ∉ ni ∋ subset ⊂ supset ⊃ subseteq ⊆ supseteq ⊇ subsetneq ⊊ supsetneq ⊋ nsubseteq ⊈ nsupseteq ⊉ sqsubset ⊏ sqsupset ⊐ sqsubseteq ⊑ sqsupseteq ⊒ mid ∣ nmid ∤ parallel ∥ nparallel ∦ perp ⟂ vdash ⊢ dashv ⊣ models ⊨ vDash ⊨ Vdash ⊩ bowtie ⋈ smile ⌣ frown ⌢ between ≬ nless ≮ ngtr ≯ nleq ≰ ngeq ≱ ncong ≇ nsim ≁ therefore ∴ because ∵ colon :
+to → rightarrow → gets ← leftarrow ← leftrightarrow ↔ Rightarrow ⇒ implies ⟹ Leftarrow ⇐ impliedby ⟸ Leftrightarrow ⇔ iff ⟺ mapsto ↦ longmapsto ⟼ longrightarrow ⟶ longleftarrow ⟵ longleftrightarrow ⟷ Longrightarrow ⟹ Longleftarrow ⟸ Longleftrightarrow ⟺ uparrow ↑ downarrow ↓ updownarrow ↕ Uparrow ⇑ Downarrow ⇓ Updownarrow ⇕ nearrow ↗ searrow ↘ swarrow ↙ nwarrow ↖ hookrightarrow ↪ hookleftarrow ↩ rightharpoonup ⇀ rightharpoondown ⇁ leftharpoonup ↼ leftharpoondown ↽ rightleftharpoons ⇌ leftrightharpoons ⇋ rightleftarrows ⇄ leftrightarrows ⇆ rightrightarrows ⇉ twoheadrightarrow ↠ rightarrowtail ↣ rightsquigarrow ⇝ leadsto ⇝ nrightarrow ↛ nleftarrow ↚ nRightarrow ⇏ circlearrowleft ↺ circlearrowright ↻ curvearrowright ↷ curvearrowleft ↶ upharpoonright ↾ restriction ↾""")
+let BIG = _pairs(r"""sum ∑ prod ∏ coprod ∐ bigcup ⋃ bigcap ⋂ bigvee ⋁ bigwedge ⋀ bigoplus ⨁ bigotimes ⨂ bigodot ⨀ biguplus ⨄ bigsqcup ⨆""")
+let INTEGRALS = _pairs(r"""int ∫ iint ∬ iiint ∭ iiiint ⨌ oint ∮ oiint ∯ oiiint ∰ intop ∫""")
+# names of functions; those of the second list take what is below them as a limit
+let FUNCTIONS = "sin cos tan cot sec csc sinh cosh tanh coth sech csch arcsin arccos arctan arccot arcsec arccsc arcsinh arccosh arctanh arsinh arcosh artanh log ln lg exp ker dim hom arg deg sen tg cotg cossec arcsen arctg senh tgh mdc mmc".words()
+let LIMITS = {lim: "lim", limsup: "lim sup", liminf: "lim inf", max: "max", min: "min", sup: "sup", inf: "inf", det: "det", gcd: "gcd", Pr: "Pr", argmax: "arg max", argmin: "arg min", lcm: "lcm", varlimsup: "lim sup", varliminf: "lim inf", injlim: "inj lim", projlim: "proj lim"}
+let FENCES = _pairs(r"""( ( ) ) [ [ ] ] | | . . / / < ⟨ > ⟩ \{ { \} } \lbrace { \rbrace } \lbrack [ \rbrack ] \| ‖ \Vert ‖ \lVert ‖ \rVert ‖ \vert | \lvert | \rvert | \langle ⟨ \rangle ⟩ \lfloor ⌊ \rfloor ⌋ \lceil ⌈ \rceil ⌉ \lgroup ⟮ \rgroup ⟯ \llbracket ⟦ \rrbracket ⟧ \ulcorner ⌜ \urcorner ⌝ \backslash \ \uparrow ↑ \downarrow ↓ \updownarrow ↕ \Uparrow ⇑ \Downarrow ⇓ \Updownarrow ⇕""")
+let ACCENTS = {hat: "ˆ", widehat: "ˆ", bar: "¯", vec: "→", tilde: "˜", widetilde: "˜", dot: "˙", ddot: "¨", dddot: "⃛", check: "ˇ", breve: "˘", acute: "´", grave: "`", mathring: "˚", overline: "‾", overrightarrow: "→", overleftarrow: "←", overleftrightarrow: "↔", overbrace: "⏞", overbracket: "⎴"}
+let WIDE = "widehat widetilde overline overrightarrow overleftarrow overleftrightarrow overbrace overbracket".words()
+let UNDER = {underline: "_", underbrace: "⏟", underbracket: "⎵", underrightarrow: "→", underleftarrow: "←"}
+let SPACES = {",": 0.1667, ":": 0.2222, ">": 0.2222, ";": 0.2778, "!": -0.1667, " ": 0.25, thinspace: 0.1667, medspace: 0.2222, thickspace: 0.2778, negthinspace: -0.1667, quad: 1, qquad: 2, enspace: 0.5, enskip: 0.5, space: 0.25, nobreakspace: 0.25}
+let FONTS = {mathbb: "bb", Bbb: "bb", mathbf: "bf", boldsymbol: "bi", bm: "bi", mathcal: "cal", mathscr: "cal", mathfrak: "frak", mathrm: "rm", mathsf: "sf", mathtt: "tt", mathit: "it", mathnormal: "it", bold: "bf", pmb: "bi"}
+let TEXTS = {text: "", textrm: "", textnormal: "", mbox: "", hbox: "", textbf: "font-weight:bold", textit: "font-style:italic", texttt: "font-family:monospace", textsf: "font-family:sans-serif", textup: "", textsc: "font-variant:small-caps", emph: "font-style:italic"}
+let SIZES = {big: 1.2, bigl: 1.2, bigr: 1.2, bigm: 1.2, Big: 1.8, Bigl: 1.8, Bigr: 1.8, Bigm: 1.8, bigg: 2.4, biggl: 2.4, biggr: 2.4, biggm: 2.4, Bigg: 3, Biggl: 3, Biggr: 3, Biggm: 3}
+let NOT = {"=": "≠", "∈": "∉", "∋": "∌", "⊂": "⊄", "⊃": "⊅", "⊆": "⊈", "⊇": "⊉", "≡": "≢", "∼": "≁", "≃": "≄", "≅": "≇", "≈": "≉", "<": "≮", ">": "≯", "≤": "≰", "≥": "≱", "∃": "∄", "∣": "∤", "∥": "∦", "→": "↛", "⇒": "⇏"}
+let MATRIX = {matrix: ["", ""], smallmatrix: ["", ""], pmatrix: ["(", ")"], bmatrix: ["[", "]"], Bmatrix: ["\{", "\}"], vmatrix: ["|", "|"], Vmatrix: ["‖", "‖"]}
+let ROWS = ["align", "aligned", "alignat", "alignedat", "gather", "gathered", "split", "equation", "eqnarray", "multline", "flalign", "displaymath", "math"]
+
+fn _esc(s) = str(s).replace_all("&", "&amp;").replace_all("<", "&lt;").replace_all(">", "&gt;").replace_all("\"", "&quot;")
+
+# a letter in another alphabet: the letters of mathematics have their own places in Unicode
+let HOLES = {"bb:C": "ℂ", "bb:H": "ℍ", "bb:N": "ℕ", "bb:P": "ℙ", "bb:Q": "ℚ", "bb:R": "ℝ", "bb:Z": "ℤ", "cal:B": "ℬ", "cal:E": "ℰ", "cal:F": "ℱ", "cal:H": "ℋ", "cal:I": "ℐ", "cal:L": "ℒ", "cal:M": "ℳ", "cal:R": "ℛ", "cal:e": "ℯ", "cal:g": "ℊ", "cal:o": "ℴ", "frak:C": "ℭ", "frak:H": "ℌ", "frak:I": "ℑ", "frak:R": "ℜ", "frak:Z": "ℨ", "it:h": "ℎ"}
+let BASES = {bf: [0x1D400, 0x1D41A, 0x1D7CE], it: [0x1D434, 0x1D44E, 0], bi: [0x1D468, 0x1D482, 0x1D7CE], cal: [0x1D49C, 0x1D4B6, 0], frak: [0x1D504, 0x1D51E, 0], bb: [0x1D538, 0x1D552, 0x1D7D8], sf: [0x1D5A0, 0x1D5BA, 0x1D7E2], tt: [0x1D670, 0x1D68A, 0x1D7F6]}
+fn _letter(c: str, font: str) -> str {
+  if font == "" or font == "rm" { return c }
+  let hole = HOLES["{font}:{c}"]
+  if hole != nil { return hole }
+  let base = BASES[font]
+  let k = c.codePointAt(0)
+  if k >= 65 and k <= 90 { return String.fromCodePoint(base[0] + k - 65) }
+  if k >= 97 and k <= 122 { return String.fromCodePoint(base[1] + k - 97) }
+  if k >= 48 and k <= 57 and base[2] != 0 { return String.fromCodePoint(base[2] + k - 48) }
+  # the bold Greek letters
+  if font == "bf" or font == "bi" {
+    let big = font == "bf" ? 0x1D6A8 : 0x1D71C
+    if k >= 0x391 and k <= 0x3A9 { return String.fromCodePoint(big + k - 0x391) }
+    if k >= 0x3B1 and k <= 0x3C9 { return String.fromCodePoint(big + 26 + k - 0x3B1) }
+    let special = ["∂", "ϵ", "ϑ", "ϰ", "ϕ", "ϱ", "ϖ"].index_of(c)
+    if special >= 0 { return String.fromCodePoint(big + 51 + special) }
+    if c == "∇" { return String.fromCodePoint(big + 25) }
+  }
+  return c
+}
+fn _color(c) {
+  let s = c.strip()
+  return s.match(RegExp("^(#[0-9a-fA-F]\{3,8\}|[a-zA-Z]\{3,20\})$")) == nil ? "currentColor" : s
+}
+fn _length(s) {
+  let m = s.strip().match(RegExp("^(-?[\\d.]+)\\s*(em|ex|pt|px|cm|mm|in|mu|pc)$"))
+  if m == nil { return "0em" }
+  return m[2] == "mu" ? "{(float(m[1]) / 18):.4f}em" : m[1] + m[2]
+}
+
+# what stops a list of things, and what they mean
+class Stop { word = "" ; fn init(w) { self.word = w } }
+fn _row(html) = html is list ? (len(html) == 1 ? html[0] : "<mrow>{html.join("")}</mrow>") : html
+
+class Reader {
+  s = ""
+  i = 0
+  macros = {}
+  problems = []
+  deep = 0
+  grown = 0
+  font = ""
+  # what \tag and \label said, for the document
+  tag = nil
+  labels = []
+
+  fn init(s: str, macros = {}) { self.s = s; self.macros = macros }
+
+  fn fail(what) {
+    if what not in self.problems { self.problems.append(what) }
+    return "<mtext class=\"latex-error\" style=\"color:#d3222f\">{_esc(what)}</mtext>"
+  }
+  fn blank() {
+    loop {
+      while self.i < self.s.length and self.s.charAt(self.i) in " \n\t\r" { self.i += 1 }
+      if self.i < self.s.length and self.s.charAt(self.i) == "%" { while self.i < self.s.length and self.s.charAt(self.i) != "\n" { self.i += 1 } } else { return }
+    }
+  }
+  # the next piece: a command ("\frac"), or one character
+  fn peek() -> str {
+    self.blank()
+    if self.i >= self.s.length { return "" }
+    let c = self.s.charAt(self.i)
+    if c != "\\" {
+      let k = self.s.codePointAt(self.i)
+      return k > 0xffff ? String.fromCodePoint(k) : c
+    }
+    var k = self.i + 1
+    while k < self.s.length and _is_letter(self.s[k]) { k += 1 }
+    if k == self.i + 1 { k += 1 }
+    return self.s[self.i:min(k, self.s.length)]
+  }
+  fn next() -> str { let t = self.peek(); self.i += t.length; return t }
+  # the text inside { }, as it is
+  fn raw() -> str {
+    self.blank()
+    if self.i >= self.s.length { return "" }
+    if self.s.charAt(self.i) != "\{" { return self.next() }
+    var level = 0
+    let from = self.i + 1
+    while self.i < self.s.length {
+      let c = self.s.charAt(self.i)
+      if c == "\\" { self.i += 2; continue }
+      if c == "\{" { level += 1 }
+      if c == "\}" { level -= 1; if level == 0 { self.i += 1; return self.s[from:self.i - 1] } }
+      self.i += 1
+    }
+    self.fail("a closing brace is missing")
+    return self.s[from:]
+  }
+  # the text inside [ ], or nil
+  fn option() {
+    self.blank()
+    if self.i >= self.s.length or self.s.charAt(self.i) != "[" { return nil }
+    var level = 0
+    let from = self.i + 1
+    while self.i < self.s.length {
+      let c = self.s.charAt(self.i)
+      if c == "\\" { self.i += 2; continue }
+      if c == "\{" { level += 1 }
+      if c == "\}" { level -= 1 }
+      if c == "]" and level == 0 { self.i += 1; return self.s[from:self.i - 1] }
+      self.i += 1
+    }
+    return self.s[from:]
+  }
+  # another text, with the same commands
+  fn inside(s: str) {
+    let r = Reader(s, self.macros)
+    r.deep = self.deep + 1
+    r.font = self.font
+    r.problems = self.problems
+    r.grown = self.grown
+    let out = r.deep > 120 ? self.fail("the formula is too deep") : _row(r.list_of([]))
+    self.grown = r.grown
+    if r.tag != nil { self.tag = r.tag }
+    self.labels.append(...r.labels)
+    return out
+  }
+  # what a command takes: { } or one thing
+  fn arg() {
+    let t = self.peek()
+    if t == "" { return self.fail("something is missing at the end") }
+    if t == "\{" { return self.inside(self.raw()) }
+    if self.deep > 120 { return self.fail("the formula is too deep") }
+    # \frac12 and x^12 take one digit
+    if _is_digit(t) { self.next(); return "<mn>{_letter(t, self.font)}</mn>" }
+    self.deep += 1
+    let n = self.thing()
+    self.deep -= 1
+    return n is Stop ? self.fail("something is missing before {n.word}") : n.html
+  }
+
+  # a list of things up to one of the words of `stops`
+  fn list_of(stops) {
+    let out = []
+    loop {
+      let t = self.peek()
+      if t == "" or t in stops { return out }
+      if t == "\}" { self.next(); self.fail("a closing brace is left over"); continue }
+      # a fraction written {a \over b}
+      if t in ["\\over", "\\choose", "\\atop"] {
+        self.next()
+        let below = _row(self.list_of(stops))
+        let f = "<mfrac{t == "\\over" ? "" : " linethickness=\"0\""}>{_row(out)}{below}</mfrac>"
+        return [t == "\\choose" ? "<mrow><mo stretchy=\"true\">(</mo>{f}<mo stretchy=\"true\">)</mo></mrow>" : f]
+      }
+      if t in ["\\displaystyle", "\\textstyle", "\\scriptstyle", "\\scriptscriptstyle"] {
+        self.next()
+        let level = {"\\scriptstyle": " scriptlevel=\"1\"", "\\scriptscriptstyle": " scriptlevel=\"2\""}[t] ?? ""
+        out.append("<mstyle displaystyle=\"{t == "\\displaystyle" ? "true" : "false"}\"{level}>{self.list_of(stops).join("")}</mstyle>")
+        return out
+      }
+      if t == "\\color" { self.next(); let c = _color(self.raw()); out.append("<mstyle style=\"color:{c}\">{self.list_of(stops).join("")}</mstyle>"); return out }
+      if t in ["\\bf", "\\rm", "\\it", "\\cal", "\\tt", "\\sf"] {
+        self.next()
+        let old = self.font
+        self.font = t[1:]
+        out.append(...self.list_of(stops))
+        self.font = old
+        return out
+      }
+      let n = self.scripts()
+      if n is Stop { self.fail("{n.word} is out of place"); continue }
+      if n != nil { out.append(n) }
+    }
+  }
+
+  # a thing with what is above and below it
+  fn scripts() {
+    var base = self.thing()
+    if base is Stop { return base }
+    if base == nil { return nil }
+    var sub = nil
+    var sup = nil
+    var limits = base.limits == true
+    var movable = limits
+    loop {
+      let t = self.peek()
+      if t == "\\limits" { self.next(); limits = true; movable = false; continue }
+      if t == "\\nolimits" { self.next(); limits = false; continue }
+      if t == "_" { self.next(); let v = self.arg(); sub = sub == nil ? v : "<mrow>{sub}{v}</mrow>"; continue }
+      if t == "^" { self.next(); let v = self.arg(); sup = sup == nil ? v : "<mrow>{sup}{v}</mrow>"; continue }
+      if t == "'" {
+        var n = 0
+        while self.i < self.s.length and self.s.charAt(self.i) == "'" { self.i += 1; n += 1 }
+        # the sign is already high and small in the fonts of mathematics
+        let p = "<mpadded voffset=\"-0.35em\"><mstyle scriptlevel=\"0\"><mo lspace=\"0em\" rspace=\"0em\">{["′", "″", "‴"][min(n, 3) - 1]}{"′" * max(0, n - 3)}</mo></mstyle></mpadded>"
+        sup = sup == nil ? p : "<mrow>{sup}{p}</mrow>"
+        continue
+      }
+      break
+    }
+    var html = base.html
+    if limits and not movable { html = html.replace(" movablelimits=\"true\"", "") }
+    if sub != nil or sup != nil {
+      let tag = limits ? (sub != nil and sup != nil ? "munderover" : (sub != nil ? "munder" : "mover")) : (sub != nil and sup != nil ? "msubsup" : (sub != nil ? "msub" : "msup"))
+      html = "<{tag}>{html}{sub ?? ""}{sup ?? ""}</{tag}>"
+    }
+    # a thin space after sin, log, lim and the like, but not before a parenthesis
+    if base.name == true {
+      let t = self.peek()
+      if t not in ["", "(", "[", ")", "]", "\}", "&", "\\\\", ",", "=", "+", "\\right", "\\left", "\\end", "|", "\\,", "\\;", "\\!", "\\ ", "\\cdot"] and SIGNS[t[1:]] == nil { html = "<mrow>{html}<mspace width=\"0.1667em\"/></mrow>" }
+    }
+    return html
+  }
+
+  fn letter(c: str, upright: bool = false) {
+    let f = self.font
+    let v = _letter(c, f)
+    if f == "rm" or (upright and f == "") { return {html: "<mi mathvariant=\"normal\">{_esc(c)}</mi>"} }
+    return {html: v != c or f == "" ? "<mi>{_esc(v)}</mi>" : "<mi mathvariant=\"normal\">{_esc(c)}</mi>"}
+  }
+  fn fence(t: str, form: str, size = nil) -> str {
+    let f = FENCES[t]
+    if f == nil { return self.fail("{t} is not a parenthesis") }
+    if f == "." { return "" }
+    return size == nil ? "<mo stretchy=\"true\" fence=\"true\" form=\"{form}\">{_esc(f)}</mo>" : "<mo stretchy=\"true\" symmetric=\"true\" minsize=\"{size}em\" maxsize=\"{size}em\"{form == "" ? " lspace=\"0em\" rspace=\"0em\"" : " form=\"{form}\""}>{_esc(f)}</mo>"
+  }
+
+  # one thing: {html, limits, name}, nil when it draws nothing, or a Stop
+  fn thing() {
+    var t = self.next()
+    # the commands of the person, until something else comes
+    while t.length > 1 and t[0] == "\\" and self.macros[t[1:]] != nil {
+      if not self.grow(t[1:]) { return {html: self.fail("{t} calls itself without end")} }
+      t = self.next()
+    }
+    if t == "" { return nil }
+    if t == "\{" { self.i -= 1; return {html: self.inside(self.raw())} }
+    if t in ["\}", "&"] { return Stop(t) }
+    # x with nothing before the index: {}_2
+    if t == "^" or t == "_" or t == "'" { self.i -= 1; return {html: "<mrow></mrow>"} }
+    if t == "~" { return {html: "<mspace width=\"0.25em\"/>"} }
+    if t[0] != "\\" {
+      if _is_digit(t) or (t == "." and self.i < self.s.length and _is_digit(self.s.charAt(self.i))) {
+        var n = t
+        while self.i < self.s.length {
+          let c = self.s.charAt(self.i)
+          if _is_digit(c) or (c == "." and self.i + 1 < self.s.length and _is_digit(self.s[self.i + 1])) { n += c; self.i += 1 }
+          # 1{,}5 is the decimal comma
+          else if self.s[self.i:self.i + 3] == "\{,\}" and self.i + 3 < self.s.length and _is_digit(self.s[self.i + 3]) { n += ","; self.i += 3 }
+          else { break }
+        }
+        return {html: "<mn>{list(n).map(c => _letter(c, self.font)).join("")}</mn>"}
+      }
+      if t == "-" { return {html: "<mo>−</mo>"} }
+      if t == "*" { return {html: "<mo>∗</mo>"} }
+      if t in "()[]" { return {html: "<mo stretchy=\"false\">{t}</mo>"} }
+      if t == "|" { return {html: "<mo stretchy=\"false\" lspace=\"0em\" rspace=\"0em\">|</mo>"} }
+      if t == "/" { return {html: "<mo lspace=\"0em\" rspace=\"0em\">/</mo>"} }
+      if t in "+=<>,;:!?." { return {html: "<mo{t == ":" ? " lspace=\"0.2222em\" rspace=\"0.2222em\"" : ""}>{_esc(t)}</mo>"} }
+      if t == "\"" or t == "`" { return {html: "<mo>{_esc(t)}</mo>"} }
+      if t == "$" { self.fail("$ inside a formula"); return nil }
+      if t.match(RegExp("^\\p\{L\}$", "u")) != nil { return self.letter(t) }
+      return {html: "<mo>{_esc(t)}</mo>"}
+    }
+    let name = t[1:]
+    if GREEK[name] != nil { return self.letter(GREEK[name]) }
+    if UPRIGHT[name] != nil { return self.letter(UPRIGHT[name], true) }
+    if SIGNS[name] != nil { return {html: "<mo{name == "colon" ? " lspace=\"0em\" rspace=\"0.2222em\"" : (SIGNS[name] in "↑↓↕⇑⇓⇕∣∥" ? " stretchy=\"false\"" : "")}>{SIGNS[name]}</mo>"} }
+    if BIG[name] != nil { return {html: "<mo movablelimits=\"true\">{BIG[name]}</mo>", limits: true} }
+    if INTEGRALS[name] != nil { return {html: "<mo>{INTEGRALS[name]}</mo>"} }
+    if name in FUNCTIONS { return {html: "<mi>{name}</mi>", name: true} }
+    if LIMITS[name] != nil { return {html: "<mo movablelimits=\"true\" lspace=\"0em\" rspace=\"0em\">{LIMITS[name].replace(" ", "\u{00a0}")}</mo>", limits: true, name: true} }
+    if FENCES[t] != nil { return {html: "<mo stretchy=\"false\">{_esc(FENCES[t])}</mo>"} }
+    if SPACES[name] != nil { return {html: "<mspace width=\"{SPACES[name]}em\"/>"} }
+    if ACCENTS[name] != nil {
+      let wide = name in WIDE
+      return {html: "<mover accent=\"true\">{self.arg()}<mo stretchy=\"{wide ? "true" : "false"}\">{ACCENTS[name]}</mo></mover>", limits: name in ["overbrace", "overbracket"]}
+    }
+    if UNDER[name] != nil { return {html: "<munder accentunder=\"true\">{self.arg()}<mo stretchy=\"true\">{UNDER[name]}</mo></munder>", limits: name in ["underbrace", "underbracket"]} }
+    if FONTS[name] != nil {
+      let old = self.font
+      self.font = FONTS[name]
+      let html = self.arg()
+      self.font = old
+      # several letters of a name stand together: \mathrm{kg}
+      let m = FONTS[name] == "rm" ? html.match(RegExp("^<mrow>((?:<mi mathvariant=\"normal\">[^<]*</mi>)+)</mrow>$")) : nil
+      return {html: m == nil ? html : "<mi mathvariant=\"normal\">{m[1].replace_all("<mi mathvariant=\"normal\">", "").replace_all("</mi>", "")}</mi>"}
+    }
+    if TEXTS[name] != nil { return {html: self.words(self.raw(), TEXTS[name])} }
+    if SIZES[name] != nil { let form = name[-1] == "l" ? "prefix" : (name[-1] == "r" ? "postfix" : ""); return {html: self.fence(self.next(), form, SIZES[name])} }
+    match name {
+      "frac" | "dfrac" | "tfrac" | "cfrac" => {
+        let a = self.arg()
+        let f = "<mfrac>{a}{self.arg()}</mfrac>"
+        return {html: name == "frac" ? f : "<mstyle displaystyle=\"{name == "tfrac" ? "false" : "true"}\" scriptlevel=\"0\">{f}</mstyle>"}
+      }
+      "binom" | "dbinom" | "tbinom" => {
+        let a = self.arg()
+        return {html: "<mrow><mo stretchy=\"true\" form=\"prefix\">(</mo><mfrac linethickness=\"0\">{a}{self.arg()}</mfrac><mo stretchy=\"true\" form=\"postfix\">)</mo></mrow>"}
+      }
+      "sqrt" => {
+        let n = self.option()
+        if n == nil { return {html: "<msqrt>{self.arg()}</msqrt>"} }
+        let what = self.arg()
+        return {html: "<mroot>{what}{self.inside(n)}</mroot>"}
+      }
+      "left" => {
+        let open = self.fence(self.next(), "prefix")
+        var body = "<mrow>{open}"
+        if self.deep > 120 { return {html: self.fail("the formula is too deep")} }
+        self.deep += 1
+        loop {
+          body += self.list_of(["\\right", "\\middle", "\\end", "&", "\\\\"]).join("")
+          let s = self.peek()
+          if s == "\\middle" { self.next(); body += self.fence(self.next(), "infix"); continue }
+          if s == "\\right" { self.next(); body += self.fence(self.next(), "postfix") } else { body += self.fail("\\right is missing") }
+          break
+        }
+        self.deep -= 1
+        return {html: body + "</mrow>"}
+      }
+      "right" | "middle" | "end" | "\\" | "cr" => { return Stop(t) }
+      "begin" => { return {html: self.block(self.raw())} }
+      "not" => {
+        let n = self.thing()
+        if n is Stop or n == nil { return {html: self.fail("\\not has nothing after it")} }
+        let m = n.html.match(RegExp("^<mo([^>]*)>([^<]+)</mo>$"))
+        if m == nil { return {html: n.html} }
+        let sign = m[2].replace("&lt;", "<").replace("&gt;", ">")
+        return {html: "<mo{m[1]}>{NOT[sign] ?? _esc(sign) + "\u{0338}"}</mo>"}
+      }
+      "overset" | "stackrel" => { let a = self.arg(); return {html: "<mover>{self.arg()}{a}</mover>"} }
+      "underset" => { let a = self.arg(); return {html: "<munder>{self.arg()}{a}</munder>"} }
+      "substack" => { let rows = self.cells(self.raw()); return {html: "<mtable rowspacing=\"0em\">{rows.map(r => "<mtr><mtd style=\"padding:0\">{r[0].join("")}</mtd></mtr>").join("")}</mtable>"} }
+      "xrightarrow" | "xleftarrow" | "xLeftrightarrow" | "xRightarrow" | "xleftrightarrow" | "xmapsto" => {
+        let below = self.option()
+        let above = self.arg()
+        let arrow = "<mo stretchy=\"true\">{({xrightarrow: "→", xleftarrow: "←", xRightarrow: "⇒", xLeftrightarrow: "⇔", xleftrightarrow: "↔", xmapsto: "↦"})[name]}</mo>"
+        let pad = h => "<mrow><mspace width=\"0.4em\"/>{h}<mspace width=\"0.4em\"/></mrow>"
+        return {html: below == nil ? "<mover>{arrow}{pad(above)}</mover>" : "<munderover>{arrow}{pad(self.inside(below))}{pad(above)}</munderover>"}
+      }
+      "operatorname" | "operatornamewithlimits" => {
+        let star = self.s.charAt(self.i) == "*"
+        if star { self.i += 1 }
+        let words = self.raw().replace_all("\\,", "\u{2009}").replace_all("\\", "").strip()
+        return {html: star or name != "operatorname" ? "<mo movablelimits=\"true\" lspace=\"0em\" rspace=\"0em\">{_esc(words)}</mo>" : "<mi mathvariant=\"normal\">{_esc(words)}</mi>", limits: star or name != "operatorname", name: true}
+      }
+      "textcolor" | "colorbox" => {
+        let c = _color(self.raw())
+        return {html: name == "textcolor" ? "<mrow style=\"color:{c}\">{self.arg()}</mrow>" : "<mrow style=\"background:{c};padding:.2em\">{self.arg()}</mrow>"}
+      }
+      "boxed" | "fbox" => { return {html: "<mrow style=\"border:1px solid;padding:.3em .4em;margin:0 .15em\">{name == "fbox" ? self.words(self.raw(), "") : self.arg()}</mrow>"} }
+      "cancel" | "bcancel" | "xcancel" => {
+        let line = d => "linear-gradient(to {d},transparent calc(50% - .04em),currentColor calc(50% - .04em),currentColor calc(50% + .04em),transparent calc(50% + .04em))"
+        return {html: "<mrow style=\"background:{name == "cancel" ? line("bottom right") : (name == "bcancel" ? line("top right") : line("bottom right") + "," + line("top right"))}\">{self.arg()}</mrow>"}
+      }
+      "phantom" => { return {html: "<mphantom>{self.arg()}</mphantom>"} }
+      "hphantom" => { return {html: "<mpadded height=\"0\" depth=\"0\"><mphantom>{self.arg()}</mphantom></mpadded>"} }
+      "vphantom" => { return {html: "<mpadded width=\"0\"><mphantom>{self.arg()}</mphantom></mpadded>"} }
+      "smash" => { self.option(); return {html: "<mpadded height=\"0\" depth=\"0\">{self.arg()}</mpadded>"} }
+      "hspace" | "mspace" | "kern" | "mkern" | "hskip" => {
+        if self.s.charAt(self.i) == "*" { self.i += 1 }
+        self.blank()
+        if self.s.charAt(self.i) == "\{" { return {html: "<mspace width=\"{_length(self.raw())}\"/>"} }
+        let m = self.s[self.i:].match(RegExp("^-?[\\d.]+\\s*(em|ex|pt|px|cm|mm|in|mu|pc)"))
+        if m != nil { self.i += m[0].length }
+        return {html: "<mspace width=\"{_length(m == nil ? "" : m[0])}\"/>"}
+      }
+      "pmod" | "mod" | "pod" => { let a = self.arg(); return {html: name == "mod" ? "<mrow><mspace width=\"0.6em\"/><mi>mod</mi><mspace width=\"0.3em\"/>{a}</mrow>" : "<mrow><mspace width=\"0.6em\"/><mo stretchy=\"false\">(</mo>{name == "pod" ? "" : "<mi>mod</mi><mspace width=\"0.3em\"/>"}{a}<mo stretchy=\"false\">)</mo></mrow>"} }
+      "bmod" => { return {html: "<mo lspace=\"0.2222em\" rspace=\"0.2222em\">mod</mo>"} }
+      "mathop" => { return {html: self.arg(), limits: true} }
+      "mathbin" | "mathrel" | "mathord" | "mathopen" | "mathclose" | "mathinner" | "mathpunct" | "ensuremath" | "mathstrut" | "strut" => { return name in ["mathstrut", "strut"] ? {html: "<mspace height=\"0.7em\" depth=\"0.3em\"/>"} : {html: self.arg()} }
+      "ce" => { return {html: _chemistry(self, self.raw())} }
+      "SI" | "qty" => { self.option(); let n = self.raw(); return {html: "<mrow>{_number(n)}<mspace width=\"0.1667em\"/>{_units(self, self.raw())}</mrow>"} }
+      "si" | "unit" => { return {html: _units(self, self.raw())} }
+      "num" => { return {html: _number(self.raw())} }
+      "ang" => { return {html: "<mrow>{_number(self.raw())}<mo lspace=\"0em\" rspace=\"0em\">°</mo></mrow>"} }
+      "tag" => { if self.s.charAt(self.i) == "*" { self.i += 1; self.tag = self.raw() } else { self.tag = "({self.raw()})" } ; return nil }
+      "label" => { self.labels.append(self.raw()); return nil }
+      "nonumber" | "notag" => { self.tag = ""; return nil }
+      "hline" | "toprule" | "midrule" | "bottomrule" | "displaylimits" | "allowbreak" | "nobreak" | "relax" | "noindent" | "centering" | "limits" | "nolimits" => { return nil }
+      "href" => { let to = _safe_url(self.raw()); return {html: "<mrow href=\"{_esc(to)}\">{self.arg()}</mrow>"} }
+      "newcommand" | "renewcommand" | "providecommand" | "DeclareMathOperator" | "def" => { self.define(name); return nil }
+      _ => {}
+    }
+    return {html: self.fail(t)}
+  }
+
+  # \newcommand{\R}{\mathbb{R}}, \newcommand{\v}[1]{\vec{#1}}, \def\x{...}
+  fn define(kind: str) {
+    if self.s.charAt(self.i) == "*" { self.i += 1 }
+    let name = self.raw().strip().replace("\\", "")
+    if kind == "def" {
+      let to = self.s.indexOf("\{", self.i)
+      let used = to < 0 ? "" : self.s[self.i:to]
+      self.i = to < 0 ? self.s.length : to
+      self.macros[name] = {args: used.count("#"), first: nil, body: self.raw()}
+      return
+    }
+    if kind == "DeclareMathOperator" { self.macros[name] = {args: 0, first: nil, body: "\\operatorname\{{self.raw()}\}"}; return }
+    let n = self.option()
+    let first = self.option()
+    self.macros[name] = {args: n == nil ? 0 : (int(n) ?? 0), first: first, body: self.raw()}
+  }
+  # puts the body of a command of the person in its place
+  fn grow(name: str) -> bool {
+    let m = self.macros[name]
+    let args = []
+    if m.first != nil { args.append(self.option() ?? m.first) }
+    while len(args) < m.args { args.append(self.raw()) }
+    self.grown += 1
+    if self.grown > 2000 or self.s.length > 2_000_000 { self.i = self.s.length; return false }
+    var body = m.body
+    for i, a in args { body = body.split("#{i + 1}").join(a) }
+    # a command that ends the body does not join the letters that follow
+    let rest = self.s[self.i:]
+    self.s = body + (rest != "" and _is_letter(rest[0]) ? " " : "") + rest
+    self.i = 0
+    return true
+  }
+
+  # \text{...}, with formulas between $ inside it
+  fn words(s: str, style: str) -> str {
+    let out = []
+    for i, part in s.split("$") {
+      if i % 2 == 1 { out.append(self.inside(part)); continue }
+      if part == "" { continue }
+      let clean = _plain_text(part)
+      out.append("<mtext{style == "" ? "" : " style=\"{style}\""}>{_esc(clean).replace(RegExp("^ | $", "g"), "\u{00a0}")}</mtext>")
+    }
+    return _row(out)
+  }
+
+  # the rows and the cells of a table: a list of rows, each one a list of cells, each one a list of things
+  fn cells(s: str) -> list {
+    let r = Reader(s, self.macros)
+    r.deep = self.deep + 1
+    r.font = self.font
+    r.problems = self.problems
+    if r.deep > 60 { self.fail("the formula is too deep"); return [] }
+    let rows = []
+    var row = []
+    loop {
+      row.append(r.list_of(["&", "\\\\", "\\cr"]))
+      let t = r.next()
+      if t == "&" { continue }
+      rows.append(row)
+      row = []
+      self.tags.append(r.tag)
+      r.tag = nil
+      if t == "" { break }
+      if r.peek() == "[" { r.option() }
+    }
+    self.labels.append(...r.labels)
+    # the empty row after the last \\
+    if len(rows) > 1 and len(rows[-1]) == 1 and len(rows[-1][0]) == 0 { rows.pop(); self.tags.pop() }
+    return rows
+  }
+  tags = []
+
+  # \begin{name} ... \end{name}
+  fn block(name: str) -> str {
+    let plain = name.replace("*", "")
+    var spec = nil
+    if plain in ["array", "alignat", "alignedat", "tabular"] { if plain in ["array", "tabular"] { self.option() } ; spec = self.raw() }
+    else if plain in ["aligned", "gathered", "matrix", "pmatrix", "bmatrix"] { self.option() }
+    # up to its own \end
+    let from = self.i
+    var level = 1
+    let mark = RegExp("\\\\(begin|end)\\s*\\\{([^}]*)\\\}", "g")
+    mark.lastIndex = from
+    var to = -1
+    loop {
+      let m = mark.exec(self.s)
+      if m == nil { break }
+      if m[2] == name { level += m[1] == "begin" ? 1 : -1; if level == 0 { to = m.index; self.i = m.index + m[0].length; break } }
+    }
+    if to < 0 { self.i = self.s.length; self.fail("\\end\{{name}\} is missing"); to = self.s.length }
+    let body = self.s[from:to]
+    self.tags = []
+    let rows = self.cells(body)
+    let cell = (html, side, pad) => "<mtd style=\"text-align:{side};text-align:-webkit-{side};padding:{pad}\" columnalign=\"{side}\">{html}</mtd>"
+    if MATRIX[plain] != nil {
+      let [a, b] = MATRIX[plain]
+      let small = plain == "smallmatrix"
+      let t = "<mtable>{rows.map(r => "<mtr>{r.map(c => cell(c.join(""), "center", small ? "0 .25em" : ".2em .45em")).join("")}</mtr>").join("")}</mtable>"
+      let shown = small ? "<mstyle scriptlevel=\"1\">{t}</mstyle>" : t
+      return a == "" ? shown : "<mrow><mo stretchy=\"true\" fence=\"true\" form=\"prefix\">{a}</mo>{shown}<mo stretchy=\"true\" fence=\"true\" form=\"postfix\">{b}</mo></mrow>"
+    }
+    if plain in ["cases", "dcases", "rcases", "drcases"] {
+      let big = plain.starts_with("d")
+      let t = "<mtable displaystyle=\"{big ? "true" : "false"}\">{rows.map(r => "<mtr>{r.map((c, i) => cell(c.join(""), "left", i == 0 ? ".2em 1em .2em .2em" : ".2em")).join("")}</mtr>").join("")}</mtable>"
+      return "rcases" in plain ? "<mrow>{t}<mo stretchy=\"true\" fence=\"true\" form=\"postfix\">\}</mo></mrow>" : "<mrow><mo stretchy=\"true\" fence=\"true\" form=\"prefix\">\{</mo>{t}</mrow>"
+    }
+    if plain == "array" or plain == "tabular" {
+      let cols = list(spec.replace(RegExp("@\\\{[^}]*\\\}", "g"), "")).filter(c => c in "lcr|")
+      let sides = cols.filter(c => c != "|").map(c => ({l: "left", c: "center", r: "right"})[c])
+      # the vertical and the horizontal lines
+      let bars = [0] * (len(sides) + 1)
+      var k = 0
+      for c in cols { if c == "|" { bars[k] += 1 } else { k += 1 } }
+      let raw_rows = body.split("\\\\")
+      return "<mtable style=\"border-collapse:collapse\">{rows.map(fn(r, y) {
+        let top = y < len(raw_rows) and "\\hline" in raw_rows[y] ? ";border-top:1px solid" : ""
+        let last = y == len(rows) - 1 and y + 1 < len(raw_rows) and "\\hline" in raw_rows[y + 1] ? ";border-bottom:1px solid" : ""
+        return "<mtr>{r.map((c, x) => cell(c.join(""), x < len(sides) ? sides[x] : "center", ".25em .5em{top}{last}{x < len(bars) and bars[x] > 0 ? ";border-left:1px solid" : ""}{x == len(r) - 1 and x + 1 < len(bars) and bars[x + 1] > 0 ? ";border-right:1px solid" : ""}")).join("")}</mtr>"
+      }).join("")}</mtable>"
+    }
+    if plain in ROWS {
+      if len(rows) == 1 and len(rows[0]) == 1 { if len(self.tags) > 0 and self.tags[0] != nil { self.tag = self.tags[0] } ; return "<mrow>{rows[0][0].join("")}</mrow>" }
+      let middle = plain in ["gather", "gathered", "multline", "equation"]
+      let tags = self.tags
+      let any = tags.some(t => t != nil and t != "")
+      let wide = any ? max([1, ...rows.map(r => len(r))]) : 0
+      return "<mtable displaystyle=\"true\"{any ? " style=\"width:100%\"" : ""}>{rows.map((r, y) => "<mtr>{any ? "<mtd style=\"width:50%;padding:0\"></mtd>" : ""}{r.map((c, x) => cell((x % 2 == 1 ? "<mrow></mrow>" : "") + c.join(""), middle ? "center" : (x % 2 == 0 ? "right" : "left"), x % 2 == 0 and x > 0 ? ".25em 0 .25em 2em" : ".25em 0")).join("")}{any ? "<mtd></mtd>" * (wide - len(r)) + "<mtd style=\"width:50%;text-align:right;text-align:-webkit-right;padding:.25em 0 .25em 1em\">{tags[y] == nil or tags[y] == "" ? "" : "<mtext>{_esc(tags[y])}</mtext>"}</mtd>" : ""}</mtr>").join("")}</mtable>"
+    }
+    return self.fail("\\begin\{{name}\}")
+  }
+}
+
+fn _is_letter(c) = (c >= "a" and c <= "z") or (c >= "A" and c <= "Z")
+fn _is_digit(c) = c >= "0" and c <= "9"
+# \, \% and the accents inside \text{ }
+fn _plain_text(s) = _accents(s).replace(RegExp("\\\\([%&#$_\\\{\\\}])", "g"), "$1").replace_all("\\,", "\u{2009}").replace_all("\\ ", " ").replace_all("~", "\u{00a0}").replace_all("---", "—").replace_all("--", "–").replace_all("``", "“").replace_all("''", "”").replace(RegExp("\\\\([a-zA-Z]+)\\s*", "g"), (_m, w) => ({ldots: "…", dots: "…", textdegree: "°", quad: "\u{2003}", qquad: "\u{2003}\u{2003}"})[w] ?? "")
+fn _number(s) {
+  let m = s.replace_all(" ", "").match(RegExp("^([+-]?[\\d.,]*)(?:[eE]([+-]?\\d+))?$"))
+  if m == nil { return "<mn>{_esc(s)}</mn>" }
+  let minus = n => n.starts_with("-") ? "<mo form=\"prefix\">−</mo><mn>{_esc(n[1:])}</mn>" : "<mn>{_esc(n.replace("+", ""))}</mn>"
+  if m[2] == nil { return "<mrow>{minus(m[1])}</mrow>" }
+  let power = "<msup><mn>10</mn><mrow>{minus(m[2])}</mrow></msup>"
+  return m[1] == "" ? power : "<mrow>{minus(m[1])}<mo>×</mo>{power}</mrow>"
+}
+let UNITS = {metre: "m", meter: "m", second: "s", gram: "g", kilogram: "kg", ampere: "A", kelvin: "K", mole: "mol", newton: "N", joule: "J", watt: "W", pascal: "Pa", volt: "V", ohm: "Ω", farad: "F", tesla: "T", hertz: "Hz", coulomb: "C", litre: "L", liter: "L", minute: "min", hour: "h", degreeCelsius: "°C", celsius: "°C", percent: "%", degree: "°", kilo: "k", mega: "M", giga: "G", milli: "m", micro: "µ", nano: "n", pico: "p", centi: "c", deci: "d", radian: "rad", electronvolt: "eV", bar: "bar", day: "d"}
+fn _units(r, s) {
+  var t = s.replace_all("\\per", "/").replace_all("\\cdot", "⋅").replace_all("\\squared", "^2").replace_all("\\cubed", "^3").replace_all("\\square", "^2")
+  t = t.replace(RegExp("\\\\([a-zA-Z]+)\\s*", "g"), (_m, w) => UNITS[w] ?? w).replace_all("~", "⋅").replace_all(".", "⋅")
+  let out = []
+  for m in t.matchAll(RegExp("([^\\s^/⋅]+)(?:\\^\\\{?([+-]?\\d+)\\\}?)?|[/⋅]", "g")) {
+    if m[0] in "/⋅" { out.append("<mo lspace=\"0.08em\" rspace=\"0.08em\">{m[0]}</mo>"); continue }
+    let u = "<mi mathvariant=\"normal\">{_esc(m[1])}</mi>"
+    out.append(m[2] == nil ? u : "<msup>{u}<mrow>{m[2].starts_with("-") ? "<mo>−</mo>" : ""}<mn>{m[2].replace(RegExp("^[+-]"), "")}</mn></mrow></msup>")
+  }
+  return "<mrow>{out.join("")}</mrow>"
+}
+
+# ---------- chemistry: \ce{2H2 + O2 -> 2H2O} ----------
+let ARROWS = {"<=>": "⇌", "<->": "↔", "->": "→", "<-": "←", "=>": "⇒"}
+fn _chemistry(r, s) {
+  let out = []
+  var i = 0
+  var fresh = true      # at the start of a formula, where a number counts how many
+  let group = fn() {
+    # after ^ or _: { } or the signs and digits
+    if i < s.length and s[i] == "\{" { let to = s.indexOf("\}", i); let t = s[i + 1:to < 0 ? s.length : to]; i = to < 0 ? s.length : to + 1; return t }
+    let m = s[i:].match(RegExp("^(\\d*[+-]+|\\d+|[a-zA-Z+-])"))
+    if m == nil { return "" }
+    i += m[0].length
+    return m[0]
+  }
+  let small = t => t.match(RegExp("^[\\d+-]*$")) == nil ? "<mi mathvariant=\"normal\">{_esc(t)}</mi>" : list(t).map(c => c == "-" ? "<mo lspace=\"0em\" rspace=\"0em\">−</mo>" : (c == "+" ? "<mo lspace=\"0em\" rspace=\"0em\">+</mo>" : "<mn>{c}</mn>")).join("")
+  let add = fn(base) {
+    var sub = nil
+    var sup = nil
+    loop {
+      if i >= s.length { break }
+      let m = sub == nil and base != "<mrow></mrow>" ? s[i:].match(RegExp("^\\d+(?:[.,]\\d+)?")) : nil
+      if m != nil { sub = "<mn>{m[0]}</mn>"; i += m[0].length; continue }
+      if s[i] == "_" { i += 1; sub = "<mrow>{small(group())}</mrow>"; continue }
+      if s[i] == "^" { i += 1; if i >= s.length or s[i] == " " { out.append("<mo>↑</mo>"); return } ; sup = "<mrow>{small(group())}</mrow>"; continue }
+      # Na+ and Cl-: the charge is at the end of the formula
+      if s[i] in "+-" and (i + 1 >= s.length or s[i + 1] in " +-)]") and base != "<mrow></mrow>" and s[i:i + 2] != "->" {
+        var k = i
+        while k < s.length and s[k] in "+-" { k += 1 }
+        sup = "<mrow>{small(s[i:k])}</mrow>"
+        i = k
+        continue
+      }
+      break
+    }
+    out.append(sub != nil and sup != nil ? "<msubsup>{base}{sub}{sup}</msubsup>" : (sub != nil ? "<msub>{base}{sub}</msub>" : (sup != nil ? "<msup>{base}{sup}</msup>" : base)))
+  }
+  while i < s.length {
+    let c = s[i]
+    if c == " " { i += 1; fresh = true; continue }
+    let arrow = ["<=>", "<->", "->", "<-", "=>"].find(a => s[i:].starts_with(a))
+    if arrow != nil {
+      i += arrow.length
+      let parts = []
+      while i < s.length and s[i] == "[" and len(parts) < 2 { let to = s.indexOf("]", i); parts.append(s[i + 1:to < 0 ? s.length : to]); i = to < 0 ? s.length : to + 1 }
+      let mark = "<mo stretchy=\"true\" lspace=\"0.4em\" rspace=\"0.4em\">{ARROWS[arrow]}</mo>"
+      let shown = parts.map(p => "<mrow>{"\\" in p or "$" in p ? r.inside(p.replace_all("$", "")) : _chemistry(r, p)}</mrow>")
+      out.append(len(shown) == 0 ? mark : (len(shown) == 1 ? "<mover>{mark}{shown[0]}</mover>" : "<munderover>{mark}{shown[1]}{shown[0]}</munderover>"))
+      fresh = true
+      continue
+    }
+    if fresh and _is_digit(c) {
+      let m = s[i:].match(RegExp("^\\d+(?:[.,/]\\d+)?"))
+      i += m[0].length
+      out.append("<mn>{m[0]}</mn><mspace width=\"0.1em\"/>")
+      continue
+    }
+    if c == "+" { i += 1; out.append("<mo>+</mo>"); fresh = true; continue }
+    if c in "*." { i += 1; out.append("<mo lspace=\"0.1em\" rspace=\"0.1em\">⋅</mo>"); fresh = true; continue }
+    if c in "-=#" { i += 1; out.append("<mo lspace=\"0.05em\" rspace=\"0.05em\">{({"-": "−", "=": "=", "#": "≡"})[c]}</mo>"); continue }
+    if c == "v" and (i + 1 >= s.length or s[i + 1] == " ") { i += 1; out.append("<mo>↓</mo>"); continue }
+    fresh = false
+    if c == "^" or c == "_" { add("<mrow></mrow>"); continue }
+    if c == "$" { let to = s.indexOf("$", i + 1); out.append(r.inside(s[i + 1:to < 0 ? s.length : to])); i = to < 0 ? s.length : to + 1; continue }
+    if c == "\\" { let m = s[i:].match(RegExp("^\\\\[a-zA-Z]+(?:\\\{[^}]*\\\})?|^\\\\.")); let t = m == nil ? "\\" : m[0]; i += t.length; out.append(r.inside(t)); continue }
+    let state = s[i:].match(RegExp("^\\((s|l|g|aq)\\)"))
+    if state != nil { i += state[0].length; out.append("<mspace width=\"0.12em\"/><mtext style=\"font-size:.85em\">{state[0]}</mtext>"); continue }
+    if _is_letter(c) { let m = s[i:].match(RegExp("^([A-Z][a-z]?|[a-z])")); i += m[0].length; add("<mi mathvariant=\"normal\">{m[0]}</mi>"); continue }
+    if c in "()[]" { i += 1; if c in ")]" { add("<mo stretchy=\"false\">{c}</mo>") } else { out.append("<mo stretchy=\"false\">{c}</mo>") } ; continue }
+    if c in "\{\}" { i += 1; continue }
+    i += 1
+    out.append("<mtext>{_esc(c)}</mtext>")
+  }
+  return "<mrow>{out.join("")}</mrow>"
+}
+
+# ---------- one formula ----------
+fn _wrap(html, source, display, problems = []) {
+  let alt = _esc(source.strip())
+  return "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"{display ? " display=\"block\"" : ""} class=\"latex\"><semantics>{html.starts_with("<mrow") ? html : "<mrow>{html}</mrow>"}<annotation encoding=\"application/x-tex\">{alt}</annotation></semantics></math>"
+}
+# the MathML of a formula. With display: true it stands alone, larger and in the middle. `macros` holds commands of yours: {R: "\\mathbb{R}"}
+pub fn math(source: str, display: bool = false, macros = {}) -> str {
+  let r = Reader(source, _macros(macros))
+  let html = _row(r.list_of([]))
+  let formula = _wrap(html is list ? html.join("") : html, source, display)
+  if display and r.tag != nil and r.tag != "" { return "<div class=\"latex-numbered\">{formula}<span class=\"latex-number\">{_esc(r.tag)}</span></div>" }
+  return formula
+}
+fn _macros(m) {
+  let out = {}
+  for k, v in m { out[k.replace("\\", "")] = v is str ? {args: max([0, ...list(range(1, 10)).filter(n => "#{n}" in v)]), first: nil, body: v} : v }
+  return out
+}
+# what could not be understood in a formula or in a document: a list, empty when all is well
+pub fn problems(source: str) -> list {
+  if "\\section" in source or "\\begin\{document" in source or "$" in source { let d = Document({}); d.convert(source); return d.problems }
+  let r = Reader(source, {})
+  r.list_of([])
+  return r.problems
+}
+
+# ---------- texts and documents ----------
+let MARKS = {"'": "\u{0301}", "`": "\u{0300}", "^": "\u{0302}", "~": "\u{0303}", "\"": "\u{0308}", "=": "\u{0304}", ".": "\u{0307}", c: "\u{0327}", v: "\u{030c}", u: "\u{0306}", H: "\u{030b}", r: "\u{030a}", k: "\u{0328}"}
+# \'a \c{c} \~ao: the letters with accents
+fn _accents(s: str) -> str {
+  if "\\" not in s { return s }
+  let put = (_m, mark, a, b) => ((a ?? b).replace("\\i", "i").replace("\\j", "j")[0:1] + MARKS[mark] + (a ?? b).replace("\\i", "i").replace("\\j", "j")[1:]).normalize("NFC")
+  return s.replace(RegExp("\\\\(['`^~\"=.])\\s*(?:\\\{(\\\\?[a-zA-Z])\\\}|(\\\\[ij](?![a-zA-Z])|[a-zA-Z]))", "g"), put)
+    .replace(RegExp("\\\\([cvuHrk])(?:\\\{([a-zA-Z])\\\}|\\s+([a-zA-Z]))", "g"), put)
+}
+fn _safe_url(u: str) -> str {
+  let s = u.strip().replace_all("\\%", "%").replace_all("\\_", "_").replace_all("\\#", "#").replace_all("\\&", "&")
+  let scheme = s.replace(RegExp("[\\u0000-\\u0020]", "g"), "").match(RegExp("^([a-zA-Z][a-zA-Z0-9+.-]*):"))
+  if scheme != nil and scheme[1].lower() not in ["http", "https", "mailto", "tel", "blob"] and not s.lower().starts_with("data:image/") { return "#" }
+  return s
+}
+let STYLES = {textbf: "strong", textit: "em", emph: "em", textsl: "em", texttt: "code", underline: "u", textsuperscript: "sup", textsubscript: "sub", sout: "s"}
+let SWITCHES = {bfseries: "strong", bf: "strong", itshape: "em", it: "em", em: "em", ttfamily: "code", tt: "code", slshape: "em"}
+let LETTERS_SIZE = {tiny: 0.6, scriptsize: 0.7, footnotesize: 0.8, small: 0.9, normalsize: 1, large: 1.2, Large: 1.44, LARGE: 1.7, huge: 2, Huge: 2.4}
+let SIGNS_TEXT = {ldots: "…", dots: "…", textellipsis: "…", textbackslash: "\\", LaTeX: "LaTeX", TeX: "TeX", copyright: "©", textcopyright: "©", textregistered: "®", texttrademark: "™", textdegree: "°", S: "§", P: "¶", pounds: "£", euro: "€", ss: "ß", ae: "æ", AE: "Æ", oe: "œ", OE: "Œ", aa: "å", AA: "Å", o: "ø", O: "Ø", i: "ı", l: "ł", L: "Ł", guillemotleft: "«", guillemotright: "»", textendash: "–", textemdash: "—", quad: "\u{2003}", qquad: "\u{2003}\u{2003}", textbullet: "•", textquotesingle: "'", textasciitilde: "~", textasciicircum: "^", textbar: "|", textless: "&lt;", textgreater: "&gt;", dag: "†", ddag: "‡", slash: "/"}
+let SILENT = {noindent: 0, indent: 0, centering: 0, raggedright: 0, raggedleft: 0, clearpage: 0, newpage: 0, pagebreak: 0, linebreak: 0, medskip: 0, smallskip: 0, bigskip: 0, hfill: 0, vfill: 0, par: 0, protect: 0, frontmatter: 0, mainmatter: 0, backmatter: 0, appendix: 0, selectfont: 0, sloppy: 0, FloatBarrier: 0, onehalfspacing: 0, doublespacing: 0, singlespacing: 0, rmfamily: 0, sffamily: 0, mdseries: 0, upshape: 0, normalfont: 0, boldmath: 0, null: 0, leavevmode: 0, hrule: 0, vspace: 1, hspace: 1, setlength: 2, addtolength: 2, pagestyle: 1, thispagestyle: 1, pagenumbering: 1, usepackage: 1, documentclass: 1, bibliographystyle: 1, geometry: 1, hypersetup: 1, setcounter: 2, addtocounter: 2, graphicspath: 1, input: 1, include: 1, index: 1, phantomsection: 0, addcontentsline: 3, theoremstyle: 1, definecolor: 3, newpagestyle: 2, markboth: 2, markright: 1, linespread: 1, fontsize: 2, thanks: 1, rule: 2, raisebox: 1, numberwithin: 2, allowdisplaybreaks: 0, listoffigures: 0, listoftables: 0, makeatletter: 0, makeatother: 0, sisetup: 1, lstset: 1, renewenvironment: 3, newenvironment: 3, bibliography: 1, printbibliography: 0}
+let WORDS = {
+  en: {figure: "Figure", table: "Table", contents: "Contents", abstract: "Abstract", references: "References", proof: "Proof", chapter: "Chapter", part: "Part"},
+  pt: {figure: "Figura", table: "Tabela", contents: "Sumário", abstract: "Resumo", references: "Referências", proof: "Demonstração", chapter: "Capítulo", part: "Parte"},
+  es: {figure: "Figura", table: "Tabla", contents: "Índice", abstract: "Resumen", references: "Referencias", proof: "Demostración", chapter: "Capítulo", part: "Parte"}
+}
+let MATH_BLOCKS = ["equation", "align", "gather", "displaymath", "eqnarray", "multline", "alignat", "flalign", "math"]
+
+class Document {
+  options = {}
+  macros = {}
+  problems = []
+  names = {}
+  numbers = {}
+  here = nil
+  labels = {}
+  notes = []
+  contents = []
+  theorems = {}
+  cites = {}
+  deep = 0
+  about = {}
+  grown = 0
+
+  fn init(options) {
+    self.options = options
+    self.macros = _macros(options.macros ?? {})
+    self.names = WORDS[options.lang ?? "en"] ?? WORDS.en
+    self.numbers = {chapter: 0, section: 0, subsection: 0, subsubsection: 0, equation: 0, figure: 0, table: 0, cite: 0}
+  }
+  fn wrong(what) { if what not in self.problems { self.problems.append(what) } ; return "<span class=\"latex-error\">{_esc(what)}</span>" }
+
+  fn convert(source: str) -> str {
+    # comments go, but \% stays, and so do the texts of verbatim
+    let kept = []
+    var s = source.replace(RegExp("[\\u0001-\\u0008]", "g"), "").replace_all("\r\n", "\n").replace(RegExp("\\\\begin\\\{(verbatim\\*?|lstlisting|minted)\\\}(?:\\[[^\\]]*\\])?([\\s\\S]*?)\\\\end\\\{\\1\\\}", "g"), fn(_m, _n, body) { kept.append(body.replace(RegExp("^\\\{\\w*\\\}?|^\\[[^\\]]*\\]"), "").replace(RegExp("^\\n|\\n\\s*$", "g"), "")); return "\u{0001}{len(kept) - 1}\u{0001}" })
+    s = s.replace(RegExp("\\\\verb(.)(.*?)\\1", "g"), fn(_m, _q, body) { kept.append(["verb", body]); return "\u{0001}{len(kept) - 1}\u{0001}" })
+    s = s.replace(RegExp("(^|[^\\\\])((?:\\\\\\\\)*)%.*(\\n?)[ \\t]*", "gm"), (_m, a, b, _n) => a + b)
+    let start = s.indexOf("\\begin\{document\}")
+    if start >= 0 {
+      self.blocks(s[0:start])
+      let stop = s.indexOf("\\end\{document\}")
+      s = s[start + 16:stop < 0 ? s.length : stop]
+    }
+    var html = self.blocks(s)
+    if len(self.notes) > 0 { html += "\n<section class=\"latex-notes\"><ol>{self.notes.map((n, i) => "<li id=\"latex-note-{i + 1}\">{n} <a href=\"#latex-from-{i + 1}\" aria-label=\"↩\">↩</a></li>").join("")}</ol></section>" }
+    # what points to another place: now every number is known
+    html = html.replace(RegExp("\u{0003}(ref|cite|toc):([^\u{0003}]*)\u{0003}", "g"), fn(_m, kind, what) {
+      if kind == "toc" { return "<nav class=\"latex-contents\"><h2>{self.names.contents}</h2><ul>{self.contents.map(c => "<li class=\"level-{c.level}\"><a href=\"#{c.id}\">{c.number}{c.html}</a></li>").join("")}</ul></nav>" }
+      let to = kind == "cite" ? self.cites[what] : self.labels[what]
+      if to == nil { return self.wrong(kind == "cite" ? "\\cite\{{what}\}" : "\\ref\{{what}\}") }
+      return "<a href=\"#{to.id}\">{to.text}</a>"
+    })
+    return html.replace(RegExp("\u{0001}(\\d+)\u{0001}", "g"), fn(_m, n) { let t = kept[int(n)]; return t is list ? "<code>{_esc(t[1])}</code>" : "<pre><code>{_esc(t)}</code></pre>" })
+  }
+  fn _id(name) = "latex-" + name.lower().replace(RegExp("[^\\p\{L\}\\p\{N\}]+", "gu"), "-")
+  fn note_label(name) { let at = self.here ?? {id: "", text: "?"}; self.labels[name] = at; return "" }
+
+  # paragraphs, sections and environments
+  fn blocks(s: str) -> str {
+    if self.deep > 60 { return self.wrong("the document is too deep") }
+    self.deep += 1
+    let out = []
+    var line = ""
+    let close = fn() {
+      let t = line.strip()
+      if t != "" { out.append("<p>{t}</p>") }
+      line = ""
+    }
+    let r = Reader(s, self.macros)
+    r.problems = self.problems
+    while r.i < r.s.length {
+      let rest = r.s
+      let c = rest[r.i]
+      if c == "\n" {
+        let m = rest[r.i:].match(RegExp("^\\n[ \\t]*(\\n\\s*)?"))
+        if m[1] != nil { close() } else { line += " " }
+        r.i += m[0].length
+        continue
+      }
+      if c == "\u{0001}" { let to = rest.indexOf("\u{0001}", r.i + 1); if rest[to - 1:to] != "" { let piece = rest[r.i:to + 1]; r.i = to + 1; line += piece; continue } }
+      if c == "\\" {
+        let t = r.peek()
+        let name = t[1:]
+        if name == "begin" {
+          r.next()
+          let env = r.raw()
+          let body = self._body(r, env)
+          let html = self.block(env, body)
+          # a formula in the middle of a paragraph stays in it
+          close()
+          out.append(html)
+          continue
+        }
+        if name in ["part", "chapter", "section", "subsection", "subsubsection", "paragraph", "subparagraph"] {
+          r.next()
+          let star = r.s.charAt(r.i) == "*"
+          if star { r.i += 1 }
+          r.option()
+          close()
+          out.append(self.heading(name, r.raw(), star))
+          continue
+        }
+        if name == "[" { let to = rest.indexOf("\\]", r.i); let f = rest[r.i + 2:to < 0 ? rest.length : to]; r.i = to < 0 ? rest.length : to + 2; close(); out.append(self.formula(f, true)); continue }
+        if name == "maketitle" { r.next(); close(); out.append("<header class=\"latex-title\"><h1>{self.about.title ?? ""}</h1>{self.about.author == nil ? "" : "<p>{self.about.author}</p>"}{self.about.date == nil or self.about.date == "" ? "" : "<p>{self.about.date}</p>"}</header>"); continue }
+        if name == "tableofcontents" { r.next(); close(); out.append("\u{0003}toc:\u{0003}"); continue }
+        if name in ["title", "author", "date"] { r.next(); r.option(); self.about[name] = self.inline(r.raw()).replace_all("<br>", "<br>"); continue }
+        if name == "newtheorem" { r.next(); if r.s.charAt(r.i) == "*" { r.i += 1 } ; let key = r.raw(); let with_ = r.option(); let title = r.raw(); r.option(); self.theorems[key] = {title: title, count: with_ ?? key}; continue }
+        if name == "hrule" or name == "hline" { r.next(); close(); out.append("<hr>"); continue }
+        if name == "par" { r.next(); close(); continue }
+      }
+      if rest[r.i:r.i + 2] == "$$" { let to = rest.indexOf("$$", r.i + 2); let f = rest[r.i + 2:to < 0 ? rest.length : to]; r.i = to < 0 ? rest.length : to + 2; close(); out.append(self.formula(f, true)); continue }
+      line += self.piece(r)
+    }
+    close()
+    self.deep -= 1
+    return out.join("\n")
+  }
+  # up to the \end of the environment
+  fn _body(r, env: str) -> str {
+    let from = r.i
+    var level = 1
+    let mark = RegExp("\\\\(begin|end)\\s*\\\{([^}]*)\\\}", "g")
+    mark.lastIndex = from
+    loop {
+      let m = mark.exec(r.s)
+      if m == nil { break }
+      if m[2] == env { level += m[1] == "begin" ? 1 : -1; if level == 0 { r.i = m.index + m[0].length; return r.s[from:m.index] } }
+    }
+    self.wrong("\\end\{{env}\} is missing")
+    r.i = r.s.length
+    return r.s[from:]
+  }
+  # the words of a line
+  fn inline(s: str) -> str {
+    if self.deep > 60 { return self.wrong("the document is too deep") }
+    self.deep += 1
+    let r = Reader(s, self.macros)
+    r.problems = self.problems
+    var out = ""
+    while r.i < r.s.length { out += self.piece(r) }
+    self.deep -= 1
+    return out
+  }
+  fn formula(s: str, display: bool, number = nil) -> str {
+    let r = Reader(s, self.macros)
+    r.problems = self.problems
+    let html = _row(r.list_of([]))
+    let shown = _wrap(html is list ? html.join("") : html, s, display)
+    if not display { return shown }
+    let n = r.tag ?? number
+    # rows with numbers use the width of the page
+    if n == nil or n == "" { return "<div class=\"latex-block{"<mtable displaystyle=\"true\" style=\"width:100%\"" in shown ? " latex-wide" : ""}\">{shown.replace_all("<mtable displaystyle=\"true\" style=\"width:100%\"", "<mtable displaystyle=\"true\" style=\"width:100cqw\"")}</div>" }
+    let id = "latex-eq-{n.replace(RegExp("[^\\w.]", "g"), "")}"
+    for l in r.labels { self.labels[l] = {id: id, text: n.replace(RegExp("^\\(|\\)$", "g"), "")} }
+    return "<div class=\"latex-block latex-numbered\" id=\"{_esc(id)}\">{shown}<span class=\"latex-number\">{_esc(n)}</span></div>"
+  }
+  # one piece of a line: a word, a command, a formula or a group
+  fn piece(r) -> str {
+    let s = r.s
+    let c = s[r.i]
+    if c == "$" {
+      if s.charAt(r.i + 1) == "$" { let to = s.indexOf("$$", r.i + 2); let f = s[r.i + 2:to < 0 ? s.length : to]; r.i = to < 0 ? s.length : to + 2; return self.formula(f, true) }
+      var to = r.i + 1
+      while to < s.length and s[to] != "$" { to += s[to] == "\\" ? 2 : 1 }
+      let f = s[r.i + 1:min(to, s.length)]
+      if to >= s.length { self.wrong("a $ is missing") }
+      r.i = to + 1
+      return self.formula(f, false)
+    }
+    if c == "\{" { return self.group(r.raw()) }
+    if c == "\}" { r.i += 1; self.wrong("a closing brace is left over"); return "" }
+    if c == "~" { r.i += 1; return "&nbsp;" }
+    if c == "&" { r.i += 1; return "&amp;" }
+    if c != "\\" {
+      let m = s[r.i:].match(RegExp("^[^\\\\$\\\{\\\}~&\\n\u{0001}]+"))
+      if m == nil { r.i += 1; return c == "\n" ? " " : c }
+      r.i += m[0].length
+      return _esc(m[0].replace_all("---", "—").replace_all("--", "–").replace_all("``", "“").replace_all("''", "”").replace_all("`", "‘").replace_all("'", "’")).replace_all("&quot;", "\"")
+    }
+    # a letter with an accent
+    let accent = s[r.i:].match(RegExp("^\\\\(?:['`^~\"=.]\\s*(?:\\\{\\\\?[a-zA-Z]\\\}|\\\\[ij](?![a-zA-Z])|[a-zA-Z])|[cvuHrk](?:\\\{[a-zA-Z]\\\}|\\s+[a-zA-Z]))"))
+    if accent != nil { r.i += accent[0].length; return _accents(accent[0]) }
+    let t = r.next()
+    let name = t[1:]
+    if name == "" { return "" }
+    if not _is_letter(name[0]) {
+      if name == "(" { let to = s.indexOf("\\)", r.i); let f = s[r.i:to < 0 ? s.length : to]; r.i = to < 0 ? s.length : to + 2; return self.formula(f, false) }
+      if name == "[" { let to = s.indexOf("\\]", r.i); let f = s[r.i:to < 0 ? s.length : to]; r.i = to < 0 ? s.length : to + 2; return self.formula(f, true) }
+      if name == "\\" { r.option(); return "<br>" }
+      return ({",": "\u{2009}", ";": "\u{2005}", ":": "\u{2005}", " ": " ", "\n": " ", "-": "\u{00ad}", "/": "", "!": "", "@": ""})[name] ?? _esc(name)
+    }
+    # the space after a command belongs to it
+    let gap = fn() { let m = r.s[r.i:].match(RegExp("^[ \\t]+")); if m != nil { r.i += m[0].length } }
+    if self.macros[name] != nil {
+      let m = self.macros[name]
+      let args = []
+      if m.first != nil { args.append(r.option() ?? m.first) }
+      while len(args) < m.args { args.append(r.raw()) }
+      if m.args == 0 { gap() }
+      self.grown += 1
+      if self.grown > 5000 { r.i = r.s.length; return self.wrong("\\{name} calls itself without end") }
+      var body = m.body
+      for i, a in args { body = body.split("#{i + 1}").join(a) }
+      return self.inline(body)
+    }
+    if STYLES[name] != nil { return "<{STYLES[name]}>{self.inline(r.raw())}</{STYLES[name]}>" }
+    if SWITCHES[name] != nil { gap(); let tail = r.s[r.i:]; r.i = r.s.length; return "<{SWITCHES[name]}>{self.inline(tail)}</{SWITCHES[name]}>" }
+    if LETTERS_SIZE[name] != nil { gap(); let tail = r.s[r.i:]; r.i = r.s.length; return "<span style=\"font-size:{LETTERS_SIZE[name]}em\">{self.inline(tail)}</span>" }
+    if SIGNS_TEXT[name] != nil { gap(); return SIGNS_TEXT[name] }
+    match name {
+      "textrm" | "textnormal" | "text" | "mbox" | "textup" | "textmd" | "makebox" | "fbox" | "parbox" => { while r.option() != nil { } ; if name == "parbox" { r.raw() } ; return self.inline(r.raw()) }
+      "textsc" => { return "<span style=\"font-variant:small-caps\">{self.inline(r.raw())}</span>" }
+      "textsf" => { return "<span style=\"font-family:sans-serif\">{self.inline(r.raw())}</span>" }
+      "textcolor" => { let c2 = _color(r.raw()); return "<span style=\"color:{c2}\">{self.inline(r.raw())}</span>" }
+      "color" => { let c2 = _color(r.raw()); let tail = r.s[r.i:]; r.i = r.s.length; return "<span style=\"color:{c2}\">{self.inline(tail)}</span>" }
+      "href" => { let to = _safe_url(r.raw()); return "<a href=\"{_esc(to)}\">{self.inline(r.raw())}</a>" }
+      "url" => { let u = r.raw(); return "<a href=\"{_esc(_safe_url(u))}\">{_esc(u.replace_all("\\", ""))}</a>" }
+      "footnote" => { let text = self.inline(r.raw()); self.notes.append(text); let n = len(self.notes); return "<sup><a href=\"#latex-note-{n}\" id=\"latex-from-{n}\">{n}</a></sup>" }
+      "label" => { return self.note_label(r.raw()) }
+      "ref" | "autoref" | "cref" | "Cref" | "pageref" => { return "\u{0003}ref:{r.raw()}\u{0003}" }
+      "eqref" => { return "(\u{0003}ref:{r.raw()}\u{0003})" }
+      "cite" | "citep" | "citet" | "parencite" | "textcite" => { let extra = r.option(); return "[{r.raw().split(",").map(k => "\u{0003}cite:{k.strip()}\u{0003}").join(", ")}{extra == nil ? "" : ", " + self.inline(extra)}]" }
+      "includegraphics" => {
+        let o = r.option() ?? ""
+        let file = _safe_url(r.raw())
+        let w = o.match(RegExp("width\\s*=\\s*([\\d.]*)\\s*(\\\\(?:text|line|column)width|cm|mm|in|pt|px|em)"))
+        let size = w == nil ? "" : (w[2].starts_with("\\") ? "{Math.round(float(w[1] == "" ? "1" : w[1]) * 1000) / 10}%" : w[1] + w[2])
+        return "<img src=\"{_esc(self.options.images != nil ? self.options.images(file) : file)}\" alt=\"\"{size == "" ? "" : " style=\"width:{size}\""}>"
+      }
+      "and" => { gap(); return "<br>" }
+      "today" => { gap(); return Intl.DateTimeFormat(self.options.lang ?? "en", to_js({dateStyle: "long"})).format(Date.now()) }
+      "item" => { return "" }
+      "ce" | "SI" | "qty" | "si" | "unit" | "num" | "ang" => { let from = r.i; r.option(); r.raw(); if name in ["SI", "qty"] { r.raw() } ; return self.formula(t + r.s[from:r.i], false) }
+      "newcommand" | "renewcommand" | "providecommand" | "DeclareMathOperator" | "def" => { r.define(name); return "" }
+      "caption" => { return self.inline(r.raw()) }
+      _ => {}
+    }
+    if SILENT[name] != nil {
+      if r.s.charAt(r.i) == "*" { r.i += 1 }
+      if SILENT[name] == 0 { gap() } else { r.option() }
+      for _k in 0..SILENT[name] { r.option(); r.raw() }
+      return ""
+    }
+    # a sign of mathematics out of a formula
+    if GREEK[name] != nil or UPRIGHT[name] != nil or SIGNS[name] != nil { self.wrong("{t} outside $ $"); return _esc(GREEK[name] ?? UPRIGHT[name] ?? SIGNS[name]) }
+    return self.wrong(t)
+  }
+  fn group(s: str) -> str = self.inline(s)
+
+  fn heading(name: str, title: str, star: bool) -> str {
+    let level = {part: 1, chapter: 1, section: 2, subsection: 3, subsubsection: 4, paragraph: 5, subparagraph: 6}[name]
+    let html = self.inline(title)
+    var number = ""
+    let order = ["chapter", "section", "subsection", "subsubsection"]
+    let k = order.index_of(name)
+    if not star and k >= 0 {
+      self.numbers[name] += 1
+      for n in order[k + 1:] { self.numbers[n] = 0 }
+      number = order[0:k + 1].map(n => self.numbers[n]).filter((v, i) => i > 0 or self.numbers.chapter > 0).join(".")
+    }
+    let id = self._id(number == "" ? title : number + "-" + title)
+    self.here = {id: id, text: number == "" ? html : number}
+    if not star and k >= 0 { self.contents.append({id: id, number: "<span class=\"latex-n\">{number}</span> ", html: html, level: k}) }
+    return "<h{level} id=\"{_esc(id)}\">{number == "" ? "" : "<span class=\"latex-n\">{number}</span> "}{html}</h{level}>"
+  }
+
+  fn block(env: str, body: str) -> str {
+    let plain = env.replace("*", "")
+    let star = env.ends_with("*")
+    if plain in MATH_BLOCKS {
+      if star or plain in ["displaymath", "math"] { return self.formula("\\begin\{{env}\}{body}\\end\{{env}\}", true) }
+      # one number for each row, with \label and \tag
+      if plain in ["align", "gather", "eqnarray", "alignat", "flalign"] {
+        let first = plain == "alignat" ? body.match(RegExp("^\\s*\\\{[^}]*\\\}")) : nil
+        let clean = first == nil ? body : body[first[0].length:]
+        let rows = _split_rows(clean).map(fn(row) {
+          if "\\nonumber" in row or "\\notag" in row { return row }
+          let own = row.match(RegExp("\\\\tag\\*?\\\{([^}]*)\\\}"))
+          if own == nil { self.numbers.equation += 1 }
+          let n = own == nil ? str(self.numbers.equation) : own[1]
+          for m in row.matchAll(RegExp("\\\\label\\\{([^}]*)\\\}", "g")) { self.labels[m[1]] = {id: "latex-eq-{n}", text: n} }
+          return own == nil ? row + "\\tag\{{n}\}" : row
+        })
+        let shown = self.formula("\\begin\{{plain}\}{first == nil ? "" : first[0]}{rows.join("\\\\")}\\end\{{plain}\}", true)
+        return shown.replace(RegExp("^<div class=\"([^\"]*)\">"), "<div class=\"$1\" id=\"latex-eq-{self.numbers.equation}\">")
+      }
+      if "\\tag" not in body and "\\nonumber" not in body { self.numbers.equation += 1 }
+      return self.formula(body, true, "({self.numbers.equation})")
+    }
+    if self.theorems[env] != nil {
+      let th = self.theorems[env]
+      let m = body.match(RegExp("^\\s*\\[([^\\]]*)\\]"))
+      self.numbers[th.count] = (self.numbers[th.count] ?? 0) + 1
+      let n = self.numbers[th.count]
+      let id = "latex-{th.count}-{n}"
+      self.here = {id: id, text: str(n)}
+      let html = self.blocks(m == nil ? body : body[m[0].length:])
+      let head = "<strong>{self.inline(th.title)} {n}{m == nil ? "" : " (" + self.inline(m[1]) + ")"}.</strong> "
+      return "<div class=\"latex-theorem\" id=\"{_esc(id)}\">{html.starts_with("<p>") ? "<p>" + head + html[3:] : "<p>{head}</p>{html}"}</div>"
+    }
+    match plain {
+      "itemize" | "enumerate" | "description" => {
+        let tag = {itemize: "ul", enumerate: "ol", description: "dl"}[plain]
+        let items = _items(body).map(fn(it) {
+          let m = it.match(RegExp("^\\s*\\[((?:[^\\[\\]]|\\[[^\\]]*\\])*)\\]"))
+          let html = self.blocks(m == nil ? it : it[m[0].length:]).replace(RegExp("^<p>([\\s\\S]*?)</p>"), "$1")
+          if plain == "description" { return "<dt>{m == nil ? "" : self.inline(m[1])}</dt><dd>{html}</dd>" }
+          return m == nil ? "<li>{html}</li>" : "<li class=\"latex-own\"><span>{self.inline(m[1])}</span> {html}</li>"
+        })
+        return "<{tag}>{items.join("")}</{tag}>"
+      }
+      "center" => { return "<div class=\"latex-center\">{self.blocks(body)}</div>" }
+      "flushright" => { return "<div style=\"text-align:right\">{self.blocks(body)}</div>" }
+      "flushleft" | "minipage" | "document" | "small" | "samepage" | "multicols" | "singlespace" | "titlepage" | "subfigure" | "landscape" => { let m = plain in ["minipage", "multicols", "subfigure"] ? body.match(RegExp("^\\s*(?:\\[[^\\]]*\\])*\\\{[^}]*\\\}")) : nil; return self.blocks(m == nil ? body : body[m[0].length:]) }
+      "quote" | "quotation" | "verse" => { return "<blockquote>{self.blocks(body)}</blockquote>" }
+      "abstract" => { return "<section class=\"latex-abstract\"><h2>{self.names.abstract}</h2>{self.blocks(body)}</section>" }
+      "proof" => { let html = self.blocks(body); return "<div class=\"latex-proof\">{html.starts_with("<p>") ? "<p><em>{self.names.proof}.</em> " + html[3:] : html}<span class=\"latex-end\">∎</span></div>" }
+      "figure" | "table" => {
+        var caption = ""
+        self.numbers[plain] += 1
+        let n = self.numbers[plain]
+        let id = "latex-{plain}-{n}"
+        self.here = {id: id, text: str(n)}
+        let r = Reader(body, self.macros)
+        r.option()
+        let at = r.s.indexOf("\\caption")
+        var inside = r.s[r.i:]
+        if at >= 0 {
+          let c = Reader(r.s, self.macros)
+          c.i = at + 8
+          if c.s.charAt(c.i) == "*" { c.i += 1 }
+          c.option()
+          caption = self.inline(c.raw())
+          inside = r.s[r.i:at] + r.s[c.i:]
+        }
+        return "<figure id=\"{id}\">{self.blocks(inside)}{caption == "" ? "" : "<figcaption>{self.names[plain]} {n}: {caption}</figcaption>"}</figure>"
+      }
+      "tabular" | "tabularx" | "longtable" | "tabulary" => { return self.table(plain, body) }
+      "thebibliography" => {
+        let m = body.match(RegExp("^\\s*\\\{[^}]*\\\}"))
+        let list_of = body[m == nil ? 0 : m[0].length:].split("\\bibitem")[1:].map(fn(it) {
+          let r = Reader(it, self.macros)
+          let mark = r.option()
+          let key = r.raw()
+          self.numbers.cite += 1
+          let n = mark ?? str(self.numbers.cite)
+          self.cites[key] = {id: "latex-cite-{self.numbers.cite}", text: _esc(n)}
+          return "<li id=\"latex-cite-{self.numbers.cite}\"><span>[{_esc(n)}]</span> {self.inline(r.s[r.i:].strip())}</li>"
+        })
+        return "<section class=\"latex-references\"><h2>{self.names.references}</h2><ol>{list_of.join("")}</ol></section>"
+      }
+      "tikzpicture" | "pgfpicture" => { return self.wrong("\\begin\{{env}\}") }
+      _ => { return self.wrong("\\begin\{{env}\}") + self.blocks(body) }
+    }
+  }
+  fn table(env: str, body: str) -> str {
+    let r = Reader(body, self.macros)
+    r.problems = self.problems
+    r.option()
+    if env in ["tabularx", "tabulary"] { r.raw() }
+    let spec = r.raw().replace(RegExp("[pmb]\\\{[^}]*\\\}", "g"), "l").replace(RegExp("[@!><]\\\{[^}]*\\\}", "g"), "").replace(RegExp("\\*\\\{(\\d+)\\\}\\\{([^}]*)\\\}", "g"), (_m, n, c) => c * int(n)).replace_all("X", "l")
+    let sides = list(spec).filter(c => c in "lcr")
+    let rows = []
+    var line = false
+    var head = 0
+    for raw in _split_rows(r.s[r.i:]) {
+      var t = raw.replace(RegExp("^\\s*\\[[^\\]]*\\]"), "")
+      let had = RegExp("\\\\(hline|toprule|midrule|bottomrule|cline\\\{[^}]*\\\}|cmidrule(?:\\([^)]*\\))?\\\{[^}]*\\\}|endhead|endfirsthead|endfoot|endlastfoot)", "g")
+      let ruled = t.match(had) != nil
+      t = t.replace(had, "").strip()
+      if ruled and len(rows) == 1 { head = 1 }
+      if t == "" { line = line or ruled; continue }
+      var x = 0
+      var html = ""
+      let tag = "\u{0004}"
+      for cell in _split_cells(t) {
+        let m = cell.strip().match(RegExp("^\\\\multicolumn\\s*\\\{(\\d+)\\\}\\s*\\\{([^}]*)\\\}"))
+        var span = 1
+        var side = x < len(sides) ? sides[x] : "l"
+        var words = cell.strip()
+        if m != nil { span = int(m[1]); side = list(m[2]).find(c => c in "lcr") ?? "c"; let q = Reader(words[m[0].length:], self.macros); words = q.raw() }
+        html += "<{tag}{span > 1 ? " colspan=\"{span}\"" : ""} style=\"text-align:{({l: "left", c: "center", r: "right"})[side]}\">{self.inline(words)}</{tag}>"
+        x += span
+      }
+      rows.append(html)
+      line = false
+    }
+    return "<table class=\"latex-table\">{head > 0 ? "<thead><tr>{rows[0].replace_all("\u{0004}", "th")}</tr></thead>" : ""}<tbody>{rows[head:].map(h => "<tr>{h.replace_all("\u{0004}", "td")}</tr>").join("")}</tbody></table>"
+  }
+}
+# cut at \\ or at &, but not inside { } nor inside another environment
+fn _cut(s: str, mark: str) -> list {
+  let out = []
+  var level = 0
+  var from = 0
+  var i = 0
+  while i < s.length {
+    let c = s[i]
+    if level == 0 and s[i:i + mark.length] == mark { out.append(s[from:i]); i += mark.length; from = i; continue }
+    if c == "\\" {
+      if s[i:i + 6] == "\\begin" { level += 1 } else if s[i:i + 4] == "\\end" and s[i + 4] == "\{" { level -= 1 }
+      i += 2
+      continue
+    }
+    if c == "\{" { level += 1 }
+    if c == "\}" { level -= 1 }
+    i += 1
+  }
+  out.append(s[from:])
+  return out
+}
+fn _split_rows(s) { let r = _cut(s, "\\\\"); return len(r) > 1 and r[-1].strip() == "" ? r[0:-1] : r }
+fn _split_cells(s) = _cut(s, "&")
+fn _items(s) {
+  let out = []
+  var level = 0
+  var from = -1
+  for m in s.matchAll(RegExp("\\\\(begin|end)\\s*\\\{[^}]*\\\}|\\\\item(?![a-zA-Z])", "g")) {
+    if m[1] == "begin" { level += 1 } else if m[1] == "end" { level -= 1 }
+    else if level == 0 { if from >= 0 { out.append(s[from:m.index]) } ; from = m.index + 5 }
+  }
+  if from >= 0 { out.append(s[from:]) }
+  return out
+}
+
+# a text with formulas between $ $, \( \), $$ $$ or \[ \]: HTML, with everything else made safe
+pub fn text(source: str, options = {}) -> str {
+  let d = Document(options)
+  return d.convert(source).replace(RegExp("^<p>((?:(?!<p>)[\\s\\S])*)</p>$"), "$1")
+}
+# a whole document, or a part of one: sections, lists, tables, figures, theorems, references and formulas.
+# options: {lang: "pt", macros: {...}, page: true for a whole page, images: name => address, font}
+pub fn to_html(source: str, options = {}) -> str {
+  let d = Document(options)
+  let html = d.convert(source)
+  if options.page != true { return html }
+  let title = (d.about.title ?? "").replace(RegExp("<[^>]*>", "g"), "")
+  return "<!doctype html>\n<html lang=\"{_esc(options.lang ?? "en")}\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>{title}</title>\n<style>\nbody\{max-width:46rem;margin:0 auto;padding:2rem 1.25rem;font:1.05rem/1.65 Georgia,\"Times New Roman\",serif\}\n{css(options.font)}</style>\n</head>\n<body>\n{html}\n</body>\n</html>\n"
+}
+
+# ---------- in a page ----------
+# the style that documents and formulas use. The font of the formulas goes inside it. To send it apart, give its address: css("/vello-math.woff2"), and write the file with `font_bytes()`
+pub fn css(font = nil) -> str {
+  let face = "@font-face\{font-family:\"Vello Math\";src:url(\"{(font ?? "data:font/woff2;base64," + FONT).replace_all("\"", "%22").replace_all("<", "%3C")}\") format(\"woff2\");font-display:swap\}\n"
+  return face + r"""math.latex{font-family:"Vello Math","STIX Two Math","Latin Modern Math","Cambria Math",math;font-size:1.08em}
+math.latex[display="block"]{margin:.9em 0;max-width:100%;overflow-x:auto;overflow-y:hidden}
+math.latex mtext{font-family:inherit}
+.latex-block{overflow-x:auto}.latex-wide{container-type:inline-size}
+.latex-numbered{display:grid;grid-template-columns:1fr auto;align-items:center;gap:1em}
+.latex-title{text-align:center;margin-block:1em 2em}
+.latex-n{margin-inline-end:.4em}
+.latex-center,figure:has(>figcaption){text-align:center;margin-inline:auto}
+.latex-center table,figure table{margin-inline:auto}
+table.latex-table{border-collapse:collapse}.latex-table th,.latex-table td{padding:.3em .8em}.latex-table thead{border-block:1px solid}.latex-table tbody{border-block-end:1px solid}
+figure img{display:inline-block;max-width:100%}
+.latex-theorem{margin-block:1em}
+.latex-theorem p{font-style:italic}.latex-theorem p strong:first-child{font-style:normal}
+.latex-proof{position:relative}.latex-end{position:absolute;inset-inline-end:0;inset-block-end:0}
+.latex-abstract{margin:1.5em 8%;font-size:.95em}.latex-abstract h2{font-size:1em;text-align:center}
+.latex-contents ul{list-style:none;padding:0}.latex-contents .level-2{padding-inline-start:1.5em}.latex-contents .level-3{padding-inline-start:3em}
+.latex-references ol{list-style:none;padding:0}
+.latex-notes{font-size:.9em;border-top:1px solid;margin-top:2em;padding-top:.5em}
+li.latex-own{list-style:none;margin-inline-start:-1.4em}
+.latex-error{color:#d3222f;font-family:monospace}
+"""
+}
+# the font of the formulas, to write in a file .woff2
+pub fn font_bytes() {
+  let text = atob(FONT)
+  let out = Uint8Array(text.length)
+  for i in 0..text.length { out[i] = text.charCodeAt(i) }
+  return out
+}
+# puts the style in the page, once
+pub fn install(font = nil) {
+  if document.getElementById("latex-style") != nil { return }
+  let s = document.createElement("style")
+  s.id = "latex-style"
+  s.textContent = css(font)
+  document.head.append(s)
+}
+# finds the formulas between $ $, $$ $$, \( \) and \[ \] in a part of the page and draws them. Gives back how many
+pub fn render(target = nil, macros = {}, font = nil) -> int {
+  install(font)
+  let root = target == nil ? document.body : (target is str ? document.querySelector(target) : target)
+  if root == nil { throw Error("latex: there is no {target} in the page") }
+  let walk = document.createTreeWalker(root, 4)
+  let texts = []
+  while walk.nextNode() != nil {
+    let n = walk.currentNode
+    if n.parentElement?.closest("script,style,pre,code,textarea,math,.no-latex") == nil and n.data.match(RegExp("\\$|\\\\[(\\[]")) != nil { texts.append(n) }
+  }
+  var done = 0
+  let ours = _macros(macros)
+  let find = RegExp("\\$\\$([\\s\\S]+?)\\$\\$|\\\\\\[([\\s\\S]+?)\\\\\\]|\\\\\\(([\\s\\S]+?)\\\\\\)|(?<![\\\\\\d])\\$(?!\\s)((?:\\\\[\\s\\S]|[^$\\\\])+?)(?<!\\s)\\$(?!\\d)", "g")
+  for n in texts {
+    let parts = []
+    var last = 0
+    for m in n.data.matchAll(find) {
+      let big = m[1] != nil or m[2] != nil
+      if m.index > last { parts.append(document.createTextNode(n.data[last:m.index].replace_all("\\$", "$"))) }
+      let box = document.createElement("template")
+      box.innerHTML = math(m[1] ?? m[2] ?? m[3] ?? m[4], big, ours)
+      parts.append(box.content)
+      last = m.index + m[0].length
+      done += 1
+    }
+    if last == 0 { continue }
+    parts.append(document.createTextNode(n.data[last:].replace_all("\\$", "$")))
+    n.replaceWith(...parts)
+  }
+  return done
+}

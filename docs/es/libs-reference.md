@@ -41,6 +41,9 @@ Todas las funciones, clases y valores de las [bibliotecas escritas en VelloScrip
 | [`robotics`](#robotics) | Control y movimiento para robots: PID, ruedas, sensores, filtros, caminos y brazos. |
 | [`search`](#search) | Un buscador para tus propios textos, que entiende acentos, errores al escribir y comienzos de palabras. |
 | [`zip`](#zip) | Crear y abrir archivos `.zip` y `.gz`, y comprimir datos. |
+| [`png`](#png) | Abrir, dibujar y guardar imágenes PNG. |
+| [`latex`](#latex) | LaTeX en páginas y en aplicaciones, sin internet: fórmulas, química, unidades y documentos enteros. |
+| [`pdf`](#pdf) | Abrir, mostrar, editar y crear archivos PDF, sin internet y sin otros programas. |
 
 ## velloscience
 
@@ -473,6 +476,12 @@ use vellomobile
 | `vellomobile.sync(project_dir, target_platform = nil, plugin_names = [])` | copia y actualiza a la vez |
 | `vellomobile.ls(project_dir)` | las plataformas y los plugins de un proyecto |
 | `vellomobile.doctor(project_dir)` | revisa qué falta |
+| `vellomobile.new_app(folder, app_name, app_id)` | crea la carpeta de una aplicación nueva, lista para abrir |
+| `vellomobile.write_workflow(project_dir, version = "latest", platforms = ["android", "ios"], repo_dir = nil)` | escribe el workflow de GitHub que construye el APK, el AAB y la aplicación de iOS |
+| `vellomobile.app_platform()` | dónde se ejecuta la página ahora: `"web"`, `"android"` o `"ios"` |
+| `vellomobile.call(plugin, method, options = {})` | llama a un método de un plugin nativo, también uno tuyo: `await call("Hello", "say", {name: "Ana"})` |
+| `vellomobile.to_base64(data)` | bytes como texto base64 |
+| `vellomobile.from_base64(s)` | texto base64 como bytes |
 
 ## learn
 
@@ -1044,7 +1053,7 @@ use zip
 |---|---|
 | `zip.MAX_SIZE` | lo máximo que se abre, en bytes, salvo que pases `max_size` |
 | `zip.crc32(data)` | el número de control de los archivos zip y gzip |
-| `zip.inflate(data, max_size = MAX_SIZE)` | deshace `deflate` |
+| `zip.inflate(data, max_size = MAX_SIZE, partial = false)` | deshace `deflate` |
 | `zip.deflate(data, effort = 6)` | comprime bytes o texto; `effort` de 1 a 9 |
 | `zip.gzip(data, effort = 6)` | un archivo `.gz`, en bytes |
 | `zip.gunzip(data, max_size = MAX_SIZE)` | el contenido de un archivo `.gz` |
@@ -1054,3 +1063,64 @@ use zip
 | `zip.to_text(data)` | bytes como texto |
 | `zip.pack(source, file, effort = 6)` | pone una carpeta o archivos en un `.zip` (terminal) |
 | `zip.unpack(file, folder = ".", max_size = MAX_SIZE)` | abre un `.zip` en una carpeta y rechaza nombres que salen de ella (terminal) |
+
+## png
+
+Abrir, dibujar y guardar imágenes PNG. Una imagen es `{width, height, data}`, con cuatro números (rojo, verde, azul y opacidad, de 0 a 255) para cada punto.
+
+```velo
+use png
+```
+
+| Cómo se usa | Qué hace |
+|---|---|
+| `png.is_png(data)` | si los bytes son un PNG |
+| `png.decode(data)` | abre un PNG de cualquier tipo |
+| `png.encode(image, effort = 6)` | una imagen como los bytes de un PNG; `effort` de 1 a 9 |
+| `png.blank(width, height, color = "#00000000")` | una imagen nueva de un color |
+| `png.dot(image, x, y)` | el color de un punto, como `[rojo, verde, azul, opacidad]` |
+| `png.draw(image, top, x = 0, y = 0)` | pone una imagen sobre otra |
+| `png.crop(image, x, y, width, height)` | un trozo de una imagen |
+| `png.resize(image, width, height)` | una imagen en otro tamaño |
+| `png.zlib(data, effort = 6)` | comprime bytes en el formato zlib, usado por PNG y PDF |
+| `png.unfilter(raw, line, step, height)` | deshace los filtros de las líneas de un PNG |
+
+## latex
+
+LaTeX en páginas y en aplicaciones, sin internet: fórmulas, química, unidades y documentos enteros. Tiene [su propia página](latex.html).
+
+```velo
+use latex
+```
+
+| Cómo se usa | Qué hace |
+|---|---|
+| `latex.math(source, display = false, macros = {})` | el MathML de una fórmula; `display: true` la pone sola, más grande |
+| `latex.text(source, options = {})` | un texto con fórmulas entre `$ $`, como HTML seguro |
+| `latex.to_html(source, options = {})` | un documento como HTML; opciones: `lang`, `macros`, `page`, `images`, `font` |
+| `latex.render(target = nil, macros = {}, font = nil)` | dibuja las fórmulas entre `$ $` en una parte de la página; dice cuántas |
+| `latex.install(font = nil)` | pone el estilo y la fuente en la página |
+| `latex.css(font = nil)` | el estilo y la fuente, para escribir en un archivo |
+| `latex.font_bytes()` | la fuente de las fórmulas, como los bytes de un `.woff2` |
+| `latex.problems(source)` | lo que no se entendió, en una lista |
+
+## pdf
+
+Abrir, mostrar, editar y crear archivos PDF, sin internet y sin otros programas. Tiene [su propia página](pdf.html).
+
+```velo
+use pdf
+```
+
+| Cómo se usa | Qué hace |
+|---|---|
+| `pdf.open(data, password = "")` | abre los bytes de un archivo, con su contraseña si la tiene |
+| `pdf.load(path, password = "")` | abre un archivo del disco (terminal) |
+| `pdf.create(options = {})` | un documento nuevo; opciones: `size`, `landscape` |
+| `pdf.merge(docs)` | varios documentos en uno |
+| `pdf.show(target, doc, options = {})` | un lector en una página: zoom, búsqueda y herramientas para escribir, dibujar, marcar y rellenar formularios |
+| `pdf.Document` | un documento: `pages`, `add_page`, `remove_page`, `move_page`, `append`, `extract`, `info`, `set_info`, `outline`, `set_outline`, `text`, `find`, `fields`, `fill`, `flatten`, `font`, `measure`, `flow`, `save`, `write` |
+| `pdf.Page` | una página: `text`, `lines`, `find`, `svg`, `images`, `links`, `notes`, `width`, `height`, `rotate`, `crop`, `write`, `image`, `rect`, `line`, `circle`, `ellipse`, `path`, `draw`, `highlight`, `link`, `note` |
+| `pdf.SIZES` | los tamaños de papel, en puntos: `A3`, `A4`, `A5`, `A6`, `Letter`, `Legal`, `Tabloid` |
+| `pdf.cm(n)` | centímetros en puntos |
+| `pdf.mm(n)` | milímetros en puntos |

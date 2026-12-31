@@ -1,11 +1,22 @@
 # Changes
 
+## 1.10.0
+
+- **Apps for Android and iPhone that really build**: `velo mobile` makes a new app, the APK, the AAB for the Play Store and the iOS project, or writes a GitHub workflow that builds them for you. The projects are small and use no other package. Twelve plugins work in the phone and in the browser: `App`, `Device`, `Preferences`, `Filesystem`, `Files`, `Share`, `Network`, `Haptics`, `Clipboard`, `Toast`, `StatusBar` and `LocalNotifications`, and one line adds a plugin of your own. Each change is tested on GitHub inside Android 13, 15 and 17 and the iPhone simulator. Guide in [docs/mobile.md](docs/mobile.md). Before this version, the projects written by `vellomobile` did not build.
+- **Signed with care, for the stores of today**: `velo mobile key` makes the key of the app outside of the project, and a file for other people only comes out signed by it; each signed build reads the signature back and stops when the key is for tests, ends too soon or is not the one of the app. The projects target Android 17 (API 37) and build with Xcode 27, and `velo mobile sync` brings newer versions to the projects that exist. `velo mobile info` changes the name, the id of the package, the version and who makes the app.
+- **`latex`**: formulas, chemistry (`\ce`), units (`\SI`) and whole LaTeX documents in pages and apps, as MathML with a font of its own, without internet. Guide in [docs/latex.md](docs/latex.md).
+- **`pdf`**: opens, shows, edits and makes PDF files in the terminal, in pages and in apps: text, search, pictures, forms, passwords (RC4 and AES), joining and separating, new documents with tables, fonts of your own, and a reader with tools to write, draw and mark. Its pages were compared with those of MuPDF in 47 test files of Mozilla's PDF.js. Guide in [docs/pdf.md](docs/pdf.md).
+- **`png`**: opens, draws, cuts, resizes and saves PNG pictures.
+- **VelloCSS 1.1** for phones: buttons and fields grow to 48 pixels where the person uses a finger, and `vl-app`, `vl-tabbar`, `vl-sheet` and `vl-slides` make pages that look like an app, with room for the camera and for rounded corners.
+- **Density functional theory in `tightbinding`**: `method: "both"` runs plane-wave DFT (PBE or LDA, pseudopotentials for 94 elements, spin, forces, relaxation) with the same atoms and settings as the tight-binding model, and sets the two side by side. Written after [eminus](https://github.com/wangenau/eminus); 22 published reference energies come out the same.
+- Faster: operations with bits (`&`, `|`, `^`, `<<`, `>>`) and opening `.zip` files take about half the time.
+- The Linux ARM executable is tested on a real ARM machine before each release.
+
 ## 1.9.0
 
 - **VelloCSS** (`use vellocss`, `web/vello.css` and the npm package [`vellocss`](packages/vellocss)): a modern style sheet of our own, 13 KB compressed and with no JavaScript. Plain HTML already looks right; classes add more than 40 components; light and dark follow the device; one color makes a whole theme in which every text can be read (WCAG AA, checked by the tests); utility classes are made on demand. Guide in [docs/css.md](docs/css.md), every component in [css.html](https://iagolirapasssos.github.io/velo-lang/css.html).
 - **15 new libraries written in VelloScript.** Small ones: `template`, `router`, `i18n`, `machine` (state machines), `cron`, `diff` and `semver`. Larger ones: `charts` (SVG), `frame` (tables of data), `symbolic` (exact algebra, derivatives, integrals and equations), `solver` (linear programs, assignments, puzzles with rules), `robotics` (PID, odometry, Kalman, A*, pure pursuit), `search`, `qrcode` and `zip`. They were checked against other programs: `solver` with SciPy, `qrcode` with jsQR and segno, `zip` with Python and Info-ZIP, `diff` with git, `symbolic` with numeric derivatives of 700 random expressions.
 - **Photoemission in `tightbinding`**: `study: {arpes: {on: true}}` gives the bands and a map at one energy as an ARPES detector sees them, for any photon energy, direction and polarization of the light, circular dichroism included. The wave that leaves can come from each atom, solved with density functional theory (`tb_atom`), from a hydrogen-like orbital, from a plane wave, or from the values measured in graphene (Phys. Rev. Research 8, 043081). Checked against the energies of NIST and against exact integrals.
-- **Density functional theory in `tightbinding`**: `method: "both"` runs plane-wave DFT (PBE or LDA, pseudopotentials for 94 elements, spin, forces, relaxation) with the same atoms and settings as the tight-binding model, and sets the two side by side. Written after [eminus](https://github.com/wangenau/eminus); 22 published reference energies come out the same.
 
 ## 1.8.0
 

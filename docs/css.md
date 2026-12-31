@@ -1,6 +1,6 @@
 # VelloCSS: a modern style sheet
 
-VelloCSS makes web pages look good. It is one style sheet of 13 KB (compressed), with no JavaScript. Plain HTML already looks right with it, in light and dark, and classes add buttons, cards, menus, dialogs and the rest. It comes with VelloScript, and it is also a package of its own, for people who use any other tool. [See every component](https://iagolirapasssos.github.io/velo-lang/css.html).
+VelloCSS makes web pages look good. It is one style sheet of 14 KB (compressed), with no JavaScript. Plain HTML already looks right with it, in light and dark, and classes add buttons, cards, menus, dialogs and the rest. It comes with VelloScript, and it is also a package of its own, for people who use any other tool. [See every component](https://iagolirapasssos.github.io/velo-lang/css.html).
 
 ## Use it in a page
 
@@ -12,7 +12,7 @@ Paste this in a file called `index.html` and open it:
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/velo-lang@1.9.0/web/vello.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/velo-lang@1.10.0/web/vello.css">
 </head>
 <body>
   <main class="vl-wrap vl-stack">
@@ -76,6 +76,19 @@ Small classes for one thing each. A screen size in front (`sm:`, `md:`, `lg:`, `
 | When | `hover:`, `focus:`, `dark:`, `print:`, `first:`, `md:`, and `@md:` for the width of a `vl-box` |
 
 `vello.css` has the common ones. The library and the `vellocss` command make any other, only the ones that your pages use.
+
+## Phones and apps
+
+The sheet knows when the person uses a finger: buttons and fields grow to 48 pixels, and nothing depends on the mouse standing over it. For pages that look like an app:
+
+| Class | What it is |
+|---|---|
+| `vl-app` | the whole screen, with a bar at the top, the content that scrolls and tabs at the bottom |
+| `vl-tabbar` | the tabs at the bottom |
+| `vl-sheet` | a panel that slides up from the bottom |
+| `vl-slides` | cards side by side that move with the finger |
+
+They leave room for the camera and for the rounded corners of the screen. The same sheet comes in the [apps for Android and iPhone](mobile.html).
 
 ## Your colors
 

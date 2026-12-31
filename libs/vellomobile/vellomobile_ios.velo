@@ -1,0 +1,572 @@
+# vellomobile_ios.velo - the files of the iPhone and iPad app: one screen with the web page, and the native side of the plugins.
+# It needs nothing but Xcode: no CocoaPods, no npm package and no other library.
+
+pub let SCREEN = r"""import AudioToolbox
+import AVFoundation
+import Network
+import UIKit
+import UniformTypeIdentifiers
+import UserNotifications
+import WebKit
+
+// The screen of the app: a web view that shows the files of the "public" folder at vello://localhost/,
+// and the plugins that the page calls. Made by VelloMobile (VelloScript). `cap sync` writes this file again:
+// put your own code in Main.swift.
+
+/// A plugin of your own: return the answer (a dictionary, a text, a number or nil), or throw.
+typealias VelloPlugin = (_ method: String, _ options: [String: Any]) throws -> Any?
+
+struct VelloError: LocalizedError {
+  let text: String
+  init(_ text: String) { self.text = text }
+  var errorDescription: String? { text }
+}
+
+final class VelloScreen: UIViewController, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandlerWithReply, WKURLSchemeHandler, UIDocumentPickerDelegate, UNUserNotificationCenterDelegate {
+  static let home = URL(string: "vello://localhost/")!
+  static let files = "/_vello_file_/"
+  private(set) var web: WKWebView!
+  private var plugins: [String: VelloPlugin] = [:]
+  private var heard = Set<String>()
+  private var firstURL: URL?
+  private var hidden = false
+  private var style = UIStatusBarStyle.default
+  private var saved: ((Any?, String?) -> Void)?
+  private let network = NWPathMonitor()
+  private var stopped = Set<ObjectIdentifier>()
+
+  /// Call it before the screen shows, to give the page a plugin of your own.
+  func add(_ name: String, _ plugin: @escaping VelloPlugin) { plugins[name] = plugin }
+
+  override func loadView() {
+    let c = WKWebViewConfiguration()
+    c.setURLSchemeHandler(self, forURLScheme: "vello")
+    c.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "vellomobile")
+    c.applicationNameForUserAgent = "VelloMobile/1 (ios)"
+    c.allowsInlineMediaPlayback = true
+    c.mediaTypesRequiringUserActionForPlayback = []
+    web = WKWebView(frame: .zero, configuration: c)
+    web.navigationDelegate = self
+    web.uiDelegate = self
+    web.isOpaque = false
+    web.backgroundColor = UIColor(named: "Background")
+    web.scrollView.backgroundColor = UIColor(named: "Background")
+    web.scrollView.contentInsetAdjustmentBehavior = .never
+    web.allowsBackForwardNavigationGestures = true
+    #if DEBUG
+    if #available(iOS 16.4, *) { web.isInspectable = true }
+    #endif
+    view = web
+  }
+  override func viewDidLoad() {
+    super.viewDidLoad()
+    UNUserNotificationCenter.current().delegate = self
+    network.pathUpdateHandler = { [weak self] path in self?.tell("Network", "networkStatusChange", VelloScreen.status(path)) }
+    network.start(queue: .main)
+    web.load(URLRequest(url: VelloScreen.home))
+  }
+  override var prefersStatusBarHidden: Bool { hidden }
+  override var preferredStatusBarStyle: UIStatusBarStyle { style }
+
+  func active(_ on: Bool) { tell("App", "appStateChange", ["isActive": on]) }
+  func open(_ url: URL) { if heard.contains("appUrlOpen") { tell("App", "appUrlOpen", ["url": url.absoluteString]) } else { firstURL = url } }
+
+  // MARK: the files of the page
+
+  func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
+    guard let url = task.request.url else { return }
+    let id = ObjectIdentifier(task)
+    var path = url.path.isEmpty ? "/" : url.path
+    if url.absoluteString.hasSuffix("/") && !path.hasSuffix("/") { path += "/" }
+    let main = task.request.mainDocumentURL == url
+    DispatchQueue.global(qos: .userInitiated).async {
+      var body: Data?
+      var name = path
+      if path.hasPrefix(VelloScreen.files) {
+        let rest = path.dropFirst(VelloScreen.files.count).split(separator: "/", maxSplits: 1).map(String.init)
+        if rest.count == 2, let f = try? VelloScreen.file(rest[0], rest[1]) { body = try? Data(contentsOf: f) }
+      } else {
+        if name.hasSuffix("/") { name += "index.html" }
+        let root = Bundle.main.bundleURL.appendingPathComponent("public").standardizedFileURL
+        let f = root.appendingPathComponent(name).standardizedFileURL
+        if f.path.hasPrefix(root.path + "/") { body = try? Data(contentsOf: f) }
+        // an address of a page that the program itself draws, such as /settings
+        if body == nil && main && (name as NSString).pathExtension.isEmpty { name = "/index.html"; body = try? Data(contentsOf: root.appendingPathComponent("index.html")) }
+      }
+      DispatchQueue.main.async {
+        if self.stopped.remove(id) != nil { return }
+        var head = ["Content-Type": body == nil ? "text/plain" : VelloScreen.type(name), "Cache-Control": "no-cache", "Accept-Ranges": "bytes"]
+        var code = body == nil ? 404 : 200
+        var part = body ?? Data()
+        // videos and sounds ask for the file in pieces
+        if let range = task.request.value(forHTTPHeaderField: "Range"), let all = body, range.hasPrefix("bytes=") {
+          let ends = range.dropFirst(6).split(separator: "-", omittingEmptySubsequences: false).map { Int($0) }
+          let from = min(ends.first.flatMap { $0 } ?? 0, max(0, all.count - 1))
+          let to = max(from, min((ends.count > 1 ? ends[1] : nil) ?? all.count - 1, all.count - 1))
+          if !all.isEmpty { part = all.subdata(in: from..<(to + 1)); code = 206; head["Content-Range"] = "bytes \(from)-\(to)/\(all.count)" }
+        }
+        head["Content-Length"] = String(part.count)
+        task.didReceive(HTTPURLResponse(url: url, statusCode: code, httpVersion: "HTTP/1.1", headerFields: head)!)
+        task.didReceive(part)
+        task.didFinish()
+      }
+    }
+  }
+  func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) { stopped.insert(ObjectIdentifier(task)) }
+
+  static func type(_ name: String) -> String {
+    let end = (name as NSString).pathExtension.lowercased()
+    let own = ["js": "text/javascript; charset=utf-8", "mjs": "text/javascript; charset=utf-8", "html": "text/html; charset=utf-8", "css": "text/css; charset=utf-8",
+      "json": "application/json; charset=utf-8", "map": "application/json", "wasm": "application/wasm", "svg": "image/svg+xml", "txt": "text/plain; charset=utf-8",
+      "md": "text/plain; charset=utf-8", "velo": "text/plain; charset=utf-8", "vello": "text/plain; charset=utf-8", "webmanifest": "application/manifest+json", "woff2": "font/woff2", "woff": "font/woff"]
+    return own[end] ?? UTType(filenameExtension: end)?.preferredMIMEType ?? "application/octet-stream"
+  }
+
+  // MARK: links and windows
+
+  func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+    guard let url = action.request.url else { decisionHandler(.cancel); return }
+    let ours = url.scheme == "vello" || url.scheme == "about" || url.scheme == "blob"
+    if ours || action.targetFrame?.isMainFrame == false { decisionHandler(.allow); return }
+    decisionHandler(.cancel)
+    _ = outside(url)
+  }
+  func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { heard.removeAll() }
+  func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { webView.reload() }
+  func webView(_ webView: WKWebView, createWebViewWith c: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+    if let url = action.request.url { if url.scheme == "vello" { webView.load(action.request) } else { _ = outside(url) } }
+    return nil
+  }
+  // links to other places open in the browser, the phone or the mail app
+  private func outside(_ url: URL) -> Bool {
+    guard ["http", "https", "mailto", "tel", "sms", "maps", "whatsapp", "tg", "itms-apps"].contains(url.scheme?.lowercased() ?? "") else { return false }
+    UIApplication.shared.open(url)
+    return true
+  }
+  @available(iOS 15.0, *)
+  func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin, initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType, decisionHandler: @escaping (WKPermissionDecision) -> Void) {
+    decisionHandler(origin.protocol == "vello" && origin.host == "localhost" ? .grant : .deny)
+  }
+  private func ask(_ text: String, field: String? = nil, no: Bool, _ done: @escaping (Bool, String?) -> Void) {
+    let a = UIAlertController(title: nil, message: text, preferredStyle: .alert)
+    if let field { a.addTextField { $0.text = field } }
+    let words = Bundle(for: UIButton.self)
+    if no { a.addAction(UIAlertAction(title: words.localizedString(forKey: "Cancel", value: "Cancel", table: nil), style: .cancel) { _ in done(false, nil) }) }
+    a.addAction(UIAlertAction(title: words.localizedString(forKey: "OK", value: "OK", table: nil), style: .default) { _ in done(true, a.textFields?.first?.text) })
+    top().present(a, animated: true)
+  }
+  private func top() -> UIViewController { var v: UIViewController = self; while let n = v.presentedViewController, !n.isBeingDismissed { v = n }; return v }
+  func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage m: String, initiatedByFrame f: WKFrameInfo, completionHandler: @escaping () -> Void) { ask(m, no: false) { _, _ in completionHandler() } }
+  func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage m: String, initiatedByFrame f: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) { ask(m, no: true) { ok, _ in completionHandler(ok) } }
+  func webView(_ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt m: String, defaultText d: String?, initiatedByFrame f: WKFrameInfo, completionHandler: @escaping (String?) -> Void) { ask(m, field: d ?? "", no: true) { ok, t in completionHandler(ok ? t : nil) } }
+
+  // MARK: the bridge
+
+  // only the pages of the app have it: a page of another site inside a frame does not
+  func userContentController(_ c: WKUserContentController, didReceive message: WKScriptMessage, replyHandler: @escaping (Any?, String?) -> Void) {
+    let from = message.frameInfo.securityOrigin
+    guard from.protocol == "vello", from.host == "localhost", let call = message.body as? [String: Any], let plugin = call["plugin"] as? String, let method = call["method"] as? String
+    else { replyHandler(nil, "This page cannot use the plugins"); return }
+    let o = call["options"] as? [String: Any] ?? [:]
+    // the page gets a text with JSON: {value} or {error, code}
+    let reply: (Any?, String?) -> Void = { value, error in
+      DispatchQueue.main.async {
+        var out: [String: Any] = [:]
+        if let error { out["error"] = error; out["code"] = error.hasSuffix("does not exist in this app") ? "Unimplemented" : "Error" } else { out["value"] = value ?? NSNull() }
+        guard JSONSerialization.isValidJSONObject(out), let d = try? JSONSerialization.data(withJSONObject: out) else { replyHandler("{\"error\":\"The answer cannot be sent to the page\",\"code\":\"Error\"}", nil); return }
+        replyHandler(String(data: d, encoding: .utf8), nil)
+      }
+    }
+    if let own = plugins[plugin] {
+      DispatchQueue.global().async { do { reply(try own(method, o), nil) } catch { reply(nil, error.localizedDescription) } }
+      return
+    }
+    if plugin == "Filesystem" {
+      DispatchQueue.global().async { do { reply(try VelloScreen.disk(method, o), nil) } catch { reply(nil, error.localizedDescription) } }
+      return
+    }
+    do { try run("\(plugin).\(method)", o, reply) } catch { reply(nil, error.localizedDescription) }
+  }
+  /// Tells the page that something happened.
+  func tell(_ plugin: String, _ event: String, _ data: [String: Any]) {
+    guard let d = try? JSONSerialization.data(withJSONObject: ["plugin": plugin, "event": event, "data": data]), let s = String(data: d, encoding: .utf8) else { return }
+    DispatchQueue.main.async { self.web?.evaluateJavaScript("window.__vellomobile&&window.__vellomobile(\(s))", completionHandler: nil) }
+  }
+
+  // MARK: the plugins
+
+  private func text(_ o: [String: Any], _ key: String) throws -> String {
+    guard let v = o[key] as? String else { throw VelloError("\"\(key)\" is missing") }
+    return v
+  }
+  private static func bytes(_ o: [String: Any]) throws -> Data {
+    guard let d = o["data"] as? String else { throw VelloError("\"data\" is missing") }
+    if o["encoding"] as? String == "base64" { guard let b = Data(base64Encoded: d) else { throw VelloError("The data is not base64") }; return b }
+    return Data(d.utf8)
+  }
+  private func run(_ name: String, _ o: [String: Any], _ reply: @escaping (Any?, String?) -> Void) throws {
+    let info = Bundle.main.infoDictionary ?? [:]
+    let device = UIDevice.current
+    switch name {
+    case "App.listen":
+      let event = try text(o, "event")
+      heard.insert(event)
+      if event == "appUrlOpen", let url = firstURL { firstURL = nil; tell("App", "appUrlOpen", ["url": url.absoluteString]) }
+      reply(nil, nil)
+    case "App.get_info": reply(["name": info["CFBundleDisplayName"] ?? "", "id": Bundle.main.bundleIdentifier ?? "", "version": info["CFBundleShortVersionString"] ?? "", "build": info["CFBundleVersion"] ?? "", "author": info["VelloAuthor"] ?? "", "email": info["VelloEmail"] ?? "", "site": info["VelloSite"] ?? ""], nil)
+    case "App.get_state": reply(["isActive": UIApplication.shared.applicationState == .active], nil)
+    case "App.open_url": reply(["completed": URL(string: try text(o, "url")).map(outside) ?? false], nil)
+    // an iPhone app does not close or hide itself: Apple does not allow it
+    case "App.minimize_app": reply(["minimized": false], nil)
+    case "App.exit_app": reply(["exited": false], nil)
+
+    case "Device.get_id": reply(["identifier": device.identifierForVendor?.uuidString ?? ""], nil)
+    case "Device.get_info":
+      var sys = utsname()
+      uname(&sys)
+      let model = withUnsafeBytes(of: &sys.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+      #if targetEnvironment(simulator)
+      let virtual = true
+      #else
+      let virtual = false
+      #endif
+      reply(["model": model, "platform": "ios", "operatingSystem": "ios", "osVersion": device.systemVersion, "manufacturer": "Apple", "isVirtual": virtual, "arch": "arm64", "webViewVersion": device.systemVersion], nil)
+    case "Device.get_battery_info":
+      device.isBatteryMonitoringEnabled = true
+      reply(["batteryLevel": Double(device.batteryLevel), "isCharging": device.batteryState == .charging || device.batteryState == .full], nil)
+    case "Device.get_language_code": reply(["value": Locale.preferredLanguages.first.map { String($0.prefix(2)) } ?? "en"], nil)
+    case "Device.get_language_tag": reply(["value": Locale.preferredLanguages.first ?? "en"], nil)
+
+    case "Preferences.set": UserDefaults.standard.set(try text(o, "value"), forKey: group(o) + (try text(o, "key"))); reply(nil, nil)
+    case "Preferences.get": reply(["value": UserDefaults.standard.string(forKey: group(o) + (try text(o, "key"))) as Any? ?? NSNull()], nil)
+    case "Preferences.remove": UserDefaults.standard.removeObject(forKey: group(o) + (try text(o, "key"))); reply(nil, nil)
+    case "Preferences.clear": for k in kept(o) { UserDefaults.standard.removeObject(forKey: k) }; reply(nil, nil)
+    case "Preferences.keys": let g = group(o).count; reply(["keys": kept(o).map { String($0.dropFirst(g)) }.sorted()], nil)
+
+    case "Files.save":
+      let box = FileManager.default.temporaryDirectory.appendingPathComponent("vello-save-\(UUID().uuidString)")
+      try FileManager.default.createDirectory(at: box, withIntermediateDirectories: true)
+      let f = box.appendingPathComponent((try text(o, "name") as NSString).lastPathComponent)
+      try VelloScreen.bytes(o).write(to: f)
+      saved?(["saved": false], nil)
+      saved = reply
+      let p = UIDocumentPickerViewController(forExporting: [f], asCopy: true)
+      p.delegate = self
+      top().present(p, animated: true)
+    case "Share.share":
+      var items: [Any] = []
+      if let t = o["text"] as? String, !t.isEmpty { items.append(t) }
+      if let u = (o["url"] as? String).flatMap(URL.init(string:)) { items.append(u) }
+      if let files = o["files"] as? [[String: Any]], !files.isEmpty {
+        let box = FileManager.default.temporaryDirectory.appendingPathComponent("vello-share-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: box, withIntermediateDirectories: true)
+        for f in files { let u = box.appendingPathComponent((try text(f, "name") as NSString).lastPathComponent); try VelloScreen.bytes(f).write(to: u); items.append(u) }
+      }
+      let a = UIActivityViewController(activityItems: items, applicationActivities: nil)
+      if let t = o["title"] as? String { a.setValue(t, forKey: "subject") }
+      a.popoverPresentationController?.sourceView = view
+      a.popoverPresentationController?.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 0, height: 0)
+      top().present(a, animated: true)
+      reply(nil, nil)
+
+    case "Network.get_status": reply(VelloScreen.status(network.currentPath), nil)
+    case "Haptics.impact":
+      let s = o["style"] as? String
+      UIImpactFeedbackGenerator(style: s == "LIGHT" ? .light : s == "HEAVY" ? .heavy : .medium).impactOccurred()
+      reply(nil, nil)
+    case "Haptics.notification":
+      let k = o["type"] as? String
+      UINotificationFeedbackGenerator().notificationOccurred(k == "ERROR" ? .error : k == "WARNING" ? .warning : .success)
+      reply(nil, nil)
+    case "Haptics.vibrate": AudioServicesPlaySystemSound(kSystemSoundID_Vibrate); reply(nil, nil)
+    case "Clipboard.write": UIPasteboard.general.string = o["string"] as? String ?? o["url"] as? String ?? ""; reply(nil, nil)
+    case "Clipboard.read": reply(["value": UIPasteboard.general.string ?? "", "type": "text/plain"], nil)
+    case "Toast.show": toast(try text(o, "text"), long: o["duration"] as? String == "long", place: o["position"] as? String ?? "bottom"); reply(nil, nil)
+
+    case "StatusBar.hide", "StatusBar.show": hidden = name.hasSuffix("hide"); setNeedsStatusBarAppearanceUpdate(); reply(nil, nil)
+    // DARK is light text for dark pages, LIGHT is dark text for light pages, as in Capacitor
+    case "StatusBar.set_style": let s = o["style"] as? String; style = s == "DARK" ? .lightContent : s == "LIGHT" ? .darkContent : .default; setNeedsStatusBarAppearanceUpdate(); reply(nil, nil)
+
+    case "LocalNotifications.request_permissions":
+      UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { ok, _ in reply(["display": ok ? "granted" : "denied"], nil) }
+    case "LocalNotifications.schedule":
+      let list = o["notifications"] as? [[String: Any]] ?? []
+      for n in list {
+        let c = UNMutableNotificationContent()
+        c.title = n["title"] as? String ?? ""
+        c.body = n["body"] as? String ?? ""
+        c.sound = .default
+        let at = (n["at"] as? NSNumber)?.doubleValue ?? 0
+        c.userInfo = ["at": at]
+        let wait = max(0.2, at / 1000 - Date().timeIntervalSince1970)
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "\(n["id"] ?? 0)", content: c, trigger: UNTimeIntervalNotificationTrigger(timeInterval: wait, repeats: false)))
+      }
+      reply(["notifications": list.map { ["id": $0["id"] ?? 0] }], nil)
+    case "LocalNotifications.get_pending":
+      UNUserNotificationCenter.current().getPendingNotificationRequests { all in reply(["notifications": all.map { ["id": Int($0.identifier) ?? 0, "title": $0.content.title, "body": $0.content.body, "at": $0.content.userInfo["at"] ?? 0] }], nil) }
+    case "LocalNotifications.cancel":
+      let ids = (o["ids"] as? [Any] ?? []).map { "\($0)" }
+      UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ids)
+      UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ids)
+      reply(nil, nil)
+    default: reply(nil, "\(name) does not exist in this app")
+    }
+  }
+  private func group(_ o: [String: Any]) -> String { "vellomobile.\(o["group"] as? String ?? "CapacitorStorage")." }
+  private func kept(_ o: [String: Any]) -> [String] {
+    let g = group(o)
+    return (UserDefaults.standard.persistentDomain(forName: Bundle.main.bundleIdentifier ?? "") ?? [:]).keys.filter { $0.hasPrefix(g) }
+  }
+  static func status(_ p: NWPath) -> [String: Any] {
+    let on = p.status == .satisfied
+    return ["connected": on, "connectionType": !on ? "none" : p.usesInterfaceType(.wifi) ? "wifi" : p.usesInterfaceType(.cellular) ? "cellular" : "unknown"]
+  }
+  func documentPicker(_ c: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) { saved?(["saved": true], nil); saved = nil }
+  func documentPickerWasCancelled(_ c: UIDocumentPickerViewController) { saved?(["saved": false], nil); saved = nil }
+  func userNotificationCenter(_ c: UNUserNotificationCenter, willPresent n: UNNotification, withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void) { done([.banner, .list, .sound]) }
+
+  /// A file of the app. A path never leaves its folder.
+  static func file(_ directory: String, _ path: String) throws -> URL {
+    let m = FileManager.default
+    let base: URL
+    switch directory {
+    case "Data", "External": base = try m.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true).appendingPathComponent("data")
+    case "Documents": base = try m.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+    case "Library": base = try m.url(for: .libraryDirectory, in: .userDomainMask, appropriateFor: nil, create: true).appendingPathComponent("vello")
+    case "Cache": base = try m.url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true).appendingPathComponent("vello")
+    default: throw VelloError("There is no folder called \(directory)")
+    }
+    try m.createDirectory(at: base, withIntermediateDirectories: true)
+    if path.split(separator: "/").contains("..") { throw VelloError("The path leaves the folder of the app: \(path)") }
+    return path.isEmpty ? base : base.appendingPathComponent(path)
+  }
+  private static func disk(_ method: String, _ o: [String: Any]) throws -> Any? {
+    let m = FileManager.default
+    let path = o["path"] as? String ?? ""
+    let folder = o["directory"] as? String ?? "Data"
+    let f = try file(folder, path)
+    let uri = "vello://localhost\(files)\(folder)/\(path.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? path)"
+    func facts(_ u: URL) throws -> [String: Any] {
+      let a = try m.attributesOfItem(atPath: u.path)
+      let isFolder = a[.type] as? FileAttributeType == .typeDirectory
+      return ["type": isFolder ? "directory" : "file", "size": isFolder ? 0 : (a[.size] as? NSNumber)?.intValue ?? 0, "mtime": Int(((a[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0) * 1000)]
+    }
+    switch method {
+    case "write_file", "append_file":
+      try m.createDirectory(at: f.deletingLastPathComponent(), withIntermediateDirectories: true)
+      let d = try bytes(o)
+      if method == "append_file", m.fileExists(atPath: f.path) { let h = try FileHandle(forWritingTo: f); defer { try? h.close() }; try h.seekToEnd(); try h.write(contentsOf: d) } else { try d.write(to: f, options: .atomic) }
+      return ["uri": uri]
+    case "read_file":
+      guard m.fileExists(atPath: f.path) else { throw VelloError("File not found: \(path)") }
+      let d = try Data(contentsOf: f)
+      return ["data": o["encoding"] as? String == "base64" ? d.base64EncodedString() : String(decoding: d, as: UTF8.self)]
+    case "delete_file": if m.fileExists(atPath: f.path) { try m.removeItem(at: f) }; return nil
+    case "mkdir": try m.createDirectory(at: f, withIntermediateDirectories: true); return nil
+    case "readdir":
+      guard m.fileExists(atPath: f.path) else { return ["files": []] }
+      return ["files": try m.contentsOfDirectory(at: f, includingPropertiesForKeys: nil).sorted { $0.lastPathComponent < $1.lastPathComponent }.map { u -> [String: Any] in var x = try facts(u); x["name"] = u.lastPathComponent; return x }]
+    case "stat":
+      guard m.fileExists(atPath: f.path) else { throw VelloError("Path not found: \(path)") }
+      var x = try facts(f)
+      x["uri"] = uri
+      return x
+    default: throw VelloError("Filesystem.\(method) does not exist in this app")
+    }
+  }
+  private func toast(_ words: String, long: Bool, place: String) {
+    let l = UILabel()
+    l.text = words
+    l.numberOfLines = 0
+    l.textAlignment = .center
+    l.font = .preferredFont(forTextStyle: .subheadline)
+    l.textColor = .systemBackground
+    let box = UIView()
+    box.backgroundColor = UIColor.label.withAlphaComponent(0.9)
+    box.layer.cornerRadius = 14
+    box.isUserInteractionEnabled = false
+    for v in [l, box] { v.translatesAutoresizingMaskIntoConstraints = false }
+    box.addSubview(l)
+    view.addSubview(box)
+    let s = view.safeAreaLayoutGuide
+    NSLayoutConstraint.activate([
+      l.topAnchor.constraint(equalTo: box.topAnchor, constant: 11), l.bottomAnchor.constraint(equalTo: box.bottomAnchor, constant: -11),
+      l.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 18), l.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -18),
+      box.centerXAnchor.constraint(equalTo: s.centerXAnchor), box.widthAnchor.constraint(lessThanOrEqualTo: s.widthAnchor, constant: -40),
+      place == "top" ? box.topAnchor.constraint(equalTo: s.topAnchor, constant: 16) : place == "center" ? box.centerYAnchor.constraint(equalTo: s.centerYAnchor) : box.bottomAnchor.constraint(equalTo: s.bottomAnchor, constant: -24)
+    ])
+    UIAccessibility.post(notification: .announcement, argument: words)
+    box.alpha = 0
+    UIView.animate(withDuration: 0.2) { box.alpha = 1 }
+    UIView.animate(withDuration: 0.3, delay: long ? 3.5 : 2, options: [], animations: { box.alpha = 0 }) { _ in box.removeFromSuperview() }
+  }
+}
+"""
+
+pub let MAIN = r"""import UIKit
+
+@main
+class AppDelegate: UIResponder, UIApplicationDelegate {
+  func application(_ application: UIApplication, configurationForConnecting session: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+    let c = UISceneConfiguration(name: "Main", sessionRole: session.role)
+    c.delegateClass = SceneDelegate.self
+    return c
+  }
+}
+
+class SceneDelegate: UIResponder, UIWindowSceneDelegate {
+  var window: UIWindow?
+  let screen = VelloScreen()
+
+  func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
+    guard let scene = scene as? UIWindowScene else { return }
+    // A plugin of your own, called in VelloScript with: await vellomobile.call("Hello", "say", {name: "Ana"})
+    // screen.add("Hello") { method, options in "Hello, \(options["name"] ?? "")" }
+    window = UIWindow(windowScene: scene)
+    window?.rootViewController = screen
+    window?.makeKeyAndVisible()
+    if let url = options.urlContexts.first?.url { screen.open(url) }
+  }
+  func scene(_ scene: UIScene, openURLContexts contexts: Set<UIOpenURLContext>) { if let url = contexts.first?.url { screen.open(url) } }
+  func sceneDidBecomeActive(_ scene: UIScene) { screen.active(true) }
+  func sceneWillResignActive(_ scene: UIScene) { screen.active(false) }
+}
+"""
+
+pub let PLIST = r"""<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleDevelopmentRegion</key><string>$(DEVELOPMENT_LANGUAGE)</string>
+  <key>CFBundleDisplayName</key><string>__NAME__</string>
+  <key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
+  <key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+  <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+  <key>CFBundleName</key><string>$(PRODUCT_NAME)</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
+  <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
+  <key>ITSAppUsesNonExemptEncryption</key><false/>
+  <key>LSRequiresIPhoneOS</key><true/>
+  <key>UIApplicationSceneManifest</key>
+  <dict>
+    <key>UIApplicationSupportsMultipleScenes</key><false/>
+    <key>UISceneConfigurations</key><dict/>
+  </dict>
+  <key>UILaunchScreen</key>
+  <dict><key>UIColorName</key><string>Background</string></dict>
+  <key>UISupportedInterfaceOrientations</key>
+  <array>
+__ORIENTATIONS__  </array>
+  <key>UISupportedInterfaceOrientations~ipad</key>
+  <array>
+    <string>UIInterfaceOrientationPortrait</string>
+    <string>UIInterfaceOrientationPortraitUpsideDown</string>
+    <string>UIInterfaceOrientationLandscapeLeft</string>
+    <string>UIInterfaceOrientationLandscapeRight</string>
+  </array>
+__MORE__</dict>
+</plist>
+"""
+
+pub let PROJECT = r"""// !$*UTF8*$!
+{
+  archiveVersion = 1;
+  classes = {};
+  objectVersion = 56;
+  objects = {
+    A10000000000000000000001 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Main.swift; sourceTree = "<group>"; };
+    A10000000000000000000002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VelloScreen.swift; sourceTree = "<group>"; };
+    A10000000000000000000003 = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+    A10000000000000000000004 = {isa = PBXFileReference; lastKnownFileType = folder; path = public; sourceTree = "<group>"; };
+    A10000000000000000000005 = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+    A10000000000000000000006 = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Vello.xcconfig; sourceTree = "<group>"; };
+    A10000000000000000000007 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = App.app; sourceTree = BUILT_PRODUCTS_DIR; };
+    A10000000000000000000008 = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+    B10000000000000000000001 = {isa = PBXBuildFile; fileRef = A10000000000000000000001; };
+    B10000000000000000000002 = {isa = PBXBuildFile; fileRef = A10000000000000000000002; };
+    B10000000000000000000003 = {isa = PBXBuildFile; fileRef = A10000000000000000000003; };
+    B10000000000000000000004 = {isa = PBXBuildFile; fileRef = A10000000000000000000004; };
+    B10000000000000000000008 = {isa = PBXBuildFile; fileRef = A10000000000000000000008; };
+    C10000000000000000000001 = {isa = PBXGroup; children = (C10000000000000000000002, C10000000000000000000003, ); sourceTree = "<group>"; };
+    C10000000000000000000002 = {isa = PBXGroup; children = (A10000000000000000000001, A10000000000000000000002, A10000000000000000000003, A10000000000000000000004, A10000000000000000000005, A10000000000000000000006, A10000000000000000000008, ); path = App; sourceTree = "<group>"; };
+    C10000000000000000000003 = {isa = PBXGroup; children = (A10000000000000000000007, ); name = Products; sourceTree = "<group>"; };
+    D10000000000000000000001 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (B10000000000000000000001, B10000000000000000000002, ); runOnlyForDeploymentPostprocessing = 0; };
+    D10000000000000000000002 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+    D10000000000000000000003 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (B10000000000000000000003, B10000000000000000000004, B10000000000000000000008, ); runOnlyForDeploymentPostprocessing = 0; };
+    E10000000000000000000001 = {
+      isa = PBXNativeTarget;
+      buildConfigurationList = F10000000000000000000002;
+      buildPhases = (D10000000000000000000001, D10000000000000000000002, D10000000000000000000003, );
+      buildRules = ();
+      dependencies = ();
+      name = App;
+      productName = App;
+      productReference = A10000000000000000000007;
+      productType = "com.apple.product-type.application";
+    };
+    E10000000000000000000002 = {
+      isa = PBXProject;
+      attributes = {BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 2700; };
+      buildConfigurationList = F10000000000000000000001;
+      compatibilityVersion = "Xcode 14.0";
+      developmentRegion = en;
+      hasScannedForEncodings = 0;
+      knownRegions = (en, Base, );
+      mainGroup = C10000000000000000000001;
+      productRefGroup = C10000000000000000000003;
+      projectDirPath = "";
+      projectRoot = "";
+      targets = (E10000000000000000000001, );
+    };
+    F10000000000000000000001 = {isa = XCConfigurationList; buildConfigurations = (F10000000000000000000011, F10000000000000000000012, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+    F10000000000000000000002 = {isa = XCConfigurationList; buildConfigurations = (F10000000000000000000021, F10000000000000000000022, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+    F10000000000000000000011 = {isa = XCBuildConfiguration; buildSettings = {ALWAYS_SEARCH_USER_PATHS = NO; CLANG_ENABLE_MODULES = YES; DEBUG_INFORMATION_FORMAT = dwarf; ENABLE_TESTABILITY = YES; ENABLE_USER_SCRIPT_SANDBOXING = YES; GCC_OPTIMIZATION_LEVEL = 0; ONLY_ACTIVE_ARCH = YES; SDKROOT = iphoneos; SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; }; name = Debug; };
+    F10000000000000000000012 = {isa = XCBuildConfiguration; buildSettings = {ALWAYS_SEARCH_USER_PATHS = NO; CLANG_ENABLE_MODULES = YES; DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym"; ENABLE_USER_SCRIPT_SANDBOXING = YES; SDKROOT = iphoneos; SWIFT_COMPILATION_MODE = wholemodule; SWIFT_OPTIMIZATION_LEVEL = "-O"; VALIDATE_PRODUCT = YES; }; name = Release; };
+    F10000000000000000000021 = {isa = XCBuildConfiguration; baseConfigurationReference = A10000000000000000000006; buildSettings = {ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; CODE_SIGN_STYLE = Automatic; INFOPLIST_FILE = App/Info.plist; LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", ); PRODUCT_NAME = "$(TARGET_NAME)"; SWIFT_VERSION = 5.0; }; name = Debug; };
+    F10000000000000000000022 = {isa = XCBuildConfiguration; baseConfigurationReference = A10000000000000000000006; buildSettings = {ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; CODE_SIGN_STYLE = Automatic; INFOPLIST_FILE = App/Info.plist; LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", ); PRODUCT_NAME = "$(TARGET_NAME)"; SWIFT_VERSION = 5.0; }; name = Release; };
+  };
+  rootObject = E10000000000000000000002;
+}
+"""
+pub let SCHEME = r"""<?xml version="1.0" encoding="UTF-8"?>
+<Scheme LastUpgradeVersion="2700" version="1.7">
+  <BuildAction parallelizeBuildables="YES" buildImplicitDependencies="YES">
+    <BuildActionEntries>
+      <BuildActionEntry buildForTesting="YES" buildForRunning="YES" buildForProfiling="YES" buildForArchiving="YES" buildForAnalyzing="YES">
+        __TARGET__
+      </BuildActionEntry>
+    </BuildActionEntries>
+  </BuildAction>
+  <LaunchAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.DebuggerFoundation.Launcher.LLDB" launchStyle="0" useCustomWorkingDirectory="NO" ignoresPersistentStateOnLaunch="NO" debugDocumentVersioning="YES" allowLocationSimulation="YES">
+    <BuildableProductRunnable runnableDebuggingMode="0">
+      __TARGET__
+    </BuildableProductRunnable>
+  </LaunchAction>
+  <ArchiveAction buildConfiguration="Release" revealArchiveInOrganizer="YES" />
+</Scheme>
+"""
+pub let TARGET = "<BuildableReference BuildableIdentifier=\"primary\" BlueprintIdentifier=\"E10000000000000000000001\" BuildableName=\"App.app\" BlueprintName=\"App\" ReferencedContainer=\"container:App.xcodeproj\" />"
+
+# what the store asks: which kinds of data the app itself reads. The page never leaves the app, and nothing is tracked
+pub let PRIVACY = r"""<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>NSPrivacyTracking</key><false/>
+  <key>NSPrivacyTrackingDomains</key><array/>
+  <key>NSPrivacyCollectedDataTypes</key><array/>
+  <key>NSPrivacyAccessedAPITypes</key>
+  <array>
+    <dict>
+      <key>NSPrivacyAccessedAPIType</key><string>NSPrivacyAccessedAPICategoryUserDefaults</string>
+      <key>NSPrivacyAccessedAPITypeReasons</key><array><string>CA92.1</string></array>
+    </dict>
+    <dict>
+      <key>NSPrivacyAccessedAPIType</key><string>NSPrivacyAccessedAPICategoryFileTimestamp</string>
+      <key>NSPrivacyAccessedAPITypeReasons</key><array><string>C617.1</string></array>
+    </dict>
+  </array>
+</dict>
+</plist>
+"""

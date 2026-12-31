@@ -1,6 +1,6 @@
 # VelloCSS
 
-A modern style sheet: more than 40 components, light and dark, whole themes from one color, and utility classes on demand. 13 KB compressed, no JavaScript, no dependencies.
+A modern style sheet: more than 40 components, light and dark, whole themes from one color, and utility classes on demand. 14 KB compressed, no JavaScript, no dependencies.
 
 [See every component](https://iagolirapasssos.github.io/velo-lang/css.html) · [Guide](https://iagolirapasssos.github.io/velo-lang/docs/css.html)
 

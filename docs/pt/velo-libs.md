@@ -1,4 +1,4 @@
-<!-- translated from docs/velo-libs.md, sha256 d5dcf5f8834c0429 -->
+<!-- translated from docs/velo-libs.md, sha256 2582b33d25bc69a7 -->
 
 # Bibliotecas escritas em VelloScript
 
@@ -14,7 +14,7 @@ Além dos módulos padrão, a VelloScript vem com bibliotecas escritas na própr
 | `tightbinding` | o método tight binding para materiais: bandas, óptica, transporte, forças, fônons, dopagem, nanotubos, 23 conjuntos de parâmetros publicados | |
 | `velloquantum` | circuitos quânticos, simulação do vetor de estado, Grover, QFT, teletransporte | [Qiskit](https://github.com/Qiskit/qiskit), da IBM e da comunidade Qiskit |
 | `vellogame` | jogos 2D: superfícies, desenho, sprites, colisões, teclado e mouse, laço do jogo | [pygame](https://www.pygame.org), de Pete Shinners e da comunidade pygame |
-| `vellomobile` | aplicativos de celular: ponte nativa, plugins e a linha de comando `cap` | [Capacitor](https://github.com/ionic-team/capacitor), da equipe do Ionic (Drifty Co.) |
+| `vellomobile` | [aplicativos para Android e iPhone](mobile.html): `velo mobile` e os plugins | [Capacitor](https://github.com/ionic-team/capacitor), da equipe do Ionic (Drifty Co.) |
 | `learn` | árvores, florestas, exemplos mais parecidos, regressão logística, grupos, relatórios | |
 | `neural` | redes neurais pequenas para imagens, sons e números | |
 | `vision` | movimento, cores, gestos e desenhos | |
@@ -29,6 +29,9 @@ Além dos módulos padrão, a VelloScript vem com bibliotecas escritas na própr
 | `cli` | argumentos da linha de comando e `--help` | |
 | `trie` | árvore de prefixos, autocompletar, busca aproximada | |
 | `vellocss` | [VelloCSS](css.html): uma folha de estilos moderna, temas a partir de uma cor, classes utilitárias | |
+| `latex` | [LaTeX](latex.html): fórmulas, química, unidades e documentos, como MathML e HTML | |
+| `pdf` | [PDF](pdf.html): abrir, mostrar, editar, preencher e criar arquivos | |
+| `png` | abrir, desenhar e gravar imagens PNG | |
 | `charts` | gráficos de barras, linhas, área, pontos, histograma e pizza em SVG, no claro e no escuro | |
 | `frame` | tabelas de dados: CSV, filtros, grupos, junções, tabelas dinâmicas, estatísticas | |
 | `symbolic` | álgebra exata: simplificar, derivadas, integrais, equações, LaTeX | |

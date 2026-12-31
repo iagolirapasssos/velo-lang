@@ -34,11 +34,26 @@ fn _table(lengths) {
   count[0] = 0
   for i in 1..16 { offs[i] = offs[i - 1] + count[i - 1] }
   for i, l in list(lengths) { if l != 0 { symbols[offs[l]] = i; offs[l] += 1 } }
-  return {count: count, symbols: symbols}
+  # the short codes, by the bits as they come: symbol * 16 + length, so that most symbols take one look
+  let quick = Uint16Array(512)
+  let next_ = Uint16Array(16)
+  var code = 0
+  for i in 1..16 { code = (code + count[i - 1]) << 1; next_[i] = code }
+  for i, l in list(lengths) {
+    if l == 0 { continue }
+    let c = next_[l]
+    next_[l] += 1
+    if l > 9 { continue }
+    var turned = 0
+    for k in 0..l { if (c & (1 << k)) != 0 { turned |= 1 << (l - 1 - k) } }
+    var k = turned
+    while k < 512 { quick[k] = i * 16 + l; k += 1 << l }
+  }
+  return {count: count, symbols: symbols, quick: quick}
 }
-# undo `deflate`: the bytes as they were
-pub fn inflate(data, max_size: int = MAX_SIZE) = _inflate(_bytes(data), max_size)[0]
-fn _inflate(src, max_size) {
+# undo `deflate`: the bytes as they were. With `partial: true`, data that is cut or broken gives what could be read
+pub fn inflate(data, max_size: int = MAX_SIZE, partial: bool = false) = _inflate(_bytes(data), max_size, partial)[0]
+fn _inflate(src, max_size, partial = false) {
   var out = Uint8Array(max(1024, min(src.length * 4, max_size)))
   var size = 0
   var at = 0
@@ -58,6 +73,10 @@ fn _inflate(src, max_size) {
     return v
   }
   let symbol = fn(t) {
+    while have < 9 and at < src.length { hold |= src[at] << have; at += 1; have += 8 }
+    let q = t.quick[hold & 511]
+    let ql = q & 15
+    if ql != 0 and ql <= have { hold = hold >>> ql; have -= ql; return q >> 4 }
     var code = 0
     var first = 0
     var index = 0
@@ -76,12 +95,13 @@ fn _inflate(src, max_size) {
     throw broken()
   }
   var fixed = nil
-  loop {
+  try { loop {
     let last = bits(1)
     let kind = bits(2)
     if kind == 3 { throw broken() }
     if kind == 0 {
       # stored as it is
+      at -= have >> 3
       hold = 0
       have = 0
       if at + 4 > src.length { throw broken() }
@@ -136,7 +156,7 @@ fn _inflate(src, max_size) {
       }
     }
     if last == 1 { break }
-  }
+  } } catch e { if not partial { throw e } }
   return [out.slice(0, size), at - (have >> 3)]
 }
 

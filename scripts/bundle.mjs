@@ -30,7 +30,7 @@ const LIB_SOURCES = {};
 (function walk(dir, rel) {
   for (const e of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
     if (e.isDirectory()) walk(path.join(dir, e.name), rel + e.name + "/");
-    else if (e.name.endsWith(".velo") && !/_(test|demo)\.velo$/.test(e.name) && e.name !== "cap.velo") LIB_SOURCES[rel + e.name] = fs.readFileSync(path.join(dir, e.name), "utf8");
+    else if (e.name.endsWith(".velo") && !/_(test|demo)\.velo$/.test(e.name)) LIB_SOURCES[rel + e.name] = fs.readFileSync(path.join(dir, e.name), "utf8");
   }
 })(path.join(root, "libs"), "");
 fs.writeFileSync(path.join(root, "web/assets/velo-libs.json"), JSON.stringify(LIB_SOURCES));

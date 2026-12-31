@@ -178,6 +178,17 @@ The executable contains your program and the VelloScript runtime, and runs witho
 
 See [Web pages in VelloScript](web.html).
 
+## Apps for phones: `velo mobile`
+
+```sh
+velo mobile new myapp "My App" com.example.myapp
+velo mobile add android
+velo mobile build android
+velo mobile workflow
+```
+
+`velo mobile` alone lists all its commands. The guide is in [Apps for Android and iPhone](mobile.html).
+
 ## Lending CPU cores: `velo worker`
 
 `velo worker` lets `parallel.cluster` on another computer use this computer's cores. It listens on this computer only unless you add `--host 0.0.0.0`, needs a token, and takes `--cert` and `--key` for HTTPS. See [Parallel programs](parallel.html#many-computers-velo-worker-and-parallel-cluster).

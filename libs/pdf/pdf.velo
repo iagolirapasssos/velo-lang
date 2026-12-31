@@ -1,0 +1,596 @@
+# pdf.velo - open, show, edit and make PDF files, with no other program. It works in the terminal, in pages and in apps.
+#   let doc = pdf.open(bytes)            in the terminal, also pdf.load("file.pdf")
+#   doc.pages[0].text()                  the words of a page
+#   doc.pages[0].svg()                   the page as a picture
+#   doc.pages[0].write("Hello", 72, 72)  a text on the page: 72 points (1 inch) from the left and from the top
+#   doc.save()                           the new file, as bytes
+#   pdf.show("#box", doc)                a reader in a web page or in an app
+use fs
+use "./pdf_objects" { PdfFile, Name, Ref, Cmd, PdfText, Stream, Lexer, latin, to_bytes, name, is_name, number }
+use "./pdf_draw" { Drawer, State, join, times, inverse, at, text_of, safe }
+use "./pdf_fonts" { TrueType, standard_widths, standard_table, char_of, name_of }
+use "./pdf_write" as pen
+use "./pdf_view" as reader
+use "../advanced/png" as png
+
+# points: 72 in an inch, 28.35 in a centimeter
+pub let SIZES = {A3: [841.89, 1190.55], A4: [595.28, 841.89], A5: [419.53, 595.28], A6: [297.64, 419.53], Letter: [612, 792], Legal: [612, 1008], Tabloid: [792, 1224]}
+pub fn cm(n) = n * 72 / 2.54
+pub fn mm(n) = n * 72 / 25.4
+fn _bytes(d) = d is str ? to_bytes(d) : Uint8Array(d)
+
+# open a file: its bytes, and the password if it has one
+pub fn open(data, password: str = "") -> Document {
+  let d = Document()
+  d.file = PdfFile(_bytes(data), password)
+  d._read()
+  return d
+}
+# open a file of the disk (terminal)
+pub fn load(path: str, password: str = "") -> Document = open(fs.read_bytes(path), password)
+# a new document, with no page. options: {size: "A4" or [width, height], landscape: true, margin: 56}
+pub fn create(options = {}) -> Document {
+  let d = Document()
+  let f = PdfFile()
+  let pages = f.add({Type: name("Pages"), Kids: [], Count: 0})
+  f.trailer = {Root: f.add({Type: name("Catalog"), Pages: pages})}
+  d.file = f
+  d.options = options
+  return d
+}
+# several documents in one
+pub fn merge(docs) -> Document {
+  let out = create()
+  for d in docs { out.append(d) }
+  return out
+}
+
+pub class Document {
+  file = nil
+  pages = []
+  options = {}
+  fonts = {}         # the fonts already read, for all the pages
+  marks = {}         # the fonts for new texts
+  extra = []         # fonts given by the person
+
+  fn _read() {
+    let f = self.file
+    let seen = Set()
+    let walk = fn(ref, kept, deep) {
+      let d = f.get(ref)
+      if not is_map(d) or deep > 60 or (ref is Ref and seen.has(ref.num)) or len(self.pages) > 200000 { return }
+      if ref is Ref { seen.add(ref.num) }
+      let have = {...kept}
+      for k in ["Resources", "MediaBox", "CropBox", "Rotate"] { if d[k] != nil { have[k] = d[k] } }
+      let kids = f.get(d.Kids)
+      if kids is list and not is_name(f.get(d.Type), "Page") { for k in kids { walk(k, have, deep + 1) } ; return }
+      for k, v in have { d[k] = v }
+      self.pages.push(Page(self, ref is Ref ? ref : f.add(d)))
+    }
+    if f.root() == nil { throw Error("pdf: the file is broken and its pages were not found") }
+    walk(f.root().Pages, {}, 0)
+  }
+  # the list of the pages goes back to the file
+  fn _tie() {
+    let f = self.file
+    let root = f.root()
+    if root == nil { throw Error("pdf: the file is broken: it cannot be saved") }
+    let all_ = root.Pages is Ref ? root.Pages : f.add({})
+    root.Pages = all_
+    f.set(all_, {Type: name("Pages"), Kids: self.pages.map(p => p.ref), Count: len(self.pages)})
+    for p in self.pages { p.dict().Parent = all_ }
+  }
+  # add a page, at the end or at a place. options: {size, landscape, at}
+  fn add_page(options = {}) -> Page {
+    let o = {...self.options, ...options}
+    var size = o.size is list ? o.size : (SIZES[o.size ?? "A4"] ?? SIZES.A4)
+    if o.landscape == true { size = [max(size), min(size)] }
+    let p = Page(self, self.file.add({Type: name("Page"), MediaBox: [0, 0, size[0], size[1]], Resources: {}}))
+    if o.at == nil { self.pages.push(p) } else { self.pages.splice(o.at, 0, p) }
+    return p
+  }
+  fn remove_page(i: int) { self.pages.splice(i < 0 ? len(self.pages) + i : i, 1) }
+  # move a page to another place
+  fn move_page(from: int, to: int) { let p = self.pages.splice(from, 1); self.pages.splice(to, 0, ...p) }
+  # put pages of another document at the end. pages: a list of numbers from 0, or nil for all
+  fn append(other, pages = nil) {
+    if Object.is(other, self) { throw Error("pdf: a document does not go inside itself") }
+    let known = {}
+    let f = self.file
+    other._finish()
+    for i in pages ?? list(range(len(other.pages))) {
+      let from = other.pages[i]
+      let d = {...from.dict()}
+      # without its parent and its place in the tree of the text
+      for k in ["Parent", "StructParents", "B"] { Reflect.deleteProperty(d, k) }
+      let ref = f.add({})
+      known[from.ref.num] = ref
+      f.set(ref, f.copy_from(other.file, d, known))
+      self.pages.push(Page(self, ref))
+    }
+    # the forms come along
+    let form = other.file.get(other.file.root()?.AcroForm)
+    if form != nil and other.file.get(form.Fields) is list {
+      let mine = self._form(true)
+      for x in other.file.get(form.Fields) { if x is Ref and known[x.num] != nil { mine.Fields.push(known[x.num]) } }
+      if mine.DR == nil and form.DR != nil { mine.DR = f.copy_from(other.file, form.DR, known) }
+      if mine.DA == nil { mine.DA = form.DA }
+    }
+  }
+  # a new document with some of the pages
+  fn extract(pages) -> Document { let d = create(self.options); d.append(self, pages); return d }
+
+  # ---------- about the document ----------
+  # {title, author, subject, keywords, creator, producer, created, changed, version}
+  fn info() -> map {
+    let d = self.file.get(self.file.trailer.Info) ?? {}
+    let get = k => d[k] == nil ? "" : text_of(self.file.get(d[k]))
+    return {title: get("Title"), author: get("Author"), subject: get("Subject"), keywords: get("Keywords"), creator: get("Creator"), producer: get("Producer"), created: get("CreationDate"), changed: get("ModDate"), version: self.file.version}
+  }
+  fn set_info(data) {
+    let f = self.file
+    if f.trailer.Info is not Ref or not is_map(f.get(f.trailer.Info)) { f.trailer.Info = f.add({}) }
+    let d = f.get(f.trailer.Info)
+    let keys_ = {title: "Title", author: "Author", subject: "Subject", keywords: "Keywords", creator: "Creator", producer: "Producer"}
+    for k, v in data { if keys_[k] == nil { throw Error("pdf: info has no {k}") } ; d[keys_[k]] = pen.text(str(v)) }
+    # the other copy of the same data, which would be old
+    Reflect.deleteProperty(f.root(), "Metadata")
+  }
+  # what a link or an item of the contents points to: the number of the page, from 0, or -1
+  fn _goal(x) -> int {
+    let f = self.file
+    var d = f.get(x)
+    if d is Name or d is PdfText {
+      let key = d is Name ? d.name : d.s
+      let old = f.get(f.root().Dests)
+      var found = old == nil ? nil : f.get(old[key])
+      if found == nil { let names = f.get(f.root().Names); if names != nil { found = self._in_tree(names.Dests, key, 0) } }
+      d = is_map(found) and found is not list and found.D != nil ? f.get(found.D) : found
+    } else if is_map(d) and d is not list and d.D != nil { d = f.get(d.D) }
+    if d is not list or len(d) == 0 { return -1 }
+    let p = d[0]
+    return p is num ? p : (p is Ref ? self.pages.findIndex(q => q.ref.num == p.num) : -1)
+  }
+  fn _in_tree(x, key, deep) {
+    let f = self.file
+    let d = f.get(x)
+    if not is_map(d) or deep > 30 { return nil }
+    let l = f.get(d.Names)
+    if l is list { for i in range(0, len(l) - 1, 2) { if f.get(l[i])?.s == key { return f.get(l[i + 1]) } } }
+    for k in f.get(d.Kids) ?? [] { let r = self._in_tree(k, key, deep + 1); if r != nil { return r } }
+    return nil
+  }
+  # the contents: [{title, page, items}]
+  fn outline() -> list {
+    let f = self.file
+    let seen = Set()
+    if f.root() == nil { return [] }
+    let read = fn(first, deep) {
+      let out = []
+      var r = first
+      while r is Ref and not seen.has(r.num) and deep < 40 {
+        seen.add(r.num)
+        let d = f.get(r)
+        if not is_map(d) { break }
+        let act = f.get(d.A)
+        out.push({title: text_of(f.get(d.Title)), page: d.Dest != nil ? self._goal(d.Dest) : (is_name(f.get(act?.S), "GoTo") ? self._goal(act.D) : -1), items: read(d.First, deep + 1)})
+        r = d.Next
+      }
+      return out
+    }
+    return read(f.get(f.root().Outlines)?.First, 0)
+  }
+  # write the contents: [{title: "Chapter 1", page: 0, items: [...]}]
+  fn set_outline(items) {
+    let f = self.file
+    let make = fn(list_of, parent) {
+      let refs = list_of.map(_x => f.add({}))
+      for i, x in list_of {
+        let d = {Title: pen.text(x.title), Parent: parent, Dest: [self.pages[x.page ?? 0].ref, name("Fit")]}
+        if i > 0 { d.Prev = refs[i - 1] }
+        if i + 1 < len(refs) { d.Next = refs[i + 1] }
+        let kids = x.items ?? []
+        if len(kids) > 0 { let k = make(kids, refs[i]); d.First = k[0]; d.Last = k[-1]; d.Count = len(k) }
+        f.set(refs[i], d)
+      }
+      return refs
+    }
+    let top = f.add({})
+    let refs = make(items, top)
+    f.set(top, {Type: name("Outlines"), Count: len(refs), ...(len(refs) > 0 ? {First: refs[0], Last: refs[-1]} : {})})
+    f.root().Outlines = top
+  }
+  # the text of all the pages
+  fn text() -> str = self.pages.map(p => p.text()).join("\n\n")
+  # where some words are: [{page, x, y, width, height}]
+  fn find(words: str) -> list = self.pages.flatMap((p, i) => p.find(words).map(b => ({...b, page: i})))
+
+  # ---------- forms ----------
+  fn _form(make = false) {
+    let f = self.file
+    let root = f.root()
+    if root == nil { return nil }
+    var d = f.get(root.AcroForm)
+    if d == nil and make { d = {Fields: []}; root.AcroForm = f.add(d) }
+    if d != nil and d.Fields is Ref { d.Fields = f.get(d.Fields) }
+    return d
+  }
+  fn _fields() -> list {
+    let f = self.file
+    let out = []
+    let seen = Set()
+    let walk = fn(ref, before, kept, deep) {
+      let d = f.get(ref)
+      if not is_map(d) or deep > 30 or (ref is Ref and seen.has(ref.num)) { return }
+      if ref is Ref { seen.add(ref.num) }
+      let part = d.T == nil ? "" : text_of(f.get(d.T))
+      let full = before == "" ? part : (part == "" ? before : before + "." + part)
+      let have = {...kept}
+      for k in ["FT", "V", "Ff", "DA", "Opt", "Q", "MaxLen"] { if d[k] != nil { have[k] = f.get(d[k]) } }
+      let kids = (f.get(d.Kids) ?? []).filter(k => is_map(f.get(k)))
+      let fields = kids.filter(k => f.get(k).T != nil)
+      if len(fields) > 0 { for k in fields { walk(k, full, have, deep + 1) } ; return }
+      if have.FT == nil { return }
+      out.push({name: full, dict: d, have: have, boxes: len(kids) > 0 ? kids : [ref]})
+    }
+    for r in f.get(self._form()?.Fields) ?? [] { walk(r, "", {}, 0) }
+    return out
+  }
+  fn _states(ref) { let n = self.file.get(self.file.get(self.file.get(ref).AP)?.N); return is_map(n) and n is not Stream ? keys(n).filter(k => k != "Off") : [] }
+  # the fields of a form: [{name, type, value, options, read_only, required, page, box}]
+  fn fields() -> list = self._fields().filter(x => x.have.FT is Name).map(fn(x) {
+    let f = self.file
+    let h = x.have
+    let flags = h.Ff is num ? h.Ff : 0
+    let kind = match h.FT.name { "Tx" => "text", "Btn" => (flags & 65536) != 0 ? "button" : ((flags & 32768) != 0 ? "radio" : "checkbox"), "Ch" => (flags & 131072) != 0 ? "combo" : "list", "Sig" => "signature", _ => h.FT.name }
+    var value = h.V is list ? h.V.map(v => text_of(f.get(v))) : (h.V is Stream ? latin(f.data(h.V).data) : text_of(h.V))
+    if kind == "checkbox" { let on = h.V is Name ? h.V : f.get(f.get(x.boxes[0]).AS); value = on is Name and on.name != "Off" }
+    if kind == "radio" and value == "Off" { value = "" }
+    var options = nil
+    if h.Opt is list and kind in ["combo", "list"] { options = h.Opt.map(fn(o) { let v = f.get(o); return v is list ? text_of(f.get(v[1])) : text_of(v) }) }
+    if kind == "radio" { options = [...Set(x.boxes.flatMap(b => self._states(b)))] }
+    let page = self.pages.findIndex(p => p._notes().some(a => a is Ref and x.boxes[0] is Ref and a.num == x.boxes[0].num))
+    return {name: x.name, type: kind, value: value, options: options, read_only: (flags & 1) != 0, required: (flags & 2) != 0, multiline: (flags & 4096) != 0, page: page, box: page < 0 ? nil : self.pages[page]._box_of(f.get(f.get(x.boxes[0])?.Rect))}
+  })
+  # fill in a form: {name: text, true, false or the option}
+  fn fill(values) {
+    let f = self.file
+    let all_ = self._fields()
+    for key, value in values {
+      let found = all_.filter(x => x.name == key)
+      if len(found) == 0 { throw Error("pdf: the form has no field \"{key}\". It has: {all_.map(x => x.name).slice(0, 12).join(", ")}") }
+      for x in found {
+        let kind = x.have.FT.name
+        let flags = x.have.Ff ?? 0
+        if kind == "Btn" {
+          let on = value is bool ? (value ? (self._states(x.boxes[0])[0:1].at(0) ?? "Yes") : "Off") : str(value)
+          x.dict.V = name(on)
+          for b in x.boxes { let d = f.get(b); let has = self._states(b); d.AS = name(on in has or (len(has) == 0 and on != "Off") ? on : "Off") }
+          continue
+        }
+        if kind == "Sig" { throw Error("pdf: \"{key}\" is a signature") }
+        var out = value
+        if kind == "Ch" and x.have.Opt is list {
+          # the file can keep one word and show another one
+          let pair = x.have.Opt.map(o => f.get(o)).find(o => o is list and text_of(f.get(o[1])) == str(value))
+          if pair != nil { out = text_of(f.get(pair[0])) }
+        }
+        if x.have.MaxLen is num and str(out).length > x.have.MaxLen { throw Error("pdf: \"{key}\" takes {x.have.MaxLen} letters at most") }
+        x.dict.V = value is list ? value.map(v => pen.text(str(v))) : pen.text(str(out))
+        Reflect.deleteProperty(x.dict, "RV")
+        for b in x.boxes { pen.field_look(self, f.get(b), value is list ? value.join(", ") : str(value), x.have, (flags & 4096) != 0, kind == "Tx" and (flags & 16777216) != 0 ? x.have.MaxLen : nil) }
+      }
+    }
+    let form = self._form()
+    if form != nil { form.NeedAppearances = false; Reflect.deleteProperty(form, "XFA") }
+  }
+  # the form becomes a part of the pages, and does not change any more
+  fn flatten() {
+    let f = self.file
+    for p in self.pages {
+      let left = []
+      for a in p._notes() {
+        let d = f.get(a)
+        if not is_map(d) or not is_name(f.get(d.Subtype), "Widget") { left.push(a); continue }
+        p._stamp(d)
+      }
+      p.dict().Annots = left
+    }
+    Reflect.deleteProperty(f.root(), "AcroForm")
+  }
+
+  # ---------- letters for new texts ----------
+  # a font of yours (.ttf or .otf), for texts with letters that the usual fonts do not have
+  fn font(data) { let x = pen.OwnFont(self.file, _bytes(data)); self.extra.push(x); return x }
+  # how wide a text is, in points
+  fn measure(text: str, options = {}) -> num = pen.measure(self, text, options)
+  # pages that fill by themselves: headings, texts, lists, tables and pictures, one under the other
+  fn flow(options = {}) = pen.Flow(self, {page: self.options.size ?? "A4", landscape: self.options.landscape, ...options})
+
+  fn _finish() { for x in self.extra { x.finish() } ; for p in self.pages { p._close() } }
+  # the new file, as bytes
+  fn save() {
+    if not self.file.owner { throw Error("pdf: this file does not allow changes: open it with the password of its owner") }
+    if len(self.pages) == 0 { throw Error("pdf: a document needs at least one page") }
+    self._finish()
+    self._tie()
+    return self.file.save()
+  }
+  # save in the disk (terminal)
+  fn write(path: str) { fs.write_bytes(path, self.save()) }
+}
+
+pub class Page {
+  doc = nil
+  ref = nil
+  commands = []      # what was drawn now
+  closed = false
+  fn init(doc, ref) { self.doc = doc; self.ref = ref; self.commands = [] }
+  fn dict() = self.doc.file.get(self.ref)
+  fn _box() {
+    let f = self.doc.file
+    let box = fn(v) { let l = f.get(v); let b = l is list ? l.map(x => f.get(x)) : nil; return b == nil or len(b) < 4 or b.some(x => x is not num) ? nil : [Math.min(b[0], b[2]), Math.min(b[1], b[3]), Math.max(b[0], b[2]), Math.max(b[1], b[3])] }
+    let d = self.dict()
+    let m = box(d.MediaBox) ?? [0, 0, 612, 792]
+    let c = box(d.CropBox) ?? m
+    let r = [Math.max(m[0], c[0]), Math.max(m[1], c[1]), Math.min(m[2], c[2]), Math.min(m[3], c[3])]
+    return r[2] - r[0] < 1 or r[3] - r[1] < 1 ? (m[2] - m[0] < 1 or m[3] - m[1] < 1 ? [0, 0, 612, 792] : m) : r
+  }
+  # 0, 90, 180 or 270
+  fn rotation() -> int { let r = self.doc.file.get(self.dict().Rotate) ?? 0; return r is num ? ((Math.round(r / 90) * 90 % 360) + 360) % 360 : 0 }
+  # turn the page, clockwise
+  fn rotate(degrees: int) { self.dict().Rotate = (self.rotation() + degrees + 3600) % 360 }
+  fn width() -> num { let b = self._box(); return self.rotation() % 180 == 0 ? b[2] - b[0] : b[3] - b[1] }
+  fn height() -> num { let b = self._box(); return self.rotation() % 180 == 0 ? b[3] - b[1] : b[2] - b[0] }
+  # cut the edges: what stays, measured from the top left corner
+  fn crop(x, y, width, height) { let a = self._back(x, y); let b = self._back(x + width, y + height); self.dict().CropBox = [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])] }
+  # from the points of the file to the page as people see it, from the top left corner
+  fn view() {
+    let [a, b, c, d] = self._box()
+    return match self.rotation() { 90 => [0, 1, 1, 0, -b, -a], 180 => [-1, 0, 0, 1, c, -b], 270 => [0, -1, -1, 0, d, c], _ => [1, 0, 0, -1, -a, d] }
+  }
+  fn _back(x, y) = at(inverse(self.view()), x, y)
+  fn _box_of(rect) { let r = rect is list ? rect.map(v => self.doc.file.get(v)) : nil; if r == nil or len(r) < 4 or r.some(v => v is not num) { return nil } ; let a = at(self.view(), r[0], r[1]); let b = at(self.view(), r[2], r[3]); return {x: Math.min(a[0], b[0]), y: Math.min(a[1], b[1]), width: Math.abs(a[0] - b[0]), height: Math.abs(a[1] - b[1])} }
+  fn _content() {
+    let f = self.doc.file
+    let c = f.get(self.dict().Contents)
+    let l = c is Stream ? [c] : (c is list ? c.map(x => f.get(x)).filter(x => x is Stream) : [])
+    let parts = l.map(s => f.data(s).data)
+    if len(self.commands) > 0 and not self.closed { parts.push(to_bytes(self._new())) }
+    let out = Uint8Array(parts.reduce((a, p) => a + p.length + 1, 0))
+    var k = 0
+    for p in parts { out.set(p, k); k += p.length; out[k] = 10; k += 1 }
+    return out
+  }
+  fn _notes() -> list { let a = self.doc.file.get(self.dict().Annots); return a is list ? a : [] }
+  fn _run(id, want, annotations = true, forms = true) {
+    let f = self.doc.file
+    let d = Drawer(f, id, self.doc.fonts)
+    d.want = want
+    d.size = [self.width(), self.height()]
+    d.page_resources = self.dict().Resources
+    let out = []
+    let s = State()
+    s.m = self.view()
+    d.run(self._content(), self.dict().Resources, s, out)
+    if annotations {
+      for a in self._notes() {
+        let n = f.get(a)
+        if not is_map(n) or is_name(f.get(n.Subtype), "Popup") or (not forms and is_name(f.get(n.Subtype), "Widget")) or d.is_off(n.OC) { continue }
+        try {
+          if ((f.get(n.F) ?? 0) & 34) != 0 { continue }
+          let [look, m] = self._look(n)
+          if look == nil { continue }
+          let q = State()
+          q.m = times(m, self.view())
+          d.form(look, nil, q, out, nil)
+        } catch _e { d.wrong("a broken note") }
+      }
+    }
+    return [d, out]
+  }
+  # the drawing of a note or of a field, and where it goes
+  fn _look(n) {
+    let f = self.doc.file
+    var look = f.get(f.get(n.AP)?.N)
+    if is_map(look) and look is not Stream { look = f.get(look[f.get(n.AS)?.name ?? "Off"]) }
+    if look is not Stream { return [nil, nil] }
+    let r = f.get(n.Rect).map(v => f.get(v))
+    let b = f.get(look.dict.BBox)?.map(v => f.get(v)) ?? [0, 0, 1, 1]
+    let m = f.get(look.dict.Matrix)?.map(v => f.get(v)) ?? [1, 0, 0, 1, 0, 0]
+    let ps = [[b[0], b[1]], [b[2], b[1]], [b[0], b[3]], [b[2], b[3]]].map(p => at(m, p[0], p[1]))
+    let x0 = Math.min(...ps.map(p => p[0]))
+    let x1 = Math.max(...ps.map(p => p[0]))
+    let y0 = Math.min(...ps.map(p => p[1]))
+    let y1 = Math.max(...ps.map(p => p[1]))
+    if x1 == x0 or y1 == y0 { return [nil, nil] }
+    let sx = Math.abs(r[2] - r[0]) / (x1 - x0)
+    let sy = Math.abs(r[3] - r[1]) / (y1 - y0)
+    return [look, [sx, 0, 0, sy, Math.min(r[0], r[2]) - x0 * sx, Math.min(r[1], r[3]) - y0 * sy]]
+  }
+  # the page as SVG. options: {text: true for words that can be selected, background: "#ffffff" or "none", id: letters for the names inside, annotations: false, forms: false}
+  fn svg(options = {}) -> str {
+    let id = options.id ?? "p{self.ref.num}-"
+    let [d, out] = self._run(id, true, options.annotations != false, options.forms != false)
+    self.last_problems = d.problems
+    let w = number(Math.round(d.size[0] * 1000) / 1000)
+    let h = number(Math.round(d.size[1] * 1000) / 1000)
+    let back = options.background ?? "#ffffff"
+    let words = options.text != true ? "" : "<g class=\"pdf-words\" fill=\"transparent\" stroke=\"none\">" + _merged(d.texts).map(fn(t) {
+      let a = Math.atan2(t.y1 - t.y, t.x1 - t.x)
+      let w2 = Math.hypot(t.x1 - t.x, t.y1 - t.y)
+      return "<text x=\"{number(t.x)}\" y=\"{number(t.y)}\" font-size=\"{number(t.size)}\" font-family=\"sans-serif\"{w2 > 0 ? " textLength=\"" + number(w2) + "\" lengthAdjust=\"spacingAndGlyphs\"" : ""}{Math.abs(a) > 0.001 ? " transform=\"rotate(" + number(a * 180 / Math.PI) + " " + number(t.x) + " " + number(t.y) + ")\"" : ""} xml:space=\"preserve\">{safe(t.s)}</text>"
+    }).join("") + "</g>"
+    return "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {w} {h}\" width=\"{w}\" height=\"{h}\">" + (len(d.defs) > 0 ? "<defs>" + d.defs.join("") + "</defs>" : "") + (back == "none" ? "" : "<rect width=\"{w}\" height=\"{h}\" fill=\"{safe(back)}\"/>") + join(out) + words + "</svg>"
+  }
+  last_problems = []
+  # what could not be shown the last time that svg() was used
+  fn problems() -> list = self.last_problems
+
+  # ---------- the words ----------
+  # the pieces of text: [{s, x, y, x1, y1, size}], y at the line where the letters stand
+  fn runs() -> list = _merged(self._run("t", false, false)[0].texts)
+  # the lines: [{text, x, y, width, height}]
+  fn lines(all_ = false) -> list {
+    let out = []
+    var now = nil
+    let close = fn() { if now != nil and now.text.strip() != "" { now.text = now.text.replace(RegExp("\\s+$"), ""); now.width = now.x1 - now.x; now.y = now.base - now.height * 0.8; out.push(now) } ; now = nil }
+    for t in self.runs() {
+      if now != nil {
+        # along and across the direction of the line
+        let along = (t.x - now.ex) * now.dx + (t.y - now.ey) * now.dy
+        let across = Math.abs(-(t.x - now.ex) * now.dy + (t.y - now.ey) * now.dx)
+        # small letters above or below the line belong to it: x2, notes
+        let small = Math.min(t.size, now.height) < 0.85 * Math.max(t.size, now.height) and across < 0.6 * Math.max(t.size, now.height) and Math.abs(along) < Math.max(t.size, now.height)
+        let same = (across < 0.35 * Math.max(t.size, now.height) or small) and Math.abs(t.dx - now.dx) + Math.abs(t.dy - now.dy) < 0.1
+        if same and along > -0.6 * t.size - 1 and along < 12 * t.size {
+          let gap = along > t.gap and not now.text.ends_with(" ") and not t.s.starts_with(" ")
+          if gap { now.text += " " }
+          for q in t.parts { now.parts.push([now.text.length + q[0], q[1]]) }
+          now.text += t.s
+          now.ex = t.x1
+          # the line stays where its large letters are
+          if not small or t.size > now.height { now.ey = t.y1 }
+          now.x1 = Math.max(now.x1, t.x, t.x1)
+          now.height = Math.max(now.height, t.size)
+          continue
+        }
+        close()
+      }
+      now = {text: t.s, x: Math.min(t.x, t.x1), x1: Math.max(t.x, t.x1), base: t.y, y: t.y, width: 0, height: t.size, ex: t.x1, ey: t.y1, dx: t.dx, dy: t.dy, parts: t.parts.slice()}
+    }
+    close()
+    return all_ ? out : out.map(l => ({text: l.text, x: l.x, y: l.y, width: l.width, height: l.height}))
+  }
+  # the words of the page, line by line
+  fn text() -> str {
+    var s = ""
+    var last = nil
+    for l in self.lines() {
+      if last != nil { s += l.y - last.y > 1.9 * Math.max(l.height, last.height) or l.y < last.y - 2 * last.height ? "\n\n" : "\n" }
+      s += l.text
+      last = l
+    }
+    return s
+  }
+  # where some words are, without looking at capitals and accents: [{x, y, width, height, text}]
+  fn find(words: str) -> list {
+    let clean = s => s.normalize("NFD").replace(RegExp("[\\u0300-\\u036f]", "g"), "").lower()
+    let what = clean(words)
+    let out = []
+    if what.strip() == "" { return out }
+    for l in self.lines(true) {
+      let t = clean(l.text)
+      # where a letter is: between the two places that the page says
+      let spot = fn(k) {
+        var a = [0, l.x]
+        var b = [l.text.length, l.x + l.width]
+        if Math.abs(l.dx) < 0.9 { return l.x + l.width * k / max(1, l.text.length) }
+        for q in l.parts { if q[0] <= k and q[0] >= a[0] { a = q } ; if q[0] > k and q[0] < b[0] { b = q } }
+        return a[1] + (b[1] - a[1]) * (b[0] == a[0] ? 0 : (k - a[0]) / (b[0] - a[0]))
+      }
+      var i = t.indexOf(what)
+      while i >= 0 { let x = spot(i); out.push({x: x, y: l.y, width: max(1, spot(i + what.length) - x), height: l.height, text: l.text}); i = t.indexOf(what, i + what.length) }
+    }
+    return out
+  }
+  # the links: [{x, y, width, height, url or page}]
+  fn links() -> list {
+    let f = self.doc.file
+    let out = []
+    for a in self._notes() {
+      let n = f.get(a)
+      if not is_map(n) or not is_name(f.get(n.Subtype), "Link") { continue }
+      let act = f.get(n.A)
+      let box = self._box_of(f.get(n.Rect))
+      if box == nil { continue }
+      if n.Dest != nil or is_name(f.get(act?.S), "GoTo") { let p = self.doc._goal(n.Dest ?? act.D); if p >= 0 { out.push({...box, page: p}) } }
+      else if is_name(f.get(act?.S), "URI") { out.push({...box, url: text_of(f.get(act.URI))}) }
+    }
+    return out
+  }
+  # the notes that people left: [{type, text, author, x, y, width, height}]
+  fn notes() -> list {
+    let f = self.doc.file
+    return self._notes().map(a => f.get(a)).filter(n => is_map(n) and f.get(n.Subtype)?.name not in ["Link", "Widget", "Popup"]).map(n => ({type: f.get(n.Subtype)?.name ?? "", text: text_of(f.get(n.Contents)), author: text_of(f.get(n.T)), ...(self._box_of(f.get(n.Rect)) ?? {})}))
+  }
+  # the pictures inside of the page: [{width, height, type, data}], data as the bytes of a .jpg or a .png
+  fn images() -> list = pen.pictures(self.doc.file, self.dict().Resources)
+
+  # ---------- new things on the page ----------
+  # x and y start at the top left corner of the page, in points
+  # options: {size: 12, color: "#000000", bold, italic, font: "Helvetica", "Times" or "Courier" or one of doc.font(), width: where the line breaks, align: "left", "center" or "right", line: 1.3, angle, opacity, underline}
+  # Gives back how tall the text came out
+  fn write(text: str, x: num, y: num, options = {}) -> num = pen.write(self, text, x, y, options)
+  # a picture (.png or .jpg). With only a width or a height, the other keeps the proportion
+  fn image(data, x: num, y: num, options = {}) = pen.image(self, _bytes(data), x, y, options)
+  # options of the shapes: {fill, stroke, width, dash, opacity, radius, blend}
+  fn rect(x: num, y: num, width: num, height: num, options = {}) = pen.rect(self, x, y, width, height, options)
+  fn line(x1: num, y1: num, x2: num, y2: num, options = {}) = pen.shape(self, "M{number(x1)} {number(y1)}L{number(x2)} {number(y2)}", {stroke: "#000000", ...options})
+  fn circle(x: num, y: num, radius: num, options = {}) = pen.circle(self, x, y, radius, radius, options)
+  fn ellipse(x: num, y: num, rx: num, ry: num, options = {}) = pen.circle(self, x, y, rx, ry, options)
+  # a path as in SVG
+  fn path(d: str, options = {}) = pen.shape(self, d, options)
+  # a line by hand: [[x, y], ...]
+  fn draw(points, options = {}) = pen.draw(self, points, options)
+  # a marker over the words, as {x, y, width, height} or a list of them, such as page.find("word")
+  fn highlight(boxes, color: str = "#ffe066") { for b in boxes is list ? boxes : [boxes] { self.rect(b.x, b.y, b.width, b.height, {fill: color, blend: "Multiply"}) } }
+  # an area that opens an address or a page of the document
+  fn link(x: num, y: num, width: num, height: num, to) = pen.link(self, x, y, width, height, to)
+  # a note that readers show when it is touched
+  fn note(x: num, y: num, text: str, options = {}) = pen.note(self, x, y, text, options)
+
+  fn _add(s: str) { self.commands.push(s) }
+  fn _new() -> str = "q " + inverse(self.view()).map(number).join(" ") + " cm\n" + self.commands.join("\n") + "\nQ\n"
+  # what was drawn becomes a part of the file
+  fn _close() {
+    if len(self.commands) == 0 { return }
+    let f = self.doc.file
+    let d = self.dict()
+    let c = f.get(d.Contents)
+    let old = c is Stream ? [d.Contents is Ref ? d.Contents : f.add(c)] : (c is list ? c : [])
+    # what was there before can leave its state open
+    let front = len(old) == 0 ? [] : [f.add(Stream({}, to_bytes("q\n"))), ...old, f.add(Stream({}, to_bytes("\nQ\n")))]
+    d.Contents = [...front, f.add(pen.packed(to_bytes(self._new())))]
+    self.commands = []
+  }
+  # resources that belong only to this page
+  fn _resources(kind: str) {
+    let f = self.doc.file
+    let d = self.dict()
+    if self.own == nil { d.Resources = {...(f.get(d.Resources) ?? {})}; self.own = {} }
+    if self.own[kind] == nil { d.Resources[kind] = {...(f.get(d.Resources[kind]) ?? {})}; self.own[kind] = true }
+    return d.Resources[kind]
+  }
+  own = nil
+  fn _stamp(n) {
+    let [look, m] = self._look(n)
+    if look == nil or ((self.doc.file.get(n.F) ?? 0) & 2) != 0 { return }
+    look.dict.Type = name("XObject")
+    look.dict.Subtype = name("Form")
+    let key = pen.use_(self, "XObject", self.doc.file.add(look))
+    self._add("q {times(m, self.view()).map(number).join(" ")} cm /{key} Do Q")
+  }
+}
+
+# letters that stand side by side become one piece
+fn _merged(texts) -> list {
+  let out = []
+  var now = nil
+  for t in texts {
+    var s = t.s
+    # the text that the file gives in place of the letters
+    if t.mark != nil { s = t.mark.used == true ? "" : t.mark.s; t.mark.used = true }
+    let n = Math.hypot(t.dir[0], t.dir[1])
+    var dx = n == 0 ? 1 : t.dir[0] / n
+    var dy = n == 0 ? 0 : t.dir[1] / n
+    if t.vertical { let q = Math.hypot(t.x1 - t.x, t.y1 - t.y); if q > 0 { dx = (t.x1 - t.x) / q; dy = (t.y1 - t.y) / q } }
+    if now != nil and Math.abs(now.size - t.size) < 0.01 and Math.hypot(t.x - now.x1, t.y - now.y1) < 0.12 * t.size and Math.abs(now.dx - dx) + Math.abs(now.dy - dy) < 0.01 { now.parts.push([now.s.length, t.x]); now.s += s; now.x1 = t.x1; now.y1 = t.y1; continue }
+    now = {s: s, x: t.x, y: t.y, x1: t.x1, y1: t.y1, size: t.size, dx: dx, dy: dy, gap: 0.15 * t.size, parts: [[0, t.x]]}
+    out.push(now)
+  }
+  return out.filter(t => t.s != "")
+}
+
+# a reader in a page: pages, zoom, search, and tools to write, draw and mark. See pdf_view.velo
+pub fn show(target, doc, options = {}) = reader.show(target, doc is Document ? doc : open(doc, options.password ?? ""), options)

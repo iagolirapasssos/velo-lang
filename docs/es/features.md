@@ -1,4 +1,4 @@
-<!-- translated from docs/features.md, sha256 76d72e5f3a6d92db -->
+<!-- translated from docs/features.md, sha256 02dfd2043d4649b3 -->
 
 # Qué tiene VelloScript
 
@@ -15,6 +15,8 @@ Una lista más larga de lo que viene con VelloScript. Para un primer vistazo, mi
 - **Su propia biblioteca de IA** (`use ai`): tensores, redes neuronales con retropropagación y Adam, dropout, modelos guardados en archivo, regresión lineal, KNN, k-means, naive Bayes, TF-IDF, generación de texto con Markov y clientes para OpenAI, Anthropic, Gemini, Groq, DeepSeek, OpenRouter y Ollama.
 - **Aplicaciones, 3D y web, todo en VelloScript**: `ui` (ventanas y aplicaciones con estado, campos, listas, tablas y gráficos; `velo run` abre una ventana), `g3d` (motor 3D escrito desde cero: WebGL con alternativa por software, mallas, luces, cámara orbital, modelos .obj) y `velo.js` (ejecuta `<script type="text/velo">` en páginas web en lugar de JavaScript; hay un ejemplo listo en la documentación).
 - **Bibliotecas escritas en VelloScript**: `use velloquantum` (circuitos cuánticos, con base en Qiskit de IBM), `use vellogame` (juegos 2D, con base en pygame de Pete Shinners y su comunidad), `use vellomobile` (aplicaciones móviles, con base en Capacitor del equipo de Ionic), y también validate, fraction, complex, cache, markdown, cli y trie. Todas las funciones están en la [referencia de las bibliotecas](libs-reference.html). Mira [libs/](https://github.com/iagolirapasssos/velo-lang/tree/main/libs) y [THIRD-PARTY-NOTICES.md](https://github.com/iagolirapasssos/velo-lang/blob/main/THIRD-PARTY-NOTICES.md).
+- **Aplicaciones para Android y iPhone**: `velo mobile` crea el APK, el AAB de Play Store y el proyecto de iOS a partir de una página, en tu computadora o en GitHub. Mira [aplicaciones](mobile.html).
+- **LaTeX y PDF**: `use latex` muestra fórmulas, química y documentos enteros, y `use pdf` abre, muestra, edita, rellena y crea archivos PDF. Las dos funcionan sin internet, en la terminal, en páginas y en aplicaciones. Mira [LaTeX](latex.html) y [PDF](pdf.html).
 - **Programas paralelos**: `parallel` ejecuta funciones de VelloScript en todos los núcleos de la CPU con memoria compartida, y en varias computadoras con `velo worker` (mira los ejemplos 20 y 21, del modelo de Ising).
 - **Criptografía poscuántica**: `crypto.pq` tiene ML-KEM (Kyber), ML-DSA (Dilithium), SLH-DSA (SPHINCS+) y X-Wing, los estándares del NIST, en la terminal, los ejecutables y las páginas web (mira el ejemplo 24 y [poscuántica](post-quantum.html)).
 - **Materiales**: `tightbinding` calcula las propiedades electrónicas, ópticas, de transporte y mecánicas de los materiales con el método tight-binding, del grafeno y los nanotubos al silicio, con parámetros publicados. Mira [libs/tightbinding](https://github.com/iagolirapasssos/velo-lang/tree/main/libs/tightbinding).

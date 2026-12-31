@@ -1,0 +1,12 @@
+{
+  "appId": "io.github.iagolirapasssos.vello_test",
+  "appName": "Teste D'Água & <Cia>",
+  "webDir": "dist",
+  "source": "app.velo",
+  "pages": "web",
+  "version": "2.5.1",
+  "build": 7,
+  "author": {"name": "Ana & \"Bia\", Ltda", "email": "ana@example.com", "site": "https://example.com", "country": "BR"},
+  "permissions": ["camera", "microphone", "location", "photos", "localNetwork"],
+  "scheme": "vellotest"
+}

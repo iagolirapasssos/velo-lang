@@ -1,4 +1,4 @@
-<!-- translated from docs/velo-libs.md, sha256 d5dcf5f8834c0429 -->
+<!-- translated from docs/velo-libs.md, sha256 2582b33d25bc69a7 -->
 
 # Bibliotecas escritas en VelloScript
 
@@ -14,7 +14,7 @@ Además de los módulos estándar, VelloScript viene con bibliotecas escritas en
 | `tightbinding` | el método tight binding para materiales: bandas, óptica, transporte, fuerzas, fonones, dopaje, nanotubos, 23 conjuntos de parámetros publicados | |
 | `velloquantum` | circuitos cuánticos, simulación del vector de estado, Grover, QFT, teletransporte | [Qiskit](https://github.com/Qiskit/qiskit), de IBM y la comunidad de Qiskit |
 | `vellogame` | juegos 2D: superficies, dibujo, sprites, colisiones, teclado y ratón, bucle del juego | [pygame](https://www.pygame.org), de Pete Shinners y la comunidad de pygame |
-| `vellomobile` | aplicaciones móviles: puente nativo, plugins y la línea de comandos `cap` | [Capacitor](https://github.com/ionic-team/capacitor), del equipo de Ionic (Drifty Co.) |
+| `vellomobile` | [aplicaciones para Android y iPhone](mobile.html): `velo mobile` y los plugins | [Capacitor](https://github.com/ionic-team/capacitor), del equipo de Ionic (Drifty Co.) |
 | `learn` | árboles, bosques, ejemplos más parecidos, regresión logística, grupos, informes | |
 | `neural` | redes neuronales pequeñas para imágenes, sonidos y números | |
 | `vision` | movimiento, colores, gestos y dibujos | |
@@ -29,6 +29,9 @@ Además de los módulos estándar, VelloScript viene con bibliotecas escritas en
 | `cli` | argumentos de la línea de comandos y `--help` | |
 | `trie` | árbol de prefijos, autocompletar, búsqueda aproximada | |
 | `vellocss` | [VelloCSS](css.html): una hoja de estilos moderna, temas a partir de un color, clases utilitarias | |
+| `latex` | [LaTeX](latex.html): fórmulas, química, unidades y documentos, como MathML y HTML | |
+| `pdf` | [PDF](pdf.html): abrir, mostrar, editar, rellenar y crear archivos | |
+| `png` | abrir, dibujar y guardar imágenes PNG | |
 | `charts` | gráficos de barras, líneas, área, puntos, histograma y pastel en SVG, en claro y en oscuro | |
 | `frame` | tablas de datos: CSV, filtros, grupos, uniones, tablas dinámicas, estadísticas | |
 | `symbolic` | álgebra exacta: simplificar, derivadas, integrales, ecuaciones, LaTeX | |

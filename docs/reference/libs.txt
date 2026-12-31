@@ -350,7 +350,7 @@ ExceptionCode|the codes: `Unimplemented`, `Unavailable`|os códigos: `Unimplemen
 Directory|the folders of `Filesystem`, such as `Documents`|as pastas de `Filesystem`, como `Documents`|las carpetas de `Filesystem`, como `Documents`
 Encoding|the text formats of `Filesystem`|os formatos de texto de `Filesystem`|los formatos de texto de `Filesystem`
 register_plugin|add a plugin of yours|coloca um plugin seu|añade un plugin tuyo
-register_default_plugins|the ready plugins, in a map: `App`, `Device`, `Preferences`, `Filesystem`, `Network`, `Haptics`, `Clipboard`, `Toast`, `StatusBar`, `LocalNotifications`|os plugins prontos, em um mapa: `App`, `Device`, `Preferences`, `Filesystem`, `Network`, `Haptics`, `Clipboard`, `Toast`, `StatusBar`, `LocalNotifications`|los plugins listos, en un mapa: `App`, `Device`, `Preferences`, `Filesystem`, `Network`, `Haptics`, `Clipboard`, `Toast`, `StatusBar`, `LocalNotifications`
+register_default_plugins|the ready plugins, in a map: `App`, `Device`, `Preferences`, `Filesystem`, `Network`, `Haptics`, `Clipboard`, `Toast`, `StatusBar`, `LocalNotifications`, `Files` and `Share`|os plugins prontos, em um mapa: `App`, `Device`, `Preferences`, `Filesystem`, `Network`, `Haptics`, `Clipboard`, `Toast`, `StatusBar`, `LocalNotifications`, `Files` e `Share`|los plugins listos, en un mapa: `App`, `Device`, `Preferences`, `Filesystem`, `Network`, `Haptics`, `Clipboard`, `Toast`, `StatusBar`, `LocalNotifications`
 get_platform|`"web"`, `"android"` or `"ios"`|`"web"`, `"android"` ou `"ios"`|`"web"`, `"android"` o `"ios"`
 is_native_platform|whether it runs in an app|se roda em um aplicativo|si se ejecuta en una aplicación
 is_plugin_available|whether a plugin exists|se um plugin existe|si existe un plugin
@@ -362,6 +362,12 @@ update_plugins|write the list of plugins|grava a lista de plugins|escribe la lis
 sync|copy and update at once|copia e atualiza de uma vez|copia y actualiza a la vez
 ls|the platforms and plugins of a project|as plataformas e os plugins de um projeto|las plataformas y los plugins de un proyecto
 doctor|check what is missing|confere o que está faltando|revisa qué falta
+new_app|make the folder of a new app, ready to open|cria a pasta de um aplicativo novo, pronta para abrir|crea la carpeta de una aplicación nueva, lista para abrir
+write_workflow|write the GitHub workflow that builds the APK, the AAB and the iOS app|grava o workflow do GitHub que monta o APK, o AAB e o app de iOS|escribe el workflow de GitHub que construye el APK, el AAB y la aplicación de iOS
+app_platform|where the page runs now: `"web"`, `"android"` or `"ios"`|onde a página roda agora: `"web"`, `"android"` ou `"ios"`|dónde se ejecuta la página ahora: `"web"`, `"android"` o `"ios"`
+call|call a method of a native plugin, also one of yours: `await call("Hello", "say", {name: "Ana"})`|chama um método de um plugin nativo, também um seu: `await call("Hello", "say", {name: "Ana"})`|llama a un método de un plugin nativo, también uno tuyo: `await call("Hello", "say", {name: "Ana"})`
+to_base64|bytes as base64 text|bytes como texto base64|bytes como texto base64
+from_base64|base64 text as bytes|texto base64 como bytes|texto base64 como bytes
 
 @learn|Learning from examples, without internet. Every model has `fit(rows, labels)`, `predict(row)`, `chances(row)` and `to_data()`.|Aprender com exemplos, sem internet. Todo modelo tem `fit(rows, labels)`, `predict(row)`, `chances(row)` e `to_data()`.|Aprender con ejemplos, sin internet. Todo modelo tiene `fit(rows, labels)`, `predict(row)`, `chances(row)` y `to_data()`.
 nearest|the `k` most similar examples decide|os `k` exemplos mais parecidos decidem|deciden los `k` ejemplos más parecidos
@@ -682,3 +688,37 @@ read|the files of a `.zip`: `{name: bytes}`, or texts with `text: true`|os arqui
 to_text|bytes as text|bytes como texto|bytes como texto
 pack|put a folder or files in a `.zip` (terminal)|põe uma pasta ou arquivos em um `.zip` (terminal)|pone una carpeta o archivos en un `.zip` (terminal)
 unpack|open a `.zip` in a folder, refusing names that leave it (terminal)|abre um `.zip` em uma pasta e recusa nomes que saem dela (terminal)|abre un `.zip` en una carpeta y rechaza nombres que salen de ella (terminal)
+
+@png|Open, draw and save PNG pictures. A picture is `{width, height, data}`, with four numbers (red, green, blue and opacity, 0 to 255) for each dot.|Abrir, desenhar e gravar imagens PNG. Uma imagem é `{width, height, data}`, com quatro números (vermelho, verde, azul e opacidade, de 0 a 255) para cada ponto.|Abrir, dibujar y guardar imágenes PNG. Una imagen es `{width, height, data}`, con cuatro números (rojo, verde, azul y opacidad, de 0 a 255) para cada punto.
+is_png|whether the bytes are a PNG|se os bytes são um PNG|si los bytes son un PNG
+decode|open a PNG of any kind|abre um PNG de qualquer tipo|abre un PNG de cualquier tipo
+encode|a picture as the bytes of a PNG; `effort` from 1 to 9|uma imagem como os bytes de um PNG; `effort` de 1 a 9|una imagen como los bytes de un PNG; `effort` de 1 a 9
+blank|a new picture of one color|uma imagem nova de uma cor|una imagen nueva de un color
+dot|the color of a dot, as `[red, green, blue, opacity]`|a cor de um ponto, como `[vermelho, verde, azul, opacidade]`|el color de un punto, como `[rojo, verde, azul, opacidad]`
+draw|put a picture on another one|põe uma imagem sobre outra|pone una imagen sobre otra
+crop|a piece of a picture|um pedaço de uma imagem|un trozo de una imagen
+resize|a picture in another size|uma imagem em outro tamanho|una imagen en otro tamaño
+zlib|compress bytes in the zlib format, as PNG and PDF use|comprime bytes no formato zlib, usado por PNG e PDF|comprime bytes en el formato zlib, usado por PNG y PDF
+unfilter|undo the filters of the lines of a PNG|desfaz os filtros das linhas de um PNG|deshace los filtros de las líneas de un PNG
+
+@latex|LaTeX in pages and in apps, without internet: formulas, chemistry, units and whole documents. It has [its own page](latex.html).|LaTeX em páginas e em aplicativos, sem internet: fórmulas, química, unidades e documentos inteiros. Ela tem [página própria](latex.html).|LaTeX en páginas y en aplicaciones, sin internet: fórmulas, química, unidades y documentos enteros. Tiene [su propia página](latex.html).
+math|the MathML of one formula; `display: true` puts it alone, larger|o MathML de uma fórmula; `display: true` a põe sozinha, maior|el MathML de una fórmula; `display: true` la pone sola, más grande
+text|a text with formulas between `$ $`, as safe HTML|um texto com fórmulas entre `$ $`, como HTML seguro|un texto con fórmulas entre `$ $`, como HTML seguro
+to_html|a document as HTML; options: `lang`, `macros`, `page`, `images`, `font`|um documento como HTML; opções: `lang`, `macros`, `page`, `images`, `font`|un documento como HTML; opciones: `lang`, `macros`, `page`, `images`, `font`
+render|draw the formulas between `$ $` in a part of the page; says how many|desenha as fórmulas entre `$ $` em uma parte da página; diz quantas|dibuja las fórmulas entre `$ $` en una parte de la página; dice cuántas
+install|put the style and the font in the page|põe o estilo e a fonte na página|pone el estilo y la fuente en la página
+css|the style and the font, to write in a file|o estilo e a fonte, para gravar em um arquivo|el estilo y la fuente, para escribir en un archivo
+font_bytes|the font of the formulas, as the bytes of a `.woff2`|a fonte das fórmulas, como os bytes de um `.woff2`|la fuente de las fórmulas, como los bytes de un `.woff2`
+problems|what could not be understood, in a list|o que não foi entendido, em uma lista|lo que no se entendió, en una lista
+
+@pdf|Open, show, edit and make PDF files, without internet and without other programs. It has [its own page](pdf.html).|Abrir, mostrar, editar e criar arquivos PDF, sem internet e sem outros programas. Ela tem [página própria](pdf.html).|Abrir, mostrar, editar y crear archivos PDF, sin internet y sin otros programas. Tiene [su propia página](pdf.html).
+open|open the bytes of a file, with its password if it has one|abre os bytes de um arquivo, com a senha se houver|abre los bytes de un archivo, con su contraseña si la tiene
+load|open a file of the disk (terminal)|abre um arquivo do disco (terminal)|abre un archivo del disco (terminal)
+create|a new document; options: `size`, `landscape`|um documento novo; opções: `size`, `landscape`|un documento nuevo; opciones: `size`, `landscape`
+merge|several documents in one|vários documentos em um|varios documentos en uno
+show|a reader in a page: zoom, search, and tools to write, draw, mark and fill in forms|um leitor em uma página: zoom, busca e ferramentas para escrever, desenhar, marcar e preencher formulários|un lector en una página: zoom, búsqueda y herramientas para escribir, dibujar, marcar y rellenar formularios
+Document|a document: `pages`, `add_page`, `remove_page`, `move_page`, `append`, `extract`, `info`, `set_info`, `outline`, `set_outline`, `text`, `find`, `fields`, `fill`, `flatten`, `font`, `measure`, `flow`, `save`, `write`|um documento: `pages`, `add_page`, `remove_page`, `move_page`, `append`, `extract`, `info`, `set_info`, `outline`, `set_outline`, `text`, `find`, `fields`, `fill`, `flatten`, `font`, `measure`, `flow`, `save`, `write`|un documento: `pages`, `add_page`, `remove_page`, `move_page`, `append`, `extract`, `info`, `set_info`, `outline`, `set_outline`, `text`, `find`, `fields`, `fill`, `flatten`, `font`, `measure`, `flow`, `save`, `write`
+Page|a page: `text`, `lines`, `find`, `svg`, `images`, `links`, `notes`, `width`, `height`, `rotate`, `crop`, `write`, `image`, `rect`, `line`, `circle`, `ellipse`, `path`, `draw`, `highlight`, `link`, `note`|uma página: `text`, `lines`, `find`, `svg`, `images`, `links`, `notes`, `width`, `height`, `rotate`, `crop`, `write`, `image`, `rect`, `line`, `circle`, `ellipse`, `path`, `draw`, `highlight`, `link`, `note`|una página: `text`, `lines`, `find`, `svg`, `images`, `links`, `notes`, `width`, `height`, `rotate`, `crop`, `write`, `image`, `rect`, `line`, `circle`, `ellipse`, `path`, `draw`, `highlight`, `link`, `note`
+SIZES|the sizes of paper, in points: `A3`, `A4`, `A5`, `A6`, `Letter`, `Legal`, `Tabloid`|os tamanhos de papel, em pontos: `A3`, `A4`, `A5`, `A6`, `Letter`, `Legal`, `Tabloid`|los tamaños de papel, en puntos: `A3`, `A4`, `A5`, `A6`, `Letter`, `Legal`, `Tabloid`
+cm|centimeters in points|centímetros em pontos|centímetros en puntos
+mm|millimeters in points|milímetros em pontos|milímetros en puntos

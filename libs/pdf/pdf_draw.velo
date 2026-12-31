@@ -1,0 +1,1032 @@
+# pdf_draw.velo - part of pdf.velo: reads what a page draws, and gives it as SVG and as text
+use "./pdf_objects" { PdfFile, Name, Ref, Cmd, PdfText, Stream, Lexer, latin, to_bytes, is_name }
+use "./pdf_tables" { TT_NAMES }
+use "./pdf_fonts" { TrueType, Cff, Type1, char_of, standard_table, standard_widths }
+use "./pdf_color" { hex, function_of, space_of, picture, base64 }
+use "../advanced/png" as png
+
+pub fn times(a, b) = [a[0] * b[0] + a[1] * b[2], a[0] * b[1] + a[1] * b[3], a[2] * b[0] + a[3] * b[2], a[2] * b[1] + a[3] * b[3], a[4] * b[0] + a[5] * b[2] + b[4], a[4] * b[1] + a[5] * b[3] + b[5]]
+pub fn inverse(m) {
+  let d = m[0] * m[3] - m[1] * m[2]
+  if d == 0 { return nil }
+  return [m[3] / d, -m[1] / d, -m[2] / d, m[0] / d, (m[2] * m[5] - m[3] * m[4]) / d, (m[1] * m[4] - m[0] * m[5]) / d]
+}
+pub fn at(m, x, y) = [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]]
+let N = fn(v) {
+  if v % 1 == 0 { return str(v) }
+  let a = Math.abs(v)
+  return str(parseFloat(v.toFixed(a < 0.01 ? 6 : (a < 1 ? 5 : 3))))
+}
+let MATRIX = m => "matrix(" + m.map(N).join(" ") + ")"
+let SAME = [1, 0, 0, 1, 0, 0]
+let JOINED = {ff: "\u{fb00}", fi: "\u{fb01}", fl: "\u{fb02}", ffi: "\u{fb03}", ffl: "\u{fb04}"}
+let TT_LIST = TT_NAMES.split(" ")
+pub fn safe(s) = str(s).replace(RegExp("[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\ufffe\\uffff]", "g"), "").replace_all("&", "&amp;").replace_all("<", "&lt;").replace_all(">", "&gt;").replace_all("\"", "&quot;")
+
+# ---------- the fonts of a page ----------
+# the texts of a ToUnicode table: code -> text
+fn _cmap(data) {
+  let out = {map: Map(), spaces: [], cids: Map(), ranges: [], use: nil}
+  let lx = Lexer(data)
+  var stack = []
+  let num_ = t => t is PdfText ? to_bytes(t.s).reduce((a, c) => a * 256 + c, 0) : t
+  let text = fn(t) {
+    if t is Name { return char_of(t.name) }
+    if t is not PdfText { return "" }
+    var s = ""
+    for i in range(0, t.s.length - 1, 2) { s += String.fromCharCode(t.s.charCodeAt(i) * 256 + t.s.charCodeAt(i + 1)) }
+    return t.s.length == 1 ? t.s : s
+  }
+  var steps = 0
+  loop {
+    let t = lx.next()
+    if t is not Cmd { stack.push(t); if len(stack) > 5000 { stack = stack.slice(-300) } ; continue }
+    if t.name == "" { break }
+    if t.name == "endcodespacerange" { for i in range(0, len(stack) - 1, 2) { if stack[i] is PdfText { out.spaces.push([stack[i].s.length, num_(stack[i]), num_(stack[i + 1])]) } } }
+    else if t.name == "endbfchar" { for i in range(0, len(stack) - 1, 2) { out.map.set(num_(stack[i]), text(stack[i + 1])) } }
+    else if t.name == "endbfrange" {
+      for i in range(0, len(stack) - 2, 3) {
+        let from = num_(stack[i])
+        let to = min(num_(stack[i + 1]), from + 65535)
+        let v = stack[i + 2]
+        if v is list { for k, x in v { out.map.set(from + k, text(x)) } }
+        else { let s = text(v); if s != "" { let last = s.charCodeAt(s.length - 1); for c in from..(to + 1) { steps += 1; if steps > 300000 { break } ; out.map.set(c, s[0:-1] + String.fromCharCode(last + c - from)) } } }
+      }
+    }
+    else if t.name == "endcidchar" { for i in range(0, len(stack) - 1, 2) { out.cids.set(num_(stack[i]), stack[i + 1]) } }
+    else if t.name == "endcidrange" { for i in range(0, len(stack) - 2, 3) { out.ranges.push([num_(stack[i]), num_(stack[i + 1]), stack[i + 2]]) } }
+    else if t.name == "usecmap" { out.use = stack[-1]?.name }
+    stack = []
+  }
+  return out
+}
+let FAMILY = [[RegExp("courier|mono|consol|typewriter|cmtt|lettergothic", "i"), "Courier New,Liberation Mono,monospace"], [RegExp("arial|helvet|sans|verdana|tahoma|calibri|gothic|frutiger|univers|futura|myriad|segoe|roboto", "i"), "Helvetica,Arial,Liberation Sans,sans-serif"], [RegExp("symbol|dingbat", "i"), "Symbol,Segoe UI Symbol,Noto Sans Symbols,sans-serif"]]
+
+pub class Letters {
+  f = nil
+  d = nil
+  type3 = nil
+  inside = nil       # the font that is in the file
+  wide = nil         # code: width
+  usual = 0
+  encoding = nil     # names of the letters by code
+  unicode = nil
+  two = false        # fonts with many letters: codes of more than one byte
+  codes = nil
+  cid_map = nil
+  decoder = nil
+  vertical = false
+  heights = nil
+  family = ""
+  bold = false
+  italic = false
+  kept = nil
+  id = ""
+  space = 32
+
+  fn init(f, dict, id) {
+    self.f = f
+    self.d = dict
+    self.id = id
+    self.kept = Map()
+    let kind = f.get(dict.Subtype)?.name ?? "Type1"
+    let raw = f.get(dict.BaseFont)?.name ?? ""
+    let plain = raw.replace(RegExp("^[A-Z]\{6\}\\+"), "")
+    self.family = FAMILY.find(p => p[0].test(plain))?.at(1) ?? "Times New Roman,Times,Liberation Serif,serif"
+    if dict.ToUnicode != nil { let t = f.get(dict.ToUnicode); if t is Stream { try { self.unicode = _cmap(f.data(t).data) } catch _e { } } }
+    try { if kind == "Type0" { self._many(plain) } else { self._few(kind, plain) } } catch _e { self.encoding ??= standard_table("StandardEncoding"); self.wide ??= self.two ? Map() : Array(256).fill(500) }
+    if self.usual is not num { self.usual = 0 }
+    let desc = self.about
+    let known = f.get(desc?.Flags)
+    let flags = known is num ? known : 0
+    self.bold = RegExp("bold|black|heavy|semibold|demi", "i").test(plain) or int(f.get(desc?.FontWeight) is num ? f.get(desc.FontWeight) : 400) >= 600 or (flags & 262144) != 0
+    self.italic = RegExp("italic|oblique", "i").test(plain) or (flags & 64) != 0
+    if self.inside == nil and not self.family.starts_with("Cou") and not self.family.starts_with("Hel") and desc != nil { if (flags & 1) != 0 { self.family = FAMILY[0][1] } else if (flags & 2) == 0 and not RegExp("times|roman|serif|garamond|georgia|book|cmr|minion|palat|cambria", "i").test(plain) and "Symbol" not in self.family { self.family = FAMILY[1][1] } }
+  }
+  about = nil
+  fn _file(desc) {
+    let f = self.f
+    if desc == nil { return }
+    let s = f.get(desc.FontFile3) ?? f.get(desc.FontFile2) ?? f.get(desc.FontFile)
+    if s is not Stream { return }
+    try {
+      let b = f.data(s).data
+      if b.length < 10 { return }
+      let head = latin(b, 0, 4)
+      if head in ["OTTO", "true", "ttcf"] or (b[0] == 0 and b[1] == 1 and b[2] == 0 and b[3] == 0) { self.inside = TrueType(b.byteOffset % 2 == 0 ? b : b.slice()) }
+      else if head[0:2] == "%!" or b[0] == 128 { self.inside = Type1(b, f.get(s.dict.Length1) ?? 0) }
+      else if b[0] == 1 and b[1] < 5 { self.inside = Cff(b) }
+      else { self.inside = desc.FontFile != nil ? Type1(b, f.get(s.dict.Length1) ?? 0) : TrueType(b.slice()) }
+    } catch _e { self.inside = nil }
+  }
+  fn _few(kind, plain) {
+    let f = self.f
+    let d = self.d
+    let desc = f.get(d.FontDescriptor)
+    self.about = desc
+    self._file(desc)
+    let e = f.get(d.Encoding)
+    let symbolic = ((f.get(desc?.Flags) ?? 0) & 4) != 0
+    var base = nil
+    let named = e is Name ? e.name : f.get(e?.BaseEncoding)?.name
+    if named != nil { base = standard_table(named) }
+    if base == nil and plain in ["Symbol", "ZapfDingbats"] { base = standard_table(plain) }
+    self.has_names = named != nil or (is_map(e) and e is not Name)
+    let inside = self.inside
+    if base == nil {
+      if inside is Type1 and inside.codes != nil { base = inside.codes }
+      else if inside is Cff and inside.codes != nil and not inside.cid { base = inside.codes.map(g => g == nil ? "" : inside.names[g]) }
+      else { base = standard_table("StandardEncoding"); self.guessed = true }
+    }
+    self.encoding = base.slice()
+    self.changed = {}
+    let diff = is_map(e) and e is not Name ? f.get(e.Differences) : nil
+    if diff is list { var c = 0; for x0 in diff { let x = f.get(x0); if x is num { c = x } else if x is Name { if c < 256 and c >= 0 { self.encoding[c] = x.name; self.changed[c] = true } ; c += 1 } } }
+    self.symbolic = symbolic
+    let first = f.get(d.FirstChar) ?? 0
+    self.wide = Array(256).fill(nil)
+    self.usual = f.get(desc?.MissingWidth) ?? 0
+    let w = f.get(d.Widths)
+    if w is list { for i, x in w { if first + i < 256 { self.wide[first + i] = f.get(x) } } }
+    else if kind != "Type3" {
+      let st = _standard(plain)
+      let sw = standard_widths(st)
+      let table = standard_table(st in ["Symbol", "ZapfDingbats"] ? st : "WinAnsiEncoding")
+      for c in 0..256 { let i = self.encoding[c] == table[c] ? c : table.indexOf(self.encoding[c]); self.wide[c] = i >= 0 and self.encoding[c] != "" ? sw[i] : sw[32] }
+    }
+    if kind == "Type3" { self.type3 = {procs: f.get(d.CharProcs) ?? {}, matrix: (f.get(d.FontMatrix) ?? [0.001, 0, 0, 0.001, 0, 0]).map(x => f.get(x)), resources: f.get(d.Resources)} }
+  }
+  changed = {}
+  symbolic = false
+  has_names = false
+  guessed = false
+  fn _many(_plain) {
+    let f = self.f
+    let kid = f.get(f.get(self.d.DescendantFonts)?.at(0)) ?? {}
+    self.two = true
+    self.about = f.get(kid.FontDescriptor)
+    self._file(self.about)
+    let e = f.get(self.d.Encoding)
+    if e is Stream {
+      self.codes = _cmap(f.data(e).data)
+      self.vertical = f.get(e.dict.WMode) == 1
+      let parent = f.get(e.dict.UseCMap)
+      if parent is Stream { let p = _cmap(f.data(parent).data); self.codes.ranges.push(...p.ranges); p.cids.forEach((v, k) => self.codes.cids.has(k) ? nil : self.codes.cids.set(k, v)); if len(self.codes.spaces) == 0 { self.codes.spaces = p.spaces } }
+    } else if e is Name {
+      let n = e.name
+      self.vertical = n.ends_with("V")
+      if not n.starts_with("Identity") {
+        self.other = true
+        let kind = "UTF16" in n or "UCS2" in n ? "utf-16be" : ("UTF8" in n ? "utf-8" : ("RKSJ" in n ? "shift_jis" : ("B5" in n or "ETen" in n or "HKscs" in n ? "big5" : (n.starts_with("GB") ? "gb18030" : (n.starts_with("KSC") ? "euc-kr" : ("EUC" in n ? "euc-jp" : nil))))))
+        if kind != nil { try { self.decoder = TextDecoder(kind); self.decoder_kind = kind } catch _e { } }
+      }
+    }
+    self.usual = f.get(kid.DW) ?? 1000
+    self.wide = Map()
+    let w = f.get(kid.W)
+    if w is list { self._ranges(w.map(x => f.get(x)), 1, (c, v) => self.wide.set(c, v[0])) }
+    if self.vertical { self.heights = Map(); let w2 = f.get(kid.W2); if w2 is list { self._ranges(w2.map(x => f.get(x)), 3, (c, v) => self.heights.set(c, v)) } ; self.dw2 = f.get(kid.DW2) ?? [880, -1000] }
+    let m = f.get(kid.CIDToGIDMap)
+    if m is Stream { self.cid_map = f.data(m).data }
+    let info = f.get(kid.CIDSystemInfo)
+    self.ordering = f.get(info?.Ordering)?.s ?? ""
+  }
+  other = false
+  ordering = ""
+  decoder_kind = ""
+  dw2 = [880, -1000]
+  fn _ranges(w, n, put) {
+    var i = 0
+    while i < len(w) {
+      if i + 1 < len(w) and w[i + 1] is list { let l = w[i + 1].map(x => self.f.get(x)); for k in 0..Math.floor(len(l) / n) { put(w[i] + k, l.slice(k * n, k * n + n)) } ; i += 2 }
+      else { if i + 1 + n < len(w) + 1 and w[i + 1] is num { for c in w[i]..min(w[i + 1] + 1, w[i] + 70000) { put(c, w.slice(i + 2, i + 2 + n)) } } ; i += 2 + n }
+    }
+  }
+  # the codes of a text: [[code, bytes], ...]
+  fn split(s: str) -> list {
+    let out = []
+    if not self.two { for i in 0..s.length { out.push([s.charCodeAt(i), 1]) } ; return out }
+    var i = 0
+    let spaces = self.codes?.spaces ?? []
+    if self.decoder != nil and self.decoder_kind != "utf-16be" {
+      while i < s.length {
+        let c = s.charCodeAt(i)
+        let two = c >= 0x81 and not (self.decoder_kind == "shift_jis" and c >= 0xa0 and c < 0xe0) and i + 1 < s.length
+        out.push(two ? [c * 256 + s.charCodeAt(i + 1), 2] : [c, 1])
+        i += two ? 2 : 1
+      }
+      return out
+    }
+    while i < s.length {
+      var v = 0
+      var n = 0
+      var done = false
+      if len(spaces) > 0 and spaces.some(x => x[0] != 2) {
+        while n < 4 and i + n < s.length and not done { v = v * 256 + s.charCodeAt(i + n); n += 1; let k = n; let q = v; done = spaces.some(x => x[0] == k and q >= x[1] and q <= x[2]) }
+      }
+      if not done { v = i + 1 < s.length ? s.charCodeAt(i) * 256 + s.charCodeAt(i + 1) : s.charCodeAt(i); n = 2 }
+      out.push([v, n])
+      i += n
+    }
+    return out
+  }
+  fn cid(code) {
+    if self.codes == nil { return code }
+    let c = self.codes.cids.get(code)
+    if c != nil { return c }
+    for r in self.codes.ranges { if code >= r[0] and code <= r[1] { return r[2] + code - r[0] } }
+    return self.codes.use != nil and self.codes.use.starts_with("Identity") ? code : 0
+  }
+  # one letter: {w: width in thousandths, s: its text, path, key}
+  fn letter(code) {
+    let had = self.kept.get(code)
+    if had != nil { return had }
+    let r = {w: 0, s: "", path: nil, id: self.id + "-" + str(code), v: nil}
+    try { if self.two { self._one_many(code, r) } else { self._one_few(code, r) } } catch _e { }
+    if r.w is not num { r.w = 0 }
+    self.kept.set(code, r)
+    return r
+  }
+  fn _one_many(code, r) {
+    let cid = self.other ? code : self.cid(code)
+    r.w = self.wide.get(cid) ?? self.usual
+    if self.vertical { r.v = self.heights.get(cid) ?? [self.dw2[1], r.w / 2, self.dw2[0]] }
+    let u = self.unicode?.map.get(code)
+    if u != nil { r.s = u }
+    let x = self.inside
+    if self.decoder != nil { if r.s == "" { r.s = self.decoder.decode(code > 255 or self.decoder_kind == "utf-16be" ? Uint8Array.of(code >> 8, code & 255) : Uint8Array.of(code)) } }
+    if x == nil {
+      # not in the file, and only the number of the letter in the font: the usual fonts share their first numbers
+      if r.s == "" and self.unicode == nil and self.decoder == nil and self.ordering in ["Identity", ""] and cid < 258 { r.s = char_of(TT_LIST[cid]) }
+      return
+    }
+    var g = cid
+    if self.other and x is TrueType { g = r.s == "" ? 0 : (x.unicode_map()?.get(r.s.codePointAt(0)) ?? 0) }
+    else if x is Cff { g = x.cid ? x.by_name(cid) : cid }
+    else if x is TrueType and x.cff != nil { g = x.cff.cid ? x.cff.by_name(cid) : cid }
+    else if self.cid_map != nil { g = cid * 2 + 1 < self.cid_map.length ? self.cid_map[cid * 2] * 256 + self.cid_map[cid * 2 + 1] : 0 }
+    if r.s == "" and x is TrueType and self.unicode == nil { let um = x.unicode_map(); if um != nil { if self.back == nil { self.back = Map(); um.forEach((v, k) => self.back.has(v) ? nil : self.back.set(v, k)) } ; let c = self.back.get(g); if c != nil { r.s = String.fromCodePoint(c) } } }
+    r.path = x is Type1 ? "" : x.path(g)
+  }
+  back = nil
+  fn _one_few(code, r) {
+    let n = self.encoding[code] ?? ""
+    r.w = self.wide[code] ?? self.usual
+    r.s = self.unicode?.map.get(code) ?? char_of(n)
+    let x = self.inside
+    if r.s == "" and code >= 32 and self.unicode == nil and self.type3 == nil { r.s = n.match(RegExp("^[a-zA-Z]?\\d+$")) != nil or n == "" ? (x == nil or n == "" ? String.fromCharCode(code) : "") : "" }
+    if x == nil { return }
+    if x is Type1 { r.path = x.path(n); if self.wide[code] == nil and x.widths[n] != nil { r.w = x.widths[n] } ; return }
+    if x is Cff { r.path = x.path(x.cid ? code : x.by_name(n)); return }
+    # TrueType
+    var g = 0
+    let win = x.map_of(3, 1) ?? x.map_of(0, 3) ?? x.map_of(0, 1) ?? x.map_of(3, 10)
+    let sym = x.map_of(3, 0)
+    let mac = x.map_of(1, 0)
+    if x.cff != nil and x.t.cmap == nil { r.path = x.cff.path(x.cff.by_name(n)); return }
+    if (self.has_names and (not self.symbolic or sym == nil or self.changed[code] == true)) or (self.guessed and not self.symbolic) {
+      let u = JOINED[n] ?? char_of(n)
+      if u != "" and win != nil { g = win.get(u.codePointAt(0)) ?? 0 }
+      if g == 0 and mac != nil and n != "" { let k = standard_table("MacRomanEncoding").indexOf(n); if k >= 0 { g = mac.get(k) ?? 0 } }
+      if g == 0 and n != "" { g = x.by_name(n) }
+      if g == 0 { let m = n.match(RegExp("^(?:g|glyph|gid|cid|index)(\\d+)$", "i")); if m != nil and int(m[1]) < x.count { g = int(m[1]) } }
+    }
+    if g == 0 and sym != nil { g = sym.get(code) ?? sym.get(0xf000 + code) ?? sym.get(0xf100 + code) ?? 0 }
+    if g == 0 and mac != nil { g = mac.get(code) ?? 0 }
+    if g == 0 and win != nil and not (self.has_names and not self.symbolic) { g = win.get(code) ?? win.get(0xf000 + code) ?? 0 }
+    if g == 0 and len(x.maps) == 0 { g = n == "" or self.guessed or x.by_name(n) == 0 ? code : x.by_name(n) }
+    if self.wide[code] == nil and self.usual == 0 { r.w = x.width(g) }
+    r.path = x.path(g)
+  }
+}
+fn _standard(n) {
+  let bold = RegExp("bold|black", "i").test(n)
+  let slant = RegExp("italic|oblique", "i").test(n)
+  if n in ["Symbol", "ZapfDingbats"] { return n }
+  if RegExp("courier|mono", "i").test(n) { return "Courier" }
+  if RegExp("times|serif|roman|georgia|garamond", "i").test(n) and not RegExp("sans", "i").test(n) { return bold and slant ? "Times-BoldItalic" : (bold ? "Times-Bold" : (slant ? "Times-Italic" : "Times-Roman")) }
+  return bold ? "Helvetica-Bold" : "Helvetica"
+}
+
+# ---------- the drawing ----------
+pub class State {
+  m = nil
+  fill = {css: "#000000", cs: nil, pattern: nil, rgb: [0, 0, 0]}
+  line = {css: "#000000", cs: nil, pattern: nil, rgb: [0, 0, 0]}
+  width = 1
+  cap = 0
+  join = 0
+  miter = 10
+  dash = nil
+  shift = 0
+  fa = 1
+  la = 1
+  blend = ""
+  mask = ""
+  clip = ""
+  font = nil
+  size = 0
+  chars = 0
+  words = 0
+  scale = 1
+  lead = 0
+  rise = 0
+  mode = 0
+  colored = true     # false inside of a letter that takes the color of the text
+  fn copy() { let s = State(); return Object.assign(s, self) }
+}
+
+pub class Drawer {
+  f = nil
+  id = ""
+  defs = []
+  texts = []        # what the page says, piece by piece
+  problems = []
+  known = {}
+  count = 0
+  ops = 0
+  max_ops = 3000000
+  hidden = nil       # layers that are off
+  fonts = nil
+  want = true        # false: only the texts
+  size = [0, 0]
+  deep = 0
+  links = true
+  fn init(f, id, fonts) { self.f = f; self.id = id; self.fonts = fonts; self.hidden = _off(f) }
+  fn wrong(s) { if s not in self.problems { self.problems.push(s) } }
+  fn next_id(k) -> str { self.count += 1; return self.id + k + str(self.count) }
+
+  # draws a list of commands. Gives the pieces of SVG
+  fn run(data, resources, state, out) {
+    if self.deep > 24 { self.wrong("drawings inside drawings without end"); return }
+    self.deep += 1
+    let f = self.f
+    let res = f.get(resources) ?? {}
+    let lx = Lexer(data)
+    var args = []
+    var s = state
+    let stack = []
+    let base = s.m
+    var path = []
+    var cx = 0
+    var cy = 0
+    var sx = 0
+    var sy = 0
+    var clip_next = ""
+    var tm = SAME
+    var lm = SAME
+    var clip_text = nil
+    var off = 0          # inside of a layer that is off
+    let marks = []
+    var actual = nil
+    let find = (kind, n) => f.get((f.get(res[kind]) ?? {})[n])
+    # puts a piece in the page, under its clip and its mask
+    let put = fn(el, alpha = 1) {
+      if off > 0 or not self.want { return }
+      if el is str and el == "" { return }
+      let key = "{s.clip}|{s.blend}|{s.mask}"
+      let last = len(out) > 0 ? out[len(out) - 1] : nil
+      if key == "||" { out.push({k: "", el: [el]}); return }
+      if last != nil and last.k == key and s.blend == "" and s.mask == "" { last.el.push(el); return }
+      out.push({k: key, el: [el], clip: s.clip, blend: s.blend, mask: s.mask})
+    }
+    let paint_of = fn(p, alpha, what, m) {
+      if p.pattern != nil {
+        let id = self.pattern(p, base, m, s)
+        return id == nil ? " {what}=\"none\"" : " {what}=\"url(#{id})\"" + (alpha < 1 ? " {what}-opacity=\"{N(alpha)}\"" : "")
+      }
+      return " {what}=\"{p.css}\"" + (alpha < 1 ? " {what}-opacity=\"{N(alpha)}\"" : "")
+    }
+    let stroke_of = fn(m) {
+      var o = paint_of(s.line, s.la, "stroke", m)
+      # the thinnest line that can be seen
+      let k = Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2]))
+      let thin = s.width * k < 0.5
+      o += " stroke-width=\"{N(thin ? 0.7 : s.width)}\"" + (thin ? " vector-effect=\"non-scaling-stroke\"" : "")
+      if s.cap != 0 { o += " stroke-linecap=\"{s.cap == 1 ? "round" : "square"}\"" }
+      if s.join != 0 { o += " stroke-linejoin=\"{s.join == 1 ? "round" : "bevel"}\"" }
+      else if s.miter != 4 { o += " stroke-miterlimit=\"{N(max(1, s.miter))}\"" }
+      if s.dash != nil { let k2 = thin ? k : 1; o += " stroke-dasharray=\"{s.dash.map(v => N(v * k2)).join(" ")}\"" + (s.shift != 0 ? " stroke-dashoffset=\"{N(s.shift * k2)}\"" : "") }
+      return o
+    }
+    let end_path = fn(fill, stroke, rule) {
+      if len(path) > 0 {
+        let d = path.join("")
+        if (fill or stroke) and self.want and off == 0 {
+          let none = s.fill.cs?.none == true and fill and not stroke
+          if not none { put("<path transform=\"{MATRIX(s.m)}\" d=\"{d}\"" + (fill ? paint_of(s.fill, s.fa, "fill", s.m) + (rule ? " fill-rule=\"evenodd\"" : "") : " fill=\"none\"") + (stroke ? stroke_of(s.m) : "") + "/>") }
+        }
+        if clip_next != "" and self.want { s.clip = self.clip("<path transform=\"{MATRIX(s.m)}\" d=\"{d}\"" + (clip_next == "W*" ? " clip-rule=\"evenodd\"" : "") + "/>", s.clip) }
+      } else if clip_next != "" and self.want { s.clip = self.clip("<path d=\"M0 0\"/>", s.clip) }
+      clip_next = ""
+      path = []
+    }
+    let show = fn(t) {
+      let font = s.font
+      if font == nil or t is not PdfText { return }
+      let size = s.size
+      let k = size / 1000
+      let th = s.scale
+      let start = times(tm, s.m)
+      var x = 0
+      var y = 0
+      var words = ""
+      let marks_ = []
+      let plain = []
+      for [code, n] in font.split(t.s) {
+        let g = font.letter(code)
+        let extra = s.chars + (n == 1 and code == 32 ? s.words : 0)
+        if font.type3 != nil {
+          let w = font.type3.matrix[0] * g.w * size
+          if self.want and off == 0 and s.mode != 3 { self.type3(font, code, times([size * th, 0, 0, size, x, s.rise], start), s, out, put, fill_now(s)) }
+          words += g.s
+          x += (w + extra) * th
+          continue
+        }
+        let gx = g.v == nil ? x : x - g.v[1] * k * th
+        let gy = g.v == nil ? y : y - g.v[2] * k
+        if g.path != nil { if g.path != "" { marks_.push([g, gx, gy]) } } else if g.s.strip() != "" { plain.push([g, gx, gy]) }
+        words += g.s
+        if g.v == nil { x += (g.w * k + extra) * th } else { y += g.v[0] * k + extra }
+      }
+      if off == 0 and (words != "" or actual != nil) {
+        let [x0, y0] = at(start, 0, s.rise)
+        let [x1, y1] = at(start, x, s.rise + y)
+        let up = Math.hypot(start[2], start[3]) * size
+        self.texts.push({s: words, x: x0, y: y0, x1: x1, y1: y1, size: up, font: font, dir: [start[0] * (th < 0 ? -1 : 1) * (size < 0 ? -1 : 1), start[1] * (size < 0 ? -1 : 1)], mark: actual, vertical: font.vertical, space: 0.25 * up})
+      }
+      if self.want and off == 0 and (len(marks_) > 0 or len(plain) > 0) {
+        let fill = s.mode in [0, 2, 4, 6]
+        let stroke = s.mode in [1, 2, 5, 6]
+        let gm = times([k * th, 0, 0, k, 0, s.rise], start)
+        let look = (fill and (s.fill.pattern == nil or len(plain) > 0) ? paint_of(s.fill, s.fa, "fill", gm) : " fill=\"none\"")
+        # the line of a letter is measured in the page, not in thousandths
+        var edge = ""
+        if stroke { let w = s.width; s.width = k == 0 ? 0 : w / Math.abs(k); edge = stroke_of(gm); s.width = w }
+        if len(marks_) > 0 {
+          var inner = ""
+          for [g, gx, gy] in marks_ {
+            if self.known[g.id] == nil { self.known[g.id] = true; self.defs.push("<path id=\"{self.id}{g.id}\" d=\"{g.path}\"/>") }
+            inner += "<use href=\"#{self.id}{g.id}\" x=\"{N(k == 0 ? 0 : gx / (k * th))}\"" + (gy != 0 ? " y=\"{N(gy / k)}\"" : "") + "/>"
+          }
+          if fill and s.fill.pattern != nil {
+            # each letter would start the pattern again: the letters cut a page full of it
+            let cut = self.clip(marks_.map(q => "<use href=\"#{self.id}{q[0].id}\" transform=\"{MATRIX(times([1, 0, 0, 1, k == 0 ? 0 : q[1] / (k * th), k == 0 ? 0 : q[2] / k], gm))}\"/>").join(""), "")
+            put("<rect clip-path=\"url(#{cut})\" x=\"0\" y=\"0\" width=\"{N(self.size[0])}\" height=\"{N(self.size[1])}\"{paint_of(s.fill, s.fa, "fill", SAME)}/>")
+            if stroke { put("<g transform=\"{MATRIX(gm)}\" fill=\"none\"{edge}>{inner}</g>") }
+          } else if fill or stroke { put("<g transform=\"{MATRIX(gm)}\"{look}{edge}>{inner}</g>") }
+          if s.mode >= 4 { clip_text ??= []; clip_text.push("<g transform=\"{MATRIX(gm)}\">{inner}</g>"); for [g, gx, gy] in marks_ { clip_text.push([g, times([1, 0, 0, 1, gx / (k * th), gy / k], gm)]) } }
+        }
+        if len(plain) > 0 and (fill or stroke) {
+          let pm = times([th, 0, 0, -1, 0, s.rise], start)
+          for run in _words(plain, font, k * th) {
+            put("<text transform=\"{MATRIX(pm)}\" x=\"{N(run.x / th)}\" y=\"{N(-run.y)}\" font-family=\"{font.family}\" font-size=\"{N(size)}\"{font.bold ? " font-weight=\"bold\"" : ""}{font.italic ? " font-style=\"italic\"" : ""}{run.w > 0 and run.s.length > 1 ? " textLength=\"" + N(run.w * k) + "\" lengthAdjust=\"spacingAndGlyphs\"" : ""}{look} xml:space=\"preserve\">{safe(run.s)}</text>")
+          }
+        }
+      }
+      tm = times([1, 0, 0, 1, x, y], tm)
+    }
+    let fill_now = q => q.fill
+    let move_text = fn(v) { let d = -v / 1000 * s.size; tm = s.font != nil and s.font.vertical ? times([1, 0, 0, 1, 0, d], tm) : times([1, 0, 0, 1, d * s.scale, 0], tm) }
+    let color = fn(stroke) {
+      let p = stroke ? s.line : s.fill
+      let cs = p.cs
+      let last = args[len(args) - 1]
+      if last is Name {
+        let pat = find("Pattern", last.name)
+        let nums = args.filter(a => a is num)
+        let c = cs?.under != nil and len(nums) > 0 ? cs.under.rgb(nums) : [0, 0, 0]
+        return {cs: cs, css: hex(c), rgb: c, pattern: pat}
+      }
+      let nums = args.filter(a => a is num)
+      if cs == nil or cs.kind == "pattern" { let g = space_of(f, Name(len(nums) == 1 ? "DeviceGray" : (len(nums) == 4 ? "DeviceCMYK" : "DeviceRGB"))); let c = len(nums) >= g.n ? g.rgb(nums) : [0, 0, 0]; return {cs: g, css: hex(c), rgb: c, pattern: nil} }
+      while len(nums) < cs.n { nums.push(0) }
+      let c = cs.rgb(nums)
+      return {cs: cs, css: hex(c), rgb: c, pattern: nil}
+    }
+    let device = fn(n, count) { let cs = space_of(f, Name(n)); while len(args) < count { args.push(0) } ; let c = cs.rgb(args.slice(-count)); return {cs: cs, css: hex(c), rgb: c, pattern: nil} }
+    let set_space = fn() { let cs = space_of(f, args[0], res); let c = cs.kind == "pattern" ? [0, 0, 0] : cs.rgb(cs.start); return {cs: cs, css: hex(c), rgb: c, pattern: nil} }
+    let image = fn(st) {
+      if not self.want or off > 0 { return }
+      var k = nil
+      if st.shown == nil or (f.get(st.dict.ImageMask ?? st.dict.IM) == true and st.shown_color != s.fill.css) { st.shown = picture(f, st, res, s.fill.rgb); st.shown_color = s.fill.css }
+      k = st.shown
+      if k.problem != nil { self.wrong(k.problem) }
+      if k.href == nil { return }
+      let m = times([1, 0, 0, -1, 0, 1], s.m)
+      var more = ""
+      if k.mask != nil {
+        let id = self.next_id("m")
+        self.defs.push("<mask id=\"{id}\" maskUnits=\"userSpaceOnUse\" x=\"0\" y=\"0\" width=\"1\" height=\"1\" style=\"mask-type:luminance\"><image width=\"1\" height=\"1\" preserveAspectRatio=\"none\" href=\"{k.mask}\"/></mask>")
+        more = " mask=\"url(#{id})\""
+      }
+      # small pictures made large keep their squares
+      let big = Math.hypot(m[0], m[1]) / k.width
+      put("<image transform=\"{MATRIX(m)}\" width=\"1\" height=\"1\" preserveAspectRatio=\"none\"{s.fa < 1 ? " opacity=\"" + N(s.fa) + "\"" : ""}{more}{k.inverted == true ? " style=\"filter:invert(1)\"" : (big > 8 ? " style=\"image-rendering:pixelated\"" : "")} href=\"{k.href}\"/>")
+    }
+    loop {
+      let t = lx.object()
+      if t is not Cmd { args.push(t); if len(args) > 400 { args.shift() } ; continue }
+      let op = t.name
+      if op == "" { break }
+      self.ops += 1
+      if self.ops > self.max_ops { self.wrong("the page has too many commands"); break }
+      let a = args
+      let n = len(a)
+      if not s.colored and op in ["g", "G", "rg", "RG", "k", "K", "cs", "CS", "sc", "SC", "scn", "SCN", "sh"] { args = []; continue }
+      # a broken command does not take the rest of the page with it
+      try { match op {
+        "q" => { if len(stack) < 500 { stack.push(s); s = s.copy() } }
+        "Q" => { if len(stack) > 0 { s = stack.pop() } }
+        "cm" => { if n >= 6 { s.m = times(a.slice(-6), s.m) } }
+        "w" => { if n > 0 and a[0] is num { s.width = Math.abs(a[0]) } }
+        "J" => { s.cap = a[0] ?? 0 }
+        "j" => { s.join = a[0] ?? 0 }
+        "M" => { s.miter = a[0] is num ? a[0] : 10 }
+        "d" => { let l = (a[0] is list ? a[0] : []).filter(v => v is num).map(v => Math.abs(v)); s.dash = len(l) > 0 and l.some(v => v > 0) ? l : nil; s.shift = a[1] is num ? a[1] : 0 }
+        "gs" => { let g = find("ExtGState", a[0]?.name); if g != nil { self.set_state(s, g, base, res) } }
+        # paths
+        "m" => { if n >= 2 { cx = a[0]; cy = a[1]; sx = cx; sy = cy; path.push("M" + N(cx) + " " + N(cy)) } }
+        "l" => { if n >= 2 { cx = a[0]; cy = a[1]; path.push((len(path) == 0 ? "M" : "L") + N(cx) + " " + N(cy)) } }
+        "c" => { if n >= 6 { if len(path) == 0 { path.push("M" + N(a[0]) + " " + N(a[1])) } ; path.push("C" + a.slice(0, 6).map(N).join(" ")); cx = a[4]; cy = a[5] } }
+        "v" => { if n >= 4 { path.push("C" + N(cx) + " " + N(cy) + " " + a.slice(0, 4).map(N).join(" ")); cx = a[2]; cy = a[3] } }
+        "y" => { if n >= 4 { path.push("C" + a.slice(0, 4).map(N).join(" ") + " " + N(a[2]) + " " + N(a[3])); cx = a[2]; cy = a[3] } }
+        "h" => { if len(path) > 0 { path.push("Z") } ; cx = sx; cy = sy }
+        "re" => { if n >= 4 { let [x, y, w, h] = a; path.push("M" + N(x) + " " + N(y) + "H" + N(x + w) + "V" + N(y + h) + "H" + N(x) + "Z"); cx = x; cy = y; sx = x; sy = y } }
+        "S" => end_path(false, true, false)
+        "s" => { path.push("Z"); end_path(false, true, false) }
+        "f" | "F" => end_path(true, false, false)
+        "f*" => end_path(true, false, true)
+        "B" => end_path(true, true, false)
+        "B*" => end_path(true, true, true)
+        "b" => { path.push("Z"); end_path(true, true, false) }
+        "b*" => { path.push("Z"); end_path(true, true, true) }
+        "n" => end_path(false, false, false)
+        "W" | "W*" => { clip_next = op }
+        # colors
+        "g" => { s.fill = device("DeviceGray", 1) }
+        "G" => { s.line = device("DeviceGray", 1) }
+        "rg" => { s.fill = device("DeviceRGB", 3) }
+        "RG" => { s.line = device("DeviceRGB", 3) }
+        "k" => { s.fill = device("DeviceCMYK", 4) }
+        "K" => { s.line = device("DeviceCMYK", 4) }
+        "cs" => { s.fill = set_space() }
+        "CS" => { s.line = set_space() }
+        "sc" | "scn" => { if n > 0 { s.fill = color(false) } }
+        "SC" | "SCN" => { if n > 0 { s.line = color(true) } }
+        # texts
+        "BT" => { tm = SAME; lm = SAME }
+        "ET" => {
+          if clip_text != nil {
+            let shapes = clip_text.filter(x => x is list).map(x => "<path transform=\"{MATRIX(x[1])}\" d=\"{x[0].path}\"/>").join("")
+            s.clip = self.clip(shapes, s.clip)
+            clip_text = nil
+          }
+        }
+        "Tf" => { let r = (f.get(res.Font) ?? {})[a[0]?.name]; s.font = self.font(r, a[0]?.name); s.size = a[1] is num ? a[1] : 0 }
+        "Tc" => { s.chars = a[0] is num ? a[0] : 0 }
+        "Tw" => { s.words = a[0] is num ? a[0] : 0 }
+        "Tz" => { s.scale = a[0] is num and a[0] != 0 ? a[0] / 100 : 1 }
+        "TL" => { s.lead = a[0] is num ? a[0] : 0 }
+        "Ts" => { s.rise = a[0] is num ? a[0] : 0 }
+        "Tr" => { s.mode = a[0] is num ? a[0] : 0 }
+        "Td" => { if n >= 2 { lm = times([1, 0, 0, 1, a[0], a[1]], lm); tm = lm } }
+        "TD" => { if n >= 2 { s.lead = -a[1]; lm = times([1, 0, 0, 1, a[0], a[1]], lm); tm = lm } }
+        "Tm" => { if n >= 6 { lm = a.slice(-6); tm = lm } }
+        "T*" => { lm = times([1, 0, 0, 1, 0, -s.lead], lm); tm = lm }
+        "Tj" => show(a[0])
+        "'" => { lm = times([1, 0, 0, 1, 0, -s.lead], lm); tm = lm; show(a[0]) }
+        "\"" => { if n >= 3 { s.words = a[0]; s.chars = a[1]; lm = times([1, 0, 0, 1, 0, -s.lead], lm); tm = lm; show(a[2]) } }
+        "TJ" => { if n > 0 and a[0] is list { for x in a[0] { if x is num { move_text(x) } else { show(x) } } } }
+        # other things
+        "Do" => {
+          let x = find("XObject", a[0]?.name)
+          if x is Stream and not self.is_off(x.dict.OC) {
+            let kind = f.get(x.dict.Subtype)?.name
+            if kind == "Image" { image(x) }
+            else if kind == "Form" and off == 0 { self.form(x, res, s, out, put) }
+          }
+        }
+        "sh" => { let sh = find("Shading", a[0]?.name); if sh != nil and self.want and off == 0 { self.shading(sh, s, res, put) } }
+        "BI" => {
+          let d = {}
+          loop { let k = lx.next(); if k is Cmd { break } ; if k is Name { d[k.name] = lx.object() } }
+          let from = lx.i + 1
+          let to = _inline_end(lx.b, from, d, f, res)
+          lx.i = to[1]
+          image(Stream(d, lx.b.subarray(from, to[0])))
+        }
+        "BDC" | "BMC" => {
+          let p = op == "BDC" ? (a[1] is Name ? find("Properties", a[1].name) : a[1]) : nil
+          let hide = is_name(a[0], "OC") and self.is_off(a[1] is Name ? (f.get(res.Properties) ?? {})[a[1].name] : p)
+          let said = p?.ActualText is PdfText ? {s: text_of(p.ActualText)} : nil
+          marks.push([hide, actual])
+          if hide { off += 1 }
+          if said != nil { actual = said }
+        }
+        "EMC" => { if len(marks) > 0 { let k = marks.pop(); if k[0] { off -= 1 } ; actual = k[1] } }
+        "d1" => { s.colored = false }
+        _ => {}
+      } } catch _e { self.wrong("a broken command: {op}") }
+      args = []
+    }
+    self.deep -= 1
+  }
+  fn font(r, n) {
+    let key = r is Ref ? "r" + str(r.num) : "n" + str(n)
+    if r is Ref and self.fonts[key] != nil { return self.fonts[key] }
+    let d = self.f.get(r)
+    let l = Letters(self.f, is_map(d) ? d : {}, "f" + (r is Ref ? str(r.num) : str(n).replace(RegExp("\\W", "g"), "_") + str(self.count)))
+    if r is Ref { self.fonts[key] = l } else { self.count += 1 }
+    return l
+  }
+  fn clip(shapes, under) -> str {
+    let id = self.next_id("c")
+    self.defs.push("<clipPath id=\"{id}\"{under == "" ? "" : " clip-path=\"url(#" + under + ")\""}>{shapes}</clipPath>")
+    return id
+  }
+  fn is_off(x) -> bool {
+    if x == nil or len(self.hidden) == 0 { return false }
+    if x is Ref and self.hidden[x.num] == true { return true }
+    let o = self.f.get(x)
+    if not is_map(o) or o.OCGs == nil { return false }
+    let l = o.OCGs is Ref and self.f.get(o.OCGs) is not list ? [o.OCGs] : (self.f.get(o.OCGs) ?? [])
+    let offs = l.filter(r => r is Ref).map(r => self.hidden[r.num] == true)
+    let p = self.f.get(o.P)?.name ?? "AnyOn"
+    if len(offs) == 0 { return false }
+    return p == "AllOn" ? offs.some(v => v) : (p == "AnyOff" ? not offs.some(v => v) : (p == "AllOff" ? not offs.every(v => v) : offs.every(v => v)))
+  }
+  fn set_state(s, g, base, res) {
+    let f = self.f
+    for k, v0 in g {
+      let v = f.get(v0)
+      match k {
+        "LW" => { s.width = v }
+        "LC" => { s.cap = v }
+        "LJ" => { s.join = v }
+        "ML" => { s.miter = v }
+        "D" => { if v is list and len(v) > 0 { let l = f.get(v[0]).filter(q => q is num); s.dash = len(l) > 0 and l.some(q => q > 0) ? l : nil; s.shift = v[1] ?? 0 } }
+        "ca" => { s.fa = v is num ? v : 1 }
+        "CA" => { s.la = v is num ? v : 1 }
+        "Font" => { if v is list and len(v) > 1 { s.font = self.font(v[0], "gs"); s.size = f.get(v[1]) } }
+        "BM" => {
+          let b = v is list ? f.get(v[0]) : v
+          let css = {Multiply: "multiply", Screen: "screen", Overlay: "overlay", Darken: "darken", Lighten: "lighten", ColorDodge: "color-dodge", ColorBurn: "color-burn", HardLight: "hard-light", SoftLight: "soft-light", Difference: "difference", Exclusion: "exclusion", Hue: "hue", Saturation: "saturation", Color: "color", Luminosity: "luminosity"}[b?.name ?? ""]
+          s.blend = css ?? ""
+        }
+        "SMask" => {
+          if v is Name or not is_map(v) { s.mask = "" }
+          else if self.want {
+            let x = f.get(v.G)
+            if x is Stream {
+              let id = self.next_id("s")
+              let inner = []
+              let q = State()
+              q.m = s.m
+              let light = is_name(f.get(v.S), "Luminosity")
+              self.form(x, res, q, inner, nil)
+              # outside of the drawing, the color that the file says
+              var back = ""
+              if light and v.BC != nil { let cs = space_of(f, f.get(x.dict.Group)?.CS, res); let c = hex(cs.rgb(f.get(v.BC).map(y => f.get(y)))); if c != "#000000" { back = "<rect width=\"{N(self.size[0])}\" height=\"{N(self.size[1])}\" fill=\"{c}\"/>" } }
+              var turn = ""
+              if v.TR != nil and v.TR is not Name { let g2 = function_of(f, v.TR); if g2([0])[0] > g2([1])[0] { turn = " filter=\"invert(1)\"" } }
+              self.defs.push("<mask id=\"{id}\" maskUnits=\"userSpaceOnUse\" x=\"0\" y=\"0\" width=\"{N(self.size[0])}\" height=\"{N(self.size[1])}\" style=\"mask-type:{light ? "luminance" : "alpha"}\"><g{turn}>{back}{join(inner)}</g></mask>")
+              s.mask = id
+            }
+          }
+        }
+        _ => {}
+      }
+    }
+  }
+  # a drawing that is used as one piece
+  fn form(x, res, s, out, _put) {
+    let f = self.f
+    if x.busy == true { self.wrong("a drawing inside itself"); return }
+    x.busy = true
+    let q = s.copy()
+    let m = f.get(x.dict.Matrix)
+    if m is list and len(m) == 6 { q.m = times(m.map(v => f.get(v)), q.m) }
+    let box = f.get(x.dict.BBox)?.map(v => f.get(v))
+    let group = f.get(x.dict.Group)
+    let whole = group != nil and is_name(f.get(group.S), "Transparency") and (s.fa < 1 or s.blend != "" or s.mask != "")
+    if whole { q.fa = 1; q.la = 1; q.blend = ""; q.mask = "" }
+    if box != nil and len(box) == 4 and self.want { q.clip = self.clip("<path transform=\"{MATRIX(q.m)}\" d=\"M{N(box[0])} {N(box[1])}H{N(box[2])}V{N(box[3])}H{N(box[0])}Z\"/>", q.clip) }
+    let inner = whole ? [] : out
+    self.run(f.data(x).data, x.dict.Resources ?? res, q, inner)
+    if whole and len(inner) > 0 { out.push({k: "group", clip: "", blend: s.blend, mask: s.mask, alpha: s.fa, el: [join(inner)]}) }
+    x.busy = false
+  }
+  fn type3(font, code, m, s, out, _put, fill) {
+    let f = self.f
+    let t = font.type3
+    let proc = f.get(t.procs[font.encoding[code]])
+    if proc is not Stream or proc.busy == true { return }
+    proc.busy = true
+    let q = s.copy()
+    q.m = times(t.matrix, m)
+    q.line = fill
+    q.width = 1
+    q.cap = 0
+    q.join = 0
+    q.dash = nil
+    q.mode = 0
+    q.chars = 0
+    q.words = 0
+    q.scale = 1
+    q.rise = 0
+    let said = self.texts
+    self.texts = []
+    self.run(f.data(proc).data, t.resources ?? self.page_resources, q, out)
+    self.texts = said
+    proc.busy = false
+  }
+  page_resources = nil
+
+  # ---------- patterns and shadings ----------
+  # the id of what fills a shape that stands under the matrix `m`
+  fn pattern(p, base, m, s) {
+    if not self.want { return nil }
+    let f = self.f
+    let o = p.pattern
+    let d = o is Stream ? o.dict : o
+    let own = f.get(d.Matrix)?.map(v => f.get(v)) ?? SAME
+    let back = inverse(m)
+    if back == nil { return nil }
+    if f.get(d.PatternType) == 2 {
+      let g = self.gradient(f.get(d.Shading), times(times(own, base), back))
+      if g != nil { return g }
+      # not a gradient of SVG: a picture of it, as a pattern of the size of the page
+      let inner = []
+      let q = State()
+      q.m = times(own, base)
+      self.shading(f.get(d.Shading), q, nil, el => inner.push({k: "", el: [el]}))
+      let id = self.next_id("p")
+      self.defs.push("<pattern id=\"{id}\" patternUnits=\"userSpaceOnUse\" width=\"{N(self.size[0])}\" height=\"{N(self.size[1])}\" patternTransform=\"{MATRIX(back)}\">{join(inner)}</pattern>")
+      return id
+    }
+    if o is not Stream or o.busy == true { return nil }
+    let key = "{o.pid ?? ""}"
+    let box = f.get(d.BBox).map(v => f.get(v))
+    let xs = Math.abs(f.get(d.XStep) ?? 0)
+    let ys = Math.abs(f.get(d.YStep) ?? 0)
+    let x0 = Math.min(box[0], box[2])
+    let y0 = Math.min(box[1], box[3])
+    let bw = Math.abs(box[2] - box[0])
+    let bh = Math.abs(box[3] - box[1])
+    let w = xs == 0 ? bw : xs
+    let h = ys == 0 ? bh : ys
+    if w == 0 or h == 0 { return nil }
+    o.busy = true
+    let q = State()
+    q.m = [1, 0, 0, 1, 0, 0]
+    if f.get(d.PaintType) == 2 { q.fill = {css: p.css, rgb: p.rgb, cs: nil, pattern: nil}; q.line = q.fill }
+    let inner = []
+    let ops = self.ops
+    q.clip = self.clip("<path d=\"M{N(box[0])} {N(box[1])}H{N(box[2])}V{N(box[3])}H{N(box[0])}Z\"/>", "")
+    self.run(f.data(o).data, d.Resources, q, inner)
+    o.busy = false
+    let id = self.next_id("p")
+    var body = join(inner)
+    # pieces larger than the step come over the next ones
+    if bw > w * 1.01 or bh > h * 1.01 {
+      let one = self.next_id("o")
+      self.defs.push("<g id=\"{one}\">{body}</g>")
+      body = ""
+      for i in 0..min(6, Math.ceil(bw / w)) { for j in 0..min(6, Math.ceil(bh / h)) { body += "<use href=\"#{one}\" x=\"{N(-i * w)}\" y=\"{N(-j * h)}\"/>" } }
+    }
+    self.defs.push("<pattern id=\"{id}\" patternUnits=\"userSpaceOnUse\" x=\"{N(x0)}\" y=\"{N(y0)}\" width=\"{N(w)}\" height=\"{N(h)}\" viewBox=\"{N(x0)} {N(y0)} {N(w)} {N(h)}\" preserveAspectRatio=\"none\" patternTransform=\"{MATRIX(times(times(own, base), back))}\">{body}</pattern>")
+    return id
+  }
+  fn gradient(x, m) {
+    let f = self.f
+    let d = x is Stream ? x.dict : x
+    let kind = f.get(d?.ShadingType)
+    if kind not in [2, 3] { return nil }
+    let cs = space_of(f, d.ColorSpace)
+    let c = f.get(d.Coords).map(v => f.get(v))
+    let dom = f.get(d.Domain)?.map(v => f.get(v)) ?? [0, 1]
+    let go = function_of(f, d.Function)
+    let ext = f.get(d.Extend)?.map(v => f.get(v)) ?? [false, false]
+    let colors = []
+    let fd = f.get(d.Function)
+    let simple = is_map(fd) and fd is not Stream and f.get(fd.FunctionType) == 2 and (f.get(fd.N) ?? 1) == 1 and cs.kind in ["rgb", "gray"]
+    let steps = simple ? 1 : 48
+    for i in 0..(steps + 1) { let t = i / steps; colors.push([t, hex(cs.rgb(go([dom[0] + t * (dom[1] - dom[0])])))]) }
+    # colors that do not change need no stop of their own
+    var stops = colors.filter((q, i) => i == 0 or i == len(colors) - 1 or q[1] != colors[i - 1][1] or q[1] != colors[i + 1][1])
+    var turned = false
+    var where = ""
+    if kind == 2 { where = "x1=\"{N(c[0])}\" y1=\"{N(c[1])}\" x2=\"{N(c[2])}\" y2=\"{N(c[3])}\"" }
+    else {
+      turned = c[2] > c[5]
+      let a = turned ? c.slice(3) : c.slice(0, 3)
+      let b = turned ? c.slice(0, 3) : c.slice(3)
+      where = "fx=\"{N(a[0])}\" fy=\"{N(a[1])}\" fr=\"{N(a[2])}\" cx=\"{N(b[0])}\" cy=\"{N(b[1])}\" r=\"{N(b[2])}\""
+    }
+    let ends = turned ? [ext[1], ext[0]] : ext
+    if turned { stops = stops.map(q => [1 - q[0], q[1]]).reverse() }
+    let id = self.next_id("g")
+    let clear = "stop-opacity=\"0\""
+    let tag = kind == 2 ? "linearGradient" : "radialGradient"
+    self.defs.push("<{tag} id=\"{id}\" gradientUnits=\"userSpaceOnUse\" {where} gradientTransform=\"{MATRIX(m)}\">" + (ends[0] == true ? "" : "<stop offset=\"0\" stop-color=\"{stops[0][1]}\" {clear}/>") + stops.map(q => "<stop offset=\"{N(q[0])}\" stop-color=\"{q[1]}\"/>").join("") + (ends[1] == true ? "" : "<stop offset=\"1\" stop-color=\"{stops[len(stops) - 1][1]}\" {clear}/>") + "</{tag}>")
+    return id
+  }
+  fn shading(x, s, res, put) {
+    let f = self.f
+    let d = x is Stream ? x.dict : x
+    if not is_map(d) { return }
+    let kind = f.get(d.ShadingType)
+    let alpha = s.fa < 1 ? " opacity=\"{N(s.fa)}\"" : ""
+    let page = "x=\"0\" y=\"0\" width=\"{N(self.size[0])}\" height=\"{N(self.size[1])}\""
+    if kind in [2, 3] {
+      let id = self.gradient(x, s.m)
+      put("<rect {page} fill=\"url(#{id})\"{alpha}/>")
+      return
+    }
+    let cs = space_of(f, d.ColorSpace, res)
+    let go = d.Function == nil ? nil : function_of(f, d.Function)
+    if kind == 1 {
+      let dom = f.get(d.Domain)?.map(v => f.get(v)) ?? [0, 1, 0, 1]
+      let own = f.get(d.Matrix)?.map(v => f.get(v)) ?? SAME
+      let n = 96
+      let data = Uint8Array(n * n * 4)
+      for j in 0..n { for i in 0..n { let c = cs.rgb(go([dom[0] + (i + 0.5) / n * (dom[1] - dom[0]), dom[2] + (j + 0.5) / n * (dom[3] - dom[2])])); let p = (j * n + i) * 4; data[p] = c[0]; data[p + 1] = c[1]; data[p + 2] = c[2]; data[p + 3] = 255 } }
+      put("<image transform=\"{MATRIX(times([dom[1] - dom[0], 0, 0, dom[3] - dom[2], dom[0], dom[2]], times(own, s.m)))}\" width=\"1\" height=\"1\" preserveAspectRatio=\"none\"{alpha} href=\"data:image/png;base64,{base64(png.encode({width: n, height: n, data: data}, 6))}\"/>")
+      return
+    }
+    if x is not Stream or kind not in [4, 5, 6, 7] { self.wrong("a shading of an unknown kind"); return }
+    let faces = []
+    _mesh(f, x, kind, go == nil ? cs.n : 1, fn(pts, cols) { faces.push([pts, cols]) }, Math.sqrt(Math.abs(s.m[0] * s.m[3] - s.m[1] * s.m[2])))
+    let rgb = c => cs.rgb(go == nil ? c : go(c))
+    let out = []
+    let mix = (a, b) => a.map((v, i) => (v + b[i]) / 2)
+    let cut = fn(p, c, deep) {
+      let r = c.map(rgb)
+      let far = max(...list(range(3)).map(i => Math.max(r[0][i], r[1][i], r[2][i]) - Math.min(r[0][i], r[1][i], r[2][i])))
+      let wide = Math.max(Math.abs(p[0][0] - p[1][0]) + Math.abs(p[0][1] - p[1][1]), Math.abs(p[1][0] - p[2][0]) + Math.abs(p[1][1] - p[2][1]))
+      if far < 10 or deep > 4 or wide < 2 or len(out) > 60000 { let q = hex(r[0].map((_v, i) => Math.round((r[0][i] + r[1][i] + r[2][i]) / 3))); out.push("<path d=\"M{p.map(v => N(v[0]) + " " + N(v[1])).join("L")}Z\" fill=\"{q}\" stroke=\"{q}\"/>"); return }
+      let ab = mix(p[0], p[1])
+      let bc = mix(p[1], p[2])
+      let ca = mix(p[2], p[0])
+      let cab = mix(c[0], c[1])
+      let cbc = mix(c[1], c[2])
+      let cca = mix(c[2], c[0])
+      cut([p[0], ab, ca], [c[0], cab, cca], deep + 1)
+      cut([ab, p[1], bc], [cab, c[1], cbc], deep + 1)
+      cut([ca, bc, p[2]], [cca, cbc, c[2]], deep + 1)
+      cut([ab, bc, ca], [cab, cbc, cca], deep + 1)
+    }
+    for [p, c] in faces { cut(p.map(q => at(s.m, q[0], q[1])), c, 0) }
+    put("<g stroke-width=\"0.35\"{alpha}>{out.join("")}</g>")
+  }
+}
+# joins the pieces of a page
+pub fn join(out) -> str {
+  let parts = []
+  for g in out {
+    if g.k == "" { parts.push(...g.el); continue }
+    var o = ""
+    if g.clip != "" { o += " clip-path=\"url(#{g.clip})\"" }
+    if g.mask != "" { o += " mask=\"url(#{g.mask})\"" }
+    if g.alpha != nil and g.alpha < 1 { o += " opacity=\"{N(g.alpha)}\"" }
+    if g.blend != "" { o += " style=\"mix-blend-mode:{g.blend}\"" }
+    parts.push("<g{o}>", ...g.el, "</g>")
+  }
+  return parts.join("")
+}
+# neighbor letters of a font that is not in the file, as words
+fn _words(items, _font, k) {
+  let out = []
+  var now = nil
+  for [g, x, y] in items {
+    if now != nil and Math.abs(now.end - x) < 0.02 * Math.abs(k) * 1000 and now.y == y { now.s += g.s; now.w += g.w; now.end = x + g.w * k; continue }
+    now = {s: g.s, x: x, y: y, w: g.w, end: x + g.w * k}
+    out.push(now)
+  }
+  return out
+}
+fn _off(f) {
+  let out = {}
+  let p = f.get(f.root()?.OCProperties)
+  if not is_map(p) { return out }
+  let d = f.get(p.D) ?? {}
+  if is_name(f.get(d.BaseState), "OFF") { for r in f.get(p.OCGs) ?? [] { if r is Ref { out[r.num] = true } } ; for r in f.get(d.ON) ?? [] { if r is Ref { out[r.num] = false } } }
+  for r in f.get(d.OFF) ?? [] { if r is Ref { out[r.num] = true } }
+  return out
+}
+fn _inline_end(b, from, d, f, res) {
+  let get = (a, c) => d[a] ?? d[c]
+  let filter = get("Filter", "F")
+  let white = c => c in [32, 10, 13, 9, 0, 12]
+  if filter == nil or (filter is list and len(filter) == 0) {
+    let mask = get("ImageMask", "IM") == true
+    let bits = mask ? 1 : (get("BitsPerComponent", "BPC") ?? 8)
+    let n = mask ? 1 : space_of(f, get("ColorSpace", "CS"), res).n
+    let size = ((get("Width", "W") * bits * n + 7) >> 3) * get("Height", "H")
+    var k = from + size
+    while k < b.length and white(b[k]) { k += 1 }
+    if k + 1 < b.length and b[k] == 69 and b[k + 1] == 73 { return [from + size, k + 2] }
+  }
+  var i = from
+  while i + 1 < b.length {
+    if b[i] == 69 and b[i + 1] == 73 and (i == from or white(b[i - 1])) and (i + 2 >= b.length or white(b[i + 2])) {
+      # what follows must look like commands
+      var good = true
+      for k in (i + 3)..min(i + 12, b.length) { if b[k] > 126 or (b[k] < 32 and not white(b[k])) { good = false } }
+      if good { return [i > from ? i - 1 : i, i + 2] }
+    }
+    i += 1
+  }
+  return [b.length, b.length]
+}
+# the triangles of the shadings of kinds 4 to 7
+fn _mesh(f, x, kind, n, face, scale) {
+  let d = x.dict
+  let data = f.data(x).data
+  let bc = f.get(d.BitsPerCoordinate)
+  let bk = f.get(d.BitsPerComponent)
+  let bf = f.get(d.BitsPerFlag) ?? 0
+  let dec = f.get(d.Decode).map(v => f.get(v))
+  var p = 0
+  let end = data.length * 8
+  let bits = fn(m) { var v = 0; for _i in 0..m { v = v * 2 + (p < end ? (data[p >> 3] >> (7 - (p & 7))) & 1 : 0); p += 1 } ; return v }
+  let point = fn() { let a = bits(bc) / (2 ** bc - 1); let b = bits(bc) / (2 ** bc - 1); return [dec[0] + a * (dec[1] - dec[0]), dec[2] + b * (dec[3] - dec[2])] }
+  let color = fn() { let c = []; for i in 0..n { c.push(dec[4 + i * 2] + bits(bk) / (2 ** bk - 1) * (dec[5 + i * 2] - dec[4 + i * 2])) } ; return c }
+  if kind == 4 {
+    var v = []
+    while p + bf + bc * 2 + bk * n <= end {
+      let flag = bits(bf)
+      let q = [point(), color()]
+      p = (p + 7) & ~7
+      if flag == 0 or len(v) < 3 { if len(v) >= 3 { v = [] } ; v.push(q); if len(v) < 3 { continue } }
+      else { v = flag == 1 ? [v[1], v[2], q] : [v[0], v[2], q] }
+      face(v.map(t => t[0]), v.map(t => t[1]))
+    }
+    return
+  }
+  if kind == 5 {
+    let w = f.get(d.VerticesPerRow)
+    var last = nil
+    while p + (bc * 2 + bk * n) * w <= end + 7 {
+      let row = []
+      for _i in 0..w { row.push([point(), color()]); p = (p + 7) & ~7 }
+      if last != nil { for i in 0..(w - 1) { face([last[i][0], last[i + 1][0], row[i][0]], [last[i][1], last[i + 1][1], row[i][1]]); face([last[i + 1][0], row[i + 1][0], row[i][0]], [last[i + 1][1], row[i + 1][1], row[i][1]]) } }
+      last = row
+    }
+    return
+  }
+  let many = kind == 6 ? 12 : 16
+  var ps = nil
+  var cs = nil
+  while p + bf + 8 < end {
+    let flag = bits(bf) & 3
+    let q = []
+    let c = []
+    if flag != 0 and ps != nil {
+      let o = {1: [3, 4, 5, 6], 2: [6, 7, 8, 9], 3: [9, 10, 11, 0]}[flag]
+      q.push(...o.map(i => ps[i]))
+      c.push(...({1: [1, 2], 2: [2, 3], 3: [3, 0]})[flag].map(i => cs[i]))
+    }
+    while len(q) < many { q.push(point()) }
+    while len(c) < 4 { c.push(color()) }
+    p = (p + 7) & ~7
+    ps = q
+    cs = c
+    # the 16 points of the surface
+    let g = [[q[0], q[1], q[2], q[3]], [q[11], nil, nil, q[4]], [q[10], nil, nil, q[5]], [q[9], q[8], q[7], q[6]]]
+    if kind == 7 { g[1][1] = q[12]; g[1][2] = q[13]; g[2][2] = q[14]; g[2][1] = q[15] }
+    else {
+      let mid = fn(a, b2, c2, d2, e, f2, h, i) = [0, 1].map(k => (-4 * a[k] + 6 * (b2[k] + c2[k]) - 2 * (d2[k] + e[k]) + 3 * (f2[k] + h[k]) - i[k]) / 9)
+      g[1][1] = mid(g[0][0], g[0][1], g[1][0], g[0][3], g[3][0], g[3][1], g[1][3], g[3][3])
+      g[1][2] = mid(g[0][3], g[0][2], g[1][3], g[0][0], g[3][3], g[3][2], g[1][0], g[3][0])
+      g[2][1] = mid(g[3][0], g[3][1], g[2][0], g[3][3], g[0][0], g[0][1], g[2][3], g[0][3])
+      g[2][2] = mid(g[3][3], g[3][2], g[2][3], g[3][0], g[0][3], g[0][2], g[2][0], g[0][0])
+    }
+    let bern = t => [(1 - t) ** 3, 3 * t * (1 - t) ** 2, 3 * t * t * (1 - t), t ** 3]
+    # small pieces need few steps
+    let m = min(10, max(2, Math.ceil(Math.max(...q.map(t => t[0])) * scale - Math.min(...q.map(t => t[0])) * scale + Math.max(...q.map(t => t[1])) * scale - Math.min(...q.map(t => t[1])) * scale) >> 3))
+    let spot = fn(i, j) {
+      let u = bern(i / m)
+      let v = bern(j / m)
+      var X = 0
+      var Y = 0
+      for a in 0..4 { for b in 0..4 { let w = u[a] * v[b]; X += w * g[a][b][0]; Y += w * g[a][b][1] } }
+      let s = i / m
+      let t = j / m
+      return [[X, Y], c[0].map((_z, k) => (1 - s) * ((1 - t) * c[0][k] + t * c[1][k]) + s * ((1 - t) * c[3][k] + t * c[2][k]))]
+    }
+    let all_ = list(range(m + 1)).map(i => list(range(m + 1)).map(j => spot(i, j)))
+    for i in 0..m { for j in 0..m { let a = all_[i][j]; let b = all_[i][j + 1]; let e = all_[i + 1][j]; let h = all_[i + 1][j + 1]; face([a[0], b[0], e[0]], [a[1], b[1], e[1]]); face([b[0], h[0], e[0]], [b[1], h[1], e[1]]) } }
+  }
+}
+# the text of a title, a name or a note
+let DOC_CODES = {24: "˘", 25: "ˇ", 26: "ˆ", 27: "˙", 28: "˝", 29: "˛", 30: "˚", 31: "˜", 128: "•", 129: "†", 130: "‡", 131: "…", 132: "—", 133: "–", 134: "ƒ", 135: "⁄", 136: "‹", 137: "›", 138: "−", 139: "‰", 140: "„", 141: "“", 142: "”", 143: "‘", 144: "’", 145: "‚", 146: "™", 147: "ﬁ", 148: "ﬂ", 149: "Ł", 150: "Œ", 151: "Š", 152: "Ÿ", 153: "Ž", 154: "ı", 155: "ł", 156: "œ", 157: "š", 158: "ž", 160: "€"}
+pub fn text_of(t) -> str {
+  if t is not PdfText { return t is Name ? t.name : "" }
+  let s = t.s
+  if s.starts_with("\u{fe}\u{ff}") { return TextDecoder("utf-16be").decode(to_bytes(s[2:])) }
+  if s.starts_with("\u{ff}\u{fe}") { return TextDecoder("utf-16le").decode(to_bytes(s[2:])) }
+  if s.starts_with("\u{ef}\u{bb}\u{bf}") { return TextDecoder("utf-8").decode(to_bytes(s[3:])) }
+  return s.replace(RegExp("[\\u0018-\\u001f\\u0080-\\u00a0]", "g"), c => DOC_CODES[c.charCodeAt(0)] ?? "")
+}

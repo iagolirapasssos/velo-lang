@@ -6,7 +6,7 @@ use text
 use fs
 use "./vellocss_sheet" as sheet_source
 
-pub let VERSION = "1.0.0"
+pub let VERSION = "1.1.0"
 pub let CLASSES = sheet_source.CLASSES
 
 # ready themes: theme(PRESETS["forest"]) or theme("forest")
@@ -157,6 +157,8 @@ pub fn tokens(options = nil) -> str {
   v.append("--vl-link: light-dark(var(--vl-primary-700), var(--vl-primary-300));")
   v.append("--vl-focus: light-dark(var(--vl-primary-600), var(--vl-primary-400));")
   v.append("--vl-font: {t.font}; --vl-font-title: {t.font_title}; --vl-font-mono: {t.font_mono};")
+  # the room of the camera and of the gesture bar. The app of vellomobile gives these four on Android; the page needs viewport-fit=cover
+  for side in ["top", "right", "bottom", "left"] { v.append("--vl-safe-{side}: env(safe-area-inset-{side}, 0px);") }
   v.append("--vl-radius: {t.radius}; --vl-gutter: {t.gutter}; --vl-wide: {t.wide};")
   # the colors of the library `charts`, light and dark, in an order that is easy to tell apart
   for i, pair in CHART { v.append("--vl-chart-{i + 1}: {_pair(pair)};") }
