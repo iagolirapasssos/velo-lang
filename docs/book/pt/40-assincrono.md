@@ -202,8 +202,8 @@ saldo 20
 
 ```velo
 use time
-let relogio = time.every(0.05, fn() { print("tique") })
-await sleep(0.18)
+let relogio = time.every(0.2, fn() { print("tique") })
+await sleep(0.7)
 relogio.stop()
 print("parei o relógio")
 ```

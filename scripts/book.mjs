@@ -90,7 +90,8 @@ if (!isMainThread) {
       if (!r.ok) { fail(mine, `${code}\n${r.out}`); return all; }
       const shown = ["app", "live", "file"].includes(b.mode) || /\blive\b/.test(info) ? "\n" : r.out.replace(/[ \t]+$/gm, "").replace(/\n*$/, "\n");
       const want = shown === "\n" ? "" : `\n\`\`\`out\n${shown}\`\`\`\n`;
-      if (!write && want !== (block ?? "")) fail(mine, `the result changed:\n${want}\ninstead of:\n${block ?? ""}`);
+      // the book shows the folders of Linux and macOS (a/b): on Windows these programs only have to run
+      if (!write && want !== (block ?? "") && !(b.mode === "term" && process.platform === "win32")) fail(mine, `the result changed:\n${want}\ninstead of:\n${block ?? ""}`);
       return "```velo" + info + "\n" + code + "```\n" + want;
     });
     if (write && next !== md) fs.writeFileSync(path.join(BOOK, lang, name + ".md"), next);
