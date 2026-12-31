@@ -1,0 +1,402 @@
+# tb_ksrun.velo - a DFT study with the settings of the tight-binding one: the same atoms, the same lines and mesh in k,
+# the same smearing, doping, electric field and spin. The method is in tb_ks.velo and tb_pw.velo (after eminus,
+# https://github.com/wangenau/eminus); here are the bands, the density of states, the masses and the relaxation.
+use "./tb_ks" { ks_system, ground_dft, after_dft, orbitals_of, roomy }
+use "./tb_kspace" { path, mesh, fermi_level }
+use "./tb_config" { mesh_of, fine_factor }
+use "./tb_scf" { gap_of }
+use "./tb_lattice" { norm3, dot3, cross3, add3, unit3, bonds }
+use "./tb_gth" { pseudo }
+use "./tb_linalg" { zeros }
+use "./tb_defects" { two_colors }
+use "./tb_atom" { HARTREE, BOHR }
+use "./tb_pwfast" { good_size }
+
+let EV = HARTREE
+# A cutoff in eV that suits the hardest pseudopotential of the structure: gaps change by about 0.01 eV above it
+pub fn good_cutoff(kinds, functional = "pbe") -> float {
+  var need = 12.0
+  for e in kinds { let p = pseudo(e, functional)
+    let r = Math.min(1.5 * p.rloc, ...p.parts.filter(x => x.many > 0).map(x => x.r))
+    need = Math.max(need, 2.75 / (r * r)) }
+  return Math.round(need * EV / 10) * 10
+}
+# What a DFT with this configuration would be, before doing it
+pub fn dft_plan(c, s) {
+  let d = c.dft
+  let kinds = Array.from(set(s.el))
+  let cutoff = d.cutoff is num ? d.cutoff : good_cutoff(kinds, d.functional)
+  let electrons = s.el.reduce((n, e) => n + pseudo(e, d.functional, d.charges?.[e]).charge, 0) + (c.fields.doping ?? 0.0)
+  let polarized = d.spin == true or (d.spin == "auto" and (c.terms.hubbard?.on ?? false))
+  let notes = []
+  if c.terms.soc?.on == true { notes.push("The DFT has no spin-orbit coupling: compare it with the coupling off.") }
+  if (c.fields.magnetic ?? 0.0) != 0 { notes.push("The magnetic field acts on the tight-binding side only.") }
+  # the size of the work: plane waves at one k-point, and states
+  let t = roomy(s, d.vacuum)
+  let volume = Math.abs(dot3(t.cell[0], cross3(t.cell[1], t.cell[2]))) / BOHR ** 3
+  let waves = Math.round(volume * (2 * cutoff / EV) ** 1.5 / (6 * Math.PI * Math.PI))
+  let bands = Math.ceil(electrons / 2) + Math.max(4, Math.ceil(0.075 * electrons))
+  let used = {}
+  for e in kinds { used[e] = pseudo(e, d.functional, d.charges?.[e]).charge }
+  return {pseudo: used, waves: waves, bands: bands, cutoff: cutoff, electrons: electrons, spin: polarized, mesh: mesh_of(c, s), notes: notes, functional: d.functional}
+}
+fn moments_of(c, s) {
+  let h = c.terms.hubbard ?? {}
+  let how = c.dft.start ?? h.start ?? "antiferro"
+  let m = Math.max(0.1, h.moment ?? 0.3)
+  let color = how == "antiferro" ? two_colors(s) : nil
+  return s.el.map((e, i) => e == "H" ? 0.0 : how == "antiferro" ? (color[i] == 1 ? -m : m) : m)
+}
+fn hexagonal(s) { let [a, b] = [s.cell[0], s.cell[1]]
+  return s.pbc[0] and s.pbc[1] and Math.abs(norm3(a) - norm3(b)) < 1e-4 * norm3(a) and Math.abs(Math.abs(dot3(a, b)) - 0.5 * norm3(a) * norm3(b)) < 1e-3 * norm3(a) * norm3(b) }
+fn setup(c, s, P, box = nil) {
+  let d = c.dft
+  let o = {functional: d.functional, cutoff: P.cutoff / EV, vacuum: d.vacuum, box: box, charges: d.charges, field: norm3(c.fields.electric ?? [0.0, 0.0, 0.0]) > 0 ? c.fields.electric : nil, moments: P.spin ? moments_of(c, s) : nil}
+  let q = ks_system(s, o)
+  # three quarters of the full grid: the products of two waves lose only their fastest part (gaps move by 0.0002 eV)
+  if d.grid == "fast" { q.context.n = q.context.n.map(n => good_size(Math.ceil(0.75 * n))) }
+  # atoms at thirds of a hexagonal cell need a grid that has the thirds, or the symmetry is lost by a few meV
+  if not (d.grid is list) and hexagonal(s) { q.context.n = q.context.n.map((n, a) => a == 2 ? n : 3 * good_size(Math.ceil(n / 3))) } else if d.grid is list { q.context.n = d.grid }
+  return q
+}
+
+# tools: {pool, tell(stage, done, total, text), timed(stage, work), tag}. Gives the results in the shape of `study`
+pub async fn run_dft(c, structure, tools) {
+  let {pool, tell, timed, tag} = tools
+  let d = c.dft
+  var s = structure
+  let P = dft_plan(c, s)
+  let sm = c.smearing
+  let full = P.spin ? 1 : 2
+  let R = {method: "dft", functional: d.functional, cutoff: P.cutoff, notes: P.notes.slice(), electrons: P.electrons, spin: P.spin}
+  let mk = mesh(s, P.mesh, c.kspace.shift, true)
+  let start = at => ({mesh: mk, electrons: P.electrons, smearing: sm, spin: P.spin, pool: pool, tolerance: d.tolerance / EV, steps: d.steps, mixing: d.mixing, screen: d.screen, at: at})
+  var turn = 0
+  var before = nil
+  let box = d.relax == true ? roomy(s, d.vacuum).cell : nil
+  let solve = async (at, stage, text) => {
+    let q = setup(c, at, P, box)
+    turn += 1
+    let g = await ground_dft(q, start(0) + {tolerance: (stage == "dft-relax" and turn < 3 ? 10 : 1) * d.tolerance / EV, near: before, keep: d.relax == true ? tag : nil, id: "{tag}k{turn}", report: (step, change, tol, e) => { tell(stage, step, 0, text ?? "{e.toFixed(4)} eV, {(change * EV).toExponential(1)} / {(tol * EV).toExponential(0)}") }})
+    before = d.relax == true ? {cloud: g.cloud, free: g.free} : nil
+    return {q: q, g: g}
+  }
+  if d.relax == true {
+    let r = await timed("dft-relax", async () => await relax_dft(s, d, solve, (step, f, e) => { tell("dft-relax", step, d.relax_steps, "{f.toFixed(3)} / {d.fmax} eV/Å") }, pool, sm))
+    s = r.structure
+    R.relax = {structure: s.to_json(), steps: r.steps, converged: r.converged, track: r.track, energy: {total: r.track[-1].e, fmax: r.track[-1].f}}
+    if not r.converged { R.notes.push("The relaxation of the DFT stopped after {r.steps} steps with a force of {r.track[-1].f.toFixed(3)} eV/Å left.") }
+  }
+  let {q, g} = await timed("dft", async () => await solve(s, "dft", nil))
+  if not g.converged { R.notes.push("The density of the DFT did not settle in {g.steps} steps: raise dft.steps, or widen the smearing.") }
+  R.structure = s.to_json()
+  R.grid = g.n
+  R.waves = g.waves
+  R.fermi = g.mu
+  R.mesh = {size: mk.size, points: mk.k.length, shift: mk.shift}
+  R.scf = {converged: g.converged, steps: g.steps, history: g.history}
+  R.energy = g.energy
+  R.pseudo = {}
+  for e, p in q.context.kinds { R.pseudo[e] = p.charge }
+  R.edges = g.levels.map(l => ({k: l.k, channel: l.channel, e: l.e.slice(0, g.need + 1)}))
+  # less than 5 meV is the noise of the grid
+  let gap = () => { let x = gap_of(R.edges, R.fermi, P.electrons, full)
+    if x.value < 0.005 { x.metal = true }
+    return x }
+  R.gap = gap()
+  if s.dims() < 3 { R.vacuum = empty_level(q, g) }
+  if c.study.charges.on != false {
+    let a = await after_dft(q, g, pool, sm)
+    R.charge = Float64Array.from(a.electrons, (x, i) => q.context.kinds[s.el[i]].charge - x)
+    R.moment = a.moment
+    R.forces = a.force
+    R.held = a.held
+  }
+  # everything after this uses the same potential, sent once
+  let id = "{tag}kb"
+  pool.put(id, q.context + {V: g.V})
+  let occupied = Math.ceil(P.electrons / 2 - 1e-9) + (P.spin ? 1 : 0)
+  let empty: int = d.empty is num ? d.empty : Math.max(4, Math.min(24, Math.ceil(0.5 * occupied)))
+  let bands = occupied + empty
+  let spins = P.spin ? [0, 1] : [0]
+  let orbitals = orbitals_of(q)
+  let groups = groups_of(orbitals, c.study.bands.fat == "none" ? "shell" : c.study.bands.fat ?? "shell")
+  let names = keys(groups)
+  # `top`: how many bands, when not all of them matter
+  let levels = async (ks, stage, parts, tolerance = 7e-4, top = bands) => {
+    let jobs = spins.flatMap(ch => ks.map(k => [k, ch]))
+    let many = Math.min(jobs.length, Math.max(pool.size, Math.ceil(jobs.length / 6)))
+    let sets = Array.from({length: many}, (_, i) => jobs.slice(Math.floor(i * jobs.length / many), Math.floor((i + 1) * jobs.length / many)))
+    let r = await pool.map("waves", id, sets.map((p, i) => ({items: p.map((x, j) => ({key: "p{i}.{j}", k: x[0], spin: x[1]})), bands: top + Math.max(2, Math.ceil(0.08 * top)), need: Math.min(top, occupied + 6), tolerance: tolerance, steps: 60, chain: true, parts: parts})), (a, b) => { tell(stage, a, b) })
+    return r.flat().map((x, i) => ({k: jobs[i][0], channel: jobs[i][1], e: x.e.slice(0, top).map(v => v * EV), w: x.parts}))
+  }
+  let of_groups = w => names.map(n => { let list = groups[n]
+    return Float64Array.from({length: bands}, (_, b) => list.reduce((t, o) => t + w[b * orbitals.length + o], 0)) })
+  # in a flat sheet or ribbon the bands of a model with one p orbital for each atom are the pi bands of the DFT
+  let normal = flat_axis(s)
+  let pi_of = w => { let list = orbitals.map((x, i) => x.l == 1 and x.m == normal ? i : -1).filter(i => i >= 0)
+    return Float64Array.from({length: bands}, (_, b) => list.reduce((t, o) => t + w[b * orbitals.length + o], 0)) }
+  let with_pi = w => normal == nil ? of_groups(w) : of_groups(w) + [pi_of(w)]
+  var lines = nil
+  if c.study.bands.on != false {
+    await timed("dft-bands", async () => {
+      let route = path(s, c.kspace.path, dft_points(c, s), c.kspace.points)
+      let r = await levels(route.k, "dft-bands", true)
+      lines = {route: route, r: r}
+      R.bands = {k: route.k, x: route.x, marks: route.marks, route: route.route, kind: route.kind, groups: names, channels: spins.map(ch => { let mine = r.filter(x => x.channel == ch)
+        let shares = mine.map(x => of_groups(x.w))
+        let pi = normal == nil ? nil : mine.map(x => pi_of(x.w))
+        return {bands: Array.from({length: bands}, (_, b) => Float64Array.from(mine, x => x.e[b])), pi: pi == nil ? nil : Array.from({length: bands}, (_, b) => Float64Array.from(pi, z => z[b])), shares: names.map((_, n) => Array.from({length: bands}, (_, b) => Float64Array.from(shares, z => z[n][b])))} })}
+      for x in r { R.edges.push({k: x.k, channel: x.channel, e: x.e}) }
+      R.gap = gap()
+    })
+  }
+  if c.study.dos.on != false {
+    await timed("dft-dos", async () => {
+      let w = c.study.dos
+      var list = nil
+      var size = mk.size
+      if s.dims() == 1 and lines != nil and (c.kspace.path == "auto" or c.kspace.path == nil) { list = along_line(lines.r, spins, with_pi)
+        size = [0, 1, 2].map(a => s.pbc[a] ? 2 * (list.length / spins.length) : 1)
+      } else {
+        # as fine as the time allows
+        let able = Math.max(mk.k.length, Math.min(400, Math.round(4e7 / (g.waves * bands))))
+        let f = Math.min(fine_factor(c, s, w.mesh_factor, w.width, 8), Math.pow(able / Math.max(1, mk.k.length), 1 / Math.max(1, s.dims())))
+        let m = s.dims() == 0 ? mk : mesh(s, mesh_of(c, s, Math.max(1, f)), c.kspace.shift, true)
+        let r = await levels(m.k, "dft-dos", true)
+        size = m.size
+        list = r.map((x, i) => ({k: x.k, channel: x.channel, e: x.e, w: m.w[i % m.k.length], shares: with_pi(x.w)}))
+        for x in r { R.edges.push({k: x.k, channel: x.channel, e: x.e}) }
+        if s.dims() > 0 { R.fermi = fermi_level(list.map(x => ({e: x.e, w: x.w})), P.electrons, full, sm) }
+        R.gap = gap()
+      }
+      if s.dims() > 1 { list = between(list, size, c.kspace.shift, s, spins, s.dims() == 2 ? 16 : 4) }
+      R.dos = density_of(list, normal == nil ? names : names + ["pi"], w, R, spins, full)
+      if normal != nil { R.dos.pi = [R.dos.parts, R.dos.parts_down].filter(x => x != nil).map(x => x["pi"])
+        for x in [R.dos.parts, R.dos.parts_down] { if x != nil { Reflect.deleteProperty(x, "pi") } } }
+      R.dos.mesh = size
+      R.dos.points = list.length / spins.length
+    })
+  }
+  if c.study.masses.on != false and s.dims() > 0 and R.gap != nil and not R.gap.metal { await timed("dft-masses", async () => { await masses_of(R, s, levels) }) }
+  return {R: R, s: s, q: q, g: g}
+}
+# how many points between two special points: as many as the tight-binding side for small cells, fewer for large ones
+pub fn dft_points(c, s) -> int {
+  let want: int = c.kspace.points_per_segment
+  if c.dft.points is num { return c.dft.points }
+  let n = s.count()
+  return Math.min(want, n <= 4 ? 40 : n <= 12 ? 24 : 16)
+}
+# the axis at right angles to a flat structure, as the index m of its p orbital (y z x), or nil
+fn flat_axis(s) {
+  for a in 0..3 { if s.pbc[a] and Math.abs(s.cell[a][0]) + Math.abs(s.cell[a][1]) + Math.abs(s.cell[a][2]) == 0 { return nil } }
+  for a in 0..3 { let v = Array.from({length: s.count()}, (_, i) => s.at(i)[a])
+    if Math.max(...v) - Math.min(...v) < 0.05 and [0, 1, 2].every(b => not s.pbc[b] or Math.abs(s.cell[b][a]) < 1e-6) { return [2, 0, 1][a] } }
+  return nil
+}
+fn groups_of(orbitals, how) {
+  let out = {}
+  for i, o in orbitals { let key = how == "element" ? o.el : how == "orbital" ? "{o.el} {o.name}" : how == "atom" ? "{o.el}{o.atom + 1}" : "{o.el} {o.shell}"
+    if out[key] == nil { out[key] = [] }
+    out[key].push(i) }
+  return out
+}
+# A wire along its line: ten steps between two solved points, each level in its place
+fn along_line(r, spins, of_groups) {
+  let out = []
+  for ch in spins { let mine = r.filter(x => x.channel == ch)
+    let shares = mine.map(x => of_groups(x.w))
+    let n = mine.length
+    let steps = 10
+    for i in 0..n - 1 { for j in 0..steps { let f = (j + 0.5) / steps
+      let mix = (a, b) => Float64Array.from(a, (x, q) => (1 - f) * x + f * b[q])
+      out.push({k: mine[i].k, channel: ch, w: 1 / ((n - 1) * steps), e: mix(mine[i].e, mine[i + 1].e), shares: shares[i].map((z, q) => mix(z, shares[i + 1][q]))}) } } }
+  return out
+}
+# A sheet or a crystal between the points of its mesh: levels of the same place in the list change in a straight line.
+# Without it each k-point is a peak of its own in the density of states
+fn between(list, size, shift, s, spins, steps: int) {
+  let n = size
+  let off = [0, 1, 2].map(a => s.pbc[a] and (shift ?? [0, 0, 0])[a] ? 0.5 : 0.0)
+  let find = {}
+  let key = (k, ch) => "{ch}:" + [0, 1, 2].map(a => ((Math.round((k[a] - Math.floor(k[a])) * n[a] - off[a]) % n[a]) + n[a]) % n[a]).join(",")
+  for x in list { find[key(x.k, x.channel)] = x
+    let back = key(x.k.map(v => -v), x.channel)
+    if find[back] == nil { find[back] = x } }
+  let m = [0, 1, 2].map(a => n[a] > 1 ? steps : 1)
+  let total = n[0] * n[1] * n[2] * m[0] * m[1] * m[2]
+  let out = []
+  for ch in spins { for i in 0..n[0] { for j in 0..n[1] { for l in 0..n[2] {
+    let near = []
+    for a in 0..2 { for b in 0..2 { for d in 0..2 { let q = [(i + a) % n[0], (j + b) % n[1], (l + d) % n[2]]
+      near.push(find["{ch}:{q[0]},{q[1]},{q[2]}"]) } } }
+    if near.some(x => x == nil) { return list }
+    for a in 0..m[0] { for b in 0..m[1] { for d in 0..m[2] {
+      let f = [(a + 0.5) / m[0], (b + 0.5) / m[1], (d + 0.5) / m[2]].map((x, q) => m[q] == 1 ? 0.0 : x)
+      let w = [0, 1, 2, 3, 4, 5, 6, 7].map(q => (q >= 4 ? f[0] : 1 - f[0]) * (q % 4 >= 2 ? f[1] : 1 - f[1]) * (q % 2 == 1 ? f[2] : 1 - f[2]))
+      let mix = of => { let t = Float64Array(of(near[0]).length)
+        for q in 0..8 { if w[q] == 0 { continue }
+          let v = of(near[q])
+          for z in 0..t.length { t[z] += w[q] * v[z] } }
+        return t }
+      out.push({k: near[0].k, channel: ch, w: 1 / total, e: mix(x => x.e), shares: near[0].shares.map((_, g) => mix(x => x.shares[g]))})
+    } } }
+  } } } }
+  return out
+}
+fn density_of(list, names, w, R, spins, full) {
+  var lo = inf
+  var hi = inf
+  for x in list { lo = Math.min(lo, x.e[0])
+    # above this some band is missing
+    hi = Math.min(hi, x.e[x.e.length - 1]) }
+  let range = w.range is list ? [R.fermi + w.range[0], R.fermi + w.range[1]] : [lo - 8 * w.width, hi]
+  let n: int = w.points
+  let E = Float64Array.from({length: n}, (_, i) => range[0] + (range[1] - range[0]) * i / (n - 1))
+  let step = E[1] - E[0]
+  let make = () => Float64Array(n)
+  let total = spins.map(make)
+  let parts = spins.map(_ => names.map(make))
+  let norm = full / (w.width * Math.sqrt(Math.PI))
+  for x in list { for b in 0..x.e.length {
+    let from = Math.max(0, Math.ceil((x.e[b] - 6 * w.width - E[0]) / step))
+    let to = Math.min(n - 1, Math.floor((x.e[b] + 6 * w.width - E[0]) / step))
+    for i in from..=to { let t = (E[i] - x.e[b]) / w.width
+      let v = norm * x.w * Math.exp(-t * t)
+      total[x.channel][i] = total[x.channel][i] + v
+      for q in 0..names.length { parts[x.channel][q][i] = parts[x.channel][q][i] + v * x.shares[q][b] } }
+  } }
+  let named = p => { let out = {}
+    for q, m in names { out[m] = p[q] }
+    return out }
+  let two = spins.length == 2
+  return {energies: E, total: total[0], down: two ? total[1] : nil, parts: named(parts[0]), parts_down: two ? named(parts[1]) : nil, width: w.width}
+}
+# The potential in the emptiest place of the cell: the level of an electron at rest outside (eV)
+fn empty_level(q, g) -> float {
+  let c = q.context
+  let n = c.n
+  let far = []
+  for a in 0..3 { if q.s.pbc[a] { continue }
+    let L = norm3(c.cell[a])
+    let u = c.cell[a].map(x => x / L)
+    let at = c.atoms.map(x => dot3(x.at, u))
+    let mid = (Math.max(...at) + Math.min(...at)) / 2 + L / 2
+    far.push([a, ((Math.round(mid / L * n[a]) % n[a]) + n[a]) % n[a]]) }
+  var sum = 0.0
+  var many = 0
+  let V = g.electro
+  for x in 0..n[0] { for y in 0..n[1] { for z in 0..n[2] {
+    if far.every(f => [x, y, z][f[0]] == f[1]) { sum += V[(x * n[1] + y) * n[2] + z]
+      many += 1 } } } }
+  return sum / many * EV
+}
+# Effective masses at the two edges, from second differences of the bands
+async fn masses_of(R, s, levels) {
+  let on = [0, 1, 2].filter(a => s.pbc[a])
+  let G = s.reciprocal()
+  let axes = []
+  for a in on { var v = G[a].slice()
+    for u in axes { v = add3(v, u, -dot3(v, u)) }
+    axes.push(unit3(v)) }
+  let h = 0.04                                    # 1/angstrom
+  let frac = d => [0, 1, 2].map(a => s.pbc[a] ? dot3(d, s.cell[a]) / (2 * Math.PI) : 0.0)
+  let find = (e, sign) => { var pick = nil
+    for l in R.edges { for i, x in l.e { if Math.abs(x - e) < 1e-9 { pick = {l: l, i: i} } } }
+    return pick }
+  let out = {valence: [], conduction: []}
+  for w in [["valence", R.gap.top, R.gap.k_top, -1], ["conduction", R.gap.bottom, R.gap.k_bottom, 1]] {
+    let at = find(w[1], w[3])
+    if at == nil { continue }
+    let k0 = at.l.k
+    let ks = [k0]
+    for u in axes { for t in [-2, -1, 1, 2] { ks.push(add3(k0, frac(u.map(x => x * h * t)))) } }
+    let r = (await levels(ks, "dft-masses", false, 3e-5, at.i + 3)).filter(x => x.channel == at.l.channel)
+    # bands may cross at the edge: take the level of the same place in the list
+    let e = r.map(x => x.e[at.i])
+    out[w[0]].push({index: at.i + 1, axes: axes, masses: axes.map((_, a) => { let p = 1 + 4 * a
+      let d2 = (-e[p] + 16 * e[p + 1] - 30 * e[0] + 16 * e[p + 2] - e[p + 3]) / (12 * h * h)
+      return w[3] * 7.619964231 / d2 })})
+  }
+  R.masses = out
+}
+
+# ---------- relaxation ----------
+# Atoms go down along their forces by the method of Broyden, Fletcher, Goldfarb and Shanno with a short memory; the cell stays
+# The first guess of how the forces answer is a net of springs along the bonds, which knows that a bond is stiff and a turn soft
+fn springs(s) {
+  let n = 3 * s.count()
+  let K = zeros(n * n)
+  for i in 0..n { K[i * n + i] = 1.5 }
+  let nl = bonds(s)
+  for b in 0..nl.size() {
+    let i: int = nl.i[b]
+    let j: int = nl.j[b]
+    let far: float = nl.d[4 * b + 3]
+    let u = [0, 1, 2].map(a => nl.d[4 * b + a] / far)
+    let light = s.el[i] == "H" or s.el[j] == "H"
+    let along = light ? 32.0 : 42.0 * Math.pow(1.42 / far, 4)
+    let turn = light ? 3.0 : 6.0
+    # each bond is in the list from both of its ends
+    for p in 0..3 { for q in 0..3 { let k = (along - turn) * u[p] * u[q] + (p == q ? turn : 0.0)
+      K[(3 * i + p) * n + 3 * i + q] += k
+      K[(3 * i + p) * n + 3 * j + q] -= k } }
+  }
+  return factor(K, n)
+}
+# K = L L^T in place, and the solution of K x = v
+fn factor(K: [float], n: int) {
+  for i in 0..n { for j in 0..=i { var t = K[i * n + j]
+    for k in 0..j { t -= K[i * n + k] * K[j * n + k] }
+    K[i * n + j] = i == j ? Math.sqrt(t) : t / K[j * n + j] } }
+  return K
+}
+fn answer(L: [float], n: int, v: [float]) {
+  for i in 0..n { var t = v[i]
+    for k in 0..i { t -= L[i * n + k] * v[k] }
+    v[i] = t / L[i * n + i] }
+  for q in 0..n { let i = n - 1 - q
+    var t = v[i]
+    for k in (i + 1)..n { t -= L[k * n + i] * v[k] }
+    v[i] = t / L[i * n + i] }
+}
+async fn relax_dft(s0, d, solve, report, pool, sm) {
+  var s = s0.copy()
+  let n = 3 * s.count()
+  let net = springs(s0)
+  let track = []
+  let past = []
+  var last = nil
+  for step in 0..=d.relax_steps {
+    let {q, g} = await solve(s, "dft-relax", nil)
+    let f = (await after_dft(q, g, pool, sm)).force
+    # nothing pushes an atom out of a flat sheet but noise
+    for i in 0..n { if Math.abs(f[i]) < 2e-4 { f[i] = 0.0 } }
+    let worst = Math.max(...Array.from({length: n / 3}, (_, i) => Math.hypot(f[3 * i], f[3 * i + 1], f[3 * i + 2])))
+    track.push({e: g.energy.total, f: worst, p: 0.0})
+    report(step, worst, g.energy.total)
+    if worst < d.fmax { return {structure: s, steps: step, converged: true, track: track} }
+    if step == d.relax_steps { break }
+    if last != nil { let y = f.map((x, i) => last.f[i] - x)
+      let sy = y.reduce((t, x, i) => t + x * last.move[i], 0)
+      if sy > 1e-8 { past.push({s: last.move, y: y, r: 1 / sy})
+        if past.length > 12 { past.shift() } } }
+    # two loops of L-BFGS
+    let v = Float64Array.from(f)
+    let a = []
+    for p in past.slice().reverse() { let k = p.r * v.reduce((t, x, i) => t + x * p.s[i], 0)
+      a.push(k)
+      for i in 0..n { v[i] = v[i] - k * p.y[i] } }
+    answer(net, n, v)
+    for j, p in past { let k = a[past.length - 1 - j] - p.r * v.reduce((t, x, i) => t + x * p.y[i], 0)
+      for i in 0..n { v[i] = v[i] + k * p.s[i] } }
+    let far = Math.max(...v.map(x => Math.abs(x)))
+    if far > 0.12 { for i in 0..n { v[i] = v[i] * 0.12 / far } }
+    let next = s.copy()
+    for i in 0..n { next.xyz[i] += v[i] }
+    last = {f: f, move: v}
+    s = next
+  }
+  return {structure: s, steps: d.relax_steps, converged: false, track: track}
+}

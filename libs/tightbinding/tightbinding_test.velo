@@ -725,4 +725,32 @@ await timed("photoemission in a study: the horseshoe of graphene", async fn() {
   test.ok(tb.to_tex(tb.draft(r.config, r, {lang: "pt"}), tb.tex_figures(r)).includes("matrix plot"))
   test.ok(tb.check({study: {arpes: {on: true, photon: 5}}}).length == 1)
 })
+let QUICK = {dos: false, energy: false, eos: false, elastic: false, phonons: false, masses: false, optics: false, transport: false, states: false, map: false}
+await timed("DFT and tight binding with the same settings", async fn() {
+  let c = {model: "graphene-pz", method: "both", structure: {build: SHEET}, kspace: {mesh: [6, 6, 1], points_per_segment: 6}, dft: {cutoff: 300, vacuum: 8}, study: QUICK}
+  let r = await tb.study(c, tb.local_pool())
+  test.equal(r.dft.mesh.size, r.mesh.size)
+  test.equal(r.dft.bands.k.length, r.bands.k.length)
+  test.ok(r.dft.gap.metal, "graphene has no gap")
+  # the two pi bands next to the Fermi level, along the whole path
+  let ref = tb.dft_reference(r, true)
+  let cmp = tb.compare_bands(r.bands, r.fermi, ref, {align: "fermi", window: [-2.0, 1.0]})
+  test.ok(cmp.rmse < 0.25, "rmse {cmp.rmse}")
+  let a = tb.draft(r.config, r, {lang: "pt"})
+  test.ok(a.sections.dft.includes("https://github.com/wangenau/eminus") and a.sections.dft.includes("https://github.com/pyscf/pyscf"))
+  test.ok(tb.to_tex(a, tb.tex_figures(r)).includes("\\url\{https://github.com/wangenau/eminus\}"))
+  test.ok(tb.tables(r).some(t => t.name == "dft-bands"))
+  for kind in ["eminus", "pyscf"] { test.ok(tb.check_program(r.config, tb.from_json(r.structure)).includes(kind)) }
+})
+await timed("DFT alone: a molecule relaxes, and its paper is written", async fn() {
+  let h2 = {atoms: [["H", 0.0, 0.0, 0.0], ["H", 0.85, 0.0, 0.0]], cell: [[8, 0, 0], [0, 8, 0], [0, 0, 8]], pbc: [false, false, false]}
+  let r = await tb.study({method: "dft", structure: h2, dft: {cutoff: 800, vacuum: 5, relax: true, fmax: 0.05}, study: QUICK}, tb.local_pool())
+  let at = r.structure.atoms
+  close("bond of H2 (PBE: 0.75)", Math.abs(at[1][1] - at[0][1]), 0.755, 0.02)
+  test.ok(r.relax.converged)
+  let a = tb.draft(r.config, r, {lang: "en"})
+  test.ok(a.sections.methods.includes("eminus") and a.title.includes("First-principles"))
+  test.ok(tb.to_markdown(a).includes("https://github.com/wangenau/eminus"))
+  test.equal(tb.check({method: "dft", dft: {functional: "b3lyp"}}).length, 1)
+})
 test.summary()

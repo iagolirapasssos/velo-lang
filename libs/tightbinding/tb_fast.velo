@@ -23,7 +23,7 @@ fn signed(n: int) { let out = []
 let KIND = {i: 0x7f, s: 0x7c, v: 0x7b}          # i32, f64, a pair of f64
 let OP = {i: {"+": [0x6a], "-": [0x6b], "*": [0x6c]}, s: {"+": [0xa0], "-": [0xa1], "*": [0xa2]}, v: {"+": [0xfd, 0xf0, 0x01], "-": [0xfd, 0xf1, 0x01], "*": [0xfd, 0xf2, 0x01]}}
 # One function: params are [name, kind], and names met for the first time become locals
-fn routine(name, params, build) {
+pub fn routine(name, params, build) {
   let kinds = {}
   let order = []
   for p in params { kinds[p[0]] = p[1]
@@ -116,10 +116,10 @@ fn module_of(list) {
 }
 
 # ---------- the loops ----------
-let I = x => [x, "i"]
-let at = (k, base, o, u = 0) => ["load", k, base, o, u]
-fn both(f, x) { f.set(x + "v", ["pair", x]) }
-let pick = (k, x) => k == "v" ? x + "v" : x
+pub let I = x => [x, "i"]
+pub let at = (k, base, o, u = 0) => ["load", k, base, o, u]
+pub fn both(f, x) { f.set(x + "v", ["pair", x]) }
+pub let pick = (k, x) => k == "v" ? x + "v" : x
 
 # plane rotations of the rows l..k of z, two rows at a time, over the bytes t0..t1 of each row
 fn turns() = routine("turns", [I("z"), I("m"), I("l"), I("k"), I("cs"), I("sn"), I("t0"), I("t1")], f => {
@@ -330,6 +330,19 @@ fn add_row() = routine("add_row", [I("p"), I("q"), I("x"), I("y"), I("from"), I(
   })
 })
 
+# A module with these routines: {the routines, room(bytes): makes room and answers the memory}, or nil without SIMD
+pub fn module_with(list) {
+  let W = globalThis.WebAssembly
+  if W == nil { return nil }
+  let start = extern js { return (W, bytes) => { const memory = new W.Memory({initial: 16, maximum: 65536}); return {memory, run: {...new W.Instance(new W.Module(bytes), {m: {m: memory}}).exports}}; } }
+  let it = start(W, module_of(list))
+  return it.run + {room: size => {
+    let have = it.memory.buffer.byteLength
+    if size > have { it.memory.grow(Math.ceil((size - have) / 65536)) }
+    return it.memory.buffer
+  }}
+}
+
 # ---------- the module, once for each worker ----------
 var ready = nil
 var off = false
@@ -340,16 +353,7 @@ pub fn fast() {
   if ready != nil { return ready == false ? nil : ready }
   ready = false
   try {
-    let W = globalThis.WebAssembly
-    if W == nil { return nil }
-    let bytes = module_of([turns(), product(), update(), mirror(), product_c(), update_c(), mirror_c(), add_row()])
-    let start = extern js { return (W, bytes) => { const memory = new W.Memory({initial: 16, maximum: 65536}); return {memory, run: {...new W.Instance(new W.Module(bytes), {m: {m: memory}}).exports}}; }; }
-    let it = start(W, bytes)
-    ready = it.run + {room: size => {
-      let have = it.memory.buffer.byteLength
-      if size > have { it.memory.grow(Math.ceil((size - have) / 65536)) }
-      return it.memory.buffer
-    }}
+    ready = module_with([turns(), product(), update(), mirror(), product_c(), update_c(), mirror_c(), add_row()]) ?? false
   } catch e { ready = false }
   return ready == false ? nil : ready
 }

@@ -16,6 +16,8 @@ use "./tb_analysis" { dos, groups_by, shares, effective_mass, mass_along, fermi_
 use "./tb_linalg" { eigs_near, slicer, zeros }
 use "./tb_kpm" { scaling, trace_moments, local_moments, density, filling, resolution }
 use "./tb_mechanics" { energy, relax, elastic_plan, elastic_point, elastic_result, birch_fit, phonon_plan, phonon_point, phonon_matrix, phonons_at, thermal, stress_of, GPA, CM1 }
+use "./tb_pw" { solve_waves, density_of_waves, finish_waves }
+use "./tb_ksrun" { run_dft, dft_plan }
 use "./tb_transport" { wire_blocks, lead_copies, transmission, device_of, thermoelectric }
 use "./tb_defects" { apply, apply_all }
 use "./tb_elements" { element }
@@ -78,6 +80,9 @@ pub async fn run_task(task: str, id: str, a, hooks = nil, on_step = nil) {
       set_v(sys, a.v)
       return a.ks.map(x => states_at(sys, x.k, x.channel, x.bands))
     }
+    "waves" => { return solve_waves(entry, a) }
+    "waves-finish" => { return finish_waves(entry, a) }
+    "waves-density" => { return density_of_waves(entry, a) }
     "sweep" => { return await sweep_point(c.config, a.what, a.value, a.points, hooks) }
     "fan" => {
       # the same k for many magnetic fields: {k, fields: [tesla]}
@@ -227,6 +232,16 @@ pub fn plan(config, hooks = nil) {
   return plan_of(c, model, s)
 }
 fn plan_of(c, model, s) {
+  let theory = c.method == "tb" ? nil : try_plan(c, s)
+  if c.method == "dft" {
+    let kinds = {}
+    for e in s.el { kinds[e] = (kinds[e] ?? 0) + 1 }
+    let runs = {}
+    let why = {}
+    for t in keys(c.study) { runs[t] = false
+      if not ["bands", "dos", "charges", "masses"].includes(t) { why[t] = "dft" } }
+    return {atoms: s.count(), orbitals: 0, size: 0, dims: s.dims(), solver: "dft", runs: runs, why: why, mechanics: nil, formula: s.formula(), kinds: kinds, mesh: mesh_of(c, s), dft: theory}
+  }
   let kinds = {}
   for e in s.el { kinds[e] = (kinds[e] ?? 0) + 1 }
   var orbitals = 0
@@ -273,8 +288,9 @@ fn plan_of(c, model, s) {
   decide("eos", mech != nil and dims > 0, dims == 0 ? "molecule" : no_model, atoms <= SMALL.mechanics)
   decide("elastic", mech != nil and dims > 0, dims == 0 ? "molecule" : no_model, atoms <= SMALL.mechanics)
   decide("phonons", mech != nil, no_model, atoms <= SMALL.phonons and dims > 0)
-  return {atoms: atoms, orbitals: orbitals, size: size, dims: dims, solver: kind, runs: runs, why: why, mechanics: mech == nil ? nil : mech.name ?? mech.title ?? "own", formula: s.formula(), kinds: kinds, mesh: mesh_of(c, s)}
+  return {atoms: atoms, orbitals: orbitals, size: size, dims: dims, solver: kind, runs: runs, why: why, mechanics: mech == nil ? nil : mech.name ?? mech.title ?? "own", formula: s.formula(), kinds: kinds, mesh: mesh_of(c, s), dft: theory}
 }
+fn try_plan(c, s) { try { return dft_plan(c, s) } catch e { return nil } }
 let COUNTS = {"s": 1, "pz": 1, "p": 3, "sp2": 3, "sp3": 4, "sp3s*": 5, "d5": 5, "sp3d5": 9, "sp3d5s*": 10, "sp3d5f7": 16}
 fn orbitals_in(spec) = spec.orbitals != nil ? spec.orbitals.length : spec.shells != nil ? spec.shells.reduce((a, x) => a + 2 * ["s", "p", "d", "f"].indexOf(x[0]) + 1, 0) : COUNTS[spec.basis ?? "s"] ?? 1
 
@@ -291,7 +307,7 @@ fn pieces_for(count: int, size: float, pool) -> int {
   let per = Math.max(1, Math.round(0.25 / each))
   return Math.max(Math.min(count, pool.size), Math.ceil(count / per))
 }
-let STAGES = ["structure", "relax", "ground", "bands", "dos", "masses", "states", "map", "arpes", "optics", "topology", "transport", "energy", "eos", "elastic", "phonons", "fan", "kp", "sweep"]
+let STAGES = ["structure", "relax", "dft-relax", "dft", "dft-bands", "dft-dos", "dft-masses", "ground", "bands", "dos", "masses", "states", "map", "arpes", "optics", "topology", "transport", "energy", "eos", "elastic", "phonons", "fan", "kp", "sweep"]
 
 # The whole study. report({stage, done, total, text}) is called as it goes; hooks may change the structure and the
 # Hamiltonian (they run on this side and on every local worker, never on a cluster).
@@ -340,6 +356,20 @@ pub async fn study(config, pool, report = nil, hooks = nil) {
     R.relax = {structure: settled.structure, steps: settled.steps, converged: settled.converged, track: settled.track, energy: settled.energy, moved: farthest(s, at), measure: [s.measure(), at.measure()]}
     if not settled.converged { notes.push("The relaxation stopped after {settled.steps} steps with a force of {settled.energy.fmax.toFixed(4)} eV/Å left.") }
     if run.relax and c.study.relax.use { s = at }
+  }
+  # ---------- density functional theory, with the same settings ----------
+  if c.method != "tb" {
+    let d = await run_dft(c, s, {pool: pool, tell: tell, timed: timed, tag: tag})
+    note(d.R.notes)
+    # a structure that the DFT relaxed is the one both methods use
+    s = d.s
+    if c.method == "dft" { R.structure = s.to_json()
+      R.dft = {}
+      for k, x in d.R { if ["bands", "dos", "gap", "fermi", "masses", "charge", "moment", "edges", "mesh", "relax", "scf"].includes(k) { R[k] = x } else if k != "structure" and k != "notes" { R.dft[k] = x } }
+      R.system = {atoms: s.count(), orbitals: 0, size: 0, electrons: d.R.electrons, spin: d.R.spin ? "polarized" : "none", dims: s.dims(), hoppings: 0, shells: [], solver: "dft", orthogonal: true}
+      times.total = (Date.now() - started) / 1000
+      return R }
+    R.dft = d.R
   }
   R.structure = s.to_json()
 

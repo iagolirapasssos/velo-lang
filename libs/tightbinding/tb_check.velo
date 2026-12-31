@@ -1,0 +1,96 @@
+# tb_check.velo - a second opinion: a Python program that repeats the DFT of a study, with the same atoms, cell, k-points,
+# functional, pseudopotentials and smearing, in two open programs.
+#   eminus, the one this module follows: https://github.com/wangenau/eminus (Apache-2.0)
+#   PySCF, written by other people with another method (Gaussian orbitals): https://github.com/pyscf/pyscf (Apache-2.0)
+#     Q. Sun and others, J. Chem. Phys. 153, 024109 (2020)
+use "./tb_config" { complete, model_of }
+use "./tb_kspace" { mesh, path }
+use "./tb_ksrun" { dft_plan, dft_points }
+use "./tb_ks" { roomy }
+use "./tb_atom" { HARTREE }
+
+fn numbers(list) = "[" + list.map(x => x is list ? numbers(x) : str(Number(x.toFixed(10)))).join(", ") + "]"
+pub fn check_program(config, structure) -> str {
+  let c = complete(config, nil)
+  let P = dft_plan(c, structure)
+  let s = roomy(structure, c.dft.vacuum)
+  let mk = mesh(s, P.mesh, c.kspace.shift, true)
+  let line = s.dims() == 0 ? {k: [[0.0, 0.0, 0.0]], x: [0.0]} : path(s, c.kspace.path, dft_points(c, s), c.kspace.points)
+  let title = (config.name ?? "") == "" ? s.formula() : config.name
+  return """# {title.replace(RegExp("[\\r\\n]+", "g"), " ")}: the DFT of VelloTB repeated in two other programs.
+#   pip install eminus pyscf
+#   python this_file.py eminus      the open code that VelloTB follows, https://github.com/wangenau/eminus
+#   python this_file.py pyscf       another method (Gaussian orbitals), https://github.com/pyscf/pyscf
+# It writes the bands to a CSV that the page opens in Results, Compare with DFT.
+import sys
+import numpy as np
+
+symbols = {JSON.stringify(s.el)}
+positions = np.array({numbers(Array.from({length: s.count()}, (_, i) => s.at(i)))})  # angstrom
+cell = np.array({numbers(s.cell)})  # angstrom, with room around what does not repeat
+functional = "{P.functional}"
+cutoff = {(P.cutoff / HARTREE).toFixed(6)}  # hartree ({P.cutoff} eV)
+electrons = {str(P.electrons)}
+spin = {P.spin ? "True" : "False"}
+width = {((c.smearing.width ?? 0.025) / HARTREE).toFixed(9)}  # hartree, Fermi-Dirac
+metal = False  # True turns the smearing on: eminus settles faster and further without it when there is a gap
+mesh_k = np.array({numbers(mk.k)})  # fractions of the reciprocal vectors
+mesh_w = np.array({numbers(mk.w)})
+line_k = np.array({numbers(line.k)})
+line_x = np.array({numbers(Array.from(line.x))})
+charges = {JSON.stringify(P.pseudo)}
+BOHR, HARTREE = 0.529177210544, 27.211386246
+
+
+def with_eminus():
+    from eminus import Atoms, RSCF, USCF
+    from eminus.dft import get_epsilon, get_epsilon_unocc
+
+    a = cell / BOHR
+    b = 2 * np.pi * np.linalg.inv(a).T
+    atoms = Atoms(symbols, positions / BOHR, ecut=cutoff, a=a)
+    atoms.Z = [charges[e] for e in symbols]
+    if metal:
+        atoms.occ.smearing = width
+        atoms.occ.bands = int(np.ceil(electrons / 2)) + 4
+    atoms.set_k(mesh_k @ b, mesh_w)
+    scf = (USCF if spin else RSCF)(atoms, xc="svwn" if functional == "lda" else "pbe", etol=1e-7)
+    print("total energy (eV):", scf.run() * HARTREE)
+    # the bands of the line, with the density of the mesh
+    scf.atoms.occ.smearing = 0
+    scf.atoms.set_k(line_k @ b)
+    scf.converge_bands()
+    scf.converge_empty_bands(Nempty=4)
+    low = np.array(get_epsilon(scf, scf.W, **scf._precomputed))[:, 0, :]
+    high = np.array(get_epsilon_unocc(scf, scf.W, scf.Z, **scf._precomputed))[:, 0, :]
+    return np.sort(np.hstack([low[:, : int(round(electrons / 2))], high]), axis=1).T * HARTREE
+
+
+def with_pyscf():
+    from pyscf.pbc import dft, gto
+    from pyscf.pbc.scf.addons import smearing_
+
+    c = gto.Cell()
+    c.a = cell
+    c.atom = list(zip(symbols, positions.tolist()))
+    c.basis = "gth-tzv2p"
+    c.pseudo = "gth-pade" if functional == "lda" else "gth-pbe"
+    c.exp_to_discard = 0.1  # very wide functions of neighbours look alike in a crystal
+    c.verbose = 4
+    c.build()
+    k = np.unique(np.round(np.vstack([mesh_k, -mesh_k]) % 1.0, 9) % 1.0, axis=0)
+    mf = (dft.KUKS if spin else dft.KRKS)(c, c.get_abs_kpts(k)).density_fit()
+    mf.xc = "svwn" if functional == "lda" else "pbe"
+    mf = smearing_(mf, sigma=width, method="fermi")
+    print("total energy (eV):", mf.kernel() * HARTREE)
+    e = mf.get_bands(c.get_abs_kpts(line_k))[0]
+    return np.array(e[0] if spin else e).T * HARTREE
+
+
+bands = with_pyscf() if len(sys.argv) > 1 and sys.argv[1] == "pyscf" else with_eminus()
+filled = int(round(electrons / 2))
+print("gap on this line (eV):", bands[filled].min() - bands[filled - 1].max())
+np.savetxt("bands-check.csv", np.column_stack([line_x, bands.T]), delimiter=",", header="k," + ",".join(f"band_\{i + 1\}" for i in range(len(bands))), comments="")
+print("bands written to bands-check.csv")
+"""
+}

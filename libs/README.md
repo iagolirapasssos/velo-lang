@@ -17,7 +17,7 @@ use neural
 | `velloquantum` | [velloquantum/](velloquantum/) | [Qiskit](https://github.com/Qiskit/qiskit) | IBM and the Qiskit community | Apache 2.0 |
 | `learn`, `neural`, `vision`, `hearing`, `language`, `agents` | [offline-ai/](offline-ai/) | original: AI that runs on the device, without internet | | |
 | `velloscience`, `physics`, `chemistry`, `biology`, `medicine` | [science/](science/) | [SciPy](https://scipy.org), [Cephes](https://www.netlib.org/cephes/), [Biopython](https://biopython.org), [lifelines](https://lifelines.readthedocs.io), [chempy](https://github.com/bjodah/chempy) | the SciPy, Biopython, lifelines and chempy communities; Stephen L. Moshier (Cephes) | BSD-3, BSD-2, MIT, Biopython License Agreement |
-| `tightbinding` | [tightbinding/](tightbinding/) | original: the tight-binding method for materials, with published parameters credited in each model | | |
+| `tightbinding` | [tightbinding/](tightbinding/) | original: the tight-binding method for materials, with published parameters credited in each model, and density functional theory in plane waves, written after [eminus](https://github.com/wangenau/eminus) (Apache-2.0) and [DFTK.jl](https://github.com/JuliaMolSim/DFTK.jl) (MIT) | | |
 | `vellocss` | [vellocss/](vellocss/) | original: a style sheet, themes and utility classes | | |
 | `template`, `router`, `i18n`, `machine`, `cron`, `diff`, `semver` | [simple/](simple/) | original | | |
 | `charts`, `frame`, `symbolic`, `solver`, `robotics`, `search`, `qrcode`, `zip` | [advanced/](advanced/) | original; `qrcode` follows [QR Code generator](https://www.nayuki.io/page/qr-code-generator-library) | Project Nayuki (`qrcode`) | MIT (`qrcode`) |

@@ -86,6 +86,8 @@ pub fn tables(R) {
     if p.dos != nil { put("phonon-dos", "Density of vibrations", {"frequency_THz": list(p.dos.f), "density": list(p.dos.d)}) }
     if p.thermal != nil { put("thermal", "Heat of the vibrations, per cell", {"temperature_K": p.thermal.map(x => x.T), "free_energy_eV": p.thermal.map(x => x.free), "entropy_kB": p.thermal.map(x => x.entropy), "heat_capacity_kB": p.thermal.map(x => x.heat)}) } }
   if R.relax != nil { put("relaxation", "Relaxation", {"step": R.relax.track.map((_, i) => i), "energy_eV": R.relax.track.map(x => x.e), "largest_force_eV_per_A": R.relax.track.map(x => x.f)}) }
+  # the DFT that ran beside the model: its own atoms, bands and densities, with names that say so
+  if R.dft?.bands != nil or R.dft?.dos != nil { for t in tables({bands: R.dft.bands, dos: R.dft.dos, structure: R.dft.relax?.structure}) { put("dft-" + t.name, "DFT: " + t.title, t.columns) } }
   return out
 }
 pub fn csv_of(R, name) {

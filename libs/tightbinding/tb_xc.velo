@@ -1,0 +1,152 @@
+# tb_xc.velo - exchange and correlation of the DFT: LDA (Slater with Vosko, Wilk and Nusair) and PBE, with or without spin.
+#
+# Written in VelloScript from the formulas as eminus has them (Apache-2.0, https://github.com/wangenau/eminus; Schulze,
+# Schwalbe, Trepte and Gräfe, SoftwareX 29, 102035 (2025)). References:
+#   S. H. Vosko, L. Wilk, M. Nusair, Can. J. Phys. 58, 1200 (1980)
+#   J. P. Perdew, Y. Wang, Phys. Rev. B 45, 13244 (1992)
+#   J. P. Perdew, K. Burke, M. Ernzerhof, Phys. Rev. Lett. 77, 3865 (1996)
+# Hartree atomic units. Energies are per volume; `out` receives [energy, d/dn_up, d/dn_down, d/ds_uu, d/ds_ud, d/ds_dd].
+let PI = Math.PI
+let AX = -0.75 * Math.pow(3 / PI, 1 / 3)
+let KF2 = 4 * Math.pow(3 * PI * PI, 2 / 3)       # s^2 = sigma / (KF2 n^(8/3))
+let MU = 0.2195149727645171
+let KAPPA = 0.804
+let BETA = 0.06672455060314922
+let GAMMA = (1 - Math.log(2)) / (PI * PI)
+let TINY = 1e-12
+
+# exchange of a density without spin: e, de/dn, de/dsigma into x
+let x: [float] = [0.0, 0.0, 0.0]
+fn exchange_of(n: float, s: float, gradient: bool) {
+  let c = Math.cbrt(n)
+  let e = AX * n * c
+  if not gradient { x[0] = e
+    x[1] = 4 / 3 * AX * c
+    x[2] = 0.0
+    return nil }
+  let g = 1 / (KF2 * n * n * c * c)
+  let s2 = s * g
+  let d = 1 + MU * s2 / KAPPA
+  let F = 1 + KAPPA - KAPPA / d
+  let dF = MU / (d * d)
+  x[0] = e * F
+  x[1] = AX * c * (4 / 3 * F - 8 / 3 * dF * s2)
+  x[2] = e * dF * g
+}
+# one curve of Perdew and Wang: energy per electron and potential
+let p: [float] = [0.0, 0.0]
+fn wang(rs: float, A: float, a1: float, b1: float, b2: float, b3: float, b4: float) {
+  let q = Math.sqrt(rs)
+  let om = 2 * A * q * (b1 + q * (b2 + q * (b3 + q * b4)))
+  let ln = Math.log1p(1 / om)
+  let dom = 2 * A * q * (0.5 * b1 + q * (b2 + q * (1.5 * b3 + q * 2 * b4)))
+  p[0] = -2 * A * (1 + a1 * rs) * ln
+  p[1] = -2 * A * (1 + 2 / 3 * a1 * rs) * ln - 2 / 3 * A * (1 + a1 * rs) * dom / (om * (om + 1))
+}
+fn vosko(rs: float, A: float, b: float, c: float, x0: float) {
+  let t = Math.sqrt(rs)
+  let X = rs + b * t + c
+  let Q = Math.sqrt(4 * c - b * b)
+  let f0 = b * x0 / (x0 * x0 + b * x0 + c)
+  let f3 = 2 * (2 * x0 + b) / Q
+  let tx = 2 * t + b
+  let at = Math.atan(Q / tx)
+  let e = A * (Math.log(rs / X) + 2 * b / Q * at - f0 * (Math.log((t - x0) * (t - x0) / X) + f3 * at))
+  let tt = tx * tx + Q * Q
+  p[0] = e
+  p[1] = e - t * A / 6 * (2 / t - tx / X - 4 * b / tt - f0 * (2 / (t - x0) - tx / X - 4 * (2 * x0 + b) / tt))
+}
+# correlation of the uniform gas: energy per electron and the two potentials into u
+let u: [float] = [0.0, 0.0, 0.0]
+let FZ = 1 / (2 * (Math.cbrt(2.0) - 1))
+let F20 = 4 / 9 / (Math.cbrt(2.0) - 1)
+fn uniform(n: float, z: float, pbe: bool) {
+  let rs = Math.cbrt(3 / (4 * PI * n))
+  if pbe { wang(rs, 0.0310907, 0.2137, 7.5957, 3.5876, 1.6382, 0.49294) } else { vosko(rs, 0.0310907, 3.72744, 12.9352, -0.10498) }
+  let e0 = p[0]
+  let v0 = p[1]
+  if z == 0 { u[0] = e0
+    u[1] = v0
+    u[2] = v0
+    return nil }
+  if pbe { wang(rs, 0.01554535, 0.20548, 14.1189, 6.1977, 3.3662, 0.62517) } else { vosko(rs, 0.01554535, 7.06042, 18.0578, -0.325) }
+  let e1 = p[0]
+  let v1 = p[1]
+  # the stiffness, divided by the curvature of f at zero
+  if pbe { wang(rs, 0.0168869, 0.11125, 10.357, 3.6231, 0.88026, 0.49671) } else { vosko(rs, -1 / (6 * PI * PI), 1.13107, 13.0045, -0.0047584) }
+  let sign = pbe ? -1.0 : 1.0
+  let ea = sign * p[0] / F20
+  let va = sign * p[1] / F20
+  let up = Math.cbrt(1 + z)
+  let dn = Math.cbrt(1 - z)
+  let f = FZ * ((1 + z) * up + (1 - z) * dn - 2)
+  let df = 4 / 3 * FZ * (up - dn)
+  let z3 = z * z * z
+  let z4 = z3 * z
+  let De = e1 - e0 - ea
+  let common = v0 + va * f + (v1 - v0 - va) * f * z4
+  let slope = ea * df + De * (4 * z3 * f + z4 * df)
+  u[0] = e0 + ea * f + De * f * z4
+  u[1] = common + (1 - z) * slope
+  u[2] = common - (1 + z) * slope
+}
+# One point. a, b: the two densities (the same number twice without spin); s..: products of their gradients
+pub fn xc_point(pbe: bool, a: float, b: float, suu: float, sud: float, sdd: float, out: [float]) {
+  let n = a + b
+  for i in 0..6 { out[i] = 0.0 }
+  if n < TINY { return nil }
+  let same = a == b and suu == sdd and suu == sud
+  # exchange, one spin at a time
+  if a > TINY / 2 { exchange_of(2 * a, 4 * suu, pbe)
+    out[0] += x[0] / 2
+    out[1] = x[1]
+    out[3] = 2 * x[2] }
+  if same { out[0] = 2 * out[0]
+    out[2] = out[1]
+    out[5] = out[3] } else if b > TINY / 2 { exchange_of(2 * b, 4 * sdd, pbe)
+    out[0] += x[0] / 2
+    out[2] = x[1]
+    out[5] = 2 * x[2] }
+  let z = same ? 0.0 : Math.max(-1.0, Math.min(1.0, (a - b) / n))
+  uniform(n, z, pbe)
+  let ec = u[0]
+  let vu = u[1]
+  let vd = u[2]
+  out[0] += n * ec
+  out[1] += vu
+  out[2] += vd
+  if not pbe { return nil }
+  let s = suu + 2 * sud + sdd
+  if s < 1e-24 { return nil }
+  let ks2 = 4 / PI * Math.cbrt(3 * PI * PI * n)
+  let cu = Math.cbrt(1 + z)
+  let cd = Math.cbrt(1 - z)
+  let ph = z == 0 ? 1.0 : (cu * cu + cd * cd) / 2
+  let ph2 = ph * ph
+  let ph3 = ph2 * ph
+  let t2 = s / (4 * ph2 * ks2 * n * n)
+  let ex = Math.exp(-ec / (GAMMA * ph3))
+  let A = BETA / (GAMMA * (ex - 1))
+  let y = A * t2
+  let sum = 1 + y + y * y
+  let div = (1 + y) / sum
+  let inside = 1 + BETA / GAMMA * t2 * div
+  let H = GAMMA * ph3 * Math.log(inside)
+  let factor = y * y * (2 + y) / (sum * sum)
+  let pre = BETA * t2 * ph3 / inside
+  let bf = ex / ph3
+  let gu = pre * (-7 / 3 * div - factor * (A * bf * (vu - ec) / BETA - 7 / 3))
+  let gd = pre * (-7 / 3 * div - factor * (A * bf * (vd - ec) / BETA - 7 / 3))
+  var dz = 0.0
+  if z != 0 {
+    let dfz = ((cu > 1e-9 ? 1 / cu : 0.0) - (cd > 1e-9 ? 1 / cd : 0.0)) / 3
+    dz = (3 * H / ph - BETA * t2 * ph2 / inside * (2 * div - factor * (3 * A * ex * ec / ph3 / BETA + 2))) * dfz
+  }
+  out[0] += n * H
+  out[1] += H + gu + dz * (1 - z)
+  out[2] += H + gd - dz * (1 + z)
+  let vs = BETA * ph / (4 * ks2 * n) * (div - factor) / inside
+  out[3] += vs
+  out[4] = 2 * vs
+  out[5] += vs
+}
