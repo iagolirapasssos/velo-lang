@@ -1,0 +1,185 @@
+# search.velo - a search engine for your own texts: order of importance, accents, typing mistakes and beginnings of words
+# The order comes from BM25, by Stephen Robertson, Karen Spärck Jones and others.
+use math
+use regex
+use text
+
+# words so common that they say nothing, in English, Portuguese and Spanish
+let COMMON = "a an the of to in on for and or is are was were be by with at from as it this that o os as um uma de do da dos das em no na nos nas por para com e ou que se eh ao aos el la los las un una y del al en es son lo su".words()
+
+fn _fold(s) = text.remove_accents(str(s)).lower()
+# the words of a text, without accents and capitals
+pub fn words(s) -> list = regex.find_all(r"[\p{L}\p{N}]+", _fold(s), "gu")
+# the beginning that forms of a word share: "robots" and "robot", "robôs" and "robô", "lições" and "lição"
+fn _stem(w) {
+  if len(w) < 4 { return w }
+  for pair in [["oes", "ao"], ["aes", "ao"], ["ies", "y"], ["ais", "al"], ["eis", "el"]] { if len(w) > 4 and w.ends_with(pair[0]) { return w[0:-3] + pair[1] } }
+  return w.ends_with("s") and not w.ends_with("ss") and not w.ends_with("us") and not w.ends_with("is") ? w[0:-1] : w
+}
+
+pub class Index {
+  weights = {}
+  docs = {}
+  words = {}
+  lengths = {}
+  total = {}
+  count: int = 0
+
+  # weights: how much each field matters, like {title: 3, body: 1}
+  fn init(weights = {}) { self.weights = weights; self._empty() }
+  fn _empty() { self.docs = {}; self.words = {}; self.lengths = {}; self.total = {}; self.count = 0 }
+  fn len() = self.count
+  # content: a text, or a map of fields. An id that is already there is replaced
+  fn add(id, content) {
+    let k = str(id)
+    if k in self.docs { self.remove(id) }
+    let fields = content is map ? content : {text: content}
+    self.docs[k] = {id: id, fields: fields}
+    self.lengths[k] = {}
+    self.count += 1
+    for field, value in fields {
+      if value == nil or value is map or is_fn(value) { continue }
+      let ws = words(value is list ? value.map(v => str(v)).join(" ") : value).map(w => _stem(w))
+      self.lengths[k][field] = len(ws)
+      self.total[field] = (self.total[field] ?? 0) + len(ws)
+      for w in ws {
+        if w not in self.words { self.words[w] = {} }
+        let place = self.words[w]
+        if k not in place { place[k] = {} }
+        place[k][field] = (place[k][field] ?? 0) + 1
+      }
+    }
+    return self
+  }
+  fn remove(id) -> bool {
+    let k = str(id)
+    if k not in self.docs { return false }
+    for field, n in self.lengths[k] { self.total[field] -= n }
+    for w in keys(self.words) {
+      if k in self.words[w] {
+        Reflect.deleteProperty(self.words[w], k)
+        if len(self.words[w]) == 0 { Reflect.deleteProperty(self.words, w) }
+      }
+    }
+    Reflect.deleteProperty(self.docs, k)
+    Reflect.deleteProperty(self.lengths, k)
+    self.count -= 1
+    return true
+  }
+  # the words of the index that a typed word can mean, with how much each one is worth
+  fn _near(w, last, typos) {
+    let s = _stem(w)
+    var out = {}
+    if s in self.words { out[s] = 1.0 }
+    for k in keys(self.words) {
+      if k in out { continue }
+      if last and len(w) > 1 and k.starts_with(w) { out[k] = 0.4 + 0.5 * len(w) / len(k); continue }
+      if not typos or len(s) < 4 or abs(len(k) - len(s)) > 2 or k[0] != s[0] { continue }
+      let most = len(s) < 7 ? 1 : 2
+      let d = _distance(k, s, most)
+      if d <= most { out[k] = 0.45 / d }
+    }
+    return out
+  }
+  # the best results first: [{id, score, fields, words}]. all: every word must be there; typos: accept typing mistakes
+  # where: f(fields) that says which ones can enter
+  fn search(query, limit = 10, all = false, typos = true, where = nil) -> list {
+    let typed = words(query)
+    let useful = typed.filter(w => w not in COMMON)
+    let ws = (len(useful) > 0 ? useful : typed).unique()
+    if len(ws) == 0 { return [] }
+    var scores = {}
+    for i, w in ws {
+      let near = self._near(w, w == typed[-1], typos)
+      var here = {}
+      for k, worth in near {
+        let places = self.words[k]
+        let rare = math.log(1 + (self.count - len(places) + 0.5) / (len(places) + 0.5))
+        for doc, fields in places {
+          var s = 0.0
+          for field, times in fields {
+            let usual = self.total[field] / self.count
+            let long = self.lengths[doc][field] / max(1, usual)
+            s += (self.weights[field] ?? 1) * times * 2.2 / (times + 1.2 * (0.25 + 0.75 * long))
+          }
+          let v = s * rare * worth
+          if doc not in here or here[doc][0] < v { here[doc] = [v, k] }
+        }
+      }
+      for doc, v in here {
+        if doc not in scores { scores[doc] = {score: 0.0, words: []} }
+        scores[doc].score += v[0]
+        scores[doc].words.append(v[1])
+      }
+    }
+    var out = []
+    for doc, r in scores {
+      if all and len(r.words) < len(ws) { continue }
+      let d = self.docs[doc]
+      if where != nil and not where(d.fields) { continue }
+      # who has more of the words comes first
+      out.append({id: d.id, score: round(r.score * (0.5 + 0.5 * len(r.words) / len(ws)), 4), fields: d.fields, words: r.words})
+    }
+    return sorted(out, key: r => [-r.score, str(r.id)])[0:limit]
+  }
+  # endings for what the person is typing
+  fn suggest(start, limit = 5) -> list {
+    let w = words(start).last()
+    if w == nil { return [] }
+    let fits = list(items(self.words)).filter(p => p[0].starts_with(w))
+    return sorted(fits, key: p => [-len(p[1]), p[0]])[0:limit].map(p => p[0])
+  }
+  # to save and to load: json.write("index.json", index.to_map())
+  fn to_map() -> map = {weights: self.weights, docs: list(values(self.docs)).map(d => [d.id, d.fields])}
+}
+# how many letters are different, giving up after `most`
+fn _distance(a, b, most) {
+  var before2 = []
+  var before = list(range(len(b) + 1))
+  for i in 1..=len(a) {
+    let row = [i]
+    var least = i
+    for j in 1..=len(b) {
+      var d = min(before[j] + 1, row[j - 1] + 1, before[j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1))
+      # two letters in the wrong order count as one mistake
+      if i > 1 and j > 1 and a[i - 1] == b[j - 2] and a[i - 2] == b[j - 1] { d = min(d, before2[j - 2] + 1) }
+      row.append(d)
+      least = min(least, d)
+    }
+    if least > most { return most + 1 }
+    before2 = before
+    before = row
+  }
+  return before[-1]
+}
+
+pub fn index(weights = {}) = Index(weights)
+pub fn from_map(saved: map) { let i = Index(saved.weights); for d in saved.docs { i.add(d[0], d[1]) } ; return i }
+
+# a piece of the text around the words that were found, as safe HTML with <mark>
+pub fn highlight(source: str, query, size: int = 160) -> str {
+  let wanted = (query is list ? query : words(query).filter(w => w not in COMMON)).map(w => _stem(w))
+  let found = []
+  for m in list(source.matchAll(RegExp(r"[\p{L}\p{N}]+", "gu"))) {
+    let w = _fold(m[0])
+    if wanted.some(q => _stem(w) == q or (len(q) > 2 and w.starts_with(q))) { found.append([m.index, m.index + len(m[0])]) }
+  }
+  var from = 0
+  if size > 0 and len(found) > 0 and len(source) > size {
+    # the window with the most words
+    var most = 0
+    for f in found { let n = found.count(g => g[0] >= f[0] and g[1] <= f[0] + size * 0.8); if n > most { most = n; from = max(0, f[0] - floor(size * 0.2)) } }
+    while from > 0 and not source[from - 1].is_space() { from -= 1 }
+  }
+  var to = size > 0 ? min(len(source), from + size) : len(source)
+  while to < len(source) and to > from + 1 and not source[to].is_space() { to -= 1 }
+  if to <= from + 1 { to = min(len(source), from + max(size, 1)) }
+  var out = from > 0 ? "…" : ""
+  var at = from
+  for f in found {
+    if f[0] < from or f[1] > to { continue }
+    out += text.escape_html(source[at:f[0]]) + "<mark>" + text.escape_html(source[f[0]:f[1]]) + "</mark>"
+    at = f[1]
+  }
+  return out + text.escape_html(source[at:to]) + (to < len(source) ? "…" : "")
+}

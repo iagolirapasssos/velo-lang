@@ -1,0 +1,78 @@
+# machine.velo - state machines: a program that is always in one known state, and only changes by the arrows you drew
+pub class Machine {
+  states = {}
+  state: str = ""
+  data = {}
+  history = []
+  listeners = []
+
+  # states: {idle: {on: {START: "run"}, enter: f, leave: f}, run: {...}}
+  # an arrow is the name of a state or {to: "run", when: fn(data, value), do: fn(data, value)}, or a list of those
+  fn init(states, start = nil, data = {}) {
+    self.states = states
+    self.data = data
+    self.history = []
+    self.listeners = []
+    let first = start ?? keys(states)[0]
+    if first not in states { throw Error("machine: there is no state \"{first}\"") }
+    for name, s in states {
+      for event, arrows in s["on"] ?? {} {
+        for a in arrows is list ? arrows : [arrows] {
+          let to = a is str ? a : (a["to"] ?? name)
+          if to not in states { throw Error("machine: \"{event}\" of \"{name}\" goes to \"{to}\", which does not exist") }
+        }
+      }
+    }
+    self.state = first
+    self._run(first, "enter", nil)
+  }
+  fn _run(name, when, value) { let f = self.states[name][when]; if f != nil { f(self.data, value) } }
+  fn _arrow(event, value) {
+    let on = self.states[self.state]["on"] ?? {}
+    if event not in on { return nil }
+    for a in on[event] is list ? on[event] : [on[event]] {
+      if a is str { return {to: a} }
+      if a["when"] == nil or a["when"](self.data, value) { return {to: a["to"] ?? self.state, do: a["do"], inside: a["to"] == nil} }
+    }
+    return nil
+  }
+  # whether the event changes something now
+  fn can(event, value = nil) -> bool = self._arrow(event, value) != nil
+  # the events that the state knows
+  fn events() -> list = keys(self.states[self.state]["on"] ?? {})
+  fn is_in(...names) -> bool = names.contains(self.state)
+  # an event happened. Says whether there was an arrow for it
+  fn send(event, value = nil) -> bool {
+    let a = self._arrow(event, value)
+    if a == nil { return false }
+    let from = self.state
+    if a["inside"] { if a["do"] != nil { a["do"](self.data, value) } }
+    else {
+      self._run(from, "leave", value)
+      if a["do"] != nil { a["do"](self.data, value) }
+      self.state = a.to
+      self.history.append({event: event, from: from, to: a.to})
+      if len(self.history) > 1000 { self.history.remove_at(0) }
+      self._run(a.to, "enter", value)
+    }
+    for f in copy(self.listeners) { f(self.state, event, from) }
+    return true
+  }
+  # f(state, event, from) runs after each change; the function it gives back stops that
+  fn listen(f) {
+    self.listeners.append(f)
+    return () => { self.listeners = self.listeners.filter(g => not same(g, f)) }
+  }
+  # whether the state has no way out
+  fn is_done() -> bool = len(self.events()) == 0
+  # the drawing of the machine in the Mermaid language, which GitHub and many editors show
+  fn diagram() -> str {
+    var lines = ["stateDiagram-v2", "  [*] --> {keys(self.states)[0]}"]
+    for name, s in self.states {
+      for event, arrows in s["on"] ?? {} { for a in arrows is list ? arrows : [arrows] { lines.append("  {name} --> {a is str ? a : (a["to"] ?? name)}: {event}") } }
+      if len(s["on"] ?? {}) == 0 { lines.append("  {name} --> [*]") }
+    }
+    return lines.join("\n")
+  }
+}
+pub fn machine(states: map, start = nil, data = {}) = Machine(states, start, data)

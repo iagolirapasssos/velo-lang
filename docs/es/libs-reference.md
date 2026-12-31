@@ -25,6 +25,22 @@ Todas las funciones, clases y valores de las [bibliotecas escritas en VelloScrip
 | [`markdown`](#markdown) | Markdown a HTML. |
 | [`cli`](#cli) | Argumentos de la línea de comandos. |
 | [`trie`](#trie) | Encontrar palabras por su comienzo. |
+| [`vellocss`](#vellocss) | VelloCSS: una hoja de estilos moderna, temas a partir de un color y clases utilitarias. |
+| [`template`](#template) | Páginas, correos y otros textos a partir de un modelo con `{{ name }}`, `{% if %}` y `{% for %}`. |
+| [`i18n`](#i18n) | Programas en más de un idioma: textos, plurales, números, dinero y fechas. |
+| [`semver`](#semver) | Números de versión: comparar, ordenar, subir y comprobar rangos. |
+| [`router`](#router) | Qué función responde a cada dirección, en un servidor y en una página. |
+| [`machine`](#machine) | Máquinas de estados: un programa que siempre está en un estado conocido. |
+| [`diff`](#diff) | Qué cambió entre dos textos o listas, y parches como los de git. |
+| [`cron`](#cron) | Horarios que se repiten, escritos como `"30 7 * * mon-fri"`: minuto, hora, día, mes y día de la semana. |
+| [`charts`](#charts) | Gráficos como imágenes SVG, para páginas, informes y archivos. |
+| [`qrcode`](#qrcode) | Códigos QR de todos los tamaños, hechos en el dispositivo. |
+| [`frame`](#frame) | Tablas de datos: leer, filtrar, agrupar, unir y resumir. |
+| [`symbolic`](#symbolic) | Álgebra con letras, con fracciones exactas: simplificar, derivadas, integrales, ecuaciones y LaTeX. |
+| [`solver`](#solver) | La mejor respuesta: programación lineal, números enteros, asignaciones, mochila, rutas y acertijos con reglas. |
+| [`robotics`](#robotics) | Control y movimiento para robots: PID, ruedas, sensores, filtros, caminos y brazos. |
+| [`search`](#search) | Un buscador para tus propios textos, que entiende acentos, errores al escribir y comienzos de palabras. |
+| [`zip`](#zip) | Crear y abrir archivos `.zip` y `.gz`, y comprimir datos. |
 
 ## velloscience
 
@@ -725,3 +741,316 @@ use trie
 | `trie.create(case_sensitive = false)` | un árbol de palabras: `insert(word)`, `has(word)`, `autocomplete(prefix, limit)`, `remove(word)`, `all_words()` |
 | `trie.Trie` | la clase de `create` |
 | `trie.fuzzy_search(query, items, max_distance = 2)` | palabras cercanas a lo que se escribió, incluso con errores |
+
+## vellocss
+
+VelloCSS: una hoja de estilos moderna, temas a partir de un color y clases utilitarias. Tiene [su propia página](css.html).
+
+```velo
+use vellocss
+```
+
+| Cómo se usa | Qué hace |
+|---|---|
+| `vellocss.VERSION` | la versión de VelloCSS |
+| `vellocss.CLASSES` | los nombres de las clases de los componentes, por grupo |
+| `vellocss.PRESETS` | los temas listos: velo, ocean, forest, sunset, rose, sun y graphite |
+| `vellocss.contrast(a, b)` | lo fácil que es leer un color sobre otro, de 1 a 21; un texto normal necesita 4,5 |
+| `vellocss.readable_on(background)` | el color de texto, claro u oscuro, más fácil de leer sobre un fondo |
+| `vellocss.palette(code)` | once tonos de un color, de 50 a 950 |
+| `vellocss.theme(options = nil)` | un tema a partir de pocas elecciones, como `{primary: "#0b6bcb"}`, o del nombre de uno listo |
+| `vellocss.tokens(options = nil)` | las variables de un tema, en CSS |
+| `vellocss.utility(name)` | las declaraciones de una clase utilitaria, o `nil` |
+| `vellocss.utilities(names)` | el CSS de una lista de clases utilitarias, en el orden correcto |
+| `vellocss.classes_in(source)` | las palabras de una página o programa que pueden ser clases |
+| `vellocss.minify(css)` | CSS sin comentarios ni espacios innecesarios |
+| `vellocss.sheet(options = nil, classes = [], small = false)` | la hoja de estilos completa; `small: true` la hace compacta |
+| `vellocss.common_classes()` | las clases utilitarias que vienen en `vello.css` |
+| `vellocss.build(source, options = nil, small = true)` | la hoja de estilos solo con las utilitarias que usa una página |
+| `vellocss.build_folder(folder, options = nil, small = true)` | lo mismo para los archivos de una carpeta (terminal) |
+| `vellocss.rules(styles)` | CSS escrito como mapas, con reglas dentro de reglas |
+| `vellocss.in_page()` | si el programa se ejecuta en una página web |
+| `vellocss.install(options = nil, follow = true)` | pone VelloCSS en esta página y sigue las clases que aparecen |
+| `vellocss.set_mode(mode)` | `"light"`, `"dark"` o `"auto"`, recordado en este navegador |
+| `vellocss.mode()` | el modo de la página ahora |
+| `vellocss.toggle_mode()` | cambia entre claro y oscuro |
+| `vellocss.remember_mode()` | vuelve al modo elegido la última vez |
+| `vellocss.toast(message, tone = "primary", seconds = 4)` | un mensaje corto en la esquina, que se va solo |
+| `vellocss.tabs(selector = ".vl-tabs")` | hace que las pestañas de la página funcionen con ratón y teclado |
+
+## template
+
+Páginas, correos y otros textos a partir de un modelo con `{{ name }}`, `{% if %}` y `{% for %}`.
+
+```velo
+use template
+```
+
+| Cómo se usa | Qué hace |
+|---|---|
+| `template.safe(html)` | HTML que entra en la página tal cual; nunca con lo que escribió un visitante |
+| `template.Template` | una plantilla preparada: `render(values)` |
+| `template.compile(source, html = true, filters = {}, parts = {})` | prepara una plantilla para usarla muchas veces |
+| `template.render(source, values = {}, filters = {}, parts = {})` | rellena una plantilla una vez, segura para HTML |
+| `template.render_text(source, values = {}, filters = {}, parts = {})` | lo mismo para textos que no son HTML |
+
+## i18n
+
+Programas en más de un idioma: textos, plurales, números, dinero y fechas.
+
+```velo
+use i18n
+```
+
+| Cómo se usa | Qué hace |
+|---|---|
+| `i18n.Translator` | la clase de `translator`: `t(key, values, count)`, `use_lang`, `add`, `has`, `number`, `percent`, `money`, `date`, `ago`, `list_of`, `missing` |
+| `i18n.translator(texts = {}, lang = nil, fallback = "en")` | los textos de cada idioma, empezando por el de la computadora |
+| `i18n.system_lang()` | el idioma del navegador o de la computadora, como `"pt-BR"` |
+| `i18n.compare(t: Translator)` | los textos que faltan en cada idioma |
+
+## semver
+
+Números de versión: comparar, ordenar, subir y comprobar rangos.
+
+```velo
+use semver
+```
+
+| Cómo se usa | Qué hace |
+|---|---|
+| `semver.Version` | una versión con `major`, `minor`, `patch`, `pre` y `build`; funciona con `<`, `>` y `==` |
+| `semver.is_valid(s)` | si el texto es una versión |
+| `semver.parse(s)` | una `Version` a partir de texto |
+| `semver.compare(a, b)` | -1, 0 o 1: más antigua, igual o más nueva |
+| `semver.is_newer(a, b)` | si `a` es más nueva que `b` |
+| `semver.sort(versions)` | de la más antigua a la más nueva |
+| `semver.latest(versions, pre = false)` | la más nueva; betas solo con `pre: true` |
+| `semver.bump(version, part = "patch", name = "beta")` | la próxima versión: `"major"`, `"minor"`, `"patch"` o `"pre"` |
+| `semver.satisfies(version, range_text)` | si una versión está en un rango como `"^1.4"` o `">=1 <3"` |
+| `semver.best(versions, range_text)` | la versión más nueva de una lista que está en el rango |
+
+## router
+
+Qué función responde a cada dirección, en un servidor y en una página.
+
+```velo
+use router
+```
+
+| Cómo se usa | Qué hace |
+|---|---|
+| `router.Router` | la clase de `router`: `get`, `post`, `put`, `patch`, `delete`, `any`, `group`, `before`, `otherwise`, `handle`, `link`, `start_page` |
+| `router.router()` | un enrutador nuevo: `app.get("/users/:id", (req, p) => ...)` y `http.serve(8080, req => app.handle(req))` |
+
+## machine
+
+Máquinas de estados: un programa que siempre está en un estado conocido.
+
+```velo
+use machine
+```
+
+| Cómo se usa | Qué hace |
+|---|---|
+| `machine.Machine` | la clase de `machine`: `send(event, value)`, `can`, `events`, `is_in`, `is_done`, `listen`, `history`, `diagram` |
+| `machine.machine(states, start = nil, data = {})` | una máquina a partir de sus estados y flechas: `{red: {on: {NEXT: "green"}}, green: {...}}` |
+
+## diff
+
+Qué cambió entre dos textos o listas, y parches como los de git.
+
+```velo
+use diff
+```
+
+| Cómo se usa | Qué hace |
+|---|---|
+| `diff.compare(a, b)` | los cambios de dos listas: `[["same", x], ["add", y], ["remove", z]]` |
+| `diff.lines(a, b)` | los cambios línea por línea |
+| `diff.words(a, b)` | los cambios palabra por palabra |
+| `diff.chars(a, b)` | los cambios letra por letra |
+| `diff.similarity(a, b)` | cuánto tienen en común dos textos, de 0 a 1 |
+| `diff.to_html(changes)` | los cambios en HTML seguro, con `<ins>` y `<del>` |
+| `diff.patch(a, b, name = "file", around = 3)` | un parche como lo escribe `git diff` |
+| `diff.apply(a, patch_text)` | aplica un parche a un texto; da error si no encaja |
+
+## cron
+
+Horarios que se repiten, escritos como `"30 7 * * mon-fri"`: minuto, hora, día, mes y día de la semana.
+
+```velo
+use cron
+```
+
+| Cómo se usa | Qué hace |
+|---|---|
+| `cron.Schedule` | la clase de `parse`: `next(from)`, `upcoming(n)`, `matches(d)`, `run(f)` |
+| `cron.parse(source)` | un horario para usarlo muchas veces |
+| `cron.is_valid(source)` | si el texto es un horario |
+| `cron.next(source, from = nil)` | la próxima vez, en la zona horaria de la computadora |
+| `cron.upcoming(source, n = 5, from = nil)` | las próximas `n` veces |
+| `cron.matches(source, d)` | si una fecha y hora encaja |
+| `cron.every(source, f)` | ejecuta `f` en cada horario mientras el programa está abierto; `.stop()` lo termina |
+
+## charts
+
+Gráficos como imágenes SVG, para páginas, informes y archivos. Opciones: `title`, `subtitle`, `width`, `height`, `unit`, `digits`, `target`, `stacked`, `sideways`, `area`, `colors` y otras.
+
+```velo
+use charts
+```
+
+| Cómo se usa | Qué hace |
+|---|---|
+| `charts.ticks(low, high, count = 5)` | números redondos para un eje |
+| `charts.bar(labels, data, options = nil)` | columnas o barras acostadas, lado a lado o apiladas |
+| `charts.line(labels, data, options = nil)` | líneas por valores en orden; `nil` deja un hueco |
+| `charts.scatter(data, options = nil)` | puntos: `[[x, y], ...]`, o grupos de puntos |
+| `charts.histogram(values, options = nil)` | cuántos valores caen en cada rango |
+| `charts.pie(labels, values, options = nil)` | partes de un todo, en anillo; `hole: 0` hace un pastel |
+| `charts.spark(values, width = 120, height = 32, color = nil)` | una línea pequeña para poner junto a un número |
+| `charts.table(labels, data, options = nil)` | los mismos números en una tabla HTML |
+| `charts.save(chart, file)` | guarda el gráfico en un archivo `.svg` (terminal) |
+
+## qrcode
+
+Códigos QR de todos los tamaños, hechos en el dispositivo.
+
+```velo
+use qrcode
+```
+
+| Cómo se usa | Qué hace |
+|---|---|
+| `qrcode.QRCode` | el código: `to_svg(dark, light, border, scale)`, `to_text()`, `is_dark(x, y)`, `rows`, `size`, `version` |
+| `qrcode.create(content, level = "M", min_version = 1, mask = nil)` | un código QR a partir de texto o bytes; `level` es cuánto puede estar sucio: `"L"`, `"M"`, `"Q"` o `"H"` |
+| `qrcode.wifi(name, password = "", kind = "WPA", hidden = false)` | el contenido de un código que entra en una red Wi-Fi |
+| `qrcode.contact(name, phone = "", email = "", url = "")` | el contenido de una tarjeta de contacto |
+| `qrcode.pix(key, name, city, amount = nil, id = "***", note = "")` | el contenido de un código Pix, el pago brasileño |
+
+## frame
+
+Tablas de datos: leer, filtrar, agrupar, unir y resumir.
+
+```velo
+use frame
+```
+
+| Cómo se usa | Qué hace |
+|---|---|
+| `frame.Frame` | una tabla: `where`, `select`, `drop`, `rename`, `with_column`, `sort`, `group`, `pivot`, `join`, `describe`, `head`, `unique`, `drop_empty`, `fill_empty`, `rows`, `column`, `to_csv`, `to_html`, `save` |
+| `frame.Groups` | lo que devuelve `group`: `summary({total: ["price", "sum"]})` y `each(f)` |
+| `frame.from_columns(columns)` | una tabla a partir de `{name: [values]}` |
+| `frame.from_rows(rows)` | una tabla a partir de una lista de mapas |
+| `frame.parse_csv(source, sep = ",")` | una tabla a partir de texto CSV; códigos como `007` siguen siendo texto |
+| `frame.read_csv(file, sep = ",")` | una tabla a partir de un archivo CSV (terminal) |
+
+## symbolic
+
+Álgebra con letras, con fracciones exactas: simplificar, derivadas, integrales, ecuaciones y LaTeX.
+
+```velo
+use symbolic
+```
+
+| Cómo se usa | Qué hace |
+|---|---|
+| `symbolic.Expr` | una expresión: funciona con `+ - * / **`; `put`, `value`, `to_fn`, `diff`, `integrate`, `area`, `expand`, `equals`, `letters`, `to_latex` |
+| `symbolic.symbol(name)` | una letra para hacer cuentas |
+| `symbolic.symbols(names)` | varias letras: `let [x, y] = symbols("x y")` |
+| `symbolic.call(name, a)` | una función sobre una expresión: `call("sin", x)` |
+| `symbolic.parse(source)` | una expresión a partir de texto como `"3x^2 + sin(x)"` |
+| `symbolic.expand(a)` | multiplica todo |
+| `symbolic.coefficients(a, letter = nil)` | los números de un polinomio, desde la potencia 0 |
+| `symbolic.solve(equation, letter = nil)` | las respuestas reales de una ecuación: exactas cuando se puede, o en números |
+| `symbolic.taylor(a, order = 5, around = 0, letter = nil)` | los primeros términos de la serie de Taylor |
+| `symbolic.diff(a, letter = nil, times = 1)` | la derivada |
+| `symbolic.integrate(a, letter = nil)` | la integral, o `nil` cuando la biblioteca no la conoce |
+
+## solver
+
+La mejor respuesta: programación lineal, números enteros, asignaciones, mochila, rutas y acertijos con reglas.
+
+```velo
+use solver
+```
+
+| Cómo se usa | Qué hace |
+|---|---|
+| `solver.maximize(goal, limits = [], whole = [], bounds = {})` | el mayor valor de una suma con límites: `{status, value, values}`; `whole` para números enteros |
+| `solver.minimize(goal, limits = [], whole = [], bounds = {})` | el menor valor, de la misma manera |
+| `solver.assign(costs, largest = false)` | quién hace qué con el menor total: `{total, pairs}` |
+| `solver.knapsack(things, capacity)` | qué llevar cuando no cabe todo |
+| `solver.round_trip(distances, start = 0)` | un camino corto por todos los lugares y de vuelta; bueno, no siempre el mejor |
+| `solver.Puzzle` | la clase de `puzzle`: `choice(name, values)`, `rule(names, f)`, `different(names)`, `solve()`, `solutions(limit)` |
+| `solver.puzzle()` | un problema de elecciones y reglas, como un horario escolar |
+| `solver.sudoku(grid)` | resuelve un sudoku |
+
+## robotics
+
+Control y movimiento para robots: PID, ruedas, sensores, filtros, caminos y brazos.
+
+```velo
+use robotics
+```
+
+| Cómo se usa | Qué hace |
+|---|---|
+| `robotics.PID` | control PID con límites: `update(target, measured, dt)`, `reset()` |
+| `robotics.Ramp` | un valor que cambia poco a poco, para que las ruedas no patinen |
+| `robotics.wrap_angle(a)` | un ángulo entre -pi y pi |
+| `robotics.turn(from, to)` | el giro más corto de un ángulo a otro |
+| `robotics.map_range(x, a1, a2, b1, b2)` | pasa un número de una escala a otra |
+| `robotics.TwoWheels` | dónde está un robot de dos ruedas, por los encoders: `update(left, right)`, `move`, `pose`, `wheels(speed, turn)` |
+| `robotics.mecanum(forward, side, turn_speed)` | las cuatro ruedas de un robot que va hacia todos los lados |
+| `robotics.line_position(values, threshold = 0.2)` | dónde está la línea bajo los sensores, de -1 a 1, o `nil` |
+| `robotics.Calibration` | aprende los límites de cada sensor: `learn(values)`, `read(values)` |
+| `robotics.Average` | el promedio de las últimas lecturas |
+| `robotics.Median` | el valor central de las últimas lecturas: una equivocada sola no cambia nada |
+| `robotics.Kalman` | filtro de Kalman para un número |
+| `robotics.Complementary` | une un giroscopio con un acelerómetro o brújula |
+| `robotics.find_path(grid, from, to, diagonal = true)` | el camino más corto en un mapa con paredes (A*), o `nil` |
+| `robotics.simplify_path(path, grid)` | solo las esquinas de un camino |
+| `robotics.follow(pose, path, ahead = 0.2, speed = 0.3, arrive = 0.05)` | sigue un camino mirando adelante (pure pursuit): `{speed, turn, done, target}` |
+| `robotics.arm_angles(x, y, a, b, elbow_up = false)` | los ángulos de un brazo de dos partes para alcanzar un punto, o `nil` |
+| `robotics.arm_position(lengths, angles)` | dónde está la punta de un brazo |
+
+## search
+
+Un buscador para tus propios textos, que entiende acentos, errores al escribir y comienzos de palabras.
+
+```velo
+use search
+```
+
+| Cómo se usa | Qué hace |
+|---|---|
+| `search.words(s)` | las palabras de un texto, sin acentos ni mayúsculas |
+| `search.Index` | la clase de `index`: `add(id, content)`, `remove(id)`, `search(query, limit, all, typos, where)`, `suggest(start)`, `to_map()` |
+| `search.index(weights = {})` | un índice nuevo; `{title: 3}` hace que el título valga tres veces más |
+| `search.from_map(saved)` | un índice guardado con `to_map` |
+| `search.highlight(source, query, size = 160)` | un fragmento del texto con las palabras encontradas en `<mark>`, seguro para HTML |
+
+## zip
+
+Crear y abrir archivos `.zip` y `.gz`, y comprimir datos.
+
+```velo
+use zip
+```
+
+| Cómo se usa | Qué hace |
+|---|---|
+| `zip.MAX_SIZE` | lo máximo que se abre, en bytes, salvo que pases `max_size` |
+| `zip.crc32(data)` | el número de control de los archivos zip y gzip |
+| `zip.inflate(data, max_size = MAX_SIZE)` | deshace `deflate` |
+| `zip.deflate(data, effort = 6)` | comprime bytes o texto; `effort` de 1 a 9 |
+| `zip.gzip(data, effort = 6)` | un archivo `.gz`, en bytes |
+| `zip.gunzip(data, max_size = MAX_SIZE)` | el contenido de un archivo `.gz` |
+| `zip.create(files, effort = 6)` | un `.zip` a partir de `{name: content}`, en bytes |
+| `zip.entries(data)` | qué hay en un `.zip`, sin abrirlo |
+| `zip.read(data, text = false, only = nil, max_size = MAX_SIZE)` | los archivos de un `.zip`: `{name: bytes}`, o textos con `text: true` |
+| `zip.to_text(data)` | bytes como texto |
+| `zip.pack(source, file, effort = 6)` | pone una carpeta o archivos en un `.zip` (terminal) |
+| `zip.unpack(file, folder = ".", max_size = MAX_SIZE)` | abre un `.zip` en una carpeta y rechaza nombres que salen de ella (terminal) |

@@ -1,0 +1,23 @@
+# A style sheet made in VelloScript: a theme from one color, and only the classes that the page uses.
+# Run: velo run examples/25_vellocss.velo
+use vellocss
+
+# one color makes a whole theme, light and dark, with texts that can be read
+let theme = vellocss.theme({primary: "#0b6bcb", radius: "0.9rem"})
+print("Shades of blue:", vellocss.palette("#0b6bcb"))
+print("White on it: {vellocss.contrast("#ffffff", "#0b6bcb"):.2f} (ordinary text needs 4.5)")
+
+let page = """
+<main class="vl-wrap vl-stack py-8">
+  <h1>Robotics club</h1>
+  <div class="vl-grid">
+    <article class="vl-card vl-lift"><h3>Sumo</h3><p class="text-muted">Tuesdays at 2 pm</p><button class="vl-btn">Join</button></article>
+    <article class="vl-card vl-lift"><h3>Rescue</h3><p class="text-muted">Fridays at 3 pm</p><button class="vl-btn vl-soft">Join</button></article>
+  </div>
+</main>
+"""
+print("Classes of this page:")
+print(vellocss.utilities(vellocss.classes_in(page)))
+
+let sheet = vellocss.build(page, theme)
+print("The whole sheet: {round(len(sheet) / 1024)} KB")

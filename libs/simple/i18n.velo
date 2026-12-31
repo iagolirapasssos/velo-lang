@@ -1,0 +1,87 @@
+# i18n.velo - programs that speak more than one language: texts, plurals, numbers, money and dates
+use maps
+
+fn _first(tag) = tag.replace_all("_", "-").split("-")[0].lower()
+# plural texts have these keys (the ones a language does not use can be left out)
+let FORMS = {zero: 1, one: 1, two: 1, few: 1, many: 1, other: 1}
+fn _is_plural(m) = m is map and "other" in m and keys(m).every(k => k in FORMS)
+
+pub class Translator {
+  lang: str = "en"
+  fallback: str = "en"
+  texts = {}
+  missing = []
+
+  # texts: {en: {hello: "Hello, \{name\}!"}, pt: {...}}
+  fn init(texts = {}, lang = "en", fallback = "en") {
+    self.texts = {}
+    self.missing = []
+    self.fallback = fallback
+    for tag, group in texts { self.add(tag, group) }
+    self.use_lang(lang)
+  }
+  # more texts of a language; groups inside groups become "group.name"
+  fn add(lang, group, prefix = "") {
+    let tag = lang.replace_all("_", "-")
+    if tag not in self.texts { self.texts[tag] = {} }
+    for k, v in group {
+      if v is map and not _is_plural(v) { self.add(tag, v, prefix + k + ".") } else { self.texts[tag][prefix + k] = v }
+    }
+    return self
+  }
+  # choose the language; with "pt-BR" and only "pt" texts, it uses "pt"
+  fn use_lang(lang) {
+    self.lang = lang.replace_all("_", "-")
+    return self
+  }
+  fn languages() = keys(self.texts)
+  fn _find(key) {
+    for tag in [self.lang, _first(self.lang), self.fallback] {
+      if tag in self.texts and key in self.texts[tag] { return [self.texts[tag][key], tag] }
+    }
+    return nil
+  }
+  fn has(key) = self._find(key) != nil
+  # the text of a key. With count, it picks the plural form: t.t("robots", count: 3)
+  fn t(key, values = {}, count = nil) {
+    let found = self._find(key)
+    if found == nil {
+      if key not in self.missing { self.missing.append(key) }
+      return key
+    }
+    var [body, tag] = found
+    if body is map {
+      let n = count ?? values["count"] ?? 0
+      let form = new Intl.PluralRules(tag).select(n)
+      body = n == 0 and "zero" in body ? body["zero"] : (form in body ? body[form] : body["other"])
+    }
+    var all_values = copy(values)
+    if count != nil { all_values["count"] = self.number(count) }
+    return body.replace(RegExp(r"\{(\w+)\}", "g"), fn(whole, name) => name in all_values ? str(all_values[name]) : whole)
+  }
+  fn number(x, digits = nil) = new Intl.NumberFormat(self.lang, to_js(digits == nil ? {} : {minimumFractionDigits: digits, maximumFractionDigits: digits})).format(x)
+  fn percent(x, digits = 0) = new Intl.NumberFormat(self.lang, to_js({style: "percent", maximumFractionDigits: digits})).format(x)
+  fn money(x, currency = "USD") = new Intl.NumberFormat(self.lang, to_js({style: "currency", currency: currency})).format(x)
+  # style: "short", "medium", "long" or "full"; zone: "America/Fortaleza"
+  fn date(d, style = "medium", zone = nil) = new Intl.DateTimeFormat(self.lang, to_js({dateStyle: style} + (zone == nil ? {} : {timeZone: zone}))).format(Date(d))
+  fn list_of(xs) = new Intl.ListFormat(self.lang).format(xs.map(x => str(x)))
+  # "in 3 days", "yesterday": unit is "day", "hour", "month"...
+  fn ago(n, unit = "day") = new Intl.RelativeTimeFormat(self.lang, to_js({numeric: "auto"})).format(n, unit)
+}
+
+pub fn translator(texts = {}, lang = nil, fallback: str = "en") = Translator(texts, lang ?? system_lang(), fallback)
+
+# the language of the browser or of the computer, like "pt-BR"
+pub fn system_lang() -> str {
+  let nav = globalThis["navigator"]
+  if nav != nil and nav["language"] is str and nav.language != "" { return nav.language }
+  return Intl.DateTimeFormat().resolvedOptions().locale ?? "en"
+}
+
+# the keys that one language has and another does not: {pt: ["bye"], es: []}
+pub fn compare(t: Translator) -> map {
+  var every_key = []
+  for _tag, group in t.texts { every_key.extend(keys(group)) }
+  let all_keys = every_key.unique()
+  return maps.map_values(t.texts, (group, _tag) => all_keys.filter(k => k not in group))
+}

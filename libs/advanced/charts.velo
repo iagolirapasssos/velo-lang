@@ -1,0 +1,357 @@
+# charts.velo - charts as SVG pictures, for pages, reports and files, without a browser
+# In a page with VelloCSS they take its colors and follow light and dark; alone, they bring their own.
+use text
+use fs
+use math
+
+# the order is chosen so that neighbours are easy to tell apart, also for people who are color-blind
+let COLORS = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]
+let DARK = ["#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263"]
+let BASE = {title: "", subtitle: "", width: 720, height: 400, colors: nil, names: nil, unit: "", digits: nil, x_title: "", y_title: "", legend: nil, labels: nil, dark: nil, from_zero: nil, area: false, stacked: false, sideways: false, target: nil, bins: nil, hole: 0.6, lang: "en"}
+
+fn _options(o, more = {}) {
+  let out = BASE + more + (o ?? {})
+  for k, _v in out { if k not in BASE { throw Error("charts: there is no option \"{k}\"; the options are {keys(BASE).join(", ")}") } }
+  return out
+}
+fn _esc(s) = text.escape_html(str(s))
+fn _n(v) = str(round(v, 2))
+let ink = "var(--vl-text, var(--vc-text))"
+let soft = "var(--vl-muted, var(--vc-soft))"
+let line_color = "var(--vl-line, var(--vc-line))"
+let paper = "var(--vl-surface, var(--vc-paper))"
+fn _paint(o, i) {
+  if o.colors != nil { return _esc(o.colors[i % len(o.colors)]) }
+  if i >= 8 { return soft }   # after eight, colors stop saying who is who: join the small ones in "Other"
+  return "var(--vl-chart-{i + 1}, var(--vc-{i + 1}))"
+}
+var serial = 0
+
+# nice numbers for an axis: ticks(0, 97) is [0, 20, 40, 60, 80, 100]
+pub fn ticks(low, high, count: int = 5) -> list {
+  if not (math.abs(low) < inf and math.abs(high) < inf) { throw Error("charts: the values must be ordinary numbers") }
+  let span = high - low
+  if span <= 0 { return low == 0 ? [0, 1] : sorted([low - abs(low) * 0.5, low, low + abs(low) * 0.5]) }
+  let rough = span / count
+  let size = 10 ** floor(math.log10(rough))
+  let step = size * ([1, 2, 5, 10].find(k => k * size >= rough * 0.999) ?? 10)
+  let first = floor(low / step + 1e-9)
+  let last = ceil(high / step - 1e-9)
+  let places = max(0, -floor(math.log10(step)) + 1)
+  return list(range(first, last + 1)).map(k => round(k * step, places))
+}
+fn _number(v, o) {
+  if v == nil { return "" }
+  let size = abs(v)
+  if o.digits == nil and size >= 10000 { return new Intl.NumberFormat(o.lang, to_js({notation: "compact", maximumFractionDigits: 1})).format(v) + o.unit }
+  return new Intl.NumberFormat(o.lang, to_js(o.digits == nil ? {maximumFractionDigits: size < 1 ? 3 : 2} : {minimumFractionDigits: o.digits, maximumFractionDigits: o.digits})).format(v) + o.unit
+}
+fn _wide(s, size = 12) = str(s).chars().map(c => "il.,:'| ".contains(c) ? 0.3 : ("mwMW%".contains(c) ? 0.88 : (c == c.upper() and c != c.lower() ? 0.68 : 0.56))).sum() * size
+fn _text(x, y, s, size = 12, anchor = "start", color = nil, more = "") = "<text x=\"{_n(x)}\" y=\"{_n(y)}\" font-size=\"{size}\" text-anchor=\"{anchor}\" fill=\"{color ?? soft}\"{more}>{_esc(s)}</text>"
+fn _cut(s, width) {
+  let t = str(s)
+  if _wide(t) <= width { return t }
+  var out = t
+  while len(out) > 1 and _wide(out + "…") > width { out = out[0:-1] }
+  return out + "…"
+}
+
+class Picture {
+  o = {}
+  body = []
+  top = 16.0
+  fn init(o, names = []) {
+    self.o = o
+    self.body = []
+    self.top = 12.0
+    if o.title != "" { self.top += 18; self.body.append(_text(16, self.top, o.title, 17, "start", ink, " font-weight=\"650\"")); self.top += 6 }
+    if o.subtitle != "" { self.top += 14; self.body.append(_text(16, self.top, o.subtitle, 13)); self.top += 6 }
+    if len(names) > 1 and o.legend != false {
+      var x = 16.0
+      self.top += 16
+      for i, name in names {
+        let w = 20 + _wide(name) + 18
+        if x + w > o.width and x > 16 { x = 16.0; self.top += 20 }
+        self.body.append("<rect x=\"{_n(x)}\" y=\"{_n(self.top - 10)}\" width=\"12\" height=\"12\" rx=\"3\" fill=\"{_paint(o, i)}\"/>" + _text(x + 18, self.top, name))
+        x += w
+      }
+      self.top += 6
+    }
+    self.top += 12
+  }
+  fn add(s) { self.body.append(s) }
+  fn svg(kind, summary) {
+    serial += 1
+    let id = "vc{serial}"
+    let o = self.o
+    let light = "--vc-text:#1f1f1f;--vc-soft:#666;--vc-line:#e2e2e2;--vc-paper:#fff;" + COLORS.map((c, i) => "--vc-{i + 1}:{c}").join(";")
+    let dark = "--vc-text:#efefef;--vc-soft:#a3a3a3;--vc-line:#383838;--vc-paper:#191919;" + DARK.map((c, i) => "--vc-{i + 1}:{c}").join(";")
+    let style = o.dark == true ? "#{id}\{{dark}\}" : ("#{id}\{{light}\}" + (o.dark == nil ? "@media (prefers-color-scheme:dark)\{:root:not([data-theme=light]) #{id}\{{dark}\}\}[data-theme=dark] #{id}\{{dark}\}" : ""))
+    return "<svg xmlns=\"http://www.w3.org/2000/svg\" id=\"{id}\" viewBox=\"0 0 {o.width} {o.height}\" width=\"{o.width}\" height=\"{o.height}\" role=\"img\" aria-labelledby=\"{id}t {id}d\" style=\"max-width:100%;height:auto\" font-family=\"var(--vl-font, system-ui, sans-serif)\"><title id=\"{id}t\">{_esc(o.title == "" ? kind : o.title)}</title><desc id=\"{id}d\">{_esc(summary)}</desc><style>{style}#{id} .m:hover\{filter:brightness(1.12)\}</style>{self.body.join("")}</svg>"
+  }
+}
+fn _tip(s) = "<title>{_esc(s)}</title>"
+
+# data as series: \{name: [numbers]\}, a list of numbers, or a list of lists
+fn _series(data, o) {
+  if data is map { return list(items(data)).map(p => ({name: str(p[0]), values: list(p[1])})) }
+  let xs = list(data)
+  if len(xs) > 0 and xs[0] is list { return xs.map((v, i) => ({name: o.names != nil ? str(o.names[i]) : "Series {i + 1}", values: list(v)})) }
+  return [{name: o.names != nil ? str(o.names[0]) : "", values: xs}]
+}
+fn _values(series) {
+  let xs = series.map(s => s.values).flatten().filter(v => v != nil)
+  if len(xs) == 0 { throw Error("charts: there are no values to draw") }
+  if xs.some(v => not (v is num) or v != v or abs(v) == inf) { throw Error("charts: the values must be numbers (or nil for a gap)") }
+  return xs
+}
+
+# the frame of a chart with axes: gives the functions that turn a value into a place
+fn _frame(pic, scale, o, bottom = 34.0, right = 16.0) {
+  let marks = scale.map(v => _number(v, o))
+  let left = 16 + marks.map(m => _wide(m)).max_value() + 8
+  if o.y_title != "" { pic.top += 14; pic.add(_text(16, pic.top - 6, o.y_title)); pic.top += 6 }
+  let y1 = o.height - bottom - (o.x_title == "" ? 0 : 20)
+  let low = scale[0]
+  let high = scale[-1]
+  let y = v => y1 - (v - low) / (high - low) * (y1 - pic.top)
+  for i, v in scale {
+    pic.add("<line x1=\"{_n(left)}\" x2=\"{_n(o.width - right)}\" y1=\"{_n(y(v))}\" y2=\"{_n(y(v))}\" stroke=\"{v == 0 ? soft : line_color}\"/>")
+    pic.add(_text(left - 8, y(v) + 4, marks[i], 12, "end"))
+  }
+  if o.x_title != "" { pic.add(_text((left + o.width - right) / 2, o.height - 10, o.x_title, 12, "middle")) }
+  return {left: left, right: o.width - right, top: pic.top, bottom: y1, y: y}
+}
+fn _target(pic, f, o) {
+  if o.target == nil { return }
+  let y = f.y(o.target)
+  pic.add("<line x1=\"{_n(f.left)}\" x2=\"{_n(f.right)}\" y1=\"{_n(y)}\" y2=\"{_n(y)}\" stroke=\"{soft}\" stroke-width=\"1.5\" stroke-dasharray=\"6 4\"/>" + _text(f.right, y - 6, _number(o.target, o), 12, "end", ink))
+}
+fn _summary(labels, series, o) = series.map(s => "{s.name == "" ? "" : s.name + ": "}{s.values.map((v, i) => "{i < len(labels) ? str(labels[i]) + " " : ""}{_number(v, o)}").join(", ")}").join(". ")
+fn _x_labels(pic, labels, at, y, room, last_right) {
+  let widest = labels.map(l => _wide(l)).max_value() + 10
+  let jump = max(1, ceil(widest / max(1, room)))
+  # few long names are cut; many short ones are skipped
+  let cut = len(labels) <= 8
+  for i, l in labels {
+    if not cut and i % jump != 0 { continue }
+    let w = _wide(l)
+    let x = at(i)
+    pic.add(_text(cut ? x : clamp(x, 0, last_right - w / 2 + 12), y, cut ? _cut(l, room - 4) : l, 12, "middle"))
+  }
+}
+
+# columns, or bars that lie down with sideways: true. Several series stand side by side, or on top of each other with stacked: true
+pub fn bar(labels, data, options = nil) -> str {
+  let o = _options(options)
+  let series = _series(data, o)
+  let xs = _values(series)
+  let n = len(labels)
+  let total = i => series.map(s => max(0, s.values[i] ?? 0)).sum()
+  let below = i => series.map(s => min(0, s.values[i] ?? 0)).sum()
+  let every = o.stacked ? list(range(n)).map(i => [total(i), below(i)]).flatten() : xs
+  let ends = every + [0] + (o.target == nil ? [] : [o.target])
+  let scale = ticks(ends.min_value(), ends.max_value())
+  let pic = Picture(o, series.map(s => s.name))
+  let count = o.stacked ? 1 : len(series)
+  # numbers beside the bars only when there are few of them
+  let show = o.labels ?? (len(series) == 1 and n <= 12)
+  # a rectangle whose far end is round and whose base is straight
+  let shape = fn(x, y, w, h, way) {
+    let r = min(4, w / 2, h / 2)
+    return match way {
+      "up" => "M{_n(x)} {_n(y + h)}v{_n(-(h - r))}q0 {-r} {r} {-r}h{_n(w - 2 * r)}q{r} 0 {r} {r}v{_n(h - r)}z"
+      "down" => "M{_n(x)} {_n(y)}v{_n(h - r)}q0 {r} {r} {r}h{_n(w - 2 * r)}q{r} 0 {r} {-r}v{_n(-(h - r))}z"
+      "right" => "M{_n(x)} {_n(y)}h{_n(w - r)}q{r} 0 {r} {r}v{_n(h - 2 * r)}q0 {r} {-r} {r}h{_n(-(w - r))}z"
+      "left" => "M{_n(x + w)} {_n(y)}h{_n(-(w - r))}q{-r} 0 {-r} {r}v{_n(h - 2 * r)}q0 {r} {r} {r}h{_n(w - r)}z"
+      _ => "M{_n(x)} {_n(y)}h{_n(w)}v{_n(h)}h{_n(-w)}z"
+    }
+  }
+  if o.sideways {
+    let left = 16 + min(o.width * 0.35, labels.map(l => _wide(l)).max_value()) + 10
+    let right = o.width - (show ? 16 + xs.map(v => _wide(_number(v, o))).max_value() : 20)
+    let bottom = o.height - 30
+    let x = v => left + (v - scale[0]) / (scale[-1] - scale[0]) * (right - left)
+    for v in scale {
+      pic.add("<line x1=\"{_n(x(v))}\" x2=\"{_n(x(v))}\" y1=\"{_n(pic.top)}\" y2=\"{_n(bottom)}\" stroke=\"{v == 0 ? soft : line_color}\"/>" + _text(x(v), bottom + 18, _number(v, o), 12, "middle"))
+    }
+    let band = (bottom - pic.top) / n
+    let thick = min(24, (band * 0.72 - 2 * (count - 1)) / count)
+    for i in 0..n {
+      let mid = pic.top + band * (i + 0.5)
+      pic.add(_text(left - 10, mid + 4, _cut(labels[i], left - 24), 12, "end", ink))
+      var up = 0.0
+      var down = 0.0
+      for k in 0..len(series) {
+        let v = series[k].values[i]
+        if v == nil or v == 0 { continue }
+        let base = o.stacked ? (v > 0 ? up : down) : 0
+        if v > 0 { up += v } else { down += v }
+        let [a, b] = [x(base), x(base + v)]
+        let y = o.stacked ? mid - thick / 2 : mid - (count * (thick + 2) - 2) / 2 + k * (thick + 2)
+        let last = not o.stacked or not series[k + 1:].some(s => (s.values[i] ?? 0) * v > 0)
+        pic.add("<path class=\"m\" fill=\"{_paint(o, k)}\" d=\"{shape(min(a, b), y, max(1, abs(b - a) - (last ? 0 : 2)), thick, last ? (v > 0 ? "right" : "left") : "")}\">{_tip("{labels[i]}{series[k].name == "" ? "" : ", " + series[k].name}: {_number(v, o)}")}</path>")
+        if show and not o.stacked { pic.add(_text(v > 0 ? b + 6 : b - 6, y + thick / 2 + 4, _number(v, o), 12, v > 0 ? "start" : "end", ink)) }
+      }
+    }
+    return pic.svg("Bar chart", _summary(labels, series, o))
+  }
+  if show { pic.top += 10 }
+  let f = _frame(pic, scale, o)
+  let band = (f.right - f.left) / n
+  let thick = min(count == 1 ? 40 : 24, (band * 0.76 - 2 * (count - 1)) / count)
+  for i in 0..n {
+    let mid = f.left + band * (i + 0.5)
+    var up = 0.0
+    var down = 0.0
+    for k in 0..len(series) {
+      let v = series[k].values[i]
+      if v == nil or v == 0 { continue }
+      let base = o.stacked ? (v > 0 ? up : down) : 0
+      if v > 0 { up += v } else { down += v }
+      let [a, b] = [f.y(base), f.y(base + v)]
+      let x = o.stacked ? mid - thick / 2 : mid - (count * (thick + 2) - 2) / 2 + k * (thick + 2)
+      let last = not o.stacked or not series[k + 1:].some(s => (s.values[i] ?? 0) * v > 0)
+      pic.add("<path class=\"m\" fill=\"{_paint(o, k)}\" d=\"{shape(x, min(a, b) + (last ? 0 : 2), thick, max(1, abs(b - a) - (last ? 0 : 2)), last ? (v > 0 ? "up" : "down") : "")}\">{_tip("{labels[i]}{series[k].name == "" ? "" : ", " + series[k].name}: {_number(v, o)}")}</path>")
+      if show and not o.stacked { pic.add(_text(x + thick / 2, v > 0 ? b - 6 : b + 15, _number(v, o), 12, "middle", ink)) }
+    }
+  }
+  _x_labels(pic, labels, i => f.left + band * (i + 0.5), f.bottom + 20, band, o.width)
+  _target(pic, f, o)
+  return pic.svg("Bar chart", _summary(labels, series, o))
+}
+
+# lines through values in order, such as months. nil leaves a gap; area: true paints under the line
+pub fn line(labels, data, options = nil) -> str {
+  let o = _options(options)
+  let series = _series(data, o)
+  let xs = _values(series) + (o.target == nil ? [] : [o.target])
+  let zero = o.from_zero ?? o.area
+  let scale = ticks(zero ? min(0, xs.min_value()) : xs.min_value(), zero ? max(0, xs.max_value()) : xs.max_value())
+  let pic = Picture(o, series.map(s => s.name))
+  let ends = series.map(s => s.values.filter(v => v != nil).last())
+  let f = _frame(pic, scale, o, 34.0, 26 + ends.map(v => _wide(_number(v, o))).max_value())
+  let n = len(labels)
+  let x = i => n < 2 ? (f.left + f.right) / 2 : f.left + 6 + (f.right - f.left - 12) * i / (n - 1)
+  _target(pic, f, o)
+  for k, s in series {
+    var runs = [[]]
+    for i, v in s.values { if v == nil { runs.append([]) } else { runs[-1].append([x(i), f.y(v)]) } }
+    for run in runs {
+      if len(run) == 0 { continue }
+      let path = "M" + run.map(p => "{_n(p[0])} {_n(p[1])}").join("L")
+      if o.area { pic.add("<path d=\"{path}V{_n(f.y(clamp(0, scale[0], scale[-1])))}H{_n(run[0][0])}z\" fill=\"{_paint(o, k)}\" opacity=\"0.12\"/>") }
+      pic.add("<path d=\"{path}\" fill=\"none\" stroke=\"{_paint(o, k)}\" stroke-width=\"2\" stroke-linejoin=\"round\" stroke-linecap=\"round\"/>")
+    }
+  }
+  var placed = []
+  for k, s in series {
+    for i, v in s.values {
+      if v == nil { continue }
+      let last = not s.values[i + 1:].some(w => w != nil)
+      let name = "{i < n ? str(labels[i]) : str(i + 1)}{s.name == "" ? "" : ", " + s.name}: {_number(v, o)}"
+      # few points are all drawn; many leave only the last one, and an area for the mouse
+      if last or len(s.values) <= 24 { pic.add("<circle class=\"m\" cx=\"{_n(x(i))}\" cy=\"{_n(f.y(v))}\" r=\"{last ? 5 : 4}\" fill=\"{_paint(o, k)}\" stroke=\"{paper}\" stroke-width=\"2\"/>") }
+      pic.add("<circle cx=\"{_n(x(i))}\" cy=\"{_n(f.y(v))}\" r=\"11\" fill=\"transparent\">{_tip(name)}</circle>")
+      if last and not placed.some(y => abs(y - f.y(v)) < 13) { placed.append(f.y(v)); pic.add(_text(x(i) + 10, f.y(v) + 4, _number(v, o), 12, "start", ink)) }
+    }
+  }
+  _x_labels(pic, labels, x, f.bottom + 20, n < 2 ? 100 : (f.right - f.left) / (n - 1), o.width)
+  return pic.svg("Line chart", _summary(labels, series, o))
+}
+
+# points: [[x, y], ...] or \{name: [[x, y], ...]\}
+pub fn scatter(data, options = nil) -> str {
+  let o = _options(options)
+  let groups = data is map ? list(items(data)).map(p => ({name: str(p[0]), points: list(p[1])})) : [{name: "", points: list(data)}]
+  let every = groups.map(g => g.points).reduce((a, b) => a.concat(b), [])
+  if len(every) == 0 { throw Error("charts: there are no points to draw") }
+  let ys = every.map(p => p[1])
+  let xs = every.map(p => p[0])
+  let pic = Picture(o, groups.map(g => g.name))
+  let f = _frame(pic, ticks(ys.min_value(), ys.max_value()), o, 34.0, 8 + _wide(_number(xs.max_value(), o)) / 2)
+  let across = ticks(xs.min_value(), xs.max_value(), 7)
+  let x = v => f.left + 8 + (v - across[0]) / (across[-1] - across[0]) * (f.right - f.left - 16)
+  for v in across { pic.add(_text(x(v), f.bottom + 20, _number(v, o), 12, "middle")) }
+  for k, g in groups { for p in g.points { pic.add("<circle class=\"m\" cx=\"{_n(x(p[0]))}\" cy=\"{_n(f.y(p[1]))}\" r=\"5\" fill=\"{_paint(o, k)}\" fill-opacity=\"0.8\" stroke=\"{paper}\" stroke-width=\"1.5\">{_tip("{len(p) > 2 ? str(p[2]) + ": " : (g.name == "" ? "" : g.name + ": ")}{_number(p[0], o)}, {_number(p[1], o)}")}</circle>") } }
+  return pic.svg("Scatter chart", "{len(every)} points, x from {_number(xs.min_value(), o)} to {_number(xs.max_value(), o)}, y from {_number(ys.min_value(), o)} to {_number(ys.max_value(), o)}")
+}
+
+# how many values fall in each range
+pub fn histogram(values, options = nil) -> str {
+  let o = _options(options)
+  let xs = _values([{values: list(values)}])
+  let scale = ticks(xs.min_value(), xs.max_value(), o.bins ?? clamp(ceil(1.6 * math.sqrt(len(xs)) ** 0.8) + 3, 4, 24))
+  let step = scale[1] - scale[0]
+  let counts = [0] * (len(scale) - 1)
+  for v in xs { counts[clamp(floor((v - scale[0]) / step + 1e-9), 0, len(counts) - 1)] += 1 }
+  let pic = Picture(o)
+  let plain = o + {unit: "", digits: nil}
+  let up = ticks(0, counts.max_value())
+  let f = _frame(pic, up, plain, 34.0, 10 + _wide(_number(scale[-1], o)) / 2)
+  let w = (f.right - f.left) / len(counts)
+  let jump = ceil((_wide(_number(scale[-1], o)) + 14) / w)
+  for i, c in counts {
+    if c > 0 { pic.add("<rect class=\"m\" x=\"{_n(f.left + w * i + 1)}\" y=\"{_n(f.y(c))}\" width=\"{_n(max(1, w - 2))}\" height=\"{_n(f.bottom - f.y(c))}\" fill=\"{_paint(o, 0)}\">{_tip("{_number(scale[i], o)} – {_number(scale[i + 1], o)}: {c}")}</rect>") }
+  }
+  for i, v in scale { if i % jump == 0 { pic.add(_text(f.left + w * i, f.bottom + 20, _number(v, o), 12, "middle")) } }
+  return pic.svg("Histogram", counts.map((c, i) => "{_number(scale[i], o)} to {_number(scale[i + 1], o)}: {c}").join(", "))
+}
+
+# parts of a whole, as a ring; hole: 0 makes a pie. Good up to six parts: with more, use bars
+pub fn pie(labels, values, options = nil) -> str {
+  let o = _options(options, {width: 520, height: 300})
+  let xs = _values([{values: list(values)}])
+  if xs.some(v => v < 0) { throw Error("charts: a part of a whole cannot be negative") }
+  let total = xs.sum()
+  if total == 0 { throw Error("charts: the parts add up to zero") }
+  let pic = Picture(o)
+  let r = min((o.height - pic.top - 16) / 2, o.width * 0.28)
+  let cx = 16 + r
+  let cy = pic.top + r
+  let inside = r * clamp(o.hole, 0, 0.9)
+  var a = -math.pi / 2
+  let spot = (radius, angle) => "{_n(cx + radius * math.cos(angle))} {_n(cy + radius * math.sin(angle))}"
+  let row = min(26, (o.height - pic.top - 8) / len(xs))
+  for i, v in xs {
+    let share = v / total
+    let b = a + share * 2 * math.pi
+    let tip = _tip("{labels[i]}: {_number(v, o)} ({_number(share * 100, o + {unit: "%", digits: 1})})")
+    if share > 0.9999 { pic.add("<circle class=\"m\" cx=\"{_n(cx)}\" cy=\"{_n(cy)}\" r=\"{_n((r + inside) / 2)}\" fill=\"none\" stroke=\"{_paint(o, i)}\" stroke-width=\"{_n(r - inside)}\">{tip}</circle>") }
+    else if v > 0 {
+      let big = share > 0.5 ? 1 : 0
+      let back = inside < 1 ? "L{_n(cx)} {_n(cy)}z" : "L{spot(inside, b)}A{_n(inside)} {_n(inside)} 0 {big} 0 {spot(inside, a)}z"
+      pic.add("<path class=\"m\" d=\"M{spot(r, a)}A{_n(r)} {_n(r)} 0 {big} 1 {spot(r, b)}{back}\" fill=\"{_paint(o, i)}\" stroke=\"{paper}\" stroke-width=\"2\">{tip}</path>")
+    }
+    let y = cy - row * len(xs) / 2 + row * (i + 0.5) + 4
+    let x = cx + r + 28
+    pic.add("<rect x=\"{_n(x)}\" y=\"{_n(y - 10)}\" width=\"12\" height=\"12\" rx=\"3\" fill=\"{_paint(o, i)}\"/>" + _text(x + 20, y, _cut(labels[i], o.width - x - 90), 13, "start", ink) + _text(o.width - 16, y, _number(share * 100, o + {unit: "%", digits: 0}), 13, "end"))
+    a = b
+  }
+  if inside > 34 { pic.add(_text(cx, cy + 8, _number(total, o), 22, "middle", ink, " font-weight=\"700\"")) }
+  return pic.svg("Pie chart", _summary(labels, [{name: "", values: xs}], o))
+}
+
+# a tiny line to go beside a number
+pub fn spark(values, width: int = 120, height: int = 32, color = nil) -> str {
+  let xs = list(values)
+  let known = _values([{values: xs}])
+  let [low, high] = [known.min_value(), known.max_value()]
+  let y = v => high == low ? height / 2 : 4 + (high - v) / (high - low) * (height - 8)
+  let x = i => 4 + (width - 8) * i / max(1, len(xs) - 1)
+  let points = xs.map((v, i) => [i, v]).filter(p => p[1] != nil).map(p => "{_n(x(p[0]))},{_n(y(p[1]))}")
+  let c = color == nil ? "var(--vl-chart-1, {COLORS[0]})" : _esc(color)
+  let [ex, ey] = points[-1].split(",")
+  return "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {width} {height}\" width=\"{width}\" height=\"{height}\" role=\"img\" aria-label=\"from {known[0]} to {known[-1]}\"><polyline points=\"{points.join(" ")}\" fill=\"none\" stroke=\"{c}\" stroke-width=\"2\" stroke-linejoin=\"round\" stroke-linecap=\"round\"/><circle cx=\"{ex}\" cy=\"{ey}\" r=\"3\" fill=\"{c}\"/></svg>"
+}
+
+# the same numbers as an HTML table, for people who cannot see the chart
+pub fn table(labels, data, options = nil) -> str {
+  let o = _options(options)
+  let series = _series(data, o)
+  let head = "<tr><th scope=\"col\"></th>{series.map(s => "<th scope=\"col\" class=\"vl-num\">{_esc(s.name)}</th>").join("")}</tr>"
+  let rows = list(labels).map((l, i) => "<tr><th scope=\"row\">{_esc(l)}</th>{series.map(s => "<td class=\"vl-num\">{_esc(_number(s.values[i], o))}</td>").join("")}</tr>").join("")
+  return "<table class=\"vl-table\">{o.title == "" ? "" : "<caption>{_esc(o.title)}</caption>"}<thead>{head}</thead><tbody>{rows}</tbody></table>"
+}
+# save a chart in a file, like "sales.svg" (terminal)
+pub fn save(chart: str, file: str) { fs.write(file, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" + chart) }

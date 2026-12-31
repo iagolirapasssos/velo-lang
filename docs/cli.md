@@ -38,7 +38,7 @@ Type `velo` (or `vello`) and nothing else. The editor runs each line as you writ
 
 ```
 $ velo
-VelloScript 1.8.0. Type help for help, exit or Ctrl+D to leave.
+VelloScript 1.9.0. Type help for help, exit or Ctrl+D to leave.
 velo> let x = 21
 velo> x * 2
 42

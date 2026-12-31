@@ -1,4 +1,4 @@
-<!-- translated from docs/cli.md, sha256 81387cd2e5a8af6a -->
+<!-- translated from docs/cli.md, sha256 ec2d601dde83cf2c -->
 
 # Linha de comando (CLI)
 
@@ -40,7 +40,7 @@ Digite `velo` (ou `vello`) e mais nada. O editor roda cada linha enquanto você 
 
 ```
 $ velo
-VelloScript 1.8.0. Type help for help, exit or Ctrl+D to leave.
+VelloScript 1.9.0. Type help for help, exit or Ctrl+D to leave.
 velo> let x = 21
 velo> x * 2
 42

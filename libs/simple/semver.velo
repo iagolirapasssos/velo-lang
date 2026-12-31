@@ -1,0 +1,106 @@
+# semver.velo - version numbers: compare, sort, raise and check ranges, as in https://semver.org
+use regex
+
+pub class Version {
+  major: int = 0
+  minor: int = 0
+  patch: int = 0
+  pre = []
+  build: str = ""
+  fn to_str() = "{self.major}.{self.minor}.{self.patch}{len(self.pre) > 0 ? "-" + self.pre.map(p => str(p)).join(".") : ""}{self.build == "" ? "" : "+" + self.build}"
+  fn op_cmp(other) {
+    for k in ["major", "minor", "patch"] { if self[k] != other[k] { return self[k] < other[k] ? -1 : 1 } }
+    # 1.0.0-beta comes before 1.0.0
+    if len(self.pre) == 0 or len(other.pre) == 0 { return len(other.pre) - len(self.pre) == 0 ? 0 : (len(self.pre) == 0 ? 1 : -1) }
+    for i in 0..max(len(self.pre), len(other.pre)) {
+      if i >= len(self.pre) { return -1 }
+      if i >= len(other.pre) { return 1 }
+      let a = self.pre[i]
+      let b = other.pre[i]
+      if a == b { continue }
+      if a is int and b is int { return a < b ? -1 : 1 }
+      if a is int or b is int { return a is int ? -1 : 1 }
+      return a < b ? -1 : 1
+    }
+    return 0
+  }
+  fn op_eq(other) = other is Version and self.op_cmp(other) == 0
+}
+
+let PATTERN = r"^[v=\s]*(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z\-]+(?:\.[0-9A-Za-z\-]+)*))?(?:\+([0-9A-Za-z\-]+(?:\.[0-9A-Za-z\-]+)*))?\s*$"
+
+# whether the text is a version
+pub fn is_valid(s: str) -> bool {
+  let m = regex.match(PATTERN, s)
+  return m != nil and (m[4] == nil or not m[4].split(".").some(p => regex.test(r"^0\d+$", p)))
+}
+# a Version from text such as "1.4.0-beta.2"
+pub fn parse(s) {
+  if s is Version { return s }
+  if not is_valid(s) { throw Error("this is not a version like 1.2.3: {s}") }
+  let m = regex.match(PATTERN, s)
+  return Version(int(m[1]), int(m[2]), int(m[3]), m[4] == nil ? [] : m[4].split(".").map(p => regex.test(r"^\d+$", p) ? int(p) : p), m[5] ?? "")
+}
+# -1, 0 or 1: a is older, the same or newer than b
+pub fn compare(a, b) -> int = sign(parse(a).op_cmp(parse(b)))
+pub fn is_newer(a, b) -> bool = compare(a, b) > 0
+# from the oldest to the newest
+pub fn sort(versions) -> list = sorted(versions, key: v => parse(v))
+# the newest one, or nil. It leaves out betas unless `pre` is true
+pub fn latest(versions, pre: bool = false) {
+  let ok = sort(versions.filter(v => pre or len(parse(v).pre) == 0))
+  return ok.last()
+}
+# the next version: bump("1.4.2", "minor") is "1.5.0"; "pre" makes or raises a beta
+pub fn bump(version, part: str = "patch", name: str = "beta") -> str {
+  let v = parse(version)
+  if part == "major" { return "{len(v.pre) > 0 and v.minor == 0 and v.patch == 0 ? v.major : v.major + 1}.0.0" }
+  if part == "minor" { return len(v.pre) > 0 and v.patch == 0 ? "{v.major}.{v.minor}.0" : "{v.major}.{v.minor + 1}.0" }
+  if part == "patch" { return "{v.major}.{v.minor}.{len(v.pre) > 0 ? v.patch : v.patch + 1}" }
+  if part == "pre" {
+    if len(v.pre) == 0 { return "{v.major}.{v.minor}.{v.patch + 1}-{name}.0" }
+    let same_name = v.pre[0] == name and v.pre[-1] is int
+    return "{v.major}.{v.minor}.{v.patch}-{same_name ? (v.pre[0:-1] + [v.pre[-1] + 1]).map(p => str(p)).join(".") : name + ".0"}"
+  }
+  throw Error("the part is \"major\", \"minor\", \"patch\" or \"pre\", not \"{part}\"")
+}
+
+# one comparison as [operator, Version] pairs; x, X and * stand for any number
+fn _limits(piece) {
+  let m = regex.match(r"^(\^|~>?|>=|<=|>|<|=)?\s*[v=]*(\d+|[xX*])(?:\.(\d+|[xX*]))?(?:\.(\d+|[xX*]))?(?:-([0-9A-Za-z.\-]+))?(?:\+.*)?$", piece)
+  if m == nil { throw Error("this is not a range of versions: {piece}") }
+  let op = m[1] ?? ""
+  let given = [m[2], m[3], m[4]].filter(p => p != nil and regex.test(r"^\d+$", p)).map(p => int(p))
+  if len(given) == 0 { return op == "<" or op == ">" ? [["<", Version(0, 0, 0, [0])]] : [] }
+  let [a, b = 0, c = 0] = given
+  let low = Version(a, b, c, m[5] == nil ? [] : parse("0.0.0-" + m[5]).pre)
+  let next = n => n == 0 ? Version(a + 1, 0, 0, [0]) : (n == 1 ? Version(a, b + 1, 0, [0]) : Version(a, b, c + 1, [0]))
+  if op == "^" { return [[">=", low], ["<", next(a > 0 or len(given) == 1 ? 0 : (b > 0 or len(given) == 2 ? 1 : 2))]] }
+  if op.starts_with("~") { return [[">=", low], ["<", next(len(given) == 1 ? 0 : 1)]] }
+  if len(given) < 3 {
+    let after = next(len(given) - 1)
+    if op == ">" { return [[">=", Version(after.major, after.minor, after.patch)]] }
+    if op == "<=" { return [["<", after]] }
+    if op == "" or op == "=" { return [[">=", low], ["<", after]] }
+  }
+  return [[op == "" ? "=" : op, low]]
+}
+fn _holds(v, op, limit) {
+  let c = v.op_cmp(limit)
+  return match op { "=" => c == 0, ">" => c > 0, "<" => c < 0, ">=" => c >= 0, _ => c <= 0 }
+}
+# whether a version is in a range: "^1.4", "~2.1.3", ">=1 <3", "1.x || 3.0.0", "1.2 - 1.5"
+pub fn satisfies(version, range_text: str) -> bool {
+  let v = parse(version)
+  for option in range_text.split("||") {
+    let span = regex.match(r"^\s*(\S+)\s+-\s+(\S+)\s*$", option)
+    let clean = span != nil ? ">={span[1]} <={span[2]}" : regex.replace(r"(\^|~>?|>=|<=|>|<|=)\s+", option.strip(), "$1")
+    let limits = clean.split(" ").filter(p => p != "").map(p => _limits(p)).reduce((all_limits, l) => all_limits.concat(l), [])
+    if not limits.every(l => _holds(v, l[0], l[1])) { continue }
+    # a beta only enters a range that names a beta of the same version
+    if len(v.pre) == 0 or limits.some(l => len(l[1].pre) > 0 and l[1].pre != [0] and l[1].major == v.major and l[1].minor == v.minor and l[1].patch == v.patch) { return true }
+  }
+  return false
+}
+# the newest version of a list that is in the range, or nil
+pub fn best(versions, range_text: str) = sort(versions.filter(v => satisfies(v, range_text))).last()

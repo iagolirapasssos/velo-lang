@@ -1,0 +1,332 @@
+# qrcode.velo - QR codes of every size (versions 1 to 40), made here, with no service on the internet
+# After the standard ISO/IEC 18004. The tables and the order of the steps follow "QR Code generator" by Project Nayuki (MIT),
+# https://www.nayuki.io/page/qr-code-generator-library. "QR Code" is a registered trademark of Denso Wave.
+use text
+use regex
+
+let LEVELS = {L: 0, M: 1, Q: 2, H: 3}
+let LEVEL_BITS = [1, 0, 3, 2]
+let EC_PER_BLOCK = [
+  [7, 10, 15, 20, 26, 18, 20, 24, 30, 18, 20, 24, 26, 30, 22, 24, 28, 30, 28, 28, 28, 28, 30, 30, 26, 28, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30],
+  [10, 16, 26, 18, 24, 16, 18, 22, 22, 26, 30, 22, 22, 24, 24, 28, 28, 26, 26, 26, 26, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28],
+  [13, 22, 18, 26, 18, 24, 18, 22, 20, 24, 28, 26, 24, 20, 30, 24, 28, 28, 26, 30, 28, 30, 30, 30, 30, 28, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30],
+  [17, 28, 22, 16, 22, 28, 26, 26, 24, 28, 24, 28, 22, 24, 24, 30, 28, 28, 26, 28, 30, 24, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30]
+]
+let BLOCKS = [
+  [1, 1, 1, 1, 1, 2, 2, 2, 2, 4, 4, 4, 4, 4, 6, 6, 6, 6, 7, 8, 8, 9, 9, 10, 12, 12, 12, 13, 14, 15, 16, 17, 18, 19, 19, 20, 21, 22, 24, 25],
+  [1, 1, 1, 2, 2, 4, 4, 4, 5, 5, 5, 8, 9, 9, 10, 10, 11, 13, 14, 16, 17, 17, 18, 20, 21, 23, 25, 26, 28, 29, 31, 33, 35, 37, 38, 40, 43, 45, 47, 49],
+  [1, 1, 2, 2, 4, 4, 6, 6, 8, 8, 8, 10, 12, 16, 12, 17, 16, 18, 21, 20, 23, 23, 25, 27, 29, 34, 34, 35, 38, 40, 43, 45, 48, 51, 53, 56, 59, 62, 65, 68],
+  [1, 1, 2, 4, 4, 4, 5, 6, 8, 8, 11, 11, 16, 16, 18, 16, 19, 21, 25, 25, 25, 34, 30, 32, 35, 37, 40, 42, 45, 48, 51, 54, 57, 60, 63, 66, 70, 74, 77, 81]
+]
+let ALNUM = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:"
+
+# all the modules that hold data, in bits
+fn _raw_bits(v) {
+  var n = (16 * v + 128) * v + 64
+  if v >= 2 {
+    let a = v // 7 + 2
+    n -= (25 * a - 10) * a - 55
+    if v >= 7 { n -= 36 }
+  }
+  return n
+}
+fn _data_bytes(v, level) = _raw_bits(v) // 8 - EC_PER_BLOCK[level][v - 1] * BLOCKS[level][v - 1]
+
+# Reed-Solomon over GF(256)
+fn _times(a, b) {
+  var z = 0
+  for i in range(7, -1, -1) {
+    z = (z << 1) ^ ((z >> 7) * 0x11d)
+    z ^= ((b >> i) & 1) * a
+  }
+  return z
+}
+fn _divisor(degree) {
+  var out = [0] * degree
+  out[degree - 1] = 1
+  var root = 1
+  for _i in 0..degree {
+    for j in 0..degree {
+      out[j] = _times(out[j], root)
+      if j + 1 < degree { out[j] ^= out[j + 1] }
+    }
+    root = _times(root, 2)
+  }
+  return out
+}
+fn _remainder(data, divisor) {
+  var out = [0] * len(divisor)
+  for b in data {
+    let factor = b ^ out[0]
+    out = out[1:] + [0]
+    for i in 0..len(out) { out[i] ^= _times(divisor[i], factor) }
+  }
+  return out
+}
+
+fn _bits(value, n) = list(range(n - 1, -1, -1)).map(i => (value >> i) & 1)
+fn _encode(s, bytes) {
+  if s != nil and regex.test(r"^\d+$", s) {
+    return {mode: 1, count: len(s), sizes: [10, 12, 14], bits: s.chars().chunk(3).map(g => _bits(int(g.join("")), len(g) * 3 + 1)).flatten()}
+  }
+  if s != nil and s != "" and s.chars().every(c => ALNUM.contains(c)) {
+    let code = s.chars().map(c => ALNUM.find(c))
+    return {mode: 2, count: len(s), sizes: [9, 11, 13], bits: code.chunk(2).map(g => len(g) == 2 ? _bits(g[0] * 45 + g[1], 11) : _bits(g[0], 6)).flatten()}
+  }
+  return {mode: 4, count: len(bytes), sizes: [8, 16, 16], bits: bytes.map(b => _bits(b, 8)).flatten()}
+}
+
+pub class QRCode {
+  version: int = 1
+  size: int = 21
+  level: str = "M"
+  mask: int = 0
+  rows = []
+
+  # whether the square of a column and a row is dark; outside of the code it is false
+  fn is_dark(x, y) -> bool = x >= 0 and y >= 0 and x < self.size and y < self.size and self.rows[y][x] == 1
+
+  # the picture as SVG, sharp in any size
+  fn to_svg(dark = "#000000", light = "#ffffff", border = 4, scale = 8, label = "QR code") -> str {
+    let n = self.size + border * 2
+    var path = ""
+    for y, row in self.rows {
+      var x = 0
+      while x < self.size {
+        if row[x] == 0 { x += 1; continue }
+        var w = 1
+        while x + w < self.size and row[x + w] == 1 { w += 1 }
+        path += "M{x + border} {y + border}h{w}v1h-{w}z"
+        x += w
+      }
+    }
+    let back = light == nil ? "" : "<rect width=\"{n}\" height=\"{n}\" fill=\"{text.escape_html(light)}\"/>"
+    return "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {n} {n}\" width=\"{n * scale}\" height=\"{n * scale}\" shape-rendering=\"crispEdges\" role=\"img\" aria-label=\"{text.escape_html(label)}\">{back}<path fill=\"{text.escape_html(dark)}\" d=\"{path}\"/></svg>"
+  }
+  # the picture in letters, for the terminal; `invert` is for terminals with a light background
+  fn to_text(border = 2, invert = false) -> str {
+    var lines = []
+    for y in range(-border, self.size + border, 2) {
+      var line = ""
+      for x in -border..(self.size + border) {
+        # each letter holds two squares, one above the other; the light ones are painted
+        let up = self.is_dark(x, y) == invert
+        let down = self.is_dark(x, y + 1) == invert
+        line += up ? (down ? "█" : "▀") : (down ? "▄" : " ")
+      }
+      lines.append(line)
+    }
+    return lines.join("\n")
+  }
+  fn to_str() = self.to_text()
+}
+
+# a QR code from a text or a list of bytes. level: how much can be dirty or torn, "L" 7%, "M" 15%, "Q" 25%, "H" 30%
+pub fn create(content, level: str = "M", min_version: int = 1, mask = nil) {
+  let up = level.upper()
+  if up not in LEVELS { throw Error("qrcode: the level is L, M, Q or H, not \"{level}\"") }
+  let l = LEVELS[up]
+  let s = content is str ? content : nil
+  let piece = _encode(s, s == nil ? list(content) : list(TextEncoder().encode(s)))
+  var version = max(1, min_version)
+  var head = []
+  loop {
+    if version > 40 { throw Error("qrcode: this is too long for a QR code") }
+    let count_bits = piece.sizes[version < 10 ? 0 : (version < 27 ? 1 : 2)]
+    if piece.count < 2 ** count_bits and 4 + count_bits + len(piece.bits) <= _data_bytes(version, l) * 8 {
+      # bytes that are not plain ASCII go with the mark of UTF-8 only by custom: readers find it by themselves
+      head = _bits(piece.mode, 4) + _bits(piece.count, count_bits)
+      break
+    }
+    version += 1
+  }
+  let room = _data_bytes(version, l) * 8
+  var bits = head + piece.bits
+  bits = bits + [0] * min(4, room - len(bits))
+  bits = bits + [0] * ((8 - len(bits) % 8) % 8)
+  var data = bits.chunk(8).map(g => g.reduce((n, b) => n * 2 + b, 0))
+  var filler = 0xec
+  while len(data) < room // 8 { data.append(filler); filler ^= 0xec ^ 0x11 }
+  return _draw(version, up, _with_correction(data, version, l), mask)
+}
+
+fn _with_correction(data, version, l) {
+  let blocks = BLOCKS[l][version - 1]
+  let ec = EC_PER_BLOCK[l][version - 1]
+  let raw = _raw_bits(version) // 8
+  let short_blocks = blocks - raw % blocks
+  let short_len = raw // blocks
+  let divisor = _divisor(ec)
+  var parts = []
+  var k = 0
+  for i in 0..blocks {
+    let part = data[k:k + short_len - ec + (i < short_blocks ? 0 : 1)]
+    k += len(part)
+    parts.append([part, _remainder(part, divisor)])
+  }
+  var out = []
+  for i in 0..(short_len - ec + 1) { for p in parts { if i < len(p[0]) { out.append(p[0][i]) } } }
+  for i in 0..ec { for p in parts { out.append(p[1][i]) } }
+  return out
+}
+
+fn _align_spots(version) {
+  if version == 1 { return [] }
+  let n = version // 7 + 2
+  let step = (version * 8 + n * 3 + 5) // (n * 4 - 4) * 2
+  var out = [6]
+  for i in range(n - 2, -1, -1) { out.append(version * 4 + 10 - i * step) }
+  return out
+}
+fn _masked(kind, x, y) = match kind {
+  0 => (x + y) % 2 == 0
+  1 => y % 2 == 0
+  2 => x % 3 == 0
+  3 => (x + y) % 3 == 0
+  4 => (x // 3 + y // 2) % 2 == 0
+  5 => x * y % 2 + x * y % 3 == 0
+  6 => (x * y % 2 + x * y % 3) % 2 == 0
+  _ => ((x + y) % 2 + x * y % 3) % 2 == 0
+}
+
+fn _draw(version, level, bytes, wanted) {
+  let n = version * 4 + 17
+  let grid = list(range(n)).map(_y => [0] * n)
+  let fixed = list(range(n)).map(_y => [0] * n)
+  let put = fn(x, y, dark) { grid[y][x] = dark ? 1 : 0; fixed[y][x] = 1 }
+  for i in 0..n { put(6, i, i % 2 == 0); put(i, 6, i % 2 == 0) }
+  for corner in [[3, 3], [n - 4, 3], [3, n - 4]] {
+    for dy in -4..=4 { for dx in -4..=4 {
+      let x = corner[0] + dx
+      let y = corner[1] + dy
+      let far = max(abs(dx), abs(dy))
+      if x >= 0 and x < n and y >= 0 and y < n { put(x, y, far != 2 and far != 4) }
+    } }
+  }
+  let spots = _align_spots(version)
+  let last = len(spots) - 1
+  for i in 0..len(spots) { for j in 0..len(spots) {
+    if (i == 0 and j == 0) or (i == 0 and j == last) or (i == last and j == 0) { continue }
+    for dy in -2..=2 { for dx in -2..=2 { put(spots[i] + dx, spots[j] + dy, max(abs(dx), abs(dy)) != 1) } }
+  } }
+  let format = fn(mask) {
+    let d = (LEVEL_BITS[LEVELS[level]] << 3) | mask
+    var rem = d
+    for _i in 0..10 { rem = (rem << 1) ^ ((rem >> 9) * 0x537) }
+    let bits = ((d << 10) | rem) ^ 0x5412
+    let bit = i => (bits >> i) & 1 == 1
+    for i in 0..6 { put(8, i, bit(i)) }
+    put(8, 7, bit(6)); put(8, 8, bit(7)); put(7, 8, bit(8))
+    for i in 9..15 { put(14 - i, 8, bit(i)) }
+    for i in 0..8 { put(n - 1 - i, 8, bit(i)) }
+    for i in 8..15 { put(8, n - 15 + i, bit(i)) }
+    put(8, n - 8, true)
+  }
+  format(0)
+  if version >= 7 {
+    var rem = version
+    for _i in 0..12 { rem = (rem << 1) ^ ((rem >> 11) * 0x1f25) }
+    let bits = (version << 12) | rem
+    for i in 0..18 {
+      let dark = (bits >> i) & 1 == 1
+      put(n - 11 + i % 3, i // 3, dark)
+      put(i // 3, n - 11 + i % 3, dark)
+    }
+  }
+  # the data goes up and down, in columns two squares wide, from the right
+  var i = 0
+  var right = n - 1
+  while right >= 1 {
+    if right == 6 { right = 5 }
+    for v in 0..n { for j in 0..2 {
+      let x = right - j
+      let y = (right + 1) & 2 == 0 ? n - 1 - v : v
+      if fixed[y][x] == 0 and i < len(bytes) * 8 {
+        grid[y][x] = (bytes[i >> 3] >> (7 - (i & 7))) & 1
+        i += 1
+      }
+    } }
+    right -= 2
+  }
+  let flip = fn(mask) { for y in 0..n { for x in 0..n { if fixed[y][x] == 0 and _masked(mask, x, y) { grid[y][x] ^= 1 } } } }
+  var best = wanted
+  if best == nil {
+    var least = inf
+    for m in 0..8 {
+      flip(m); format(m)
+      let p = _penalty(grid, n)
+      if p < least { least = p; best = m }
+      flip(m)
+    }
+  }
+  flip(best); format(best)
+  let qr = QRCode(version, n, level, best, grid)
+  return qr
+}
+
+# how confusing the picture is for a reader; the mask with the least wins
+fn _penalty(grid, n) {
+  var total = 0
+  var dark = 0
+  for turn in 0..2 {
+    for y in 0..n {
+      var run_color = 0
+      var run = 0
+      var past = [0, 0, 0, 0, 0, 0, 0]
+      let add_run = fn(length) { past.pop(); past.unshift(past[0] == 0 ? length + n : length) }
+      let count = fn() {
+        let k = past[1]
+        let core = k > 0 and past[2] == k and past[3] == k * 3 and past[4] == k and past[5] == k
+        return (core and past[0] >= k * 4 and past[6] >= k ? 1 : 0) + (core and past[6] >= k * 4 and past[0] >= k ? 1 : 0)
+      }
+      for x in 0..n {
+        let c = turn == 0 ? grid[y][x] : grid[x][y]
+        if turn == 0 { dark += c }
+        if c == run_color {
+          run += 1
+          if run == 5 { total += 3 } else if run > 5 { total += 1 }
+        } else {
+          add_run(run)
+          if run_color == 0 { total += count() * 40 }
+          run_color = c
+          run = 1
+        }
+      }
+      if run_color == 1 { add_run(run); run = 0 }
+      add_run(run + n)
+      total += count() * 40
+    }
+  }
+  for y in 0..(n - 1) { for x in 0..(n - 1) {
+    let c = grid[y][x]
+    if c == grid[y][x + 1] and c == grid[y + 1][x] and c == grid[y + 1][x + 1] { total += 3 }
+  } }
+  let all_squares = n * n
+  total += (ceil(abs(dark * 20 - all_squares * 10) / all_squares) - 1) * 10
+  return total
+}
+
+# ---------- contents that phones understand ----------
+fn _quote(s) = regex.replace(r'([\\;,:"])', str(s), "\\$1")
+# the code that joins a Wi-Fi network
+pub fn wifi(name: str, password: str = "", kind: str = "WPA", hidden: bool = false) -> str = "WIFI:T:{password == "" ? "nopass" : kind};S:{_quote(name)};{password == "" ? "" : "P:" + _quote(password) + ";"}{hidden ? "H:true;" : ""};"
+# a contact card
+pub fn contact(name: str, phone: str = "", email: str = "", url: str = "") -> str {
+  let line = (k, v) => v == "" ? "" : "{k}:{regex.replace(r"([\\;,])", v, "\\$1")}\n"
+  return "BEGIN:VCARD\nVERSION:3.0\n{line("FN", name)}{line("N", name)}{line("TEL", phone)}{line("EMAIL", email)}{line("URL", url)}END:VCARD"
+}
+# the content of a Pix code (the Brazilian payment): "copia e cola", with the check at the end. No amount: the person who pays writes it
+pub fn pix(key: str, name: str, city: str, amount = nil, id: str = "***", note: str = "") -> str {
+  let f = (n, v) => "{str(n).padStart(2, "0")}{str(len(v)).padStart(2, "0")}{v}"
+  let plain = (s, size) => regex.replace(r"[^A-Za-z0-9 .\-]", text.remove_accents(s), "")[0:size]
+  if amount != nil and float(amount) <= 0 { throw Error("pix: the amount must be more than zero") }
+  let account = f(0, "br.gov.bcb.pix") + f(1, key.strip()) + (note == "" ? "" : f(2, plain(note, 40)))
+  if len(account) > 99 { throw Error("pix: the key and the note are too long together") }
+  let body = f(0, "01") + f(26, account) + f(52, "0000") + f(53, "986") + (amount == nil ? "" : f(54, Number(amount).toFixed(2))) + f(58, "BR") + f(59, plain(name, 25)) + f(60, plain(city, 15)) + f(62, f(5, id)) + "6304"
+  var crc = 0xffff
+  for b in TextEncoder().encode(body) {
+    crc ^= b << 8
+    for _i in 0..8 { crc = (crc & 0x8000) != 0 ? ((crc << 1) ^ 0x1021) & 0xffff : (crc << 1) & 0xffff }
+  }
+  return body + crc.toString(16).upper().padStart(4, "0")
+}

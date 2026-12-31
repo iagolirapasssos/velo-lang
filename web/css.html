@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VelloCSS - every component</title>
+<meta name="description" content="Every component of VelloCSS, the style sheet of VelloScript, in one page.">
+<link rel="icon" href="assets/logo.svg">
+<link rel="stylesheet" href="vello.css">
+</head>
+<body>
+<a class="vl-skip" href="#main">Skip to the content</a>
+<header class="vl-bar vl-sticky">
+  <a class="vl-brand" href="index.html">VelloCSS</a>
+  <nav class="vl-nav" aria-label="Sections">
+    <a href="#buttons">Buttons</a><a href="#forms">Forms</a><a href="#content">Content</a><a href="#navigation">Navigation</a><a href="#overlays">Overlays</a><a href="#layout">Layout</a>
+  </nav>
+  <div class="vl-choices" role="radiogroup" aria-label="Color mode">
+    <label><input type="radio" name="mode" value="auto" checked>Auto</label><label><input type="radio" name="mode" value="light">Light</label><label><input type="radio" name="mode" value="dark">Dark</label>
+  </div>
+</header>
+
+<section class="vl-hero vl-glow">
+  <div class="vl-wrap">
+    <span class="vl-badge">Part of VelloScript</span>
+    <h1 class="mt-4">One sheet. No JavaScript.</h1>
+    <p>Link <code>vello.css</code> and plain HTML already looks right, in light and dark. This page has every component, and no script except the one that changes the color mode.</p>
+    <div class="vl-row"><a class="vl-btn vl-lg" href="docs/css.html">Read the guide</a><a class="vl-btn vl-lg vl-outline" href="vello.css" download>Download vello.css</a></div>
+  </div>
+</section>
+
+<main id="main" class="vl-wrap vl-stack py-12" style="--vl-gap: 4rem">
+
+<section id="buttons" class="vl-stack">
+  <h2>Buttons</h2>
+  <div class="vl-row"><button class="vl-btn">Solid</button><button class="vl-btn vl-soft">Soft</button><button class="vl-btn vl-outline">Outline</button><button class="vl-btn vl-ghost">Ghost</button><button class="vl-btn" disabled>Disabled</button><button class="vl-btn" aria-busy="true">Saving</button></div>
+  <div class="vl-row"><button class="vl-btn vl-accent">Accent</button><button class="vl-btn vl-neutral">Neutral</button><button class="vl-btn vl-success">Success</button><button class="vl-btn vl-warning">Warning</button><button class="vl-btn vl-danger">Danger</button><button class="vl-btn vl-info">Info</button></div>
+  <div class="vl-row"><button class="vl-btn vl-sm">Small</button><button class="vl-btn">Normal</button><button class="vl-btn vl-lg">Large</button><button class="vl-btn vl-round">Round</button>
+    <div class="vl-group" role="group" aria-label="Alignment"><button class="vl-btn vl-outline">Left</button><button class="vl-btn vl-outline">Center</button><button class="vl-btn vl-outline">Right</button></div></div>
+</section>
+
+<section id="forms" class="vl-stack">
+  <h2>Forms</h2>
+  <form class="vl-card" onsubmit="return false">
+    <div class="vl-grid">
+      <div class="vl-field"><label for="name">Name</label><input class="vl-input" id="name" required autocomplete="name" placeholder="Ana Souza"><span class="vl-hint">As it will appear on the certificate</span><span class="vl-error">Write your name</span></div>
+      <div class="vl-field"><label for="mail">E-mail</label><input class="vl-input" id="mail" type="email" autocomplete="email" placeholder="ana@example.com"><span class="vl-error">This is not an e-mail address</span></div>
+      <div class="vl-field"><label for="class">Class</label><select class="vl-input" id="class"><option>8th grade</option><option>9th grade</option></select></div>
+      <div class="vl-field"><label for="file">Project file</label><input class="vl-input" id="file" type="file"></div>
+    </div>
+    <div class="vl-field"><label for="about">About the project</label><textarea class="vl-input" id="about" placeholder="What does your robot do?"></textarea></div>
+    <div class="vl-row"><label class="vl-check"><input type="checkbox" checked>Remember me</label><label class="vl-check"><input type="radio" name="r" checked>Alone</label><label class="vl-check"><input type="radio" name="r">In a team</label><label class="vl-switch"><input type="checkbox" role="switch" checked>Send me news</label><label class="vl-switch vl-success"><input type="checkbox" role="switch">Public page</label></div>
+    <label for="level">Level</label><input class="vl-range" id="level" type="range" value="60">
+    <footer class="vl-row"><button class="vl-btn">Send</button><button class="vl-btn vl-ghost" type="reset">Clear</button></footer>
+  </form>
+</section>
+
+<section id="content" class="vl-stack">
+  <h2>Content</h2>
+  <div class="vl-grid">
+    <article class="vl-card vl-lift"><div class="vl-row"><span class="vl-avatar">AS</span><div><h3 class="text-lg">Ana Souza</h3><small class="text-muted">Robotics team</small></div></div><p>A card holds one thing. It grows with what is inside.</p><div class="vl-row"><span class="vl-badge">8th grade</span><span class="vl-badge vl-success vl-dot">Online</span></div></article>
+    <article class="vl-card"><dl class="vl-stat"><dt>Robots built</dt><dd>1,284</dd></dl><progress class="vl-progress" max="100" value="72" aria-label="Goal"></progress><small class="text-muted">72% of the goal</small></article>
+    <article class="vl-card vl-soft"><h3 class="text-lg">Soft card</h3><p>For something that needs attention without shouting.</p><footer><button class="vl-btn vl-sm">Open</button></footer></article>
+  </div>
+  <div class="vl-grid">
+    <div class="vl-alert vl-info" role="status"><strong>New version</strong><p>Update when you finish the class.</p></div>
+    <div class="vl-alert vl-success" role="status"><strong>Saved</strong><p>Your robot is in the arena.</p></div>
+    <div class="vl-alert vl-warning" role="status"><strong>Low battery</strong><p>Less than 20% left.</p></div>
+    <div class="vl-alert vl-danger" role="alert"><strong>Motor stuck</strong><p>Turn it off and check the wheel.</p></div>
+  </div>
+  <div class="vl-table-box"><table class="vl-table"><caption class="vl-hidden-text">Ranking</caption><thead><tr><th scope="col">Team</th><th scope="col">Category</th><th scope="col" class="vl-num">Points</th></tr></thead><tbody><tr><td>Carcará</td><td><span class="vl-badge vl-accent">Sumo</span></td><td class="vl-num">212</td></tr><tr aria-selected="true"><td>Mandacaru</td><td><span class="vl-badge">Rescue</span></td><td class="vl-num">198</td></tr><tr><td>Parnaíba</td><td><span class="vl-badge vl-accent">Sumo</span></td><td class="vl-num">175</td></tr></tbody></table></div>
+  <div class="vl-grid">
+    <ul class="vl-list"><li><span class="vl-avatars" style="--vl-avatar: 2rem"><span class="vl-avatar">A</span><span class="vl-avatar vl-accent">B</span><span class="vl-avatar vl-success">C</span></span>Three people</li><li><span class="vl-spinner" role="status" aria-label="Loading"></span>Loading</li><li><button class="vl-chip" aria-pressed="true">Chip on</button><button class="vl-chip" aria-pressed="false">Chip off</button></li><li>Press <kbd class="vl-kbd">Ctrl</kbd> + <kbd class="vl-kbd">K</kbd></li></ul>
+    <div class="vl-stack" aria-hidden="true"><div class="vl-skeleton" style="height: 6rem"></div><div class="vl-skeleton"></div><div class="vl-skeleton w-2/3"></div></div>
+    <div class="vl-empty"><strong>No projects yet</strong><p>Create the first one.</p><button class="vl-btn vl-sm">New project</button></div>
+  </div>
+</section>
+
+<section id="navigation" class="vl-stack">
+  <h2>Navigation</h2>
+  <nav class="vl-crumbs" aria-label="Where you are"><ol><li><a href="#">Home</a></li><li><a href="#">Classes</a></li><li aria-current="page">Robotics</li></ol></nav>
+  <div class="vl-tabs" role="tablist"><button role="tab" aria-selected="true">Overview</button><button role="tab" aria-selected="false">Lessons</button><button role="tab" aria-selected="false">People</button></div>
+  <nav class="vl-pages" aria-label="Pages"><a href="#">1</a><a href="#" aria-current="page">2</a><a href="#">3</a><span>…</span><a href="#">9</a></nav>
+  <ol class="vl-steps"><li class="vl-done">Plan</li><li aria-current="step">Build</li><li>Test</li><li>Compete</li></ol>
+  <ul class="vl-timeline"><li><time datetime="2027-02-08">February 8</time><p>The classes start.</p></li><li class="vl-accent"><time datetime="2027-03-12">March 12</time><p>First arena.</p></li></ul>
+</section>
+
+<section id="overlays" class="vl-stack">
+  <h2>Overlays</h2>
+  <div class="vl-row"><button class="vl-btn" command="show-modal" commandfor="ask">Dialog</button><button class="vl-btn vl-outline" command="show-modal" commandfor="drawer">Drawer</button><button class="vl-btn vl-outline" popovertarget="menu">Menu</button><button class="vl-btn vl-ghost" data-tip="It shows with the mouse and with Tab">Tip</button></div>
+  <div class="vl-menu" id="menu" popover><button>Rename</button><button>Copy</button><hr><button class="text-danger-text">Delete</button></div>
+  <dialog class="vl-dialog" id="ask" aria-labelledby="ask-title"><h3 id="ask-title">Delete the project?</h3><p>The robot and its code leave this device.</p><footer><button class="vl-btn vl-ghost" command="close" commandfor="ask">Keep it</button><button class="vl-btn vl-danger" command="close" commandfor="ask">Delete</button></footer></dialog>
+  <dialog class="vl-dialog vl-drawer" id="drawer" aria-label="Menu"><nav class="vl-nav vl-vertical"><a href="#buttons">Buttons</a><a href="#forms">Forms</a></nav><footer><button class="vl-btn vl-outline" command="close" commandfor="drawer">Close</button></footer></dialog>
+  <div><details class="vl-fold" name="faq" open><summary>Does it need JavaScript?</summary><p>No. The menu, the dialog and this list are plain HTML.</p></details><details class="vl-fold" name="faq"><summary>Can I change the colors?</summary><p>Yes: one color makes the whole theme.</p></details></div>
+  <div class="vl-toast vl-success" style="max-width: 24rem">Saved in this device.</div>
+</section>
+
+<section id="layout" class="vl-stack">
+  <h2>Layout</h2>
+  <div class="vl-split"><aside class="vl-card"><strong>.vl-split</strong><p>A side column that goes on top when there is no room.</p></aside><div class="vl-card"><strong>The main part</strong><p>No screen sizes to think about: the space decides.</p></div></div>
+  <div class="grid cols-2 md:cols-4 gap-3"><div class="p-4 bg-primary-soft rounded">cols-2</div><div class="p-4 bg-accent-soft rounded">md:cols-4</div><div class="p-4 bg-success-soft rounded">gap-3</div><div class="p-4 bg-warning-soft rounded">p-4</div></div>
+</section>
+</main>
+<script>
+// the color mode, the only script of this page
+for (const r of document.querySelectorAll("[name=mode]")) r.addEventListener("change", () => { if (r.value === "auto") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = r.value; });
+</script>
+</body>
+</html>

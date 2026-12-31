@@ -1,0 +1,136 @@
+# simple_test.velo - tests of the small libraries: template, i18n, semver, router, machine, diff, cron
+use test
+use random
+use "./template" as template
+use "./i18n" as i18n
+use "./semver" as semver
+use "./router" as router
+use "./machine" as machine
+use "./diff" as diff
+use "./cron" as cron
+
+test.run("template: values, filters and safe HTML", fn() {
+  test.equal(template.render(r"Hi {{ user.name | upper }}, {{ list[1] }}", {user: {name: "Ana"}, list: [1, 2]}), "Hi ANA, 2")
+  test.equal(template.render(r"{{ x }}|{{ x | safe }}", {x: "<b>'"}), "&lt;b&gt;&#39;|<b>'")
+  test.equal(template.render_text(r"{{ x }}", {x: "<b>"}), "<b>")
+  test.equal(template.render(r"{{ nada }}{{ nada.x.y }}{{ nada | default: 'none' }}"), "none")
+  test.equal(template.render(r"{{ 3.14159 | round: 2 }} {{ 5 | money }} {{ xs | join: ' - ' }}", {xs: ["a", "b"]}), "3.14 5.00 a - b")
+  test.equal(template.render(r"{{ f }}{{ x.constructor }}{{ x.__proto__ }}{{ s.length }}", {x: {}, s: "a"}), "")
+  test.throws(fn() { template.render(r"{{ x | nada }}") })
+  test.throws(fn() { template.render(r"{{ x + }}") })
+})
+test.run("template: if, for, set and include", fn() {
+  let t = template.compile(r"{% for p in people %}{{ loop.index }}.{{ p.name }}{% if p.age >= 18 and not p.away %}*{% elif p.away %}-{% else %}?{% end %}{% if not loop.last %}, {% end %}{% else %}nobody{% end %}")
+  test.equal(t.render({people: [{name: "Ana", age: 20}, {name: "Bia", age: 9}, {name: "Caio", away: true, age: 1}]}), "1.Ana*, 2.Bia?, 3.Caio-")
+  test.equal(t.render({people: []}), "nobody")
+  test.equal(template.render(r"{% for k, v in m %}{{ k }}={{ v }};{% end %}", {m: {a: 1, b: 2}}), "a=1;b=2;")
+  test.equal(template.render(r"{% set n = 3 %}{% if n in xs %}yes{% end %}{{ n }}", {xs: [3]}), "yes3")
+  test.equal(template.render("<ul>\n\{% for x in xs %\}\n  <li>\{\{ x \}\}</li>\n\{% end %\}\n</ul>", {xs: [1, 2]}), "<ul>\n  <li>1</li>\n  <li>2</li>\n</ul>")
+  test.equal(template.render(r"{% include 'card' %}", {n: 7}, {}, {card: r"[{{ n }}]"}), "[7]")
+  test.throws(fn() { template.render(r"{% include 'a' %}", {}, {}, {a: r"{% include 'a' %}"}) })
+  test.throws(fn() { template.render(r"{% if x %}") })
+  test.equal(template.render(r"{# a note #}ok"), "ok")
+})
+test.run("i18n: languages, plurals and numbers", fn() {
+  let t = i18n.translator({
+    en: {hello: "Hello, \{name\}!", robots: {one: "\{count\} robot", other: "\{count\} robots", zero: "no robots"}, menu: {file: "File"}},
+    pt: {hello: "Olá, \{name\}!", robots: {one: "\{count\} robô", other: "\{count\} robôs"}}
+  }, "pt-BR")
+  test.equal(t.t("hello", {name: "Ana"}), "Olá, Ana!")
+  test.equal(t.t("robots", count: 1), "1 robô")
+  test.equal(t.t("robots", count: 1500), "1.500 robôs")
+  test.equal(t.t("menu.file"), "File")
+  test.equal(t.t("nope"), "nope")
+  test.equal(t.missing, ["nope"])
+  test.equal(t.use_lang("en").t("robots", count: 0), "no robots")
+  test.equal(t.number(1234.5, 2), "1,234.50")
+  test.equal(t.use_lang("pt").number(1234.5, 2), "1.234,50")
+  test.equal(t.list_of(["a", "b", "c"]), "a, b e c")
+  test.equal(t.ago(-1), "ontem")
+  test.equal(i18n.compare(t).pt, ["menu.file"])
+})
+test.run("semver: order, ranges and the next version", fn() {
+  let order = ["1.0.0-alpha", "1.0.0-alpha.1", "1.0.0-alpha.beta", "1.0.0-beta", "1.0.0-beta.2", "1.0.0-beta.11", "1.0.0-rc.1", "1.0.0", "1.0.1", "1.10.0", "2.0.0"]
+  test.equal(semver.sort(order.shuffled()), order)
+  test.equal(semver.latest(order + ["3.0.0-beta"]), "2.0.0")
+  test.ok(not semver.is_valid("1.2") and not semver.is_valid("01.2.3") and not semver.is_valid("1.2.3-01") and semver.is_valid("v1.2.3+build.5"))
+  for row in [["1.4.9", "^1.4", true], ["2.0.0", "^1.4", false], ["0.2.5", "^0.2.3", true], ["0.3.0", "^0.2.3", false], ["0.0.4", "^0.0.3", false], ["1.2.9", "~1.2.3", true], ["1.3.0", "~1.2.3", false], ["1.9.0", "1.x", true], ["2.0.0", "1.x || 2.0.0", true], ["1.5.9", "1.2 - 1.5", true], ["1.6.0", "1.2 - 1.5", false], ["2.5.0", ">=1 <3", true], ["3.0.0", ">= 1 < 3", false], ["2.0.0-beta.1", "^1.0.0", false], ["1.2.3-beta.2", "^1.2.3-beta.1", true], ["1.2.4-beta.2", "^1.2.3-beta.1", false], ["5.0.0", "*", true], ["1.3.0", ">1.2", true], ["1.2.9", ">1.2", false], ["1.2.9", "<=1.2", true], ["0.5.0", "^0", true]] {
+    let [v, r, yes] = row
+    test.equal(semver.satisfies(v, r), yes, "{v} in {r}")
+  }
+  test.equal(["major", "minor", "patch", "pre"].map(p => semver.bump("1.4.2", p)), ["2.0.0", "1.5.0", "1.4.3", "1.4.3-beta.0"])
+  test.equal(semver.bump("1.5.0-beta.3", "pre"), "1.5.0-beta.4")
+  test.equal(semver.bump("1.5.0-beta.3", "minor"), "1.5.0")
+  test.equal(semver.best(["1.2.0", "1.9.1", "2.0.0"], "^1"), "1.9.1")
+})
+let app = router.router()
+app.get("/", req => "home")
+app.group("/api", fn(api) {
+  api.get("/users/:id(\\d+)", (req, p) => ({json: {id: int(p.id)}}))
+  api.post("/users", req => ({status: 201}))
+})
+app.get("/files/*path", (req, p) => p.path)
+app.get("/say/:word?", (req, p) => p.word ?? "nothing")
+app.before(req => req.path == "/secret" ? ({status: 401}) : nil)
+let answers = [
+  await app.handle({method: "GET", path: "/"}), await app.handle({method: "GET", path: "/api/users/42"}), await app.handle({method: "GET", path: "/api/users/ana"}),
+  await app.handle({method: "GET", path: "/api/users"}), await app.handle({method: "GET", path: "/files/a/b%20c.txt"}), await app.handle({method: "GET", path: "/say"}),
+  await app.handle({method: "GET", path: "/secret"}), await app.handle({method: "GET", path: "/a.b"})
+]
+test.run("router: addresses, params, groups and errors", fn() {
+  test.equal(answers[0], "home")
+  test.equal(answers[1], {json: {id: 42}})
+  test.equal(answers[2].status, 404)
+  test.equal([answers[3].status, answers[3].headers.allow], [405, "POST"])
+  test.equal(answers[4], "a/b c.txt")
+  test.equal(answers[5], "nothing")
+  test.equal(answers[6].status, 401)
+  test.equal(answers[7].status, 404)
+  test.equal(app.link("/users/:id/files/*path", {id: "a b", path: "x/y z"}), "/users/a%20b/files/x/y%20z")
+  test.throws(fn() { app.link("/users/:id") })
+})
+test.run("machine: states, conditions and history", fn() {
+  var said = []
+  let door = machine.machine({
+    closed: {on: {OPEN: [{to: "open", when: (d, code) => code == d.code}, {to: "alarm", when: (d, code) => d.wrong >= 2}, {do: fn(d, code) { d.wrong += 1 }}]}, leave: fn(d) { said.append("leave closed") }},
+    open: {on: {CLOSE: "closed"}, enter: fn(d) { said.append("enter open") }},
+    alarm: {}
+  }, "closed", {code: 7, wrong: 0})
+  test.equal(door.events(), ["OPEN"])
+  test.ok(not door.can("CLOSE") and not door.send("CLOSE"))
+  test.ok(door.send("OPEN", 1))
+  test.equal([door.state, door.data.wrong], ["closed", 1])
+  door.send("OPEN", 7)
+  test.equal([door.state, said], ["open", ["leave closed", "enter open"]])
+  door.send("CLOSE"); door.send("OPEN", 1); door.send("OPEN", 1)
+  test.equal([door.state, door.is_done(), len(door.history)], ["alarm", true, 3])
+  test.ok(door.diagram().contains("open --> closed: CLOSE"))
+  test.throws(fn() { machine.machine({a: {on: {X: "nowhere"}}}) })
+})
+test.run("diff: changes and patches, with 300 random texts", fn() {
+  test.equal(diff.words("the red car", "the blue car"), [["same", "the "], ["remove", "red"], ["add", "blue"], ["same", " car"]])
+  test.equal(diff.to_html(diff.chars("a<", "a>")), "a<del>&lt;</del><ins>&gt;</ins>")
+  test.equal(diff.similarity("abcd", "abcd"), 1)
+  test.equal(len(diff.compare("ABCABBA", "CBABAC").filter(c => c[0] != "same")), 5)
+  test.equal(diff.patch("a\nb\nc\n", "a\nB\nc\n", "x.txt"), "--- a/x.txt\n+++ b/x.txt\n@@ -1,3 +1,3 @@\n a\n-b\n+B\n c\n")
+  random.seed(3)
+  for _i in 0..300 {
+    let make = () => list(range(random.int(0, 30))).map(_k => random.choice(["a", "b", "c", "", "-x", "+y"])).join("\n") + random.choice(["", "\n"])
+    let [a, b] = [make(), make()]
+    let around = random.int(0, 3)
+    test.equal(diff.apply(a, diff.patch(a, b, "f", around)), b)
+  }
+  test.throws(fn() { diff.apply("other\n", diff.patch("a\n", "b\n")) })
+})
+test.run("cron: the next times", fn() {
+  let at = (...p) => Date(...p).getTime()
+  test.equal(cron.next("30 7 * * mon-fri", Date(2026, 11, 31, 12, 25)).getTime(), at(2027, 0, 1, 7, 30))
+  test.equal(cron.next("30 7 * * 1-5", Date(2027, 0, 1, 7, 30)).getTime(), at(2027, 0, 4, 7, 30))
+  test.equal(cron.next("0 0 29 2 *", Date(2027, 0, 1)).getTime(), at(2028, 1, 29))
+  test.equal(cron.next("0 0 30 2 *", Date(2027, 0, 1)), nil)
+  test.equal(cron.upcoming("*/20 9 * * *", 4, Date(2027, 0, 1, 9, 5)).map(t => t.getMinutes()), [20, 40, 0, 20])
+  test.equal(cron.next("0 0 13 * 5", Date(2027, 0, 2)).getDate(), 8)
+  test.ok(cron.matches("0 12 * jan sun", Date(2027, 0, 3, 12, 0, 40)))
+  test.ok(cron.is_valid("@daily") and not cron.is_valid("60 * * * *") and not cron.is_valid("* * *") and not cron.is_valid("*/0 * * * *") and not cron.is_valid("5-1 * * * *"))
+})
+test.summary()

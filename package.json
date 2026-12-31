@@ -1,6 +1,6 @@
 {
   "name": "velo-lang",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "description": "VelloScript: a modern, beginner-friendly compiled programming language that works with JavaScript, Python and C++.",
   "main": "src/compiler/index.js",
   "exports": {
@@ -9,6 +9,7 @@
     "./runtime": "./src/runtime/esm.js",
     "./convert": "./src/convert/js.js",
     "./convert/watch": "./src/convert/watch.js",
+    "./css": "./web/vello.css",
     "./package.json": "./package.json",
     "./*": "./*"
   },
@@ -19,7 +20,7 @@
   },
   "scripts": {
     "bundle": "node scripts/bundle.mjs",
-    "test": "node scripts/bundle.mjs && node tests/run.mjs && node tests/unit.mjs && node tests/order.mjs && node tests/cli.mjs && node tests/docs.mjs && node tests/examples.mjs && node tests/libs.mjs && node tests/security.mjs && node tests/ui.mjs && node tests/convert.mjs && node tests/vite.mjs",
+    "test": "node scripts/bundle.mjs && node tests/run.mjs && node tests/unit.mjs && node tests/order.mjs && node tests/cli.mjs && node tests/docs.mjs && node tests/examples.mjs && node tests/libs.mjs && node tests/css.mjs && node tests/security.mjs && node tests/ui.mjs && node tests/convert.mjs && node tests/vite.mjs",
     "site": "node scripts/bundle.mjs && node scripts/build-site.mjs",
     "velo": "node src/cli/velo.js",
     "build:exe": "node scripts/bundle.mjs && node scripts/build-exe.mjs"
@@ -35,6 +36,7 @@
     "@napi-rs/canvas": "^1.2.1",
     "esbuild": "^0.28.2",
     "jsdom": "^31.3.0",
+    "lightningcss": "^1.33.0",
     "marked": "^18.4.4",
     "vite": "^8.4.6"
   },
@@ -60,6 +62,7 @@
     "web/velo.js",
     "web/velo-libs.json",
     "web/velo-pq.mjs",
+    "web/vello.css",
     "README.md",
     "LICENSE",
     "NOTICE"

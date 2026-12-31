@@ -1,4 +1,4 @@
-# Publishes velo-lang to the npm registry (https://www.npmjs.com/package/velo-lang).
+# Publishes velo-lang (https://www.npmjs.com/package/velo-lang) and vellocss (https://www.npmjs.com/package/vellocss) to npm.
 # Runs after "Release executables" (release.yml) finishes well, or by hand.
 # (A release made by a workflow does not start other workflows, so this waits for release.yml itself.)
 # Login: npm "trusted publishing" (no token), or an NPM_TOKEN secret if you prefer a token.
@@ -34,5 +34,20 @@ jobs:
       - name: Publish
         if: steps.check.outputs.skip != '1'
         run: npm publish --provenance --access public
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      # VelloCSS, the package for people who do not use VelloScript. npm only accepts the login of a workflow for a package
+      # that already exists: the first version is published by hand, and then "Trusted publisher" is turned on in its settings.
+      - name: Publish vellocss
+        if: ${{ !cancelled() }}
+        working-directory: packages/vellocss
+        run: |
+          v=$(node -p "require('./package.json').version")
+          if npm view "vellocss@$v" version >/dev/null 2>&1; then echo "vellocss $v is already on npm"; exit 0; fi
+          if [ -z "$NODE_AUTH_TOKEN" ] && ! npm view vellocss version >/dev/null 2>&1; then
+            echo "::warning title=vellocss::The first version is published by hand: npm run bundle, then npm publish --access public in packages/vellocss"
+            exit 0
+          fi
+          npm publish --provenance --access public
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

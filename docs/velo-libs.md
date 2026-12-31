@@ -26,10 +26,87 @@ Besides the standard modules, VelloScript comes with libraries written in VelloS
 | `markdown` | Markdown to HTML, table of contents, plain text | |
 | `cli` | command line arguments and `--help` | |
 | `trie` | prefix tree, autocomplete, fuzzy search | |
+| `vellocss` | [VelloCSS](css.html): a modern style sheet, themes from one color, utility classes | |
+| `charts` | bar, line, area, scatter, histogram and pie charts as SVG, light and dark | |
+| `frame` | tables of data: CSV, filters, groups, joins, pivots, statistics | |
+| `symbolic` | exact algebra: simplify, derivatives, integrals, equations, LaTeX | |
+| `solver` | linear programs, whole numbers, assignments, knapsacks, routes, puzzles with rules | |
+| `robotics` | PID, odometry, line sensors, Kalman filter, A* paths, pure pursuit, arms | |
+| `search` | a search engine for your texts, with accents and typing mistakes | BM25 |
+| `qrcode` | QR codes of every size, Wi-Fi, contacts and Pix | ISO/IEC 18004, [Nayuki](https://www.nayuki.io/page/qr-code-generator-library) |
+| `zip` | make and open `.zip` and `.gz` | RFC 1951, RFC 1952 |
+| `template` | pages and e-mails from a model with `{{ name }}` and `{% for %}` | |
+| `router` | addresses of a server or page: `/users/:id` | |
+| `i18n` | texts, plurals, numbers and dates in many languages | |
+| `machine` | state machines | |
+| `cron` | times that repeat: `30 7 * * mon-fri` | |
+| `diff` | changes between texts, and patches | |
+| `semver` | version numbers and ranges | [semver.org](https://semver.org) |
 
 Every function of these libraries, with what it does: [Reference of the VelloScript libraries](libs-reference.html). `tightbinding` has its own pages in its folder.
 
 The four libraries that follow another project had its name before 1.7.0: `scipy`, `qiskit`, `pygame` and `capacitor`. Now they are `velloscience`, `velloquantum`, `vellogame` and `vellomobile`. The old names still work.
+
+## New in 1.9: data, algebra, robots and pages
+
+Tables and charts. The charts are pictures that work in a page, in a file or in an e-mail:
+
+```velo
+use frame
+use charts
+
+let f = frame.parse_csv("""
+city,month,sales
+Teresina,Jan,10
+Parnaíba,Jan,5
+Teresina,Feb,12.5
+""".strip())
+let by_city = f.group("city").summary({total: ["sales", "sum"]})
+print(by_city)
+print(charts.bar(by_city["city"], by_city["total"], {title: "Sales"}))
+```
+
+Algebra with exact answers, and the best plan under limits:
+
+```velo
+use symbolic
+use solver
+
+print(symbolic.diff("x^3 * sin(2x)"))
+print(symbolic.integrate("x * e^x"))
+print(symbolic.solve("x^2 = 2"))
+
+# 40 motors and 60 hours: how many robots of each kind?
+print(solver.maximize({sumo: 50, rescue: 80}, [
+  [{sumo: 2, rescue: 2}, "<=", 40],
+  [{sumo: 2, rescue: 4}, "<=", 60]
+], true))
+```
+
+The control of a line follower, and a way around walls:
+
+```velo
+use robotics
+
+let pid = robotics.PID(0.8, 0.0, 0.1, -1, 1)
+let line = robotics.line_position([0, 0.1, 0.9, 0.4, 0])
+print(pid.update(0, line, 0.01))
+print(robotics.find_path([[0, 0, 0], [1, 1, 0], [0, 0, 0]], [0, 0], [0, 2]))
+```
+
+A small site. The template makes safe what a visitor writes:
+
+```velo
+use http
+use router
+use template
+
+let app = router.router()
+let page = template.compile(r"<h1>Hello, {{ name }}!</h1>")
+app.get("/", req => "<a href='/hello/Ana'>Say hello</a>")
+app.get("/hello/:name", (req, p) => page.render({name: p.name}))
+http.serve(8080, req => app.handle(req))
+```
 
 ## Science: `velloscience`, `physics`, `chemistry`, `biology`, `medicine`
 

@@ -1,0 +1,156 @@
+# diff.velo - what changed between two texts or lists, and patches in the format of git
+# The way through the changes is the one by Eugene W. Myers, "An O(ND) Difference Algorithm and Its Variations" (1986).
+use regex
+use text
+
+# the changes as [["same" | "add" | "remove", item], ...]
+pub fn compare(a, b) -> list {
+  let x = list(a)
+  let y = list(b)
+  var start = 0
+  while start < len(x) and start < len(y) and x[start] == y[start] { start += 1 }
+  var tail = 0
+  while tail < len(x) - start and tail < len(y) - start and x[len(x) - 1 - tail] == y[len(y) - 1 - tail] { tail += 1 }
+  let middle = _myers(x[start:len(x) - tail], y[start:len(y) - tail])
+  return x[0:start].map(i => ["same", i]) + middle + x[len(x) - tail:].map(i => ["same", i])
+}
+fn _myers(x, y) {
+  let n = len(x)
+  let m = len(y)
+  let most = n + m
+  let v = Int32Array(2 * most + 3)
+  var trace = []
+  var found = -1
+  for d in 0..=most {
+    trace.append(v.slice(most - d, most + d + 2))
+    for k in range(-d, d + 1, 2) {
+      var i = k == -d or (k != d and v[most + k - 1] < v[most + k + 1]) ? v[most + k + 1] : v[most + k - 1] + 1
+      while i < n and i - k < m and x[i] == y[i - k] { i += 1 }
+      v[most + k] = i
+      if i >= n and i - k >= m { found = d; break }
+    }
+    if found >= 0 { break }
+  }
+  var out = []
+  var i = n
+  var j = m
+  for d in range(found, -1, -1) {
+    let old = trace[d]
+    let at = k => k + d >= 0 ? old[k + d] : 0
+    let k = i - j
+    let from = k == -d or (k != d and at(k - 1) < at(k + 1)) ? k + 1 : k - 1
+    let pi = d == 0 ? 0 : at(from)
+    let pj = d == 0 ? 0 : pi - from
+    while i > pi and j > pj { i -= 1; j -= 1; out.append(["same", x[i]]) }
+    if d > 0 {
+      if from == k + 1 { j -= 1; out.append(["add", y[j]]) } else { i -= 1; out.append(["remove", x[i]]) }
+    }
+  }
+  return out.reversed()
+}
+
+fn _join(changes) {
+  var out = []
+  for c in changes { if len(out) > 0 and out[-1][0] == c[0] { out[-1][1] += c[1] } else { out.append([c[0], c[1]]) } }
+  return out
+}
+# the changes line by line
+pub fn lines(a: str, b: str) -> list = compare(a.split("\n"), b.split("\n"))
+# the changes word by word, with neighbours together
+pub fn words(a: str, b: str) -> list = _join(compare(regex.find_all(r"\s+|[\p{L}\p{N}_]+|[^\s\p{L}\p{N}_]", a, "gu"), regex.find_all(r"\s+|[\p{L}\p{N}_]+|[^\s\p{L}\p{N}_]", b, "gu")))
+# the changes letter by letter, with neighbours together
+pub fn chars(a: str, b: str) -> list = _join(compare(a.chars(), b.chars()))
+# how much two texts have in common: 0 to 1
+pub fn similarity(a, b) -> float {
+  let total = len(a) + len(b)
+  return total == 0 ? 1.0 : 2 * compare(list(a), list(b)).count(c => c[0] == "same") / total
+}
+# HTML with <ins> and <del>, safe to put in a page
+pub fn to_html(changes) -> str = changes.map(fn(c) {
+  let t = text.escape_html(c[1])
+  return c[0] == "same" ? t : (c[0] == "add" ? "<ins>{t}</ins>" : "<del>{t}</del>")
+}).join("")
+
+let NO_END = "\\ No newline at end of file"
+fn _split(s) {
+  if s == "" { return [[], true] }
+  let ends = s.ends_with("\n")
+  return [(ends ? s[0:-1] : s).split("\n"), ends]
+}
+# a patch as `git diff` writes it, with `around` lines of context; "" when nothing changed
+pub fn patch(a: str, b: str, name: str = "file", around: int = 3) -> str {
+  if a == b { return "" }
+  let [x, x_ends] = _split(a)
+  let [y, y_ends] = _split(b)
+  # a last line without its line end is not the same line
+  let mark = (xs, ends) => ends or len(xs) == 0 ? xs : xs[0:-1] + [xs[-1] + "\n" + NO_END]
+  let changes = compare(mark(x, x_ends), mark(y, y_ends))
+  var hunks = []
+  var i = 0
+  var la = 1
+  var lb = 1
+  let spots = changes.map((c, k) => [c[0], k]).filter(c => c[0] != "same").map(c => c[1])
+  var groups = []
+  for s in spots { if len(groups) > 0 and s - groups[-1][1] <= 2 * around { groups[-1][1] = s } else { groups.append([s, s]) } }
+  for g in groups {
+    let from = max(0, g[0] - around)
+    let to = min(len(changes) - 1, g[1] + around)
+    while i < from { la += 1; lb += 1; i += 1 }
+    var body = []
+    var ca = 0
+    var cb = 0
+    for k in from..=to {
+      let [kind, line] = changes[k]
+      if kind != "add" { ca += 1 }
+      if kind != "remove" { cb += 1 }
+      body.append((kind == "same" ? " " : (kind == "add" ? "+" : "-")) + line)
+    }
+    let place = (l, n) => "{n == 0 ? l - 1 : l}{n == 1 ? "" : "," + str(n)}"
+    hunks.append("@@ -{place(la, ca)} +{place(lb, cb)} @@\n{body.join("\n")}")
+    la += ca
+    lb += cb
+    i = to + 1
+  }
+  return "--- a/{name}\n+++ b/{name}\n{hunks.join("\n")}\n"
+}
+# put a patch in a text. An error says when the text is not the one the patch was made for
+pub fn apply(a: str, patch_text: str) -> str {
+  if patch_text.strip() == "" { return a }
+  let [x, x_ends] = _split(a)
+  var out = []
+  var i = 0
+  var open_end = false   # the new text has no line end at its end
+  let rows = patch_text.split("\n")
+  var k = 0
+  while k < len(rows) and not rows[k].starts_with("@@") { k += 1 }
+  if k == len(rows) { throw Error("diff: this is not a patch") }
+  while k < len(rows) {
+    let h = regex.match(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", rows[k])
+    if h == nil { break }
+    k += 1
+    var left = int(h[2] ?? "1")
+    var right = int(h[4] ?? "1")
+    let at = left == 0 ? int(h[1]) : int(h[1]) - 1
+    if at < i or at > len(x) { throw Error("diff: the patch does not fit this text (line {h[1]})") }
+    while i < at { out.append(x[i]); i += 1 }
+    var last = ""
+    while k < len(rows) and (left > 0 or right > 0 or rows[k].starts_with("\\")) {
+      let row = rows[k]
+      let sign_of = row == "" ? " " : row[0]
+      let line = row[1:]
+      k += 1
+      if sign_of == "\\" { if last != "-" { open_end = true } ; continue }
+      if sign_of != "+" {
+        if i >= len(x) or x[i] != line { throw Error("diff: the patch does not fit this text (line {i + 1})") }
+        i += 1
+        left -= 1
+      }
+      if sign_of != "-" { out.append(line); right -= 1 }
+      last = sign_of
+    }
+  }
+  # when the patch goes as far as the last line, it says how that line ends
+  let ends = i == len(x) ? not open_end : x_ends
+  while i < len(x) { out.append(x[i]); i += 1 }
+  return out.join("\n") + (ends and len(out) > 0 ? "\n" : "")
+}

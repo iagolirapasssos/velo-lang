@@ -1,0 +1,123 @@
+# cron.velo - "every weekday at 7:30": times written in the cron form, minute hour day month weekday
+use regex
+
+let NAMES = {
+  month: ["", "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"],
+  weekday: ["sun", "mon", "tue", "wed", "thu", "fri", "sat"]
+}
+let SHORT = {"@yearly": "0 0 1 1 *", "@annually": "0 0 1 1 *", "@monthly": "0 0 1 * *", "@weekly": "0 0 * * 0", "@daily": "0 0 * * *", "@midnight": "0 0 * * *", "@hourly": "0 * * * *"}
+let PARTS = [["minute", 0, 59], ["hour", 0, 23], ["day", 1, 31], ["month", 1, 12], ["weekday", 0, 7]]
+
+fn _field(source, name, low, high) {
+  let one = fn(s) {
+    let k = name in NAMES ? NAMES[name].index_of(s.lower()) : -1
+    if k >= 0 { return k }
+    if not regex.test(r"^\d+$", s) or int(s) < low or int(s) > high { throw Error("cron: the {name} goes from {low} to {high}, and this is \"{s}\"") }
+    return int(s)
+  }
+  var out = {}
+  for piece in source.split(",") {
+    let [span, jump = "1"] = piece.split("/")
+    if not regex.test(r"^\d+$", jump) or int(jump) == 0 or piece.count("/") > 1 { throw Error("cron: I do not understand \"{piece}\" in the {name}") }
+    var from = low
+    var to = high
+    if span != "*" {
+      let ends = span.split("-")
+      if len(ends) > 2 { throw Error("cron: I do not understand \"{piece}\" in the {name}") }
+      from = one(ends[0])
+      to = len(ends) == 2 ? one(ends[1]) : ("/" in piece ? high : from)
+      if to < from { throw Error("cron: \"{span}\" ends before it starts") }
+    }
+    for v in range(from, to + 1, int(jump)) { out[str(name == "weekday" and v == 7 ? 0 : v)] = true }
+  }
+  return out
+}
+
+pub class Schedule {
+  source: str = ""
+  minute = {}
+  hour = {}
+  day = {}
+  month = {}
+  weekday = {}
+  any_day = true
+  any_weekday = true
+
+  fn init(source) {
+    let words = (source.strip() in SHORT ? SHORT[source.strip()] : source).words()
+    if len(words) != 5 { throw Error("cron: write five parts (minute hour day month weekday), not \"{source}\"") }
+    self.source = source
+    for i, p in PARTS { self[p[0]] = _field(words[i], p[0], p[1], p[2]) }
+    self.any_day = words[2].starts_with("*")
+    self.any_weekday = words[4].starts_with("*")
+  }
+  fn _day_fits(d) {
+    if str(d.getMonth() + 1) not in self.month { return false }
+    let a = str(d.getDate()) in self.day
+    let b = str(d.getDay()) in self.weekday
+    # when both are given, one is enough: that is how cron does it
+    return self.any_day or self.any_weekday ? a and b : a or b
+  }
+  # whether a date and time fits (the seconds do not count)
+  fn matches(d) -> bool {
+    let t = Date(d)
+    return str(t.getMinutes()) in self.minute and str(t.getHours()) in self.hour and self._day_fits(t)
+  }
+  # the next time after `from` (now when left out), in the time zone of the computer; nil when it never comes, like February 30
+  fn next(from = nil) {
+    let start = Date(from ?? now())
+    let first = Date(start.getFullYear(), start.getMonth(), start.getDate(), start.getHours(), start.getMinutes() + 1)
+    let day = Date(first.getFullYear(), first.getMonth(), first.getDate())
+    for i in 0..(366 * 8 + 2) {
+      let d = Date(day.getFullYear(), day.getMonth(), day.getDate() + i)
+      if not self._day_fits(d) { continue }
+      for h in 0..24 {
+        if str(h) not in self.hour { continue }
+        for m in 0..60 {
+          if str(m) not in self.minute { continue }
+          let t = Date(d.getFullYear(), d.getMonth(), d.getDate(), h, m)
+          # an hour that the clock skips (daylight saving) does not exist that day
+          if t.getHours() == h and t.getTime() >= first.getTime() { return t }
+        }
+      }
+    }
+    return nil
+  }
+  # the next n times
+  fn upcoming(n = 5, from = nil) -> list {
+    var out = []
+    var t = from
+    for _i in 0..n {
+      t = self.next(t)
+      if t == nil { break }
+      out.append(t)
+    }
+    return out
+  }
+  # run f(time) at each time, while the program is open. .stop() ends it
+  fn run(f) {
+    let job = Job()
+    let wait = () => {
+      let t = self.next()
+      if t == nil or job.stopped { return }
+      # timers cannot wait more than 24 days: wait in parts
+      let left = t.getTime() - now()
+      job.timer = left > 86400000 ? setTimeout(wait, 86400000) : setTimeout(fn() { if not job.stopped { wait_next(wait, t); f(t) } }, max(0, left))
+    }
+    wait()
+    return job
+  }
+}
+fn wait_next(wait, t) { setTimeout(wait, max(1, t.getTime() - now() + 1)) }
+class Job {
+  timer = nil
+  stopped = false
+  fn stop() { self.stopped = true; clearTimeout(self.timer) }
+}
+
+pub fn parse(source: str) = Schedule(source)
+pub fn is_valid(source: str) -> bool { try { Schedule(source); return true } catch e { return false } }
+pub fn next(source: str, from = nil) = Schedule(source).next(from)
+pub fn upcoming(source: str, n: int = 5, from = nil) -> list = Schedule(source).upcoming(n, from)
+pub fn matches(source: str, d) -> bool = Schedule(source).matches(d)
+pub fn every(source: str, f) = Schedule(source).run(f)

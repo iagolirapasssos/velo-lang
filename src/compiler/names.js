@@ -24,6 +24,13 @@ export const VELO_LIBS = {
   vellomobile: "vellomobile/vellomobile.velo", vellogame: "vellogame/vellogame.velo", velloquantum: "velloquantum/velloquantum.velo",
   validate: "extra/validate.velo", fraction: "extra/fraction.velo", complex: "extra/complex.velo", cache: "extra/cache.velo",
   markdown: "extra/markdown.velo", cli: "extra/cli.velo", trie: "extra/trie.velo",
+  // style sheets for web pages (libs/vellocss)
+  vellocss: "vellocss/vellocss.velo",
+  // small ones (libs/simple) and larger ones (libs/advanced)
+  template: "simple/template.velo", i18n: "simple/i18n.velo", semver: "simple/semver.velo", router: "simple/router.velo",
+  machine: "simple/machine.velo", diff: "simple/diff.velo", cron: "simple/cron.velo",
+  charts: "advanced/charts.velo", qrcode: "advanced/qrcode.velo", frame: "advanced/frame.velo", symbolic: "advanced/symbolic.velo",
+  solver: "advanced/solver.velo", robotics: "advanced/robotics.velo", search: "advanced/search.velo", zip: "advanced/zip.velo",
   // science (libs/science): research tools transcribed from SciPy, Biopython, lifelines and chempy
   velloscience: "science/velloscience.velo", physics: "science/physics.velo", chemistry: "science/chemistry.velo",
   biology: "science/biology.velo", medicine: "science/medicine.velo",

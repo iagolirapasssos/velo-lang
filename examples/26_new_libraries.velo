@@ -1,0 +1,41 @@
+# From a table to a report: frame, symbolic, solver, charts, template, qrcode and zip together.
+# Run: velo run examples/26_new_libraries.velo
+use frame
+use symbolic
+use solver
+use charts
+use template
+use qrcode
+use zip
+
+# 1. a table, grouped by category
+let sales = frame.parse_csv("""
+category,month,kits
+Sumo,Jan,12
+Rescue,Jan,7
+Sumo,Feb,18
+Rescue,Feb,15
+""".strip())
+let totals = sales.group("category").summary({total: ["kits", "sum"]}).sort("-total")
+print(totals)
+
+# 2. algebra: where does this curve have its top?
+let height = symbolic.parse("20t - 5t^2")
+let top = height.diff()
+print("height'(t) = {top}, top at t = {symbolic.solve(top)[0]}, {height.value({t: 2})} m high")
+
+# 3. the best plan: how many of each kit to make with 40 motors and 60 hours
+let plan = solver.maximize({sumo: 50, rescue: 80}, [[{sumo: 2, rescue: 2}, "<=", 40], [{sumo: 2, rescue: 4}, "<=", 60]], true)
+print("Make {plan.values.sumo} sumo and {plan.values.rescue} rescue kits: {plan.value} in all")
+
+# 4. a report with a chart and a QR code, in a .zip
+let page = template.render(r"""<h1>{{ title }}</h1>
+{{ chart | safe }}
+<ul>{% for r in rows %}<li>{{ r.category }}: {{ r.total }}</li>{% end %}</ul>
+{{ code | safe }}""", {
+  title: "Kits & robots", rows: totals.rows(),
+  chart: charts.bar(totals["category"], totals["total"], {title: "Kits sold"}),
+  code: qrcode.create("https://iagolirapasssos.github.io/velo-lang/").to_svg()
+})
+let packed = zip.create({"report.html": page, "sales.csv": sales.to_csv()})
+print("report.zip would have {packed.length} bytes, with {zip.entries(packed).map(e => e.name).join(" and ")}")

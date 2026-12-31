@@ -1,0 +1,69 @@
+# vellocss_test.velo - tests of VelloCSS: colors that can be read, utilities, themes and the whole sheet
+use test
+use random
+use "./vellocss" as css
+use "./vellocss_sheet" as sheet_source
+
+let body = s => s.lines().filter(l => l != "")
+
+test.run("palettes: eleven shades, from light to dark", fn() {
+  let p = css.palette("#5b4bdb")
+  test.equal(len(p), 11)
+  let white = values(p).map(c => css.contrast(c, "#ffffff"))
+  test.equal(sorted(white), white)
+  test.close(css.contrast("#000", "#fff"), 21)
+  test.throws(fn() { css.palette("blue") })
+})
+test.run("themes: every text can be read (WCAG AA), with the ready ones and 60 random colors", fn() {
+  random.seed(2)
+  let two = () => hex(random.int(0, 255))[2:].padStart(2, "0")
+  let options = values(css.PRESETS) + list(range(60)).map(_i => ({primary: "#" + two() + two() + two(), neutral: "#" + two() + two() + two()}))
+  for o in options {
+    let t = css.theme(o)
+    for tone, v in t.tones {
+      for m in [0, 1] {
+        test.ok(css.contrast(v[""][m], v["on"][m]) >= 4.5, "{o} {tone} {m}: text on the color")
+        test.ok(css.contrast(v["text"][m], v["soft"][m]) >= 4.5, "{o} {tone} {m}: text on the soft color")
+        test.ok(css.contrast(v["text"][m], t.surfaces["surface"][m]) >= 4.5, "{o} {tone} {m}: colored text")
+      }
+    }
+    for m in [0, 1] {
+      let s = t.surfaces
+      test.ok(css.contrast(s["muted"][m], s["surface-2"][m]) >= 4.5 and css.contrast(s["text"][m], s["surface-2"][m]) >= 7 and css.contrast(s["line-strong"][m], s["surface"][m]) >= 3, "{o} {m}")
+    }
+  }
+  test.throws(fn() { css.theme({colour: "#fff"}) })
+  test.throws(fn() { css.theme("nowhere") })
+  test.throws(fn() { css.theme({radius: "0; \} body \{ display: none"}) })
+})
+test.run("utilities: names, variants and order", fn() {
+  let one = n => css.utility(n)
+  test.equal(["p-4", "-mt-2", "w-1/2", "size-10", "cols-3", "text-xl", "bg-danger/50", "gap-x-3", "min-h-screen", "max-w-prose", "hidden", "cols-fit-16"].map(n => one(n)), ["padding: 1rem", "margin-block-start: calc(0.5rem * -1)", "width: 50%", "width: 2.5rem; height: 2.5rem", "grid-template-columns: repeat(3, minmax(0, 1fr))", "font-size: var(--vl-size-xl)", "background-color: color-mix(in oklab, var(--vl-danger) 50%, transparent)", "column-gap: 0.75rem", "min-height: 100dvh", "max-width: 68ch", "display: none", "grid-template-columns: repeat(auto-fit, minmax(min(100%, 4rem), 1fr))"])
+  test.equal(["p-", "px", "-p-4", "bg-nada", "text-primary-55", "w-1/0", "foo-3", "opacity-300", ""].map(n => one(n)), [nil] * 9)
+  test.equal(one("w-[calc(100%-2rem)]"), "width: calc(100% - 2rem)")
+  # nothing written in [ ] can leave its declaration
+  test.equal(["w-[1px;color:red]", "w-[1px\}]", "bg-[url(x)]", "w-[</style>]", "w-[/*]"].map(n => one(n)), [nil] * 5)
+  test.equal(body(css.utilities(["md:p-8", "pt-0", "p-4", "hover:p-2", "nada"])), [".p-4 \{ padding: 1rem; \}", ".pt-0 \{ padding-block-start: 0; \}", ".hover\\:p-2 \{ &:hover \{ padding: 0.5rem; \} \}", ".md\\:p-8 \{ @media (width >= 48rem) \{ padding: 2rem; \} \}"])
+  test.ok(css.utilities(["w-1/2"]).starts_with(".w-1\\/2 "))
+  test.ok(css.utilities(["dark:hidden"]).contains("[data-theme=\"dark\"]") and css.utilities(["!p-0"]).contains("!important"))
+})
+test.run("the sheet: layers, only what is used, and small", fn() {
+  let page = "<main class=\"vl-card p-4 md:cols-3\"><p class='text-muted'>Hi</p></main>"
+  let full = css.build(page, nil, false)
+  test.ok(full.contains("@layer vl.reset, vl.tokens, vl.base, vl.components, vl.utilities;"))
+  test.ok(full.contains(".md\\:cols-3") and full.contains(".text-muted") and not full.contains(".p-5"))
+  let small = css.build(page)
+  test.ok(len(small) < len(full))
+  for s in [full, small] { test.equal(s.count("\{"), s.count("\}")) }
+  test.equal(css.minify("a \{\n  color: red;  /* x */\n  content: \"  ; \";\n\}\n.b > c \{ margin: calc(1px + 2px) \}"), "a\{color:red;content:\"  ; \"\}.b>c\{margin:calc(1px + 2px)\}")
+  # every component that is announced exists in the sheet
+  for group, names in css.CLASSES { if group != "tones" { for n in names { test.ok(sheet_source.COMPONENTS.contains("." + n), n) } } }
+  for n in css.CLASSES.tones { test.ok(css.tokens().contains(".{n} ") or css.tokens().contains(".{n}"), n) }
+  for n in css.common_classes() { let last = n.split(":").last(); test.ok(css.utility(last) != nil, n) }
+})
+test.run("rules: CSS from maps", fn() {
+  test.equal(css.rules({".box": {padding: "1rem", border_radius: "4px", "--x": 1, "&:hover": {color: "red"}}}), ".box \{\n  padding: 1rem;\n  border-radius: 4px;\n  --x: 1;\n  &:hover \{\n    color: red;\n  \}\n\}\n")
+  test.ok(not css.in_page())
+  test.throws(fn() { css.install() })
+})
+test.summary()

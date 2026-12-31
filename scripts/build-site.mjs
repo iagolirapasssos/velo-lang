@@ -126,6 +126,9 @@ for (const f of ["install.sh", "install.ps1"]) fs.copyFileSync(path.join(root, f
 fs.copyFileSync(path.join(root, "web/assets/velo.js"), path.join(out, "velo.js"));
 fs.copyFileSync(path.join(root, "web/assets/velo-libs.json"), path.join(out, "velo-libs.json"));
 fs.copyFileSync(path.join(root, "web/assets/velo-pq.mjs"), path.join(out, "velo-pq.mjs"));
+// VelloCSS: the sheet and the page with every component
+fs.copyFileSync(path.join(root, "web/vello.css"), path.join(out, "vello.css"));
+fs.copyFileSync(path.join(root, "web/css.html"), path.join(out, "css.html"));
 fs.mkdirSync(path.join(out, "downloads", "velo-web-example"), { recursive: true });
 for (const f of ["index.html", "README.txt"]) fs.copyFileSync(path.join(root, "examples/web", f), path.join(out, "downloads", "velo-web-example", f));
 fs.copyFileSync(path.join(root, "web/assets/velo.js"), path.join(out, "downloads", "velo-web-example", "velo.js"));
