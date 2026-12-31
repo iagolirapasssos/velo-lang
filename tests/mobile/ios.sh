@@ -14,7 +14,7 @@ two = [common[-1]] + [x for x in phones[-1:] if x is not common[-1]]
 for x in two: print(x['udid'], x['name'].replace(' ', '_'), last.split('.')[-1])")
 echo "$PHONES"
 all=0
-while read -r UDID NAME SYSTEM; do
+while read -r UDID NAME SYSTEM <&3; do
   echo "== $NAME ($SYSTEM)"
   xcrun simctl boot "$UDID"; xcrun simctl bootstatus "$UDID" >/dev/null
   xcrun simctl install "$UDID" ios/build/Build/Products/Debug-iphonesimulator/App.app || exit 1
@@ -37,5 +37,5 @@ while read -r UDID NAME SYSTEM; do
     ls -t ~/Library/Logs/DiagnosticReports 2>/dev/null | head -5
   fi
   xcrun simctl shutdown "$UDID"
-done <<< "$PHONES"
+done 3<<< "$PHONES"
 exit $all
