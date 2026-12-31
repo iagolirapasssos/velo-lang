@@ -20,7 +20,7 @@ let tela = vellogame.display.set_mode([420, 320])
 var x = 200.0
 
 await vellogame.run_loop(fn(dt) {
-  for e in vellogame.event.get() { if e.type == vellogame.QUIT { return false } }
+  for e in vellogame.event.get() { if e.kind == vellogame.QUIT { return false } }
 
   if vellogame.key.is_down(vellogame.K_LEFT) { x -= 260 * dt }
   if vellogame.key.is_down(vellogame.K_RIGHT) { x += 260 * dt }
@@ -168,8 +168,8 @@ fn estrela(tela, x, y, raio, giro, cor) {
 vellogame.init()
 let tela = vellogame.display.set_mode([L, A])
 vellogame.display.set_caption("Chuva de Estrelas")
-let letra = vellogame.font.SysFont("sans-serif", 18)
-let grande = vellogame.font.SysFont("sans-serif", 34)
+let letra = vellogame.font.SysFont("monospace", 16)
+let grande = vellogame.font.SysFont("monospace", 34)
 var partida = Partida()
 var fase = "inicio"          # inicio, jogando ou fim
 var recorde = storage.get("livro_estrelas") ?? 0
@@ -180,8 +180,8 @@ fn escrever(texto, y, fonte, cor = [235, 240, 250]) {
 
 await vellogame.run_loop(fn(dt) {
   for e in vellogame.event.get() {
-    if e.type == vellogame.QUIT { return false }
-    let comecar = e.type == vellogame.MOUSEBUTTONDOWN or (e.type == vellogame.KEYDOWN and e.key == vellogame.K_SPACE)
+    if e.kind == vellogame.QUIT { return false }
+    let comecar = e.kind == vellogame.MOUSEBUTTONDOWN or (e.kind == vellogame.KEYDOWN and e.get("key") == vellogame.K_SPACE)
     if comecar and fase != "jogando" { partida = Partida(); fase = "jogando" }
   }
 

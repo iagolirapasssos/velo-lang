@@ -147,7 +147,7 @@ Caio 8
 [[1, 2, 3], [4, 5, 6], [7]]
 [1, 2, 3]
 [5, 3] [8, 1]
-{"u":["uva","umbu"],"p":["pera"],"f":["figo"]}
+{u: ["uva", "umbu"], p: ["pera"], f: ["figo"]}
 ```
 
 Repare no `group_by`: ele separa em gavetas. A chave é a primeira letra, e o valor é a lista do que caiu ali.

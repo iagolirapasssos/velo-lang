@@ -107,7 +107,7 @@ function makeRunner(version) {
     mine.title = tr("output");
     const light = getComputedStyle(document.documentElement).colorScheme.includes("light");
     // the program reaches the page only through these messages
-    mine.srcdoc = `<!doctype html><html lang="${getLang()}"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>html,body{margin:0;min-height:100%}html{color-scheme:${light ? "light" : "dark"}}body{font-family:system-ui,sans-serif}</style><body><div id="app"></div><script type="module">
+    mine.srcdoc = `<!doctype html><html lang="${getLang()}"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>html,body{margin:0;min-height:100%}html{color-scheme:${light ? "light" : "dark"}}body{font-family:system-ui,sans-serif}#app .vu{min-height:100vh;box-sizing:border-box}</style><body><div id="app"></div><script type="module">
 import { run } from ${JSON.stringify(engine)};
 const send = (m) => parent.postMessage({ book: 1, ...m }, "*");
 addEventListener("message", async ({ source, data }) => {
@@ -118,6 +118,7 @@ addEventListener("message", async ({ source, data }) => {
   const r = await run(data.code, { lang: data.lang, appRoot: uses ? root : null, onOut: (t) => send({ text: t, kind: "" }), onErr: (t) => send({ text: t, kind: "err" }), input: (p) => prompt(p || "") ?? "" });
   send({ end: true, ok: r.ok, ms: r.ms ?? 0 });
 });
+addEventListener("keydown", (e) => { if (e.key === "Escape") send({ close: true }); });
 send({ ready: true });
 <\/script></body></html>`;
     app.append(mine);
@@ -126,6 +127,7 @@ send({ ready: true });
     if (!frame || source !== frame.contentWindow || !data || data.book !== 1) return;
     if (data.ready) { frame.contentWindow.postMessage({ code: area.value, lang: getLang() }, "*"); frame.contentWindow.focus(); }
     if (data.text !== undefined && shown < MAX) write(String(data.text), data.kind === "err" ? "err" : "");
+    if (data.close) box.close(); // Escape also works while the program has the keyboard
     if (data.end) end(data.ok, data.ms);
   });
   const fresh = () => { answers = []; seed = (Math.random() * 2 ** 32) >>> 0; start(); };

@@ -160,7 +160,7 @@ let cena = g3d.scene(background: "#10121c")
 cena.add(g3d.light("ambient", intensity: 0.4))
 cena.add(g3d.light("directional", direction: [-1, -2, -1]))
 let cubo = g3d.box(1.2, 1.2, 1.2, color: "#7c5cff")
-let chao = g3d.plane(8, 8)
+let chao = g3d.plane(8, 8, color: "#39405e")
 chao.position.y = -1
 cena.add(cubo)
 cena.add(chao)

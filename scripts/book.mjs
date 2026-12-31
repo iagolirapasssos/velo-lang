@@ -45,65 +45,56 @@ export function blockInfo(info) {
 const FENCE = /^```velo([^\n]*)\n([\s\S]*?)^```\n(\n```out\n([\s\S]*?)^```\n)?/gm;
 
 if (!isMainThread) {
-  // one chapter: the programs run one after the other, with the compiler and runtime of the web page
-  const { lang, blocks } = workerData;
-  const libs = JSON.parse(fs.readFileSync(path.join(root, "web/assets/velo-libs.json"), "utf8"));
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "velo-book-"));
-  for (const b of blocks) {
-    // a new copy of the runtime for each program, as the page does (the counters of `test` start from zero)
-    const web = await import(pathToFileURL(path.join(root, "web/assets/velo.web.js")).href + "?n=" + b.i);
-    web.setLibSources(libs);
-    let out = "", ok = true;
-    parentPort.postMessage({ start: b.i });
-    if (b.mode === "file") fs.writeFileSync(path.join(dir, b.file), b.code);
-    else if (b.mode === "app" || b.mode === "live") {
+  // one program, in a thread of its own as on the page: nothing is left from the program before it
+  const { lang, b, dir } = workerData;
+  let out = "", ok = true;
+  if (b.mode === "file") fs.writeFileSync(path.join(dir, b.file), b.code);
+  else if (b.mode === "term") {
+    fs.writeFileSync(path.join(dir, "main.velo"), b.code);
+    const r = spawnSync(process.execPath, [path.join(root, "src/cli/velo.js"), "run", "main.velo"], { cwd: dir, encoding: "utf8", input: b.answers.join("\n") + "\n", timeout: 30000, env: { ...process.env, NO_COLOR: "1", VELO_LANG: lang } });
+    ok = r.status === 0; out = r.stdout + r.stderr;
+  } else {
+    const web = await import(pathToFileURL(path.join(root, "web/assets/velo.web.js")).href);
+    web.setLibSources(JSON.parse(fs.readFileSync(path.join(root, "web/assets/velo-libs.json"), "utf8")));
+    if (b.mode === "app" || b.mode === "live") {
       try { web.setLang(lang); web.compile(b.code, { target: "web", file: "main.velo" }); } catch (e) { ok = false; out = web.formatError(e, b.code, false); }
-    } else if (b.mode === "term") {
-      fs.writeFileSync(path.join(dir, "main.velo"), b.code);
-      const r = spawnSync(process.execPath, [path.join(root, "src/cli/velo.js"), "run", "main.velo"], { cwd: dir, encoding: "utf8", input: b.answers.join("\n") + "\n", timeout: 30000, env: { ...process.env, NO_COLOR: "1", VELO_LANG: lang } });
-      ok = r.status === 0; out = r.stdout + r.stderr;
     } else {
       const answers = [...b.answers];
       const r = await web.run(b.code, { lang, onOut: (s) => { out += s; }, onErr: (s) => { out += s; }, input: (p) => { if (!answers.length) throw new Error("no answer left for input()"); const a = answers.shift(); out += (p ?? "") + a + "\n"; return a; } });
       ok = r.ok === (b.mode !== "fail");
     }
-    parentPort.postMessage({ i: b.i, out, ok });
   }
-  fs.rmSync(dir, { recursive: true, force: true });
-  parentPort.postMessage({ end: true });
+  parentPort.postMessage({ out, ok });
 } else if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2), write = args[0] === "write", only = write ? args.slice(1) : args;
   let bad = 0, programs = 0;
-  const one = (lang, name) => new Promise((done) => {
-    const md = readChapter(lang, name), blocks = [];
-    for (const m of md.matchAll(FENCE)) { const info = blockInfo(m[1]); if (info.mode !== "static") blocks.push({ ...info, i: blocks.length, code: m[2].replace(/\n$/, ""), old: m[4], line: md.slice(0, m.index).split("\n").length }); }
-    programs += blocks.length;
-    const results = [];
-    let current = 0, timer;
-    const fail = (b, text) => { bad++; console.log(`FAIL ${lang}/${name}.md:${b.line}\n${text}\n`); };
-    const finish = () => {
-      clearTimeout(timer);
-      let n = 0;
-      const next = md.replace(FENCE, (all, info, code, block) => {
-        const b = blockInfo(info);
-        if (b.mode === "static") return all;
-        const r = results[n], mine = blocks[n++];
-        const shown = r && !["app", "live", "file"].includes(b.mode) && !/\blive\b/.test(info) ? r.out.replace(/[ \t]+$/gm, "").replace(/\n*$/, "\n") : null;
-        if (!r) { fail(mine, "did not run"); return all; }
-        if (!r.ok) { fail(mine, `${code}\n${r.out}`); return all; }
-        const want = shown === null || shown === "\n" ? "" : `\n\`\`\`out\n${shown}\`\`\`\n`;
-        if (!write && r.ok && want !== (block ?? "")) fail(mine, `the result changed:\n${want}\ninstead of:\n${block ?? ""}`);
-        return "```velo" + info + "\n" + code + "```\n" + want;
-      });
-      if (write && next !== md) fs.writeFileSync(path.join(BOOK, lang, name + ".md"), next);
-      done();
-    };
-    const w = new Worker(fileURLToPath(import.meta.url), { workerData: { lang, blocks } });
-    const watch = () => { clearTimeout(timer); timer = setTimeout(() => { fail(blocks[current], "takes more than 40 seconds"); w.terminate(); finish(); }, 40000); };
-    watch();
-    w.on("message", (m) => { watch(); if (m.end) { w.terminate(); finish(); } else if (m.start !== undefined) current = m.start; else results[m.i] = m; });
-    w.on("error", (e) => { fail(blocks[current], String(e && e.stack)); finish(); });
+  const runOne = (lang, b, dir) => new Promise((done) => {
+    const w = new Worker(fileURLToPath(import.meta.url), { workerData: { lang, b, dir } });
+    const end = (r) => { clearTimeout(timer); w.terminate(); done(r); };
+    const timer = setTimeout(() => end({ ok: false, out: "takes more than 40 seconds" }), 40000);
+    w.on("message", end);
+    w.on("error", (e) => end({ ok: false, out: String(e && e.stack) }));
   });
+  const one = async (lang, name) => {
+    const md = readChapter(lang, name), blocks = [], results = [], dir = fs.mkdtempSync(path.join(os.tmpdir(), "velo-book-"));
+    for (const m of md.matchAll(FENCE)) { const info = blockInfo(m[1]); if (info.mode !== "static") blocks.push({ ...info, code: m[2].replace(/\n$/, ""), line: md.slice(0, m.index).split("\n").length }); }
+    programs += blocks.length;
+    for (const b of blocks) results.push(await runOne(lang, b, dir));
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    const fail = (b, text) => { bad++; console.log(`FAIL ${lang}/${name}.md:${b.line}\n${text}\n`); };
+    let n = 0;
+    const next = md.replace(FENCE, (all, info, code, block) => {
+      const b = blockInfo(info);
+      if (b.mode === "static") return all;
+      const r = results[n], mine = blocks[n++];
+      if (!r.ok) { fail(mine, `${code}\n${r.out}`); return all; }
+      const shown = ["app", "live", "file"].includes(b.mode) || /\blive\b/.test(info) ? "\n" : r.out.replace(/[ \t]+$/gm, "").replace(/\n*$/, "\n");
+      const want = shown === "\n" ? "" : `\n\`\`\`out\n${shown}\`\`\`\n`;
+      if (!write && want !== (block ?? "")) fail(mine, `the result changed:\n${want}\ninstead of:\n${block ?? ""}`);
+      return "```velo" + info + "\n" + code + "```\n" + want;
+    });
+    if (write && next !== md) fs.writeFileSync(path.join(BOOK, lang, name + ".md"), next);
+  };
   const jobs = BOOK_LANGS.flatMap((l) => chaptersOf(l).filter((c) => !only.length || only.some((o) => c.startsWith(o) || o === l)).map((c) => [l, c]));
   const next = async () => { for (let j; (j = jobs.shift());) await one(...j); };
   await Promise.all(Array.from({ length: Math.max(2, Math.min(8, os.cpus().length)) }, next));
