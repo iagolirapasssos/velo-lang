@@ -29,7 +29,6 @@ error: 'Olá' não foi definido (você quis dizer 'all'?)
   --> main.velo:1:7
    1 | print(Olá)
      |       ^
-   2 |
 ```
 
 ## Várias instruções
@@ -155,7 +154,6 @@ error: Texto (string) sem fechamento
   --> main.velo:1:7
    1 | print("Olá)
      |       ^
-   2 |
 ```
 
 E aqui falta fechar o parêntese:
@@ -166,10 +164,9 @@ print("Olá"
 
 ```out
 error: Esperava ')' mas encontrou end of file
-  --> main.velo:2:1
+  --> main.velo:1:12
    1 | print("Olá"
-   2 |
-     | ^
+     |            ^
 ```
 
 Toda mensagem tem a mesma forma. A primeira linha diz o que houve. A segunda diz o arquivo, a linha e a coluna. Embaixo vem o trecho do código, com um `^` apontando o lugar.

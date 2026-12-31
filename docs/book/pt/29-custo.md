@@ -63,13 +63,22 @@ Constantes não entram. Um algoritmo que faz 3n + 20 passos é O(n), porque para
 
 Veja os números para sentir o abismo:
 
-```velo
+```velo fail
 print("{"n":>8}{"log n":>8}{"n log n":>12}{"n²":>16}{"2ⁿ":>14}")
 for n in [10, 20, 50, 1000, 1000000] {
   let logn = math.log2(n)
   let potencia = n <= 50 ? "{2.0 ** n:.1e}" : "nem pensar"
   print("{n:>8}{logn:>8.1f}{n * logn:>12.0f}{n * n:>16}{potencia:>14}")
 }
+```
+
+```out
+error: 'math' não foi definido (você quis dizer 'max'?)
+  --> main.velo:3:14
+   2 | for n in [10, 20, 50, 1000, 1000000] {
+   3 |   let logn = math.log2(n)
+     |              ^
+   4 |   let potencia = n <= 50 ? "{2.0 ** n:.1e}" : "nem pensar"
 ```
 
 O programa parou no compilador? Leia a mensagem que ele deu e conserte você mesmo antes de olhar a resposta.

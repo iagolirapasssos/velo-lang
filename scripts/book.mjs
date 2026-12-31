@@ -9,6 +9,7 @@
 //   velo live            the result changes each time (random, time, the network): runs on the page, no result here
 //   velo app             draws on the page (ui, dom, g3d): here it only has to compile
 //   velo term            only in the terminal (files, servers): runs here with the velo command, no button on the page
+//   velo term live       the same, with a result that changes each time: not shown
 //   velo file="a.velo"   a file of a program with several files: saved for the "term" blocks that follow it
 //   velo static          a piece of code to read: not run
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -23,6 +24,17 @@ export const BOOK = path.join(root, "docs/book");
 export const BOOK_LANGS = ["pt", "en", "es"];
 export const chaptersOf = (lang) => { try { return fs.readdirSync(path.join(BOOK, lang)).filter((f) => /^\d\d-.*\.md$/.test(f)).sort().map((f) => f.slice(0, -3)); } catch { return []; } };
 export const readChapter = (lang, name) => { try { return fs.readFileSync(path.join(BOOK, lang, name + ".md"), "utf8").replace(/\r\n/g, "\n"); } catch { return null; } };
+/** The parts of the book: the number of the first chapter of each one, its icon (Google Material Symbols) and its name. */
+export const PARTS = [
+  { first: 1, icon: "flag", pt: "Primeiros passos", en: "First steps", es: "Primeros pasos" },
+  { first: 7, icon: "alt_route", pt: "Decidir e repetir", en: "Decide and repeat", es: "Decidir y repetir" },
+  { first: 13, icon: "function", pt: "Funções e coleções", en: "Functions and collections", es: "Funciones y colecciones" },
+  { first: 22, icon: "category", pt: "Objetos e organização", en: "Objects and organization", es: "Objetos y organización" },
+  { first: 29, icon: "account_tree", pt: "Algoritmos e estruturas de dados", en: "Algorithms and data structures", es: "Algoritmos y estructuras de datos" },
+  { first: 37, icon: "public", pt: "Dados e mundo real", en: "Data and the real world", es: "Datos y mundo real" },
+  { first: 43, icon: "sports_esports", pt: "Telas e jogos", en: "Screens and games", es: "Pantallas y juegos" },
+  { first: 47, icon: "rocket_launch", pt: "Debaixo do capô", en: "Under the hood", es: "Bajo el capó" },
+];
 /** What comes after ```velo: { mode, answers, file } */
 export function blockInfo(info) {
   const words = info.replace(/\w+="[^"]*"/g, " ").trim().split(/\s+/);
@@ -64,7 +76,7 @@ if (!isMainThread) {
   let bad = 0, programs = 0;
   const one = (lang, name) => new Promise((done) => {
     const md = readChapter(lang, name), blocks = [];
-    for (const m of md.matchAll(FENCE)) { const info = blockInfo(m[1]); if (info.mode !== "static") blocks.push({ ...info, i: blocks.length, code: m[2], old: m[4], line: md.slice(0, m.index).split("\n").length }); }
+    for (const m of md.matchAll(FENCE)) { const info = blockInfo(m[1]); if (info.mode !== "static") blocks.push({ ...info, i: blocks.length, code: m[2].replace(/\n$/, ""), old: m[4], line: md.slice(0, m.index).split("\n").length }); }
     programs += blocks.length;
     const results = [];
     let current = 0, timer;
@@ -76,7 +88,7 @@ if (!isMainThread) {
         const b = blockInfo(info);
         if (b.mode === "static") return all;
         const r = results[n], mine = blocks[n++];
-        const shown = r && !["app", "live", "file"].includes(b.mode) ? r.out.replace(/[ \t]+$/gm, "").replace(/\n*$/, "\n") : null;
+        const shown = r && !["app", "live", "file"].includes(b.mode) && !/\blive\b/.test(info) ? r.out.replace(/[ \t]+$/gm, "").replace(/\n*$/, "\n") : null;
         if (!r) { fail(mine, "did not run"); return all; }
         if (!r.ok) { fail(mine, `${code}\n${r.out}`); return all; }
         const want = shown === null || shown === "\n" ? "" : `\n\`\`\`out\n${shown}\`\`\`\n`;

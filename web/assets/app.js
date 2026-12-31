@@ -1,6 +1,7 @@
 // Shared site code: interface languages (EN/PT/ES), theme and syntax highlighting.
 export const I18N = {
   en: {
+    guide: "Guide", book: "Book", bookRun: "Run", bookTitle: "Run the program", bookCode: "Code", bookStop: "Stop", bookStopped: "Stopped", bookClose: "Close", bookCopy: "Copy", bookOpen: "Open in the Playground", bookAnswer: "Your answer", bookSend: "Send", bookAsk: "The program is waiting for your answer", bookEmpty: "The program ended and showed nothing.", bookCut: "The output is too long: the program was stopped.", bookDone: "Mark as read", bookUndo: "Read", bookGo: "Continue reading", bookStart: "Start reading", bookRead: "{0} of {1} chapters read", bookRunHint: "Change the code and run it again: Ctrl+Enter",
     home: "Home", playground: "Playground", studioNav: "VelloScript Studio", docs: "Docs", download: "Download", github: "GitHub",
     tagline: "A modern language that is easy to learn and fast to run.",
     lead: "VelloScript is a compiled, high-level programming language built from scratch. Clean syntax for beginners, modern features for professionals, and it works with JavaScript, Python and C++.",
@@ -24,6 +25,7 @@ export const I18N = {
     terminalTitle: "Feels great in the terminal", reset: "Reset", lineCol: "Line {0}, column {1}",
   },
   pt: {
+    guide: "Guia", book: "Livro", bookRun: "Executar", bookTitle: "Executar o programa", bookCode: "Código", bookStop: "Parar", bookStopped: "Parado", bookClose: "Fechar", bookCopy: "Copiar", bookOpen: "Abrir no Playground", bookAnswer: "A sua resposta", bookSend: "Enviar", bookAsk: "O programa espera a sua resposta", bookEmpty: "O programa terminou sem mostrar nada.", bookCut: "A saída ficou grande demais: o programa foi parado.", bookDone: "Marcar como lido", bookUndo: "Lido", bookGo: "Continuar lendo", bookStart: "Começar a ler", bookRead: "{0} de {1} capítulos lidos", bookRunHint: "Mude o código e rode de novo: Ctrl+Enter",
     home: "Início", playground: "Playground", studioNav: "VelloScript Studio", docs: "Documentação", download: "Baixar", github: "GitHub",
     tagline: "Uma linguagem moderna, fácil de aprender e rápida de rodar.",
     lead: "VelloScript é uma linguagem de programação compilada e de alto nível criada do zero. Sintaxe limpa para iniciantes, recursos modernos para profissionais, e funciona junto com JavaScript, Python e C++.",
@@ -47,6 +49,7 @@ export const I18N = {
     terminalTitle: "Ótima no terminal", reset: "Restaurar", lineCol: "Linha {0}, coluna {1}",
   },
   es: {
+    guide: "Guía", book: "Libro", bookRun: "Ejecutar", bookTitle: "Ejecutar el programa", bookCode: "Código", bookStop: "Parar", bookStopped: "Detenido", bookClose: "Cerrar", bookCopy: "Copiar", bookOpen: "Abrir en el Playground", bookAnswer: "Tu respuesta", bookSend: "Enviar", bookAsk: "El programa espera tu respuesta", bookEmpty: "El programa terminó sin mostrar nada.", bookCut: "La salida es demasiado larga: el programa se detuvo.", bookDone: "Marcar como leído", bookUndo: "Leído", bookGo: "Seguir leyendo", bookStart: "Empezar a leer", bookRead: "{0} de {1} capítulos leídos", bookRunHint: "Cambia el código y ejecútalo de nuevo: Ctrl+Enter",
     home: "Inicio", playground: "Playground", studioNav: "VelloScript Studio", docs: "Documentación", download: "Descargar", github: "GitHub",
     tagline: "Un lenguaje moderno, fácil de aprender y rápido de ejecutar.",
     lead: "VelloScript es un lenguaje de programación compilado y de alto nivel creado desde cero. Sintaxis limpia para principiantes, funciones modernas para profesionales, y funciona junto con JavaScript, Python y C++.",

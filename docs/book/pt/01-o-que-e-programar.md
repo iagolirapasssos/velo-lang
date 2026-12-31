@@ -85,7 +85,6 @@ error: 'mensagm' não foi definido (você quis dizer 'mensagem'?)
    1 | let mensagem = "Bom dia"
    2 | print(mensagm)
      |       ^
-   3 |
 ```
 
 O compilador não só recusou como sugeriu o conserto. Mensagens de erro são ajuda, e não bronca. Quem programa todos os dias vê dezenas delas. O segredo é ler com calma: **o que** aconteceu, **em que linha** e **o que** ele sugere.

@@ -21,7 +21,6 @@ error: 'segredo' não foi definido
    5 | print(calcular())
    6 | print(segredo)
      |       ^
-   7 |
 ```
 
 De dentro para fora não se vê, mas de dentro se vê o que está em volta:

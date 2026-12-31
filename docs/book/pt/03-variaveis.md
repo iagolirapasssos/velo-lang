@@ -34,7 +34,6 @@ error: Não é possível mudar 'comida' porque foi declarado com 'let'. Use 'var
    1 | let comida = 80
    2 | comida = 95
      | ^
-   3 |
 ```
 
 Por que alguém iria querer um valor que não muda? Porque a maioria não muda mesmo. E, quando algo não pode mudar, há uma coisa a menos para dar errado.
@@ -127,7 +126,6 @@ error: Esperava a name mas encontrou 'for'
   --> main.velo:1:5
    1 | let for = 10
      |     ^
-   2 |
 ```
 
 ## Os tipos dos valores
@@ -188,7 +186,6 @@ error: Tipo incompatível: 'idade' é int mas recebe str
   --> main.velo:1:18
    1 | let idade: int = "trinta"
      |                  ^
-   2 |
 ```
 
 Em programas pequenos, deixar sem tipo é mais leve. Em programas grandes, os tipos funcionam como etiquetas nas caixas de uma mudança. Mais adiante, quando fizerem diferença, voltaremos a eles.
