@@ -261,13 +261,13 @@ random.seed(1)
 let x = [[random.float(), random.float()] for _ in 0..200]
 let rede = ai.model([ai.dense(8, "tanh"), ai.dense(1)], lr: 0.02)
 rede.fit(x, x.map(p => p[0] + p[1]), epochs: 200, batch: 20)
-for p in [[0.2, 0.5], [0.9, 0.9], [5, 5]] { print(p, "->", rede.predict([p])) }
+for p in [[0.2, 0.5], [0.9, 0.9], [5, 5]] { print("{p} -> {rede.predict([p])[0]:.2f}") }
 ```
 
 ```out
-[0.2, 0.5] -> [0.700606699372013]
-[0.9, 0.9] -> [1.79877729862418]
-[5, 5] -> [3.95022369261078]
+[0.2, 0.5] -> 0.70
+[0.9, 0.9] -> 1.80
+[5, 5] -> 3.95
 ```
 
 Dentro da faixa, quase perfeito. Com [5, 5], um desastre. A rede não descobriu **a soma**. Descobriu uma curva que se parece com ela onde havia exemplos.

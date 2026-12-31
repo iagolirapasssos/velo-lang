@@ -47,7 +47,7 @@ const TEXTS = {
 const inLang = (html, l) => html
   .replace(/(<[^>]*\sdata-i18n="(\w+)"[^>]*>)[^<]*/g, (all, tag, k) => (I18N[l][k] === undefined ? all : tag + I18N[l][k]))
   .replace(/data-i18n-title="(\w+)"/g, (all, k) => `${all} title="${I18N[l][k] ?? ""}"`);
-const slug = (html) => html.toLowerCase().replace(/<[^>]+>/g, "").replace(/&[a-z]+;|&#\d+;/g, " ").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+const slug = (html) => html.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/<[^>]+>/g, "").replace(/&[a-z]+;|&#\d+;/g, " ").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 const ids = {}; // the ids of the headings of each English page: the translations use the same ones, so a link works in all of them
 let now = null; // the page being written
 const renderer = new marked.Renderer();
