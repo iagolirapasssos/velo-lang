@@ -307,6 +307,12 @@ public class VelloActivity extends Activity {
       } catch (JSONException e) { android.util.Log.e("VelloMobile", "event", e); }
     });
   }
+  /** Android only gives the clipboard to the app in front, and at the start the page can be faster than the window. */
+  private void inFront(int tries, Reply reply, java.util.concurrent.Callable<Object> act) {
+    if (hasWindowFocus()) { try { reply.send(act.call(), null); } catch (Exception e) { reply.send(null, e); } }
+    else if (tries == 0) reply.send(null, new IllegalStateException("The clipboard only works while the app is in front"));
+    else main.postDelayed(() -> inFront(tries - 1, reply, act), 50);
+  }
   private static JSONObject map(Object... pairs) throws JSONException {
     JSONObject o = new JSONObject();
     for (int i = 0; i < pairs.length; i += 2) o.put((String) pairs[i], pairs[i + 1] == null ? JSONObject.NULL : pairs[i + 1]);
@@ -413,10 +419,17 @@ public class VelloActivity extends Activity {
       case "Haptics.impact": buzz(o.optString("style").equals("LIGHT") ? 15 : o.optString("style").equals("HEAVY") ? 50 : 30, o.optString("style").equals("LIGHT") ? 80 : o.optString("style").equals("HEAVY") ? 255 : 160); return null;
       case "Haptics.notification": buzz(o.optString("type").equals("ERROR") ? 80 : 40, 200); return null;
       case "Haptics.vibrate": buzz(Math.max(1, Math.min(10000, o.optInt("duration", 300))), 255); return null;
-      case "Clipboard.write": ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("", o.has("string") ? o.getString("string") : o.optString("url"))); return null;
+      case "Clipboard.write": {
+        String words = o.has("string") ? o.getString("string") : o.optString("url");
+        inFront(100, reply, () -> { ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("", words)); return null; });
+        return LATER;
+      }
       case "Clipboard.read": {
-        ClipData c = ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).getPrimaryClip();
-        return map("value", c == null || c.getItemCount() == 0 ? "" : String.valueOf(c.getItemAt(0).coerceToText(this)), "type", "text/plain");
+        inFront(100, reply, () -> {
+          ClipData c = ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).getPrimaryClip();
+          return map("value", c == null || c.getItemCount() == 0 ? "" : String.valueOf(c.getItemAt(0).coerceToText(this)), "type", "text/plain");
+        });
+        return LATER;
       }
       case "Toast.show": Toast.makeText(this, o.getString("text"), o.optString("duration").equals("long") ? Toast.LENGTH_LONG : Toast.LENGTH_SHORT).show(); return null;
 
