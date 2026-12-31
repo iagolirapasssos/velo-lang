@@ -1,0 +1,361 @@
+# solver.velo - finding the best answer: linear programs, assignments, knapsacks, routes and puzzles with rules
+
+# ---------- linear programs (simplex in two phases, with the rule of Bland against cycles; whole numbers by branch and bound) ----------
+let TINY = 1e-9
+
+fn _simplex(c, rows, n) {
+  # rows: [[coefficients], sign, b]; maximizes c.x with x >= 0
+  let m = len(rows)
+  var width = n
+  var table = []
+  var basis = []
+  var artificial = []
+  let fixed = rows.map(r => r[2] < 0 ? [r[0].map(v => -v), r[1] == "<=" ? ">=" : (r[1] == ">=" ? "<=" : "="), -r[2]] : r)
+  let extra = fixed.map(r => r[1] == "=" ? 1 : (r[1] == ">=" ? 2 : 1)).sum()
+  let total = n + extra
+  for r in fixed {
+    let row = Float64Array(total + 1)
+    for j in 0..n { row[j] = r[0][j] }
+    row[total] = r[2]
+    if r[1] == "<=" { row[width] = 1; basis.append(width); width += 1 }
+    else {
+      if r[1] == ">=" { row[width] = -1; width += 1 }
+      row[width] = 1
+      basis.append(width)
+      artificial.append(width)
+      width += 1
+    }
+    table.append(row)
+  }
+  let is_fake = Set(artificial)
+  let run = fn(cost, allow_fake) {
+    # cost row: reduced costs of a maximization
+    let z = Float64Array(total + 1)
+    for j in 0..total { z[j] = -(cost[j] ?? 0) }
+    for i in 0..m { let k = cost[basis[i]] ?? 0; if k != 0 { for j in 0..=total { z[j] += k * table[i][j] } } }
+    loop {
+      var enter = -1
+      for j in 0..total { if z[j] < -TINY and (allow_fake or not is_fake.has(j)) { enter = j; break } }
+      if enter < 0 { return z[total] }
+      var leave = -1
+      var best = inf
+      for i in 0..m {
+        let a = table[i][enter]
+        if a > TINY {
+          let ratio = table[i][total] / a
+          if ratio < best - TINY or (ratio < best + TINY and leave >= 0 and basis[i] < basis[leave]) { best = ratio; leave = i }
+        }
+      }
+      if leave < 0 { return nil }
+      _turn(table, z, leave, enter, total)
+      basis[leave] = enter
+    }
+  }
+  if len(artificial) > 0 {
+    var cost = {}
+    for a in artificial { cost[a] = -1 }
+    let low = run(cost, true)
+    if low == nil or low < -1e-7 { return {status: "impossible"} }
+    # an artificial variable that stayed at zero leaves the base
+    for i in 0..m {
+      if is_fake.has(basis[i]) {
+        for j in 0..total { if not is_fake.has(j) and abs(table[i][j]) > TINY { _turn(table, nil, i, j, total); basis[i] = j; break } }
+      }
+    }
+  }
+  var cost = {}
+  for j in 0..n { cost[j] = c[j] }
+  let value = run(cost, false)
+  if value == nil { return {status: "no limit"} }
+  let x = [0.0] * n
+  for i in 0..m { if basis[i] < n { x[basis[i]] = table[i][total] } }
+  return {status: "best", x: x, value: value}
+}
+fn _turn(table, z, r, c, total) {
+  let row = table[r]
+  let p = row[c]
+  for j in 0..=total { row[j] = row[j] / p }
+  for i in 0..len(table) {
+    if i == r { continue }
+    let other = table[i]
+    let k = other[c]
+    if k != 0 { for j in 0..=total { other[j] = other[j] - k * row[j] } }
+  }
+  if z != nil { let k = z[c]; if k != 0 { for j in 0..=total { z[j] = z[j] - k * row[j] } } }
+}
+
+# the largest value of a sum such as {table: 5, chair: 3}, with limits such as [{table: 2, chair: 1}, "<=", 40]
+# whole: the names that must be whole numbers (true for all); bounds: {table: [low, high]}. Without bounds, nothing goes below zero
+# the answer is {status: "best", value, values}; the status can also be "impossible" or "no limit"
+pub fn maximize(goal: map, limits = [], whole = [], bounds = {}) -> map = _best(goal, limits, whole, bounds, 1)
+# the same, for the smallest value
+pub fn minimize(goal: map, limits = [], whole = [], bounds = {}) -> map = _best(goal, limits, whole, bounds, -1)
+
+fn _best(goal, limits, whole, bounds, way) {
+  var names = keys(goal)
+  for l in limits {
+    if not (l is list) or len(l) != 3 or l[1] not in {"<=": 1, ">=": 1, "=": 1, "==": 1} { throw Error("solver: a limit is [\{name: number\}, \"<=\", \">=\" or \"=\", number], and this is {repr(l)}") }
+    names = names + keys(l[0])
+  }
+  names = (names + keys(bounds)).unique()
+  let n = len(names)
+  let low = names.map(k => k in bounds and bounds[k][0] != nil ? bounds[k][0] : (k in bounds ? -inf : 0))
+  let high = names.map(k => k in bounds and bounds[k][1] != nil ? bounds[k][1] : inf)
+  let must = whole is bool ? (whole ? names : []) : whole
+  for k in must { if k not in names { throw Error("solver: \"{k}\" is in `whole`, but not in the problem") } }
+  let c = names.map(k => (goal[k] ?? 0) * way)
+  let base = limits.map(l => [names.map(k => l[0][k] ?? 0), l[1] == "==" ? "=" : l[1], l[2]])
+
+  # x = low + y, or x = y - y2 when there is no lower bound
+  let relax = fn(lo, hi) {
+    for i in 0..n { if lo[i] > hi[i] { return {status: "impossible"} } }
+    let free = list(range(n)).filter(i => lo[i] == -inf)
+    let shift = lo.map(v => v == -inf ? 0 : v)
+    let grow = xs => xs + free.map(i => -xs[i])
+    var rows = base.map(r => [grow(r[0]), r[1], r[2] - r[0].map((v, i) => v == 0 ? 0 : v * shift[i]).sum()])
+    for i in 0..n { if hi[i] < inf { rows.append([grow(names.map((_k, j) => j == i ? 1 : 0)), "<=", hi[i] - shift[i]]) } }
+    let r = _simplex(grow(c), rows, n + len(free))
+    if r.status != "best" { return r }
+    let x = list(range(n)).map(i => r.x[i] + shift[i])
+    for k, i in free { x[i] -= r.x[n + k] }
+    return {status: "best", x: x, value: x.map((v, i) => c[i] == 0 ? 0 : v * c[i]).sum()}
+  }
+  let first = relax(low, high)
+  if first.status != "best" { return {status: first.status, value: nil, values: nil} }
+  var best = nil
+  if len(must) == 0 { best = first } else {
+    let at = must.map(k => names.index_of(k))
+    var open = [[low, high, first]]
+    var steps = 0
+    while len(open) > 0 {
+      let [lo, hi, r] = open.pop()
+      steps += 1
+      if steps > 200000 { throw Error("solver: this problem is too large for whole numbers") }
+      if best != nil and r.value <= best.value + 1e-7 { continue }
+      var split = -1
+      var gap = 1e-6
+      for i in at { let g = abs(r.x[i] - round(r.x[i])); if g > gap { gap = g; split = i } }
+      if split < 0 { best = {status: "best", x: r.x.map((v, i) => i in at ? round(v) : v), value: r.value}; continue }
+      let v = r.x[split]
+      let up_low = copy(lo)
+      up_low[split] = ceil(v)
+      let down_high = copy(hi)
+      down_high[split] = floor(v)
+      for side in [[lo, down_high], [up_low, hi]] {
+        let next = relax(side[0], side[1])
+        if next.status == "best" { open.append([side[0], side[1], next]) }
+      }
+    }
+    if best == nil { return {status: "impossible", value: nil, values: nil} }
+  }
+  var values = {}
+  let clean = v => abs(v - round(v)) < 1e-7 ? round(v) : round(v, 10)
+  for i, k in names { values[k] = clean(best.x[i]) }
+  return {status: "best", value: clean(best.x.map((v, i) => c[i] == 0 ? 0 : v * c[i]).sum() * way), values: values}
+}
+
+# ---------- assignments ----------
+# who does what with the smallest total: costs[worker][task]. Gives {total, pairs: [[worker, task], ...]} (the Hungarian method)
+pub fn assign(costs, largest: bool = false) -> map {
+  let h = len(costs)
+  let w = h == 0 ? 0 : len(costs[0])
+  if h == 0 or w == 0 { return {total: 0, pairs: []} }
+  if h > w {
+    let r = assign(list(range(w)).map(j => costs.map(row => row[j])), largest)
+    return {total: r.total, pairs: sorted(r.pairs.map(p => [p[1], p[0]]))}
+  }
+  let cost = (i, j) => largest ? -costs[i][j] : costs[i][j]
+  let u = [0.0] * (h + 1)
+  let v = [0.0] * (w + 1)
+  let owner = [0] * (w + 1)
+  let way = [0] * (w + 1)
+  for i in 1..=h {
+    owner[0] = i
+    var j0 = 0
+    let least = [inf] * (w + 1)
+    let used = [false] * (w + 1)
+    loop {
+      used[j0] = true
+      let i0 = owner[j0]
+      var delta = inf
+      var j1 = 0
+      for j in 1..=w {
+        if used[j] { continue }
+        let now_cost = cost(i0 - 1, j - 1) - u[i0] - v[j]
+        if now_cost < least[j] { least[j] = now_cost; way[j] = j0 }
+        if least[j] < delta { delta = least[j]; j1 = j }
+      }
+      for j in 0..=w { if used[j] { u[owner[j]] += delta; v[j] -= delta } else { least[j] -= delta } }
+      j0 = j1
+      if owner[j0] == 0 { break }
+    }
+    while j0 != 0 { let j1 = way[j0]; owner[j0] = owner[j1]; j0 = j1 }
+  }
+  let pairs = sorted(list(range(1, w + 1)).filter(j => owner[j] != 0).map(j => [owner[j] - 1, j - 1]))
+  return {total: pairs.map(p => costs[p[0]][p[1]]).sum(), pairs: pairs}
+}
+
+# what to take when not everything fits: items are {weight, value} with whole weights. Gives {value, weight, chosen: positions}
+pub fn knapsack(things, capacity: int) -> map {
+  let n = len(things)
+  for t in things { if not (t.weight is int) or t.weight < 0 { throw Error("solver: the weights of a knapsack must be whole numbers, from 0 up") } }
+  let best = list(range(n + 1)).map(_i => Float64Array(capacity + 1))
+  for i in 1..=n {
+    let t = things[i - 1]
+    for c in 0..=capacity {
+      let without = best[i - 1][c]
+      let with_it = t.weight <= c ? best[i - 1][c - t.weight] + t.value : -inf
+      best[i][c] = max(without, with_it)
+    }
+  }
+  var chosen = []
+  var c = capacity
+  for i in range(n, 0, -1) { if best[i][c] != best[i - 1][c] { chosen.append(i - 1); c -= things[i - 1].weight } }
+  chosen = chosen.reversed()
+  return {value: best[n][capacity], weight: chosen.map(i => things[i].weight).sum(), chosen: chosen}
+}
+
+# a short way that passes once by every place and comes back: distances[a][b]. Good, not always the best (nearest neighbour, then 2-opt)
+pub fn round_trip(distances, start: int = 0) -> map {
+  let n = len(distances)
+  let length = order => order.map((a, i) => distances[a][order[(i + 1) % n]]).sum()
+  if n < 3 { let o = list(range(n)); return {order: o, total: n == 0 ? 0 : length(o)} }
+  var best = nil
+  for first in 0..min(n, 12) {
+    let from = (start + first) % n
+    var order = [from]
+    var left = list(range(n)).filter(i => i != from)
+    while len(left) > 0 {
+      let here = order[-1]
+      let near = left.reduce((a, b) => distances[here][b] < distances[here][a] ? b : a)
+      order.append(near)
+      left = left.filter(i => i != near)
+    }
+    var better = true
+    while better {
+      better = false
+      for i in 0..(n - 1) { for j in (i + 2)..n {
+        if i == 0 and j == n - 1 { continue }
+        let [a, b, c, d] = [order[i], order[i + 1], order[j], order[(j + 1) % n]]
+        if distances[a][c] + distances[b][d] < distances[a][b] + distances[c][d] - 1e-10 {
+          order = order[0:i + 1] + order[i + 1:j + 1].reversed() + order[j + 1:]
+          better = true
+        }
+      } }
+    }
+    let total = length(order)
+    if best == nil or total < best.total { best = {order: order, total: total} }
+  }
+  let at = best.order.index_of(start)
+  return {order: best.order[at:] + best.order[0:at], total: best.total}
+}
+
+# ---------- puzzles with rules ----------
+pub class Puzzle {
+  choices = {}
+  rules = []
+  touching = {}
+  steps: int = 0
+
+  # a thing to find, and the values it can have
+  fn choice(name, values) {
+    let v = list(values)
+    if len(v) == 0 { throw Error("solver: \"{name}\" has no value to choose from") }
+    self.choices[name] = v
+    self.touching[name] = []
+    return self
+  }
+  fn _add(names, kind, test) {
+    for n in names { if n not in self.choices { throw Error("solver: the rule talks about \"{n}\", which is not a choice") } }
+    let r = {names: names, kind: kind, test: test}
+    self.rules.append(r)
+    for n in names { self.touching[n].append(r) }
+    return self
+  }
+  # f(value, value...) must be true for these choices
+  fn rule(names, f) = self._add(names is list ? names : [names], "test", f)
+  # these choices cannot repeat a value
+  fn different(names) = self._add(list(names), "different", nil)
+
+  # up to `limit` answers, each one a map of name and value
+  fn solutions(limit = 10) -> list {
+    var found = []
+    let options = {}
+    for n, v in self.choices { options[n] = copy(v) }
+    let chosen = {}
+    self.steps = 0
+    # takes out of the neighbours what no longer fits; gives back what it took, or nil when one of them has nothing left
+    let narrow = fn(name) {
+      var taken = []
+      for r in self.touching[name] {
+        if r.kind == "different" {
+          for other in r.names {
+            if other in chosen { if other != name and chosen[other] == chosen[name] { return [false, taken] } ; continue }
+            let at = options[other].index_of(chosen[name])
+            if at >= 0 {
+              taken.append([other, options[other]])
+              options[other] = options[other].filter((_v, i) => i != at)
+              if len(options[other]) == 0 { return [false, taken] }
+            }
+          }
+          continue
+        }
+        let missing = r.names.filter(k => k not in chosen)
+        if len(missing) == 0 { if not r.test(...r.names.map(k => chosen[k])) { return [false, taken] } }
+        else if len(missing) == 1 {
+          let other = missing[0]
+          let ok = options[other].filter(v => r.test(...r.names.map(k => k == other ? v : chosen[k])))
+          if len(ok) < len(options[other]) { taken.append([other, options[other]]); options[other] = ok }
+          if len(ok) == 0 { return [false, taken] }
+        }
+      }
+      return [true, taken]
+    }
+    let search = fn() {
+      var name = nil
+      var fewest = inf
+      # the choice with the fewest values left goes first
+      for n, v in options { if n not in chosen and len(v) < fewest { fewest = len(v); name = n } }
+      if name == nil { found.append(copy(chosen)); return len(found) >= limit }
+      for v in options[name] {
+        self.steps += 1
+        chosen[name] = v
+        let [fits, taken] = narrow(name)
+        if fits and search() { return true }
+        maps_remove(chosen, name)
+        for t in taken.reversed() { options[t[0]] = t[1] }
+      }
+      return false
+    }
+    # rules about one choice alone
+    for r in self.rules {
+      if r.kind == "test" and len(r.names) == 1 {
+        let n = r.names[0]
+        options[n] = options[n].filter(v => r.test(v))
+        if len(options[n]) == 0 { return [] }
+      }
+    }
+    search()
+    return found
+  }
+  # one answer, or nil when there is none
+  fn solve() = self.solutions(1).first()
+}
+fn maps_remove(m, k) { Reflect.deleteProperty(m, k) }
+pub fn puzzle() = Puzzle()
+
+# solve a sudoku: 9 lists of 9 numbers, or a text of 81 characters, with 0 or . where it is empty. nil when it has no answer
+pub fn sudoku(grid) {
+  let cells = (grid is str ? grid.chars().filter(c => not c.is_space()).map(c => c == "." ? 0 : int(c)) : grid.reduce((a, r) => a.concat(r), []))
+  if len(cells) != 81 { throw Error("solver: a sudoku has 81 places, not {len(cells)}") }
+  let p = Puzzle()
+  let name = (r, c) => "r{r}c{c}"
+  for i, v in cells { p.choice(name(i // 9, i % 9), v == 0 ? 1..10 : [v]) }
+  for k in 0..9 {
+    p.different(list(range(9)).map(i => name(k, i)))
+    p.different(list(range(9)).map(i => name(i, k)))
+    p.different(list(range(9)).map(i => name(k // 3 * 3 + i // 3, k % 3 * 3 + i % 3)))
+  }
+  let s = p.solve()
+  return s == nil ? nil : list(range(9)).map(r => list(range(9)).map(c => s[name(r, c)]))
+}

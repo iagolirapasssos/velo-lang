@@ -1,0 +1,220 @@
+# advanced_test.velo - tests of charts, qrcode, frame, symbolic, solver, robotics, search and zip
+use test
+use math
+use random
+use crypto
+use "./charts" as charts
+use "./qrcode" as qrcode
+use "./frame" as frame
+use "./symbolic" as symbolic
+use "./solver" as solver
+use "./robotics" as robotics
+use "./search" as search
+use "./zip" as zip
+
+random.seed(7)
+let many = n => list(range(n))
+
+test.run("charts: scales and pictures", fn() {
+  test.equal(charts.ticks(0, 97), [0, 20, 40, 60, 80, 100])
+  test.equal(charts.ticks(-0.3, 0.42), [-0.4, -0.2, 0, 0.2, 0.4, 0.6])
+  test.equal(charts.ticks(5, 5), [2.5, 5, 7.5])
+  let c = charts.bar(["A", "<B>"], {x: [1, -2], y: [3, nil]}, {title: "T & t"})
+  test.ok(c.starts_with("<svg") and c.contains("T &amp; t") and c.contains("&lt;B&gt;") and not c.contains("<B>") and not c.contains("NaN"))
+  test.equal(c.count("class=\"m\""), 3)
+  for s in [charts.line(["a", "b", "c"], [1, nil, 2]), charts.line(["a"], [1]), charts.scatter([[1, 2], [3, 4]]), charts.histogram([1, 2, 2, 3]), charts.pie(["a", "b"], [1, 0]), charts.spark([1, 1]), charts.bar(["a"], [0]), charts.bar(["a", "b"], [1, 2], {sideways: true})] {
+    test.ok(not s.contains("NaN") and not s.contains("undefined") and not s.contains("Infinity"), s)
+  }
+  test.throws(fn() { charts.bar(["a"], ["x"]) })
+  test.throws(fn() { charts.bar(["a"], [1], {colour: "red"}) })
+  test.ok(charts.table(["a"], {x: [1234.5]}).contains("1,234.5"))
+})
+test.run("qrcode: sizes, corrections and Pix", fn() {
+  let q = qrcode.create("HELLO WORLD", "Q", mask: 6)
+  test.equal([q.version, q.size, q.level], [1, 21, "Q"])
+  # the whole pictures, checked before with two other programs (segno and jsQR)
+  let print_of = c => crypto.sha256(c.rows.map(r => r.join("")).join("\n"))[0:16]
+  test.equal([print_of(q), print_of(qrcode.create("Olá, VelloScript", "H", 7))], ["453d0cc77a27d60d", "f833162a8e4d2e5b"])
+  test.equal(qrcode.create("7" * 200).version, 5)
+  test.ok(q.to_svg().contains("viewBox=\"0 0 29 29\"") and len(q.to_text().lines()) == 13)
+  test.throws(fn() { qrcode.create("x" * 3000) })
+  # the example of the manual of the Central Bank of Brazil
+  test.equal(qrcode.pix("123e4567-e12b-12d1-a456-426655440000", "Fulano de Tal", "BRASILIA"), "00020126580014br.gov.bcb.pix0136123e4567-e12b-12d1-a456-4266554400005204000053039865802BR5913Fulano de Tal6008BRASILIA62070503***63041D3D")
+  test.equal(qrcode.wifi("Casa;1", "a:b"), "WIFI:T:WPA;S:Casa\\;1;P:a\\:b;;")
+})
+test.run("frame: read, group, join and pivot", fn() {
+  let f = frame.parse_csv("city,month,sales,code\nTeresina,jan,10,007\nPicos,jan,5,008\nTeresina,feb,12.5,009\nPicos,feb,,010\n")
+  test.equal(f.types(), {city: "str", month: "str", sales: "float", code: "str"})
+  test.equal(f.group("city").summary({total: ["sales", "sum"], sales: "mean"}).rows(), [{city: "Teresina", total: 22.5, sales: 11.25}, {city: "Picos", total: 5, sales: 5}])
+  test.equal(f.sort("-sales")["code"], ["009", "007", "008", "010"])
+  test.equal(f.sort("city", "-sales")["code"], ["008", "010", "009", "007"])
+  test.equal(f.where(r => r.month == "jan").with_column("double", r => r.sales * 2)["double"], [20, 10])
+  test.equal(f.pivot("city", "month", "sales").row(0), {city: "Teresina", jan: 10, feb: 12.5})
+  let states = frame.from_rows([{city: "Teresina", state: "PI"}, {city: "Natal", state: "RN"}])
+  test.equal([len(f.join(states, "city").rows()), len(f.join(states, "city", "left").rows()), len(f.join(states, "city", "outer").rows())], [2, 4, 5])
+  let d = frame.from_columns({x: [1, 2, 3, 4]}).describe().row(0)
+  test.close(d.std, 1.2909944487358056)
+  test.equal([d["25%"], d.median, d["75%"]], [1.75, 2.5, 3.25])
+  test.equal([f.drop_empty().size, f.fill_empty(0)["sales"][3], f.unique("city").size, f.select("city", "sales").names], [3, 0, 2, ["city", "sales"]])
+  test.equal(frame.parse_csv(f.to_csv())["sales"], f["sales"])
+  test.ok(frame.from_rows([{a: "<b>"}]).to_html().contains("&lt;b&gt;"))
+  test.throws(fn() { f.select("citty") })
+})
+test.run("symbolic: exact algebra", fn() {
+  for pair in [["2x + 3x", "5*x"], ["(x+1)(x-1) - x^2", "-x^2 + (x - 1)*(x + 1)"], ["sqrt(12)", "2*sqrt(3)"], ["1/3 + 1/6", "1/2"], ["0.1 + 0.2", "3/10"], ["1/sqrt(2)", "sqrt(2)/2"], ["sin(pi/3)", "sqrt(3)/2"], ["-x^2", "-x^2"], ["2^-3", "1/8"], ["x*x/x", "x"], ["e^ln(y)", "y"]] {
+    if pair[0] == "e^ln(y)" { test.equal(str(symbolic.parse("e^(ln(y))")), pair[1]) } else { test.equal(str(symbolic.parse(pair[0])), pair[1]) }
+  }
+  test.equal(str(symbolic.expand("(x + y)^3")), "x^3 + 3*x^2*y + 3*x*y^2 + y^3")
+  test.equal(str(symbolic.diff("x^3*sin(2x)")), "2*x^3*cos(2*x) + 3*x^2*sin(2*x)")
+  test.equal(str(symbolic.integrate("x*e^x")), "x*e^x - e^x")
+  test.equal(symbolic.integrate("e^(x^2)"), nil)
+  test.equal(symbolic.solve("x^3 - 6x^2 + 11x = 6").map(r => str(r)), ["1", "2", "3"])
+  test.equal(symbolic.solve("x^2 = 2").map(r => str(r)), ["-sqrt(2)", "sqrt(2)"])
+  test.equal(symbolic.solve("x^2 + 1 = 0"), [])
+  test.close(symbolic.solve("cos(x) = x")[0], 0.7390851332151607)
+  test.equal(str(symbolic.taylor("sin(x)", 5)), "x^5/120 - x^3/6 + x")
+  test.equal(str(symbolic.parse("1/x").area(1, 2)), "ln(2)")
+  test.close(symbolic.parse("e^(-x^2)").area(0, 1), 0.7468241328124271)
+  test.throws(fn() { symbolic.parse("1/x").area(-1, 1) })
+  test.ok(symbolic.parse("sin(x)^2 + cos(x)^2").equals(1) and not symbolic.parse("sin(x)").equals("x"))
+  let [x, y] = symbolic.symbols("x y")
+  test.equal(str((x + 1) ** 2 / y), "(x + 1)^2/y")
+  test.equal(symbolic.parse("x^2/2 + sqrt(x)").to_latex(), "\\frac\{x^\{2\}\}\{2\} + \\sqrt\{x\}")
+  for bad in ["", "2 +", "(x", "x $ 2", "1/0"] { test.throws(fn() { symbolic.parse(bad) }) }
+})
+test.run("symbolic: derivative and integral undo each other in 150 random expressions", fn() {
+  let make = {}
+  make.go = fn(d) {
+    if d == 0 { return random.choice(["x", str(random.int(1, 5)), "x^2"]) }
+    return match random.int(0, 4) {
+      0 | 1 => "({make.go(d - 1)} + {make.go(d - 1)})"
+      2 => "({make.go(d - 1)})*({make.go(d - 1)})"
+      3 => "({make.go(d - 1)})^2"
+      _ => "{random.choice(["sin", "cos", "exp"])}({random.int(1, 3)}*x + 1)"
+    }
+  }
+  var done = 0
+  for _i in 0..150 {
+    let e = symbolic.parse(make.go(2))
+    let g = e.integrate("x")
+    if g == nil { continue }
+    done += 1
+    test.ok(g.diff("x").equals(e), "{e} -> {g}")
+  }
+  test.ok(done > 60, "only {done}")
+})
+test.run("solver: programs, assignments, knapsack and route", fn() {
+  let r = solver.maximize({x: 3, y: 5}, [[{x: 1}, "<=", 4], [{y: 2}, "<=", 12], [{x: 3, y: 2}, "<=", 18]])
+  test.equal([r.status, r.value, r.values], ["best", 36, {x: 2, y: 6}])
+  test.equal(solver.maximize({x: 5, y: 4}, [[{x: 6, y: 4}, "<=", 24], [{x: 1, y: 2}, "<=", 6]], true).value, 20)
+  test.equal(solver.maximize({x: 1}).status, "no limit")
+  test.equal(solver.maximize({x: 1}, [[{x: 1}, ">=", 5], [{x: 1}, "<=", 4]]).status, "impossible")
+  test.equal(solver.minimize({x: 1}, [], [], {x: [-7, 3]}).value, -7)
+  test.equal(solver.assign([[4, 1, 3], [2, 0, 5], [3, 2, 2]]), {total: 5, pairs: [[0, 1], [1, 0], [2, 2]]})
+  test.equal(solver.knapsack([{weight: 5, value: 10}, {weight: 4, value: 40}, {weight: 6, value: 30}, {weight: 3, value: 50}], 10).chosen, [1, 3])
+  let spots = many(12).map(i => [math.cos(i * 5 * math.pi / 6), math.sin(i * 5 * math.pi / 6)])
+  let trip = solver.round_trip(spots.map(a => spots.map(b => math.hypot(a[0] - b[0], a[1] - b[1]))))
+  test.close(trip.total, 24 * math.sin(math.pi / 12), 1e-9)
+  test.equal(sorted(trip.order), many(12))
+})
+test.run("solver: puzzles with rules", fn() {
+  let grid = solver.sudoku("8..........36......7..9.2...5...7.......457.....1...3...1....68..85...1..9....4..")
+  test.equal(grid[0], [8, 1, 2, 7, 5, 3, 6, 4, 9])
+  test.ok(grid.every(r => sorted(r) == list(1..10)))
+  # eight queens have 92 answers
+  let p = solver.puzzle()
+  for i in 0..8 { p.choice("q{i}", 0..8) }
+  p.different(many(8).map(i => "q{i}"))
+  for i in 0..8 { for j in (i + 1)..8 { p.rule(["q{i}", "q{j}"], (a, b) => abs(a - b) != j - i) } }
+  test.equal(len(p.solutions(1000)), 92)
+  test.equal(solver.puzzle().choice("a", [1, 2]).choice("b", [1]).rule(["a", "b"], (a, b) => a < b).solve(), nil)
+})
+test.run("robotics: control, wheels and sensors", fn() {
+  let pid = robotics.PID(2.0, 1.0, 0.1, -5, 5)
+  var speed = 0.0
+  for _i in 0..2000 { speed += (pid.update(3.0, speed, 0.01) - speed) * 0.01 * 4 }
+  test.close(speed, 3.0, 1e-3)
+  let ramp = robotics.Ramp(2.0)
+  test.equal([ramp.update(10, 0.5), ramp.update(10, 0.5), ramp.update(-10, 0.5)], [1, 2, 1])
+  # a quarter of a turn on a circle of 0.3
+  let arc = robotics.TwoWheels(0.03, 0.2)
+  arc.move(0.2 * math.pi / 2, 0.4 * math.pi / 2)
+  test.close(arc.x, 0.3, 1e-12); test.close(arc.y, 0.3, 1e-12); test.close(arc.angle, math.pi / 2, 1e-12)
+  let w = arc.wheels(0.3, 1.0)
+  test.close(w.right - w.left, 0.2 / 0.03, 1e-9)
+  test.close(robotics.line_position([0, 0, 0, 1, 1]), 0.75)
+  test.equal(robotics.line_position([0, 0.1, 0]), nil)
+  let c = robotics.Calibration().learn([100, 200]).learn([900, 800])
+  test.equal(c.read([100, 800]), [1, 0])
+  test.close(robotics.turn(3.0, -3.0), 2 * math.pi - 6, 1e-12)
+  let m = robotics.Median(3)
+  test.equal([m.update(1), m.update(99), m.update(2)], [1, 50, 2])
+  let k = robotics.Kalman(4.0, 0.0001)
+  for _i in 0..3000 { k.update(10 + random.gauss(0, 2)) }
+  test.close(k.value, 10, 0.35)
+})
+test.run("robotics: paths and arms", fn() {
+  let map_rows = [[0, 0, 0, 0], [1, 1, 1, 0], [0, 0, 0, 0], [0, 1, 1, 1], [0, 0, 0, 0]]
+  let way = robotics.find_path(map_rows, [0, 0], [3, 4], false)
+  test.equal([len(way), way[0], way[-1]], [14, [0, 0], [3, 4]])
+  test.equal(robotics.find_path([[0, 1, 0]], [0, 0], [2, 0]), nil)
+  test.equal(robotics.find_path([[0, 1], [1, 0]], [0, 0], [1, 1]), nil)
+  test.equal(len(robotics.find_path([[0, 5, 0], [0, 0, 0]], [0, 0], [2, 0])), 3)
+  test.equal(robotics.simplify_path(robotics.find_path(many(5).map(_i => [0] * 5), [0, 0], [4, 4]), many(5).map(_i => [0] * 5)), [[0, 0], [4, 4]])
+  let car = robotics.TwoWheels(0.03, 0.15)
+  let path = [[0, 0], [1, 0], [1, 1], [0, 1]]
+  var steps = 0
+  loop {
+    let go = robotics.follow(car.pose(), path, 0.15, 0.3)
+    if go.done or steps > 5000 { break }
+    car.move((go.speed - go.turn * 0.075) * 0.02, (go.speed + go.turn * 0.075) * 0.02)
+    steps += 1
+  }
+  test.ok(steps < 1200 and math.hypot(car.x, car.y - 1) < 0.06, "{steps} {car.pose()}")
+  for up in [true, false] {
+    let a = robotics.arm_angles(0.5, 0.7, 0.6, 0.5, up)
+    let p = robotics.arm_position([0.6, 0.5], [a.shoulder, a.elbow])
+    test.close(p.x, 0.5, 1e-12); test.close(p.y, 0.7, 1e-12)
+  }
+  test.equal(robotics.arm_angles(5, 0, 1, 1), nil)
+})
+test.run("search: order, accents, mistakes and highlight", fn() {
+  let i = search.index({title: 3, body: 1})
+  i.add(1, {title: "Robôs seguidores de linha", body: "Sensores leem a linha preta no chão."})
+  i.add(2, {title: "Sumô de robôs", body: "Dois robôs em uma arena."})
+  i.add(3, {title: "Receitas", body: "Bolo de cenoura com cobertura."})
+  test.equal(i.search("robo").map(r => r.id).sorted(), [1, 2])
+  test.equal(i.search("robos linha")[0].id, 1)
+  test.equal(i.search("cenuora")[0].id, 3)
+  test.equal(i.search("cenuora", typos: false), [])
+  test.equal(i.search("cobert")[0].id, 3)
+  test.equal(len(i.search("robô arena", all: true)), 1)
+  test.equal(search.from_map(i.to_map()).search("robos linha")[0].id, 1)
+  test.ok(i.remove(2) and not i.remove(2))
+  test.equal([len(i.search("arena")), i.len()], [0, 2])
+  test.equal(search.highlight("Os <Robôs> são rápidos", "robo"), "Os &lt;<mark>Robôs</mark>&gt; são rápidos")
+  test.ok(search.highlight("palavra " * 60 + "agulha fina " + "resto " * 60, "agulha", 60).contains("<mark>agulha</mark>"))
+})
+test.run("zip: compress, open and refuse what is broken", fn() {
+  let source = "VelloScript é uma linguagem. " * 400
+  let small = zip.deflate(source)
+  test.ok(small.length < 150)
+  test.equal(zip.to_text(zip.inflate(small)), source)
+  for _i in 0..60 {
+    let top = random.int(1, 255)
+    let d = many(random.int(0, 1500)).map(_k => random.int(0, top))
+    test.equal(list(zip.inflate(zip.deflate(d, random.int(1, 9)))), d)
+  }
+  let z = zip.create({"a/olá.txt": source, "b.bin": [1, 2, 3], "empty.txt": ""})
+  test.equal(zip.entries(z).map(e => [e.name, e.size]), [["a/olá.txt", len(TextEncoder().encode(source))], ["b.bin", 3], ["empty.txt", 0]])
+  test.equal(zip.read(z, text: true)["a/olá.txt"], source)
+  test.equal(zip.to_text(zip.gunzip(zip.gzip(source))), source)
+  test.equal(zip.crc32("123456789"), 0xcbf43926)
+  test.throws(fn() { zip.create({"../x": "a"}) })
+  test.throws(fn() { zip.read(z, max_size: 100) })
+  test.throws(fn() { zip.read([1, 2, 3]) })
+  let bad = z.slice()
+  bad[60] = bad[60] ^ 255
+  test.throws(fn() { zip.read(bad) })
+})
+test.summary()

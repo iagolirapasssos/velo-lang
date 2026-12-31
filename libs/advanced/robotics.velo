@@ -1,0 +1,348 @@
+# robotics.velo - control and movement for robots: PID, wheels, sensors, filters, paths and arms
+# The units are yours: use the same ones everywhere (meters and seconds, for example). Angles are in radians.
+use math
+
+# ---------- control ----------
+# PID control: how strongly to correct an error. update(target, measured, dt) gives the command
+pub class PID {
+  kp = 1.0
+  ki = 0.0
+  kd = 0.0
+  low = -inf
+  high = inf
+  smooth = 0.0
+  total = 0.0
+  slope = 0.0
+  last = nil
+
+  # smooth: 0 to 1, how much to calm the D part when the sensor is noisy
+  fn init(kp = 1.0, ki = 0.0, kd = 0.0, low = -inf, high = inf, smooth = 0.0) {
+    if low >= high { throw Error("robotics: the lower limit of the PID must be below the upper one") }
+    self.kp = kp; self.ki = ki; self.kd = kd
+    self.low = low; self.high = high; self.smooth = clamp(smooth, 0, 0.99)
+  }
+  fn update(target, measured, dt) -> float {
+    if dt <= 0 { throw Error("robotics: the time between two updates must be more than zero") }
+    let error = target - measured
+    # it looks at the measure and not at the error, so a new target does not give a kick
+    let raw = self.last == nil ? 0.0 : (self.last - measured) / dt
+    self.slope = self.smooth * self.slope + (1 - self.smooth) * raw
+    self.last = measured
+    let before = self.kp * error + self.kd * self.slope
+    let next = self.total + self.ki * error * dt
+    let out = before + next
+    # the sum stops growing while the motor is already at its limit
+    if (out <= self.high or error * self.ki < 0) and (out >= self.low or error * self.ki > 0) { self.total = next }
+    return clamp(before + self.total, self.low, self.high)
+  }
+  fn reset() { self.total = 0.0; self.slope = 0.0; self.last = nil }
+}
+
+# a value that changes no faster than `rate` per second, so that the wheels do not slip
+pub class Ramp {
+  rate = 1.0
+  value = 0.0
+  fn init(rate, value = 0.0) { self.rate = abs(rate); self.value = value }
+  fn update(target, dt) { self.value += clamp(target - self.value, -self.rate * dt, self.rate * dt); return self.value }
+}
+
+# an angle between -pi and pi
+pub fn wrap_angle(a) -> float = a - 2 * math.pi * floor((a + math.pi) / (2 * math.pi))
+# the short way to turn from one angle to another
+pub fn turn(from, to) -> float = wrap_angle(to - from)
+pub fn map_range(x, a1, a2, b1, b2) -> float = b1 + (x - a1) * (b2 - b1) / (a2 - a1)
+
+# ---------- wheels ----------
+# where a robot with two wheels is, from the encoders. x goes forward and the angle grows to the left
+pub class TwoWheels {
+  radius = 0.03
+  width = 0.15
+  ticks_per_turn = 360
+  x = 0.0
+  y = 0.0
+  angle = 0.0
+  left = nil
+  right = nil
+  fn init(radius, width, ticks_per_turn = 360) { self.radius = radius; self.width = width; self.ticks_per_turn = ticks_per_turn }
+  # the count of the two encoders now
+  fn update(left, right) {
+    if self.left == nil { self.left = left; self.right = right; return self.pose() }
+    let step = 2 * math.pi * self.radius / self.ticks_per_turn
+    self.move((left - self.left) * step, (right - self.right) * step)
+    self.left = left
+    self.right = right
+    return self.pose()
+  }
+  # the distance that each wheel went
+  fn move(left, right) {
+    let go = (left + right) / 2
+    let turned = (right - left) / self.width
+    # an exact arc, not a small straight line
+    let half = turned / 2
+    let chord = abs(half) < 1e-9 ? go : go * math.sin(half) / half
+    self.x += chord * math.cos(self.angle + half)
+    self.y += chord * math.sin(self.angle + half)
+    self.angle = wrap_angle(self.angle + turned)
+    return self.pose()
+  }
+  fn pose() = {x: self.x, y: self.y, angle: self.angle}
+  # the speed of each wheel, in radians per second, to go forward and turn: {left, right}
+  fn wheels(speed, turn_speed) = {left: (speed - turn_speed * self.width / 2) / self.radius, right: (speed + turn_speed * self.width / 2) / self.radius}
+}
+# four wheels that can go to every side (mecanum), from -1 to 1. Keeps the direction when one of them would go past the limit
+pub fn mecanum(forward, side, turn_speed) -> map {
+  let w = {front_left: forward + side + turn_speed, front_right: forward - side - turn_speed, back_left: forward - side + turn_speed, back_right: forward + side - turn_speed}
+  let most = max(1, abs(w.front_left), abs(w.front_right), abs(w.back_left), abs(w.back_right))
+  for k in keys(w) { w[k] = w[k] / most }
+  return w
+}
+
+# ---------- sensors ----------
+# where the line is under a row of sensors, from -1 (left) to 1 (right), or nil when no sensor sees it
+# values: 0 (background) to 1 (line); threshold: how much counts as seeing
+pub fn line_position(values, threshold = 0.2) {
+  let xs = list(values)
+  let n = len(xs)
+  let seen = xs.map(v => v >= threshold ? v : 0.0)
+  let total = seen.sum()
+  if total == 0 or n < 2 { return n == 1 and total > 0 ? 0.0 : nil }
+  return seen.map((v, i) => v * (2 * i / (n - 1) - 1)).sum() / total
+}
+# learns the darkest and the lightest value of each sensor, and then gives values from 0 to 1
+pub class Calibration {
+  low = []
+  high = []
+  dark_line = true
+  fn init(dark_line = true) { self.dark_line = dark_line; self.low = []; self.high = [] }
+  fn learn(values) {
+    for i, v in list(values) {
+      if i >= len(self.low) { self.low.append(v); self.high.append(v) }
+      self.low[i] = min(self.low[i], v)
+      self.high[i] = max(self.high[i], v)
+    }
+    return self
+  }
+  # dark_line: true when small numbers mean the line
+  fn read(values) -> list = list(values).map(fn(v, i) {
+    if i >= len(self.low) or self.high[i] == self.low[i] { return 0.0 }
+    let k = clamp((v - self.low[i]) / (self.high[i] - self.low[i]), 0, 1)
+    return self.dark_line ? 1 - k : k
+  })
+}
+
+# ---------- filters for noisy numbers ----------
+pub class Average {
+  size: int = 5
+  xs = []
+  fn init(size = 5) { self.size = max(1, size); self.xs = [] }
+  fn update(v) { self.xs.append(v); if len(self.xs) > self.size { self.xs.remove_at(0) } ; return self.xs.avg() }
+}
+# the middle of the last values: a wrong reading alone changes nothing
+pub class Median {
+  size: int = 5
+  xs = []
+  fn init(size = 5) { self.size = max(1, size); self.xs = [] }
+  fn update(v) {
+    self.xs.append(v)
+    if len(self.xs) > self.size { self.xs.remove_at(0) }
+    let s = sorted(self.xs)
+    let m = len(s) // 2
+    return len(s) % 2 == 1 ? s[m] : (s[m - 1] + s[m]) / 2
+  }
+}
+# Kalman filter for one number: `noise` is how wrong the sensor is, `change` how much the real value moves between readings
+pub class Kalman {
+  noise = 1.0
+  change = 0.01
+  value = nil
+  doubt = 1.0
+  fn init(noise = 1.0, change = 0.01, value = nil) { self.noise = noise; self.change = change; self.value = value; self.doubt = noise }
+  # `moved` is how much you know that the value changed since the last reading
+  fn update(measured, moved = 0) {
+    if self.value == nil { self.value = float(measured); return self.value }
+    self.value += moved
+    self.doubt += self.change
+    let trust = self.doubt / (self.doubt + self.noise)
+    self.value += trust * (measured - self.value)
+    self.doubt = (1 - trust) * self.doubt
+    return self.value
+  }
+}
+# joins a gyroscope (quick, but it drifts) with an accelerometer or compass (slow, but it does not)
+pub class Complementary {
+  trust = 0.98
+  angle = nil
+  fn init(trust = 0.98) { self.trust = clamp(trust, 0, 1) }
+  fn update(gyro, absolute, dt) {
+    if self.angle == nil { self.angle = float(absolute); return self.angle }
+    let guess = self.angle + gyro * dt
+    self.angle = wrap_angle(guess + (1 - self.trust) * wrap_angle(absolute - guess))
+    return self.angle
+  }
+}
+
+# ---------- paths ----------
+# the shortest way in a map of rows, where 0 is free, 1 is a wall, and other numbers from 0 up are ground that costs more (1 + the number)
+# from and to are [column, row]. Gives the squares of the way, or nil. The method is A*
+pub fn find_path(grid, from, to, diagonal: bool = true) {
+  let h = len(grid)
+  let w = h == 0 ? 0 : len(grid[0])
+  let free = (x, y) => x >= 0 and y >= 0 and x < w and y < h and grid[y][x] != 1
+  if not free(from[0], from[1]) or not free(to[0], to[1]) { return nil }
+  let guess = fn(x, y) {
+    let dx = abs(x - to[0])
+    let dy = abs(y - to[1])
+    return diagonal ? max(dx, dy) + 0.41421356237309 * min(dx, dy) : dx + dy
+  }
+  let sides = [[1, 0], [-1, 0], [0, 1], [0, -1]] + (diagonal ? [[1, 1], [1, -1], [-1, 1], [-1, -1]] : [])
+  let cost = Float64Array(w * h).fill(inf)
+  let came = Int32Array(w * h).fill(-1)
+  let done = Uint8Array(w * h)
+  let start = from[1] * w + from[0]
+  let goal = to[1] * w + to[0]
+  cost[start] = 0
+  let open = _Heap()
+  open.push(guess(from[0], from[1]), start)
+  while open.size() > 0 {
+    let here = open.pop()
+    if here == goal {
+      var way = []
+      var k = goal
+      while k >= 0 { way.append([k % w, k // w]); k = came[k] }
+      return way.reversed()
+    }
+    if done[here] == 1 { continue }
+    done[here] = 1
+    let x = here % w
+    let y = here // w
+    for s in sides {
+      let nx = x + s[0]
+      let ny = y + s[1]
+      # a robot does not pass through the corner between two walls
+      if not free(nx, ny) or (s[0] != 0 and s[1] != 0 and not (free(nx, y) and free(x, ny))) { continue }
+      let k = ny * w + nx
+      let c = cost[here] + (s[0] != 0 and s[1] != 0 ? 1.4142135623731 : 1) * (1 + grid[ny][nx])
+      if c < cost[k] - 1e-12 { cost[k] = c; came[k] = here; open.push(c + guess(nx, ny), k) }
+    }
+  }
+  return nil
+}
+class _Heap {
+  keys_of = []
+  values_of = []
+  fn init() { self.keys_of = []; self.values_of = [] }
+  fn size() = len(self.keys_of)
+  fn push(k, v) {
+    let [ks, vs] = [self.keys_of, self.values_of]
+    ks.append(k); vs.append(v)
+    var i = len(ks) - 1
+    while i > 0 {
+      let up = (i - 1) >> 1
+      if ks[up] <= ks[i] { break }
+      let [a, b] = [ks[i], vs[i]]
+      ks[i] = ks[up]; vs[i] = vs[up]; ks[up] = a; vs[up] = b
+      i = up
+    }
+  }
+  fn pop() {
+    let [ks, vs] = [self.keys_of, self.values_of]
+    let out = vs[0]
+    let [k, v] = [ks.pop(), vs.pop()]
+    let n = len(ks)
+    if n > 0 {
+      var i = 0
+      loop {
+        var c = 2 * i + 1
+        if c >= n { break }
+        if c + 1 < n and ks[c + 1] < ks[c] { c += 1 }
+        if ks[c] >= k { break }
+        ks[i] = ks[c]; vs[i] = vs[c]
+        i = c
+      }
+      ks[i] = k; vs[i] = v
+    }
+    return out
+  }
+}
+# leave only the corners of a path that a straight move can join, with the walls of the map in mind
+pub fn simplify_path(path, grid) -> list {
+  if len(path) < 3 { return copy(path) }
+  let open_at = (x, y) => y >= 0 and y < len(grid) and x >= 0 and x < len(grid[0]) and grid[y][x] == 0
+  let clear = fn(a, b) {
+    let n = ceil(max(abs(b[0] - a[0]), abs(b[1] - a[1])) * 8)
+    for i in 0..=n {
+      let x = a[0] + (b[0] - a[0]) * i / n
+      let y = a[1] + (b[1] - a[1]) * i / n
+      for c in [[x - 0.3, y - 0.3], [x + 0.3, y - 0.3], [x - 0.3, y + 0.3], [x + 0.3, y + 0.3]] { if not open_at(int(round(c[0])), int(round(c[1]))) { return false } }
+    }
+    return true
+  }
+  var out = [path[0]]
+  var i = 0
+  while i < len(path) - 1 {
+    var j = len(path) - 1
+    while j > i + 1 and not clear(path[i], path[j]) { j -= 1 }
+    out.append(path[j])
+    i = j
+  }
+  return out
+}
+# follow a path by looking at a point ahead (pure pursuit): {speed, turn, done, target}
+pub fn follow(pose, path, ahead = 0.2, speed = 0.3, arrive = 0.05) -> map {
+  if len(path) == 0 { throw Error("robotics: the path is empty") }
+  let last = path[-1]
+  let left = math.hypot(last[0] - pose.x, last[1] - pose.y)
+  if left <= arrive { return {speed: 0, turn: 0, done: true, target: last} }
+  var target = nil
+  # the farthest crossing between the path and the circle around the robot
+  for i in 0..(len(path) - 1) {
+    let [a, b] = [path[i], path[i + 1]]
+    let [dx, dy] = [b[0] - a[0], b[1] - a[1]]
+    let [fx, fy] = [a[0] - pose.x, a[1] - pose.y]
+    let qa = dx * dx + dy * dy
+    if qa == 0 { continue }
+    let qb = 2 * (fx * dx + fy * dy)
+    let d = qb * qb - 4 * qa * (fx * fx + fy * fy - ahead * ahead)
+    if d < 0 { continue }
+    let t = (-qb + math.sqrt(d)) / (2 * qa)
+    if t >= 0 and t <= 1 { target = [a[0] + t * dx, a[1] + t * dy] }
+  }
+  if target == nil {
+    if left <= ahead { target = last } else {
+      # far from the path: go to its nearest point
+      var least = inf
+      for i in 0..max(1, len(path) - 1) {
+        let a = path[i]
+        let b = path[min(i + 1, len(path) - 1)]
+        let [dx, dy] = [b[0] - a[0], b[1] - a[1]]
+        let qa = dx * dx + dy * dy
+        let t = qa == 0 ? 0 : clamp(((pose.x - a[0]) * dx + (pose.y - a[1]) * dy) / qa, 0, 1)
+        let p = [a[0] + t * dx, a[1] + t * dy]
+        let away = math.hypot(p[0] - pose.x, p[1] - pose.y)
+        if away < least { least = away; target = p }
+      }
+    }
+  }
+  let angle = turn(pose.angle, math.atan2(target[1] - pose.y, target[0] - pose.x))
+  let away = max(1e-6, math.hypot(target[0] - pose.x, target[1] - pose.y))
+  # behind it: turn in place first
+  if abs(angle) > math.pi / 2 { return {speed: 0, turn: sign(angle) * max(speed / ahead, 1), done: false, target: target} }
+  let v = speed * clamp(left / ahead, 0.25, 1)
+  return {speed: v, turn: 2 * v * math.sin(angle) / away, done: false, target: target}
+}
+
+# ---------- arms ----------
+# the angles of an arm with two parts so that its end is at (x, y), or nil when it cannot reach: {shoulder, elbow}
+pub fn arm_angles(x, y, a, b, elbow_up: bool = false) {
+  let d2 = x * x + y * y
+  let c = (d2 - a * a - b * b) / (2 * a * b)
+  if abs(c) > 1 + 1e-9 { return nil }
+  let elbow = math.acos(clamp(c, -1, 1)) * (elbow_up ? -1 : 1)
+  return {shoulder: wrap_angle(math.atan2(y, x) - math.atan2(b * math.sin(elbow), a + b * math.cos(elbow))), elbow: elbow}
+}
+# where the end of an arm is, for any number of parts; each angle counts from the part before it
+pub fn arm_position(lengths, angles) -> map {
+  var [x, y, sum_of] = [0.0, 0.0, 0.0]
+  for i, l in list(lengths) { sum_of += angles[i]; x += l * math.cos(sum_of); y += l * math.sin(sum_of) }
+  return {x: x, y: y, angle: wrap_angle(sum_of)}
+}

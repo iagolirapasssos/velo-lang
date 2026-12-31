@@ -1,0 +1,278 @@
+# frame.velo - tables of data: read, filter, group, join and summarize, in the way of spreadsheets and data tools
+use csv
+use fs
+use stats
+use regex
+use text
+
+let SUMMARIES = {
+  sum: xs => sum(xs), mean: xs => len(xs) == 0 ? nil : sum(xs) / len(xs), count: xs => len(xs), min: xs => len(xs) == 0 ? nil : sorted(xs)[0], max: xs => len(xs) == 0 ? nil : sorted(xs)[-1],
+  median: xs => len(xs) == 0 ? nil : stats.median(xs), std: xs => len(xs) < 2 ? nil : _std(xs), first: xs => len(xs) == 0 ? nil : xs[0], last: xs => len(xs) == 0 ? nil : xs[-1],
+  unique: xs => len(xs.unique()), list: xs => xs
+}
+# the deviation of a sample (divided by n - 1)
+fn _std(xs) { let m = sum(xs) / len(xs); return sqrt(xs.map(x => (x - m) ** 2).sum() / (len(xs) - 1)) }
+fn _known(xs) = xs.filter(x => x != nil and x == x)
+fn _key(v) = "{type(v)}:{v is list ? repr(v) : str(v)}"
+fn _type(xs) {
+  let k = _known(xs)
+  if len(k) == 0 { return "empty" }
+  if k.every(x => x is int) { return "int" }
+  if k.every(x => x is num) { return "float" }
+  return k.every(x => type(x) == type(k[0])) ? type(k[0]) : "mixed"
+}
+
+pub class Frame {
+  names = []
+  data = {}
+  size: int = 0
+
+  # columns: \{name: [values]\}, all with the same length
+  fn init(columns) {
+    self.names = keys(columns)
+    self.data = {}
+    for name, xs in columns { self.data[name] = list(xs) }
+    self.size = len(self.names) == 0 ? 0 : len(self.data[self.names[0]])
+    for name in self.names { if len(self.data[name]) != self.size { throw Error("frame: the column \"{name}\" has {len(self.data[name])} values, and \"{self.names[0]}\" has {self.size}") } }
+  }
+  fn _need(name) {
+    if name not in self.data {
+      let near = sorted(self.names, key: n => text.levenshtein(str(n), str(name)))
+      throw Error("frame: there is no column \"{name}\"{len(near) > 0 ? " (is it \"{near[0]}\"?)" : ""}")
+    }
+    return self.data[name]
+  }
+  fn _pick(rows_at) {
+    var out = {}
+    for name in self.names { let xs = self.data[name]; out[name] = rows_at.map(i => xs[i]) }
+    return Frame(out)
+  }
+  fn len() = self.size
+  # the values of a column: f["price"] or f.column("price")
+  fn column(name) -> list = copy(self._need(name))
+  fn op_index(k) = k is str ? self.column(k) : self.row(k)
+  fn row(i) {
+    let at = i < 0 ? self.size + i : i
+    if at < 0 or at >= self.size { throw Error("frame: there is no row {i}; there are {self.size}") }
+    var out = {}
+    for name in self.names { out[name] = self.data[name][at] }
+    return out
+  }
+  fn rows() -> list = list(range(self.size)).map(i => self.row(i))
+  fn* iter() { for i in 0..self.size { yield self.row(i) } }
+
+  # some columns, in the order given
+  fn select(...wanted) {
+    var out = {}
+    for n in wanted.flatten() { out[n] = self._need(n) }
+    return Frame(out)
+  }
+  fn drop(...gone) { for n in gone.flatten() { self._need(n) } ; return self.select(self.names.filter(n => n not in gone.flatten())) }
+  fn rename(new_names) {
+    for old, _new in new_names { self._need(old) }
+    var out = {}
+    for n in self.names { out[n in new_names ? new_names[n] : n] = self.data[n] }
+    return Frame(out)
+  }
+  # the rows for which f(row) is true
+  fn where(f) = self._pick(list(range(self.size)).filter(i => f(self.row(i))))
+  # a new or changed column: f.with_column("total", r => r.price * r.amount), or a list, or one value for all
+  fn with_column(name, value) {
+    let xs = is_fn(value) ? list(range(self.size)).map(i => value(self.row(i))) : (value is list ? value : [value] * self.size)
+    return Frame(self.data + {[name]: xs})
+  }
+  # in order: f.sort("city", "-price") has the largest price first inside each city; empty values go last
+  fn sort(...by) {
+    let marks = by.flatten().map(b => b.starts_with("-") and b not in self.data ? [self._need(b[1:]), true] : [self._need(b), false])
+    let kind = xs => _type(xs)
+    let kinds = marks.map(m => kind(m[0]))
+    let at = list(range(self.size))
+    at.sort(fn(a, b) {
+      for i, m in marks {
+        let x = m[0][a]
+        let y = m[0][b]
+        if x == nil or y == nil { if x == nil and y == nil { continue } ; return x == nil ? 1 : -1 }
+        if x == y { continue }
+        let less = kinds[i] == "mixed" ? str(x) < str(y) : (kinds[i] == "str" ? x.localeCompare(y) < 0 : x < y)
+        return less == m[1] ? 1 : -1
+      }
+      return a - b
+    })
+    return self._pick(at)
+  }
+  fn head(n = 5) = self._pick(list(range(min(n, self.size))))
+  fn tail(n = 5) = self._pick(list(range(max(0, self.size - n), self.size)))
+  fn drop_empty(...by) {
+    let look = (len(by) == 0 ? self.names : by.flatten()).map(n => self._need(n))
+    return self._pick(list(range(self.size)).filter(i => look.every(xs => xs[i] != nil and xs[i] != "" and xs[i] == xs[i])))
+  }
+  fn fill_empty(value) {
+    var out = {}
+    for n in self.names { out[n] = self.data[n].map(x => x == nil or x == "" or x != x ? (value is map ? (n in value ? value[n] : x) : value) : x) }
+    return Frame(out)
+  }
+  fn unique(...by) {
+    let look = (len(by) == 0 ? self.names : by.flatten()).map(n => self._need(n))
+    let seen = Set()
+    return self._pick(list(range(self.size)).filter(fn(i) {
+      let k = json_key(look.map(xs => xs[i]))
+      if seen.has(k) { return false }
+      seen.add(k)
+      return true
+    }))
+  }
+  fn add_rows(other) {
+    let b = other is Frame ? other : from_rows(other)
+    var out = {}
+    for n in (self.names + b.names).unique() { out[n] = (n in self.data ? self.data[n] : [nil] * self.size) + (n in b.data ? b.data[n] : [nil] * b.size) }
+    return Frame(out)
+  }
+
+  # rows with the same values together: f.group("city").summary({price: "mean", total: ["price", "sum"]})
+  fn group(...by) = Groups(self, by.flatten())
+  # one row for each value of `rows`, one column for each value of `columns`
+  fn pivot(rows, columns, values, how = "sum") {
+    let g = self.group(rows, columns).summary({value: [values, how]})
+    let across = g.data[columns].unique()
+    let down = g.data[rows].unique()
+    let cells = Map()
+    for i in 0..g.size { cells.set(json_key([g.data[rows][i], g.data[columns][i]]), g.data["value"][i]) }
+    var out = {[rows]: down}
+    for c in across { out[str(c)] = down.map(d => cells.get(json_key([d, c])) ?? nil) }
+    return Frame(out)
+  }
+  # put two frames side by side where the column `on` is equal. how: "inner", "left" or "outer"
+  fn join(other, on, how = "inner") {
+    if how not in {inner: 1, left: 1, outer: 1} { throw Error("frame: join is \"inner\", \"left\" or \"outer\", not \"{how}\"") }
+    let by = on is list ? on : [on]
+    let mine = by.map(n => self._need(n))
+    let theirs = by.map(n => other._need(n))
+    let places = Map()
+    for i in 0..other.size {
+      let k = json_key(theirs.map(xs => xs[i]))
+      if places.has(k) { places.get(k).append(i) } else { places.set(k, [i]) }
+    }
+    var pairs = []
+    let used = Set()
+    for i in 0..self.size {
+      let found = places.get(json_key(mine.map(xs => xs[i])))
+      if found != nil { for j in found { pairs.append([i, j]); used.add(j) } }
+      else if how != "inner" { pairs.append([i, nil]) }
+    }
+    if how == "outer" { for j in 0..other.size { if not used.has(j) { pairs.append([nil, j]) } } }
+    var out = {}
+    for n in self.names { out[n] = pairs.map(p => p[0] != nil ? self.data[n][p[0]] : (n in by ? other.data[n][p[1]] : nil)) }
+    for n in other.names {
+      if n in by { continue }
+      out[n in out ? n + "_2" : n] = pairs.map(p => p[1] == nil ? nil : other.data[n][p[1]])
+    }
+    return Frame(out)
+  }
+
+  # numbers about each column of numbers
+  fn describe() {
+    let nums = self.names.filter(n => _type(self.data[n]) in {int: 1, float: 1})
+    let what = ["count", "mean", "std", "min", "25%", "median", "75%", "max"]
+    var out = {column: nums}
+    for w in what {
+      out[w] = nums.map(fn(n) {
+        let xs = _known(self.data[n])
+        return w == "25%" ? _quantile(xs, 0.25) : (w == "75%" ? _quantile(xs, 0.75) : SUMMARIES[w](xs))
+      })
+    }
+    return Frame(out)
+  }
+  # the type of each column
+  fn types() -> map { var out = {}; for n in self.names { out[n] = _type(self.data[n]) } ; return out }
+  fn count_by(name) = self.group(name).summary({count: [name, "count"]}).sort("-count")
+  fn to_columns() -> map = deepcopy(self.data)
+  fn to_csv(sep = ",") -> str = csv.stringify([self.names] + list(range(self.size)).map(i => self.names.map(n => self.data[n][i] ?? "")), {sep: sep})
+  fn save(file, sep = ",") { fs.write(file, self.to_csv(sep)); return self }
+  fn to_html() -> str {
+    let head = self.names.map(n => "<th scope=\"col\">{text.escape_html(n)}</th>").join("")
+    let numeric = self.names.map(n => _type(self.data[n]) in {int: 1, float: 1})
+    let body = list(range(self.size)).map(i => "<tr>{self.names.map((n, k) => "<td{numeric[k] ? " class=\"vl-num\"" : ""}>{text.escape_html(_show(self.data[n][i]))}</td>").join("")}</tr>").join("")
+    return "<table class=\"vl-table\"><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>"
+  }
+  fn to_str() -> str {
+    if len(self.names) == 0 { return "empty frame" }
+    let most = 20
+    let at = self.size <= most ? list(range(self.size)) : list(range(most // 2)) + list(range(self.size - most // 2, self.size))
+    let cols = self.names.map(fn(n) {
+      let cells = at.map(i => text.truncate(_show(self.data[n][i]), 30, "…"))
+      let w = max(len(n), cells.map(c => len(c)).max_value() ?? 0)
+      let right = _type(self.data[n]) in {int: 1, float: 1}
+      return [n, ...cells].map(c => right ? c.padStart(w) : c.padEnd(w))
+    })
+    var lines = list(range(len(at) + 1)).map(i => cols.map(c => c[i]).join("  ").rstrip())
+    if self.size > most { lines.insert(most // 2 + 1, "...") }
+    return lines.join("\n") + "\n({self.size} {self.size == 1 ? "row" : "rows"})"
+  }
+}
+fn json_key(xs) = JSON.stringify(xs.map(x => _key(x)))
+fn _show(v) = v == nil ? "" : (v is float ? str(round(v, 4)) : str(v))
+fn _quantile(xs, q) {
+  if len(xs) == 0 { return nil }
+  let s = sorted(xs)
+  let at = (len(s) - 1) * q
+  let low = floor(at)
+  return low + 1 < len(s) ? s[low] + (s[low + 1] - s[low]) * (at - low) : s[low]
+}
+
+pub class Groups {
+  frame = nil
+  by = []
+  places = []
+  fn init(frame, by) {
+    self.frame = frame
+    self.by = by
+    let cols = by.map(n => frame._need(n))
+    let seen = Map()
+    for i in 0..frame.size {
+      let k = json_key(cols.map(xs => xs[i]))
+      if seen.has(k) { seen.get(k).append(i) } else { seen.set(k, [i]) }
+    }
+    self.places = list(seen.values())
+  }
+  fn len() = len(self.places)
+  # {column: "mean"} or {new_name: ["column", "mean"]}; the summary can be a function that gets the list of values
+  fn summary(what) {
+    var out = {}
+    for n in self.by { out[n] = self.places.map(at => self.frame.data[n][at[0]]) }
+    for name, spec in what {
+      let [column, how] = spec is list ? spec : [name, spec]
+      let xs = self.frame._need(column)
+      if not is_fn(how) and how not in SUMMARIES { throw Error("frame: there is no summary \"{how}\"; use {keys(SUMMARIES).join(", ")} or a function") }
+      let f = is_fn(how) ? how : SUMMARIES[how]
+      out[name] = self.places.map(at => f(_known(at.map(i => xs[i]))))
+    }
+    return Frame(out)
+  }
+  # f(frame) for the rows of each group
+  fn each(f) { for at in self.places { f(self.frame._pick(at)) } }
+}
+
+pub fn from_columns(columns: map) = Frame(columns)
+# from a list of maps; a key that is missing in one of them is nil there
+pub fn from_rows(rows) {
+  var names = []
+  let seen = Set()
+  for r in rows { for k in keys(r) { if not seen.has(k) { seen.add(k); names.append(k) } } }
+  var out = {}
+  for n in names { out[n] = rows.map(r => n in r ? r[n] : nil) }
+  return Frame(out)
+}
+# numbers as numbers; "007" and codes with many digits stay as text
+fn _value(s) {
+  if s == "" or s == nil { return nil }
+  return s is str and regex.test(r"^-?(0|[1-9]\d{0,14})(\.\d{1,15})?([eE][+\-]?\d{1,3})?$", s) ? Number(s) : s
+}
+pub fn parse_csv(source: str, sep: str = ",") {
+  let table = csv.parse(source, {sep: sep, header: false}).filter(r => not (len(r) == 0 or (len(r) == 1 and (r[0] == "" or r[0] == nil))))
+  if len(table) == 0 { return Frame({}) }
+  var out = {}
+  for i, n in table[0] { out[str(n)] = table[1:].map(r => i < len(r) ? _value(r[i]) : nil) }
+  return Frame(out)
+}
+pub fn read_csv(file: str, sep: str = ",") = parse_csv(regex_bom(fs.read(file)), sep)
+fn regex_bom(s) = s != "" and ord(s[0]) == 0xfeff ? s[1:] : s

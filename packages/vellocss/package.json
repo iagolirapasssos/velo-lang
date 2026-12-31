@@ -1,0 +1,28 @@
+{
+  "name": "vellocss",
+  "version": "1.0.0",
+  "description": "A modern style sheet: components without JavaScript, light and dark, whole themes from one color, and utility classes on demand.",
+  "keywords": ["css", "css-framework", "components", "design-system", "dark-mode", "utility-classes", "theme", "accessibility", "velloscript"],
+  "homepage": "https://iagolirapasssos.github.io/velo-lang/css.html",
+  "repository": { "type": "git", "url": "git+https://github.com/iagolirapasssos/velo-lang.git", "directory": "packages/vellocss" },
+  "bugs": "https://github.com/iagolirapasssos/velo-lang/issues",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./index.js",
+  "types": "./index.d.ts",
+  "style": "./vello.min.css",
+  "unpkg": "./vello.min.css",
+  "jsdelivr": "./vello.min.css",
+  "bin": { "vellocss": "cli.js" },
+  "exports": {
+    ".": { "types": "./index.d.ts", "style": "./vello.min.css", "default": "./index.js" },
+    "./css": "./vello.min.css",
+    "./vello.css": "./vello.css",
+    "./vello.min.css": "./vello.min.css",
+    "./themes/*": "./themes/*",
+    "./package.json": "./package.json"
+  },
+  "sideEffects": ["*.css"],
+  "files": ["index.js", "index.d.ts", "cli.js", "vello.css", "vello.min.css", "themes", "README.md", "LICENSE"],
+  "engines": { "node": ">=18" }
+}

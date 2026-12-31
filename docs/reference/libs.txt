@@ -513,3 +513,172 @@ App|the class of `app`|a classe de `app`|la clase de `app`
 create|a word tree: `insert(word)`, `has(word)`, `autocomplete(prefix, limit)`, `remove(word)`, `all_words()`|uma árvore de palavras: `insert(word)`, `has(word)`, `autocomplete(prefix, limit)`, `remove(word)`, `all_words()`|un árbol de palabras: `insert(word)`, `has(word)`, `autocomplete(prefix, limit)`, `remove(word)`, `all_words()`
 Trie|the class of `create`|a classe de `create`|la clase de `create`
 fuzzy_search|words close to what was typed, with its mistakes|palavras próximas do que foi digitado, mesmo com erros|palabras cercanas a lo que se escribió, incluso con errores
+
+@vellocss|VelloCSS: a modern style sheet, themes from one color and utility classes. It has [its own page](css.html).|VelloCSS: uma folha de estilos moderna, temas a partir de uma cor e classes utilitárias. Ela tem [página própria](css.html).|VelloCSS: una hoja de estilos moderna, temas a partir de un color y clases utilitarias. Tiene [su propia página](css.html).
+VERSION|the version of VelloCSS|a versão do VelloCSS|la versión de VelloCSS
+CLASSES|the names of the component classes, by group|os nomes das classes dos componentes, por grupo|los nombres de las clases de los componentes, por grupo
+PRESETS|the ready themes: velo, ocean, forest, sunset, rose, sun and graphite|os temas prontos: velo, ocean, forest, sunset, rose, sun e graphite|los temas listos: velo, ocean, forest, sunset, rose, sun y graphite
+contrast|how easy it is to read one color on the other, from 1 to 21; ordinary text needs 4.5|o quanto é fácil ler uma cor sobre a outra, de 1 a 21; um texto comum precisa de 4,5|lo fácil que es leer un color sobre otro, de 1 a 21; un texto normal necesita 4,5
+readable_on|the text color, light or dark, that reads best on a background|a cor de texto, clara ou escura, mais fácil de ler sobre um fundo|el color de texto, claro u oscuro, más fácil de leer sobre un fondo
+palette|eleven shades of a color, from 50 to 950|onze tons de uma cor, de 50 a 950|once tonos de un color, de 50 a 950
+theme|a theme from a few choices, such as `{primary: "#0b6bcb"}`, or from the name of a ready one|um tema a partir de poucas escolhas, como `{primary: "#0b6bcb"}`, ou do nome de um pronto|un tema a partir de pocas elecciones, como `{primary: "#0b6bcb"}`, o del nombre de uno listo
+tokens|the variables of a theme, as CSS|as variáveis de um tema, em CSS|las variables de un tema, en CSS
+utility|the declarations of one utility class, or `nil`|as declarações de uma classe utilitária, ou `nil`|las declaraciones de una clase utilitaria, o `nil`
+utilities|the CSS of a list of utility classes, in the right order|o CSS de uma lista de classes utilitárias, na ordem certa|el CSS de una lista de clases utilitarias, en el orden correcto
+classes_in|the words of a page or program that can be classes|as palavras de uma página ou programa que podem ser classes|las palabras de una página o programa que pueden ser clases
+minify|CSS without comments and spaces that nobody needs|CSS sem comentários e espaços desnecessários|CSS sin comentarios ni espacios innecesarios
+sheet|the whole style sheet; `small: true` makes it compact|a folha de estilos inteira; `small: true` deixa compacta|la hoja de estilos completa; `small: true` la hace compacta
+common_classes|the utility classes that come in `vello.css`|as classes utilitárias que vêm em `vello.css`|las clases utilitarias que vienen en `vello.css`
+build|the style sheet with only the utilities that a page uses|a folha de estilos só com as utilitárias que uma página usa|la hoja de estilos solo con las utilitarias que usa una página
+build_folder|the same for the files of a folder (terminal)|o mesmo para os arquivos de uma pasta (terminal)|lo mismo para los archivos de una carpeta (terminal)
+rules|CSS written as maps, with rules inside rules|CSS escrito como mapas, com regras dentro de regras|CSS escrito como mapas, con reglas dentro de reglas
+in_page|whether the program runs in a web page|se o programa roda em uma página web|si el programa se ejecuta en una página web
+install|put VelloCSS in this page and follow the classes that show up|põe o VelloCSS nesta página e acompanha as classes que aparecem|pone VelloCSS en esta página y sigue las clases que aparecen
+set_mode|`"light"`, `"dark"` or `"auto"`, remembered in this browser|`"light"`, `"dark"` ou `"auto"`, lembrado neste navegador|`"light"`, `"dark"` o `"auto"`, recordado en este navegador
+mode|the mode of the page now|o modo da página agora|el modo de la página ahora
+toggle_mode|change between light and dark|troca entre claro e escuro|cambia entre claro y oscuro
+remember_mode|go back to the mode chosen the last time|volta ao modo escolhido na última vez|vuelve al modo elegido la última vez
+toast|a short message in the corner, which leaves by itself|uma mensagem curta no canto, que some sozinha|un mensaje corto en la esquina, que se va solo
+tabs|make the tabs of the page work with mouse and keyboard|faz as abas da página funcionarem com mouse e teclado|hace que las pestañas de la página funcionen con ratón y teclado
+
+@template|Pages, e-mails and other texts from a model with `{{ name }}`, `{% if %}` and `{% for %}`.|Páginas, e-mails e outros textos a partir de um modelo com `{{ name }}`, `{% if %}` e `{% for %}`.|Páginas, correos y otros textos a partir de un modelo con `{{ name }}`, `{% if %}` y `{% for %}`.
+safe|HTML that goes in the page as it is; never with what a visitor wrote|HTML que entra na página como está; nunca com o que um visitante escreveu|HTML que entra en la página tal cual; nunca con lo que escribió un visitante
+Template|a prepared template: `render(values)`|um modelo preparado: `render(values)`|una plantilla preparada: `render(values)`
+compile|prepare a template to use many times|prepara um modelo para usar muitas vezes|prepara una plantilla para usarla muchas veces
+render|fill a template once, safe for HTML|preenche um modelo uma vez, seguro para HTML|rellena una plantilla una vez, segura para HTML
+render_text|the same for texts that are not HTML|o mesmo para textos que não são HTML|lo mismo para textos que no son HTML
+
+@i18n|Programs in more than one language: texts, plurals, numbers, money and dates.|Programas em mais de um idioma: textos, plurais, números, dinheiro e datas.|Programas en más de un idioma: textos, plurales, números, dinero y fechas.
+Translator|the class of `translator`: `t(key, values, count)`, `use_lang`, `add`, `has`, `number`, `percent`, `money`, `date`, `ago`, `list_of`, `missing`|a classe de `translator`: `t(key, values, count)`, `use_lang`, `add`, `has`, `number`, `percent`, `money`, `date`, `ago`, `list_of`, `missing`|la clase de `translator`: `t(key, values, count)`, `use_lang`, `add`, `has`, `number`, `percent`, `money`, `date`, `ago`, `list_of`, `missing`
+translator|the texts of each language, starting in the one of the computer|os textos de cada idioma, começando no do computador|los textos de cada idioma, empezando por el de la computadora
+system_lang|the language of the browser or computer, like `"pt-BR"`|o idioma do navegador ou do computador, como `"pt-BR"`|el idioma del navegador o de la computadora, como `"pt-BR"`
+compare|the texts that are missing in each language|os textos que faltam em cada idioma|los textos que faltan en cada idioma
+
+@semver|Version numbers: compare, sort, raise and check ranges.|Números de versão: comparar, ordenar, subir e conferir faixas.|Números de versión: comparar, ordenar, subir y comprobar rangos.
+Version|a version with `major`, `minor`, `patch`, `pre` and `build`; works with `<`, `>` and `==`|uma versão com `major`, `minor`, `patch`, `pre` e `build`; funciona com `<`, `>` e `==`|una versión con `major`, `minor`, `patch`, `pre` y `build`; funciona con `<`, `>` y `==`
+is_valid|whether the text is a version|se o texto é uma versão|si el texto es una versión
+parse|a `Version` from text|uma `Version` a partir de texto|una `Version` a partir de texto
+compare|-1, 0 or 1: older, the same or newer|-1, 0 ou 1: mais antiga, igual ou mais nova|-1, 0 o 1: más antigua, igual o más nueva
+is_newer|whether `a` is newer than `b`|se `a` é mais nova que `b`|si `a` es más nueva que `b`
+sort|from the oldest to the newest|da mais antiga para a mais nova|de la más antigua a la más nueva
+latest|the newest one; betas only with `pre: true`|a mais nova; betas só com `pre: true`|la más nueva; betas solo con `pre: true`
+bump|the next version: `"major"`, `"minor"`, `"patch"` or `"pre"`|a próxima versão: `"major"`, `"minor"`, `"patch"` ou `"pre"`|la próxima versión: `"major"`, `"minor"`, `"patch"` o `"pre"`
+satisfies|whether a version is in a range such as `"^1.4"` or `">=1 <3"`|se uma versão está em uma faixa como `"^1.4"` ou `">=1 <3"`|si una versión está en un rango como `"^1.4"` o `">=1 <3"`
+best|the newest version of a list that is in the range|a versão mais nova de uma lista que está na faixa|la versión más nueva de una lista que está en el rango
+
+@router|Which function answers each address, in a server and in a page.|Qual função responde a cada endereço, em um servidor e em uma página.|Qué función responde a cada dirección, en un servidor y en una página.
+Router|the class of `router`: `get`, `post`, `put`, `patch`, `delete`, `any`, `group`, `before`, `otherwise`, `handle`, `link`, `start_page`|a classe de `router`: `get`, `post`, `put`, `patch`, `delete`, `any`, `group`, `before`, `otherwise`, `handle`, `link`, `start_page`|la clase de `router`: `get`, `post`, `put`, `patch`, `delete`, `any`, `group`, `before`, `otherwise`, `handle`, `link`, `start_page`
+router|a new router: `app.get("/users/:id", (req, p) => ...)` and `http.serve(8080, req => app.handle(req))`|um roteador novo: `app.get("/users/:id", (req, p) => ...)` e `http.serve(8080, req => app.handle(req))`|un enrutador nuevo: `app.get("/users/:id", (req, p) => ...)` y `http.serve(8080, req => app.handle(req))`
+
+@machine|State machines: a program that is always in one known state.|Máquinas de estados: um programa que está sempre em um estado conhecido.|Máquinas de estados: un programa que siempre está en un estado conocido.
+Machine|the class of `machine`: `send(event, value)`, `can`, `events`, `is_in`, `is_done`, `listen`, `history`, `diagram`|a classe de `machine`: `send(event, value)`, `can`, `events`, `is_in`, `is_done`, `listen`, `history`, `diagram`|la clase de `machine`: `send(event, value)`, `can`, `events`, `is_in`, `is_done`, `listen`, `history`, `diagram`
+machine|a machine from its states and arrows: `{red: {on: {NEXT: "green"}}, green: {...}}`|uma máquina a partir dos estados e das setas: `{red: {on: {NEXT: "green"}}, green: {...}}`|una máquina a partir de sus estados y flechas: `{red: {on: {NEXT: "green"}}, green: {...}}`
+
+@diff|What changed between two texts or lists, and patches like those of git.|O que mudou entre dois textos ou listas, e patches como os do git.|Qué cambió entre dos textos o listas, y parches como los de git.
+compare|the changes of two lists: `[["same", x], ["add", y], ["remove", z]]`|as mudanças de duas listas: `[["same", x], ["add", y], ["remove", z]]`|los cambios de dos listas: `[["same", x], ["add", y], ["remove", z]]`
+lines|the changes line by line|as mudanças linha por linha|los cambios línea por línea
+words|the changes word by word|as mudanças palavra por palavra|los cambios palabra por palabra
+chars|the changes letter by letter|as mudanças letra por letra|los cambios letra por letra
+similarity|how much two texts have in common, from 0 to 1|o quanto dois textos têm em comum, de 0 a 1|cuánto tienen en común dos textos, de 0 a 1
+to_html|the changes as safe HTML, with `<ins>` and `<del>`|as mudanças em HTML seguro, com `<ins>` e `<del>`|los cambios en HTML seguro, con `<ins>` y `<del>`
+patch|a patch as `git diff` writes it|um patch como o `git diff` escreve|un parche como lo escribe `git diff`
+apply|put a patch in a text; an error if it does not fit|aplica um patch em um texto; dá erro se não servir|aplica un parche a un texto; da error si no encaja
+
+@cron|Times that repeat, written as `"30 7 * * mon-fri"`: minute, hour, day, month and weekday.|Horários que se repetem, escritos como `"30 7 * * mon-fri"`: minuto, hora, dia, mês e dia da semana.|Horarios que se repiten, escritos como `"30 7 * * mon-fri"`: minuto, hora, día, mes y día de la semana.
+Schedule|the class of `parse`: `next(from)`, `upcoming(n)`, `matches(d)`, `run(f)`|a classe de `parse`: `next(from)`, `upcoming(n)`, `matches(d)`, `run(f)`|la clase de `parse`: `next(from)`, `upcoming(n)`, `matches(d)`, `run(f)`
+parse|a schedule to use many times|um horário para usar muitas vezes|un horario para usarlo muchas veces
+is_valid|whether the text is a schedule|se o texto é um horário|si el texto es un horario
+next|the next time, in the time zone of the computer|a próxima vez, no fuso do computador|la próxima vez, en la zona horaria de la computadora
+upcoming|the next `n` times|as próximas `n` vezes|las próximas `n` veces
+matches|whether a date and time fits|se uma data e hora serve|si una fecha y hora encaja
+every|run `f` at each time while the program is open; `.stop()` ends it|roda `f` em cada horário enquanto o programa está aberto; `.stop()` encerra|ejecuta `f` en cada horario mientras el programa está abierto; `.stop()` lo termina
+
+@charts|Charts as SVG pictures, for pages, reports and files. Options: `title`, `subtitle`, `width`, `height`, `unit`, `digits`, `target`, `stacked`, `sideways`, `area`, `colors` and others.|Gráficos como imagens SVG, para páginas, relatórios e arquivos. Opções: `title`, `subtitle`, `width`, `height`, `unit`, `digits`, `target`, `stacked`, `sideways`, `area`, `colors` e outras.|Gráficos como imágenes SVG, para páginas, informes y archivos. Opciones: `title`, `subtitle`, `width`, `height`, `unit`, `digits`, `target`, `stacked`, `sideways`, `area`, `colors` y otras.
+ticks|nice numbers for an axis|números redondos para um eixo|números redondos para un eje
+bar|columns or lying bars, side by side or stacked|colunas ou barras deitadas, lado a lado ou empilhadas|columnas o barras acostadas, lado a lado o apiladas
+line|lines through values in order; `nil` leaves a gap|linhas por valores em ordem; `nil` deixa um vazio|líneas por valores en orden; `nil` deja un hueco
+scatter|points: `[[x, y], ...]`, or groups of points|pontos: `[[x, y], ...]`, ou grupos de pontos|puntos: `[[x, y], ...]`, o grupos de puntos
+histogram|how many values fall in each range|quantos valores caem em cada faixa|cuántos valores caen en cada rango
+pie|parts of a whole, as a ring; `hole: 0` makes a pie|partes de um todo, em anel; `hole: 0` faz uma pizza|partes de un todo, en anillo; `hole: 0` hace un pastel
+spark|a tiny line to go beside a number|uma linha pequena para pôr ao lado de um número|una línea pequeña para poner junto a un número
+table|the same numbers as an HTML table|os mesmos números em uma tabela HTML|los mismos números en una tabla HTML
+save|write the chart in a `.svg` file (terminal)|grava o gráfico em um arquivo `.svg` (terminal)|guarda el gráfico en un archivo `.svg` (terminal)
+
+@qrcode|QR codes of every size, made on the device.|QR codes de todos os tamanhos, feitos no aparelho.|Códigos QR de todos los tamaños, hechos en el dispositivo.
+QRCode|the code: `to_svg(dark, light, border, scale)`, `to_text()`, `is_dark(x, y)`, `rows`, `size`, `version`|o código: `to_svg(dark, light, border, scale)`, `to_text()`, `is_dark(x, y)`, `rows`, `size`, `version`|el código: `to_svg(dark, light, border, scale)`, `to_text()`, `is_dark(x, y)`, `rows`, `size`, `version`
+create|a QR code from a text or bytes; `level` is how much can be dirty: `"L"`, `"M"`, `"Q"` or `"H"`|um QR code a partir de texto ou bytes; `level` é o quanto pode estar sujo: `"L"`, `"M"`, `"Q"` ou `"H"`|un código QR a partir de texto o bytes; `level` es cuánto puede estar sucio: `"L"`, `"M"`, `"Q"` o `"H"`
+wifi|the content of a code that joins a Wi-Fi network|o conteúdo de um código que entra em uma rede Wi-Fi|el contenido de un código que entra en una red Wi-Fi
+contact|the content of a contact card|o conteúdo de um cartão de contato|el contenido de una tarjeta de contacto
+pix|the content of a Pix code, the Brazilian payment|o conteúdo de um código Pix ("copia e cola")|el contenido de un código Pix, el pago brasileño
+
+@frame|Tables of data: read, filter, group, join and summarize.|Tabelas de dados: ler, filtrar, agrupar, juntar e resumir.|Tablas de datos: leer, filtrar, agrupar, unir y resumir.
+Frame|a table: `where`, `select`, `drop`, `rename`, `with_column`, `sort`, `group`, `pivot`, `join`, `describe`, `head`, `unique`, `drop_empty`, `fill_empty`, `rows`, `column`, `to_csv`, `to_html`, `save`|uma tabela: `where`, `select`, `drop`, `rename`, `with_column`, `sort`, `group`, `pivot`, `join`, `describe`, `head`, `unique`, `drop_empty`, `fill_empty`, `rows`, `column`, `to_csv`, `to_html`, `save`|una tabla: `where`, `select`, `drop`, `rename`, `with_column`, `sort`, `group`, `pivot`, `join`, `describe`, `head`, `unique`, `drop_empty`, `fill_empty`, `rows`, `column`, `to_csv`, `to_html`, `save`
+Groups|what `group` gives: `summary({total: ["price", "sum"]})` and `each(f)`|o que `group` devolve: `summary({total: ["price", "sum"]})` e `each(f)`|lo que devuelve `group`: `summary({total: ["price", "sum"]})` y `each(f)`
+from_columns|a table from `{name: [values]}`|uma tabela a partir de `{name: [values]}`|una tabla a partir de `{name: [values]}`
+from_rows|a table from a list of maps|uma tabela a partir de uma lista de mapas|una tabla a partir de una lista de mapas
+parse_csv|a table from CSV text; codes such as `007` stay as text|uma tabela a partir de texto CSV; códigos como `007` continuam texto|una tabla a partir de texto CSV; códigos como `007` siguen siendo texto
+read_csv|a table from a CSV file (terminal)|uma tabela a partir de um arquivo CSV (terminal)|una tabla a partir de un archivo CSV (terminal)
+
+@symbolic|Algebra with letters, with exact fractions: simplify, derivatives, integrals, equations and LaTeX.|Álgebra com letras, com frações exatas: simplificar, derivadas, integrais, equações e LaTeX.|Álgebra con letras, con fracciones exactas: simplificar, derivadas, integrales, ecuaciones y LaTeX.
+Expr|an expression: works with `+ - * / **`; `put`, `value`, `to_fn`, `diff`, `integrate`, `area`, `expand`, `equals`, `letters`, `to_latex`|uma expressão: funciona com `+ - * / **`; `put`, `value`, `to_fn`, `diff`, `integrate`, `area`, `expand`, `equals`, `letters`, `to_latex`|una expresión: funciona con `+ - * / **`; `put`, `value`, `to_fn`, `diff`, `integrate`, `area`, `expand`, `equals`, `letters`, `to_latex`
+symbol|a letter to do math with|uma letra para fazer contas|una letra para hacer cuentas
+symbols|several letters: `let [x, y] = symbols("x y")`|várias letras: `let [x, y] = symbols("x y")`|varias letras: `let [x, y] = symbols("x y")`
+call|a function on an expression: `call("sin", x)`|uma função sobre uma expressão: `call("sin", x)`|una función sobre una expresión: `call("sin", x)`
+parse|an expression from text such as `"3x^2 + sin(x)"`|uma expressão a partir de texto como `"3x^2 + sin(x)"`|una expresión a partir de texto como `"3x^2 + sin(x)"`
+expand|multiply everything out|multiplica tudo|multiplica todo
+coefficients|the numbers of a polynomial, from the power 0 up|os números de um polinômio, da potência 0 para cima|los números de un polinomio, desde la potencia 0
+solve|the real answers of an equation: exact when possible, or as numbers|as respostas reais de uma equação: exatas quando dá, ou em números|las respuestas reales de una ecuación: exactas cuando se puede, o en números
+taylor|the first terms of the Taylor series|os primeiros termos da série de Taylor|los primeros términos de la serie de Taylor
+diff|the derivative|a derivada|la derivada
+integrate|the integral, or `nil` when the library does not know it|a integral, ou `nil` quando a biblioteca não conhece|la integral, o `nil` cuando la biblioteca no la conoce
+
+@solver|The best answer: linear programs, whole numbers, assignments, knapsacks, routes and puzzles with rules.|A melhor resposta: programação linear, números inteiros, designações, mochila, rotas e quebra-cabeças com regras.|La mejor respuesta: programación lineal, números enteros, asignaciones, mochila, rutas y acertijos con reglas.
+maximize|the largest value of a sum under limits: `{status, value, values}`; `whole` for whole numbers|o maior valor de uma soma com limites: `{status, value, values}`; `whole` para números inteiros|el mayor valor de una suma con límites: `{status, value, values}`; `whole` para números enteros
+minimize|the smallest value, in the same way|o menor valor, do mesmo jeito|el menor valor, de la misma manera
+assign|who does what with the smallest total: `{total, pairs}`|quem faz o quê com o menor total: `{total, pairs}`|quién hace qué con el menor total: `{total, pairs}`
+knapsack|what to take when not everything fits|o que levar quando nem tudo cabe|qué llevar cuando no cabe todo
+round_trip|a short way through every place and back; good, not always the best|um caminho curto por todos os lugares e de volta; bom, nem sempre o melhor|un camino corto por todos los lugares y de vuelta; bueno, no siempre el mejor
+Puzzle|the class of `puzzle`: `choice(name, values)`, `rule(names, f)`, `different(names)`, `solve()`, `solutions(limit)`|a classe de `puzzle`: `choice(name, values)`, `rule(names, f)`, `different(names)`, `solve()`, `solutions(limit)`|la clase de `puzzle`: `choice(name, values)`, `rule(names, f)`, `different(names)`, `solve()`, `solutions(limit)`
+puzzle|a problem of choices and rules, such as a school timetable|um problema de escolhas e regras, como uma grade de horários|un problema de elecciones y reglas, como un horario escolar
+sudoku|solve a sudoku|resolve um sudoku|resuelve un sudoku
+
+@robotics|Control and movement for robots: PID, wheels, sensors, filters, paths and arms.|Controle e movimento para robôs: PID, rodas, sensores, filtros, caminhos e braços.|Control y movimiento para robots: PID, ruedas, sensores, filtros, caminos y brazos.
+PID|PID control with limits: `update(target, measured, dt)`, `reset()`|controle PID com limites: `update(target, measured, dt)`, `reset()`|control PID con límites: `update(target, measured, dt)`, `reset()`
+Ramp|a value that changes slowly, so the wheels do not slip|um valor que muda aos poucos, para as rodas não patinarem|un valor que cambia poco a poco, para que las ruedas no patinen
+wrap_angle|an angle between -pi and pi|um ângulo entre -pi e pi|un ángulo entre -pi y pi
+turn|the short way to turn from one angle to another|o giro mais curto de um ângulo para outro|el giro más corto de un ángulo a otro
+map_range|move a number from one scale to another|passa um número de uma escala para outra|pasa un número de una escala a otra
+TwoWheels|where a robot with two wheels is, from the encoders: `update(left, right)`, `move`, `pose`, `wheels(speed, turn)`|onde está um robô de duas rodas, pelos encoders: `update(left, right)`, `move`, `pose`, `wheels(speed, turn)`|dónde está un robot de dos ruedas, por los encoders: `update(left, right)`, `move`, `pose`, `wheels(speed, turn)`
+mecanum|the four wheels of a robot that goes to every side|as quatro rodas de um robô que anda para todos os lados|las cuatro ruedas de un robot que va hacia todos los lados
+line_position|where the line is under the sensors, from -1 to 1, or `nil`|onde está a linha sob os sensores, de -1 a 1, ou `nil`|dónde está la línea bajo los sensores, de -1 a 1, o `nil`
+Calibration|learns the limits of each sensor: `learn(values)`, `read(values)`|aprende os limites de cada sensor: `learn(values)`, `read(values)`|aprende los límites de cada sensor: `learn(values)`, `read(values)`
+Average|the average of the last readings|a média das últimas leituras|el promedio de las últimas lecturas
+Median|the middle of the last readings: a wrong one alone changes nothing|o valor do meio das últimas leituras: uma errada sozinha não muda nada|el valor central de las últimas lecturas: una equivocada sola no cambia nada
+Kalman|Kalman filter for one number|filtro de Kalman para um número|filtro de Kalman para un número
+Complementary|joins a gyroscope with an accelerometer or compass|junta um giroscópio com um acelerômetro ou bússola|une un giroscopio con un acelerómetro o brújula
+find_path|the shortest way in a map with walls (A*), or `nil`|o caminho mais curto em um mapa com paredes (A*), ou `nil`|el camino más corto en un mapa con paredes (A*), o `nil`
+simplify_path|only the corners of a path|só os cantos de um caminho|solo las esquinas de un camino
+follow|follow a path by looking ahead (pure pursuit): `{speed, turn, done, target}`|segue um caminho olhando à frente (pure pursuit): `{speed, turn, done, target}`|sigue un camino mirando adelante (pure pursuit): `{speed, turn, done, target}`
+arm_angles|the angles of an arm with two parts to reach a point, or `nil`|os ângulos de um braço de duas partes para alcançar um ponto, ou `nil`|los ángulos de un brazo de dos partes para alcanzar un punto, o `nil`
+arm_position|where the end of an arm is|onde está a ponta de um braço|dónde está la punta de un brazo
+
+@search|A search engine for your own texts, which understands accents, typing mistakes and beginnings of words.|Um buscador para os seus próprios textos, que entende acentos, erros de digitação e começos de palavras.|Un buscador para tus propios textos, que entiende acentos, errores al escribir y comienzos de palabras.
+words|the words of a text, without accents and capitals|as palavras de um texto, sem acentos e maiúsculas|las palabras de un texto, sin acentos ni mayúsculas
+Index|the class of `index`: `add(id, content)`, `remove(id)`, `search(query, limit, all, typos, where)`, `suggest(start)`, `to_map()`|a classe de `index`: `add(id, content)`, `remove(id)`, `search(query, limit, all, typos, where)`, `suggest(start)`, `to_map()`|la clase de `index`: `add(id, content)`, `remove(id)`, `search(query, limit, all, typos, where)`, `suggest(start)`, `to_map()`
+index|a new index; `{title: 3}` makes the title matter three times more|um índice novo; `{title: 3}` faz o título valer três vezes mais|un índice nuevo; `{title: 3}` hace que el título valga tres veces más
+from_map|an index that was saved with `to_map`|um índice guardado com `to_map`|un índice guardado con `to_map`
+highlight|a piece of the text with the found words in `<mark>`, safe for HTML|um trecho do texto com as palavras achadas em `<mark>`, seguro para HTML|un fragmento del texto con las palabras encontradas en `<mark>`, seguro para HTML
+
+@zip|Make and open `.zip` and `.gz` files, and compress data.|Criar e abrir arquivos `.zip` e `.gz`, e comprimir dados.|Crear y abrir archivos `.zip` y `.gz`, y comprimir datos.
+MAX_SIZE|the most that is opened, in bytes, unless you pass `max_size`|o máximo que é aberto, em bytes, a não ser que você passe `max_size`|lo máximo que se abre, en bytes, salvo que pases `max_size`
+crc32|the check number of zip and gzip files|o número de conferência dos arquivos zip e gzip|el número de control de los archivos zip y gzip
+inflate|undo `deflate`|desfaz o `deflate`|deshace `deflate`
+deflate|compress bytes or text; `effort` from 1 to 9|comprime bytes ou texto; `effort` de 1 a 9|comprime bytes o texto; `effort` de 1 a 9
+gzip|a `.gz` file, as bytes|um arquivo `.gz`, em bytes|un archivo `.gz`, en bytes
+gunzip|the content of a `.gz` file|o conteúdo de um arquivo `.gz`|el contenido de un archivo `.gz`
+create|a `.zip` from `{name: content}`, as bytes|um `.zip` a partir de `{name: content}`, em bytes|un `.zip` a partir de `{name: content}`, en bytes
+entries|what is in a `.zip`, without opening|o que há em um `.zip`, sem abrir|qué hay en un `.zip`, sin abrirlo
+read|the files of a `.zip`: `{name: bytes}`, or texts with `text: true`|os arquivos de um `.zip`: `{name: bytes}`, ou textos com `text: true`|los archivos de un `.zip`: `{name: bytes}`, o textos con `text: true`
+to_text|bytes as text|bytes como texto|bytes como texto
+pack|put a folder or files in a `.zip` (terminal)|põe uma pasta ou arquivos em um `.zip` (terminal)|pone una carpeta o archivos en un `.zip` (terminal)
+unpack|open a `.zip` in a folder, refusing names that leave it (terminal)|abre um `.zip` em uma pasta e recusa nomes que saem dela (terminal)|abre un `.zip` en una carpeta y rechaza nombres que salen de ella (terminal)

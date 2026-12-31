@@ -18,6 +18,9 @@ use neural
 | `learn`, `neural`, `vision`, `hearing`, `language`, `agents` | [offline-ai/](offline-ai/) | original: AI that runs on the device, without internet | | |
 | `velloscience`, `physics`, `chemistry`, `biology`, `medicine` | [science/](science/) | [SciPy](https://scipy.org), [Cephes](https://www.netlib.org/cephes/), [Biopython](https://biopython.org), [lifelines](https://lifelines.readthedocs.io), [chempy](https://github.com/bjodah/chempy) | the SciPy, Biopython, lifelines and chempy communities; Stephen L. Moshier (Cephes) | BSD-3, BSD-2, MIT, Biopython License Agreement |
 | `tightbinding` | [tightbinding/](tightbinding/) | original: the tight-binding method for materials, with published parameters credited in each model | | |
+| `vellocss` | [vellocss/](vellocss/) | original: a style sheet, themes and utility classes | | |
+| `template`, `router`, `i18n`, `machine`, `cron`, `diff`, `semver` | [simple/](simple/) | original | | |
+| `charts`, `frame`, `symbolic`, `solver`, `robotics`, `search`, `qrcode`, `zip` | [advanced/](advanced/) | original; `qrcode` follows [QR Code generator](https://www.nayuki.io/page/qr-code-generator-library) | Project Nayuki (`qrcode`) | MIT (`qrcode`) |
 | `validate`, `fraction`, `complex`, `cache`, `markdown`, `cli`, `trie` | [extra/](extra/) | original | | |
 
 `physics` moved from `extra/` to `science/`; `use physics` is unchanged.

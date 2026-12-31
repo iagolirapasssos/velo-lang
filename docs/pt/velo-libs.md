@@ -1,4 +1,4 @@
-<!-- translated from docs/velo-libs.md, sha256 8737d8466cd9d924 -->
+<!-- translated from docs/velo-libs.md, sha256 d5dcf5f8834c0429 -->
 
 # Bibliotecas escritas em VelloScript
 
@@ -28,10 +28,87 @@ Além dos módulos padrão, a VelloScript vem com bibliotecas escritas na própr
 | `markdown` | Markdown para HTML, sumário, texto simples | |
 | `cli` | argumentos da linha de comando e `--help` | |
 | `trie` | árvore de prefixos, autocompletar, busca aproximada | |
+| `vellocss` | [VelloCSS](css.html): uma folha de estilos moderna, temas a partir de uma cor, classes utilitárias | |
+| `charts` | gráficos de barras, linhas, área, pontos, histograma e pizza em SVG, no claro e no escuro | |
+| `frame` | tabelas de dados: CSV, filtros, grupos, junções, tabelas dinâmicas, estatísticas | |
+| `symbolic` | álgebra exata: simplificar, derivadas, integrais, equações, LaTeX | |
+| `solver` | programação linear, números inteiros, designações, mochila, rotas, quebra-cabeças com regras | |
+| `robotics` | PID, odometria, sensores de linha, filtro de Kalman, caminhos A*, pure pursuit, braços | |
+| `search` | um buscador para os seus textos, com acentos e erros de digitação | BM25 |
+| `qrcode` | QR codes de todos os tamanhos, Wi-Fi, contatos e Pix | ISO/IEC 18004, [Nayuki](https://www.nayuki.io/page/qr-code-generator-library) |
+| `zip` | criar e abrir `.zip` e `.gz` | RFC 1951, RFC 1952 |
+| `template` | páginas e e-mails a partir de um modelo com `{{ name }}` e `{% for %}` | |
+| `router` | endereços de um servidor ou página: `/users/:id` | |
+| `i18n` | textos, plurais, números e datas em muitos idiomas | |
+| `machine` | máquinas de estados | |
+| `cron` | horários que se repetem: `30 7 * * mon-fri` | |
+| `diff` | mudanças entre textos, e patches | |
+| `semver` | números e faixas de versão | [semver.org](https://semver.org) |
 
 Todas as funções dessas bibliotecas, com o que cada uma faz: [Referência das bibliotecas da VelloScript](libs-reference.html). A `tightbinding` tem páginas próprias na pasta dela.
 
 As quatro bibliotecas que seguem outro projeto usavam o nome dele antes da 1.7.0: `scipy`, `qiskit`, `pygame` e `capacitor`. Agora elas são `velloscience`, `velloquantum`, `vellogame` e `vellomobile`. Os nomes antigos continuam funcionando.
+
+## Novas na 1.9: dados, álgebra, robôs e páginas
+
+Tabelas e gráficos. Os gráficos são imagens que funcionam em uma página, em um arquivo ou em um e-mail:
+
+```velo
+use frame
+use charts
+
+let f = frame.parse_csv("""
+city,month,sales
+Teresina,Jan,10
+Parnaíba,Jan,5
+Teresina,Feb,12.5
+""".strip())
+let by_city = f.group("city").summary({total: ["sales", "sum"]})
+print(by_city)
+print(charts.bar(by_city["city"], by_city["total"], {title: "Sales"}))
+```
+
+Álgebra com respostas exatas, e o melhor plano com limites:
+
+```velo
+use symbolic
+use solver
+
+print(symbolic.diff("x^3 * sin(2x)"))
+print(symbolic.integrate("x * e^x"))
+print(symbolic.solve("x^2 = 2"))
+
+# 40 motors and 60 hours: how many robots of each kind?
+print(solver.maximize({sumo: 50, rescue: 80}, [
+  [{sumo: 2, rescue: 2}, "<=", 40],
+  [{sumo: 2, rescue: 4}, "<=", 60]
+], true))
+```
+
+O controle de um seguidor de linha, e um caminho em volta de paredes:
+
+```velo
+use robotics
+
+let pid = robotics.PID(0.8, 0.0, 0.1, -1, 1)
+let line = robotics.line_position([0, 0.1, 0.9, 0.4, 0])
+print(pid.update(0, line, 0.01))
+print(robotics.find_path([[0, 0, 0], [1, 1, 0], [0, 0, 0]], [0, 0], [0, 2]))
+```
+
+Um site pequeno. O modelo deixa seguro o que um visitante escreve:
+
+```velo
+use http
+use router
+use template
+
+let app = router.router()
+let page = template.compile(r"<h1>Hello, {{ name }}!</h1>")
+app.get("/", req => "<a href='/hello/Ana'>Say hello</a>")
+app.get("/hello/:name", (req, p) => page.render({name: p.name}))
+http.serve(8080, req => app.handle(req))
+```
 
 ## Ciência: `velloscience`, `physics`, `chemistry`, `biology`, `medicine`
 

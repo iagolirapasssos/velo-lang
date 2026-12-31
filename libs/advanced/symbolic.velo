@@ -1,0 +1,796 @@
+# symbolic.velo - algebra with letters: simplify, expand, derivatives, integrals, equations and LaTeX
+# Numbers stay exact, as fractions: 1/3 is one third, not 0.333.
+use math
+use regex
+
+let FUNCTIONS = {
+  sin: x => math.sin(x), cos: x => math.cos(x), tan: x => math.tan(x), asin: x => math.asin(x), acos: x => math.acos(x), atan: x => math.atan(x),
+  sinh: x => math.sinh(x), cosh: x => math.cosh(x), tanh: x => math.tanh(x), exp: x => math.exp(x), ln: x => math.log(x), sqrt: x => math.sqrt(x), abs: x => abs(x)
+}
+let CONSTANTS = {pi: math.pi, e: math.e}
+let BIG = 9007199254740991
+
+# kind: "num" (p/q), "sym" (name), "add" and "mul" (args), "pow" (args: base, exponent), "fn" (name, args)
+pub class Expr {
+  kind: str = "num"
+  p = 0
+  q = 1
+  name: str = ""
+  args = []
+  key: str = ""
+
+  fn init(kind, p, q, name, args) {
+    self.kind = kind
+    self.p = p
+    self.q = q
+    self.name = name
+    self.args = args
+    self.key = match kind {
+      "num" => "{p}/{q}"
+      "sym" => name
+      _ => "{kind}{name}({args.map(a => a.key).join(",")})"
+    }
+  }
+  fn op_add(o) = _add([self, _wrap(o)])
+  fn op_sub(o) = _add([self, _mul([_int(-1), _wrap(o)])])
+  fn op_mul(o) = _mul([self, _wrap(o)])
+  fn op_div(o) = _mul([self, _pow(_wrap(o), _int(-1))])
+  fn op_pow(o) = _pow(self, _wrap(o))
+  fn op_neg() = _mul([_int(-1), self])
+  fn op_eq(o) = o is Expr ? self.key == o.key : (o is num ? self.key == _wrap(o).key : false)
+
+  # the names of the letters, in order
+  fn letters() -> list {
+    if self.kind == "sym" { return self.name in CONSTANTS ? [] : [self.name] }
+    return sorted(self.args.map(a => a.letters()).flatten().unique())
+  }
+  # put values or other expressions in place of letters
+  fn put(values) {
+    if self.kind == "num" { return self }
+    if self.kind == "sym" { return self.name in values ? _wrap(values[self.name]) : self }
+    return _rebuild(self, self.args.map(a => a.put(values)))
+  }
+  # the number of the expression: e.value({x: 2})
+  fn value(values = {}) -> float = _value(self, values)
+  # an ordinary function, quick to call many times: let f = e.to_fn("x"); f(2)
+  fn to_fn(...names) {
+    let order = len(names) == 0 ? self.letters() : names
+    for l in self.letters() { if l not in order { throw Error("symbolic: \"{l}\" has no value; put it in to_fn") } }
+    let run = _compile(self, order)
+    return (...xs) => run(xs)
+  }
+  fn diff(letter = nil, times = 1) {
+    var e = self
+    for _i in 0..times { e = _diff(e, _letter(self, letter)) }
+    return e
+  }
+  # the integral without the constant, or nil when this library does not know it
+  fn integrate(letter = nil) = _integrate(expand(self), _letter(self, letter))
+  # the area between two limits: exact when the integral is known, by numbers when it is not
+  fn area(from, to, letter = nil) {
+    let x = _letter(self, letter)
+    let whole = self.integrate(x)
+    if whole != nil {
+      let v = whole.put({[x]: to}) - whole.put({[x]: from})
+      let n = v.value()
+      # an integral through a point where the function has no value cannot be trusted
+      if n == n and abs(n) < inf and _steady(self.to_fn(x), _value(_wrap(from), {}), _value(_wrap(to), {})) { return v }
+    }
+    return _quad(self.to_fn(x), _value(_wrap(from), {}), _value(_wrap(to), {}))
+  }
+  fn expand() = expand(self)
+  # whether two expressions are worth the same, even written in other ways: sin(x)^2 + cos(x)^2 and 1
+  # it compares the values at twelve points when expanding is not enough
+  fn equals(other) -> bool {
+    let d = expand(self - _wrap(other))
+    if d.kind == "num" { return d.p == 0 }
+    let names = d.letters()
+    let [f, g] = [self.to_fn(...names), _wrap(other).to_fn(...names)]
+    var seen = 0
+    for i in 1..=12 {
+      let at = names.map((_n, k) => 0.37 + 0.731 * i * (k + 1) % 2.9 - (i % 3 == 0 ? 1.7 : 0))
+      let [a, b] = [f(...at), g(...at)]
+      if a != a or b != b { continue }
+      seen += 1
+      if abs(a - b) > 1e-9 * max(1, abs(a), abs(b)) { return false }
+    }
+    return seen > 0
+  }
+  fn to_str() -> str = _show(self, 0)
+  fn to_latex() -> str = _latex(self, 0)
+}
+
+# ---------- numbers ----------
+fn _gcd(a, b) { var x = abs(a); var y = abs(b); while y != 0 { let t = x % y; x = y; y = t } ; return x }
+fn _frac(p, q = 1) {
+  if q == 0 { throw Error("symbolic: division by zero") }
+  if abs(p) > BIG or abs(q) > BIG { throw Error("symbolic: the numbers got too large to stay exact") }
+  let g = max(1, _gcd(p, q)) * (q < 0 ? -1 : 1)
+  return Expr("num", p / g + 0, q / g, "", [])
+}
+fn _int(n) = _frac(n, 1)
+fn _wrap(v) {
+  if v is Expr { return v }
+  if v is str { return parse(v) }
+  if not (v is num) or v != v or abs(v) == inf { throw Error("symbolic: this is not a number or an expression: {repr(v)}") }
+  if v is int { return _int(v) }
+  # a decimal number as the fraction that is written: 0.25 is 1/4
+  let s = str(v)
+  let m = regex.match(r"^(-?)(\d+)\.(\d+)$", s)
+  if m != nil and len(m[2] + m[3]) <= 15 { return _frac(int(m[1] + m[2] + m[3]), 10 ** len(m[3])) }
+  var [a, b, c, d] = [1, 0, floor(v), 1]
+  var x = v
+  for _i in 0..40 {
+    if abs(v - c / d) <= abs(v) * 1e-15 or x == floor(x) { break }
+    x = 1 / (x - floor(x))
+    let k = floor(x)
+    let [na, nb] = [c * k + a, d * k + b]
+    if abs(na) > 1e14 or nb > 1e14 { break }
+    a = c; b = d; c = na; d = nb
+  }
+  return _frac(c, d)
+}
+fn _is(e, n) = e.kind == "num" and e.q == 1 and e.p == n
+
+# ---------- the forms that every expression takes ----------
+fn _split(e) {
+  # 3*x*y as [3, x*y]
+  if e.kind == "num" { return [e, _int(1)] }
+  if e.kind == "mul" and e.args[0].kind == "num" { return [e.args[0], len(e.args) == 2 ? e.args[1] : Expr("mul", 0, 1, "", e.args[1:])] }
+  return [_int(1), e]
+}
+fn _add(list_of) {
+  var order = []
+  var terms = {}
+  var n = _int(0)
+  let flat = list_of.map(e => e.kind == "add" ? e.args : [e]).reduce((a, b) => a.concat(b), [])
+  for e in flat {
+    if e.kind == "num" { n = _frac(n.p * e.q + e.p * n.q, n.q * e.q); continue }
+    let [k, rest] = _split(e)
+    if rest.key in terms { let old = terms[rest.key][0]; terms[rest.key][0] = _frac(old.p * k.q + k.p * old.q, old.q * k.q) }
+    else { terms[rest.key] = [k, rest]; order.append(rest.key) }
+  }
+  var out = []
+  for k in order { let [c, rest] = terms[k]; if c.p != 0 { out.append(_mul([c, rest])) } }
+  out = sorted(out, key: e => [-_degree(e), _place(e)])
+  if n.p != 0 or len(out) == 0 { out.append(n) }
+  return len(out) == 1 ? out[0] : Expr("add", 0, 1, "", out)
+}
+# x^3 before x^2*y, and that before x*y^2
+fn _place(e) {
+  let r = _split(e)[1]
+  return (r.kind == "mul" ? r.args : [r]).map(fn(f) {
+    let [base, n] = f.kind == "pow" and f.args[1].kind == "num" ? [f.args[0], f.args[1].p / f.args[1].q] : [f, 1]
+    return "{base.kind == "sym" ? "0" : "1"}{base.key}{str(floor(5000 - n)).padStart(5, "0")}"
+  }).join(",")
+}
+fn _factor_place(e) {
+  let base = e.kind == "pow" ? e.args[0] : e
+  return [base.kind == "sym" ? (base.name in CONSTANTS ? (e.kind == "pow" ? 2 : 0) : 1) : (e.kind == "fn" ? 3 : 2), base.key]
+}
+fn _degree(e) {
+  let r = _split(e)[1]
+  let of = f => f.kind == "pow" and f.args[1].kind == "num" ? f.args[1].p / f.args[1].q : (f.kind == "num" or (f.kind == "sym" and f.name in CONSTANTS) ? 0 : 1)
+  return r.kind == "mul" ? r.args.map(f => of(f)).sum() : of(r)
+}
+fn _mul(list_of) {
+  var n = _int(1)
+  var order = []
+  var powers = {}
+  let flat = list_of.map(e => e.kind == "mul" ? e.args : [e]).reduce((a, b) => a.concat(b), [])
+  for e in flat {
+    if e.kind == "num" { n = _frac(n.p * e.p, n.q * e.q); continue }
+    let [base, ex] = e.kind == "pow" ? e.args : [e, _int(1)]
+    if base.key in powers { powers[base.key][1] = _add([powers[base.key][1], ex]) }
+    else { powers[base.key] = [base, ex]; order.append(base.key) }
+  }
+  if n.p == 0 { return _int(0) }
+  var out = []
+  for k in order {
+    let r = _pow(powers[k][0], powers[k][1])
+    if r.kind == "num" { n = _frac(n.p * r.p, n.q * r.q) }
+    else if r.kind == "mul" { for a in r.args { if a.kind == "num" { n = _frac(n.p * a.p, n.q * a.q) } else { out.append(a) } } }
+    else { out.append(r) }
+  }
+  if n.p == 0 { return _int(0) }
+  # a number times a sum goes inside: 2*(x + 1) is 2*x + 2
+  if len(out) == 1 and out[0].kind == "add" and not _is(n, 1) { return _add(out[0].args.map(a => _mul([n, a]))) }
+  out = sorted(out, key: e => _factor_place(e))
+  if not _is(n, 1) or len(out) == 0 { out.insert(0, n) }
+  return len(out) == 1 ? out[0] : Expr("mul", 0, 1, "", out)
+}
+fn _pow(base, ex) {
+  if _is(ex, 0) { return _int(1) }
+  if _is(ex, 1) { return base }
+  if _is(base, 1) { return base }
+  if _is(base, 0) {
+    if ex.kind == "num" { if ex.p < 0 { throw Error("symbolic: division by zero") } ; return base }
+  }
+  if base.kind == "num" and ex.kind == "num" {
+    if ex.q == 1 and abs(ex.p) <= 1024 {
+      let [a, b] = ex.p > 0 ? [base.p, base.q] : [base.q, base.p]
+      let k = abs(ex.p)
+      if abs(float(a)) ** k <= BIG and abs(float(b)) ** k <= BIG { return _frac(a ** k, b ** k) }
+    } else if ex.q > 1 and base.p > 0 {
+      # 8^(1/3) is 2; 12^(1/2) is 2*3^(1/2)
+      let [a_out, a_in] = _root(base.p, ex.q)
+      let [b_out, b_in] = _root(base.q, ex.q)
+      if a_out > 1 or b_out > 1 or a_in * b_in == 1 {
+        let inside = a_in * b_in == 1 ? _int(1) : Expr("pow", 0, 1, "", [_frac(a_in, b_in), ex])
+        return _mul([_pow(_frac(a_out, b_out), _int(ex.p)), inside])
+      }
+      # no root below the line: (2/3)^(1/2) is 6^(1/2)/3
+      if base.q > 1 and ex.q == 2 and float(base.p) * base.q <= BIG { return _mul([_pow(_frac(1, base.q), _int(ex.p)), _pow(_int(base.p * base.q), ex)]) }
+      if ex.p < 0 and base.q == 1 and ex.q == 2 { return _mul([_pow(base, _int((ex.p - 1) / 2)), Expr("pow", 0, 1, "", [base, _frac(1, 2)])]) }
+    }
+  }
+  if ex.kind == "num" and ex.q == 1 {
+    # (x^a)^n and (x*y)^n are always this when n is whole
+    if base.kind == "pow" { return _pow(base.args[0], _mul([base.args[1], ex])) }
+    if base.kind == "mul" { return _mul(base.args.map(a => _pow(a, ex))) }
+  }
+  if base.kind == "mul" and base.args[0].kind == "num" and base.args[0].p > 0 and ex.kind == "num" {
+    return _mul([_pow(base.args[0], ex), _pow(len(base.args) == 2 ? base.args[1] : Expr("mul", 0, 1, "", base.args[1:]), ex)])
+  }
+  # e^ln(x) is x
+  if base.kind == "sym" and base.name == "e" and ex.kind == "fn" and ex.name == "ln" { return ex.args[0] }
+  return Expr("pow", 0, 1, "", [base, ex])
+}
+# n = out^k * in, with the largest `out`
+fn _root(n, k) {
+  var out = 1
+  var rest = n
+  var f = 2
+  while f ** k <= rest and f < 100000 {
+    while rest % (f ** k) == 0 { rest = rest / (f ** k); out *= f }
+    f += 1
+  }
+  return [out, rest]
+}
+fn _call(name, a) {
+  if name == "sqrt" { return _pow(a, _frac(1, 2)) }
+  if name == "exp" { return _pow(Expr("sym", 0, 1, "e", []), a) }
+  if name == "log" { return _call("ln", a) }
+  if a.kind == "num" {
+    if a.p == 0 and name in {sin: 1, tan: 1, asin: 1, atan: 1, sinh: 1, tanh: 1, abs: 1} { return _int(0) }
+    if a.p == 0 and name in {cos: 1, cosh: 1} { return _int(1) }
+    if name == "abs" { return _frac(abs(a.p), a.q) }
+    if name == "ln" and _is(a, 1) { return _int(0) }
+  }
+  if name == "ln" and a.kind == "sym" and a.name == "e" { return _int(1) }
+  if name == "ln" and a.kind == "pow" and a.args[0].kind == "sym" and a.args[0].name == "e" { return a.args[1] }
+  # the angles of the table: multiples of pi/6 and pi/4
+  if name in {sin: 1, cos: 1, tan: 1} {
+    let [k, rest] = _split(a)
+    if rest.kind == "sym" and rest.name == "pi" and 12 % k.q == 0 {
+      let turn = ((k.p * (12 / k.q)) % 24 + 24) % 24
+      let v = name == "sin" ? _sine(turn) : (name == "cos" ? _sine((turn + 6) % 24) : nil)
+      if v != nil { return v }
+      if name == "tan" and _sine(turn) != nil and _sine((turn + 6) % 24) != nil and not _is(_sine((turn + 6) % 24), 0) { return _sine(turn) / _sine((turn + 6) % 24) }
+    }
+    # sin(-x) is -sin(x), cos(-x) is cos(x)
+    if k.p < 0 { let b = _mul([_int(-1), a]); return name == "cos" ? _call("cos", b) : _mul([_int(-1), _call(name, b)]) }
+  }
+  return Expr("fn", 0, 1, name, [a])
+}
+fn _sine(twelfths) {
+  if twelfths >= 12 { let v = _sine(twelfths - 12); return v == nil ? nil : _mul([_int(-1), v]) }
+  let t = twelfths > 6 ? 12 - twelfths : twelfths
+  return match t {
+    0 => _int(0)
+    2 => _frac(1, 2)
+    3 => _mul([_frac(1, 2), _pow(_int(2), _frac(1, 2))])
+    4 => _mul([_frac(1, 2), _pow(_int(3), _frac(1, 2))])
+    6 => _int(1)
+    _ => nil
+  }
+}
+fn _rebuild(e, args) = match e.kind {
+  "add" => _add(args)
+  "mul" => _mul(args)
+  "pow" => _pow(args[0], args[1])
+  _ => _call(e.name, args[0])
+}
+
+# a letter to do math with: let x = symbol("x"); (x + 1) ** 2
+pub fn symbol(name: str) = regex.test(r"^[\p{L}_][\p{L}\p{N}_]*$", name, "u") ? Expr("sym", 0, 1, name, []) : panic("symbolic: \"{name}\" cannot be the name of a letter")
+# several letters at once: let [x, y] = symbols("x y")
+pub fn symbols(names: str) -> list = names.words().map(n => symbol(n))
+# any function of the library on an expression: call("sin", x)
+pub fn call(name: str, a) {
+  if name not in FUNCTIONS and name != "log" { throw Error("symbolic: there is no function \"{name}\"; there are {keys(FUNCTIONS).join(", ")}") }
+  return _call(name, _wrap(a))
+}
+
+# ---------- reading: "3x^2 - 2x/5 + sin(x)" ----------
+pub fn parse(source: str) {
+  let clean = source.replace_all("**", "^").replace_all("·", "*").replace_all("×", "*").replace_all("−", "-").replace_all("π", "pi").replace_all("√", "sqrt")
+  let tokens = regex.find_all(r"\d+(?:\.\d+)?|[\p{L}_][\p{L}\p{N}_]*|[+\-*/^()=]|\S", clean, "gu")
+  if len(tokens) == 0 { throw Error("symbolic: there is nothing to read") }
+  var i = 0
+  let bad = () => Error("symbolic: I do not understand \"{source}\"{i < len(tokens) ? " (at \"{tokens[i]}\")" : " (it ends too soon)"}")
+  let at = () => i < len(tokens) ? tokens[i] : ""
+  let rules = {}
+  rules.sum = fn() {
+    var parts = [rules.product()]
+    while at() == "+" or at() == "-" {
+      let minus = at() == "-"
+      i += 1
+      let next = rules.product()
+      parts.append(minus ? _mul([_int(-1), next]) : next)
+    }
+    return _add(parts)
+  }
+  rules.product = fn() {
+    var e = rules.signed()
+    loop {
+      if at() == "*" { i += 1; e = _mul([e, rules.signed()]) }
+      else if at() == "/" { i += 1; e = _mul([e, _pow(rules.signed(), _int(-1))]) }
+      # 2x, 3(x + 1) and (x + 1)(x - 1)
+      else if at() != "" and regex.test(r"^[\p{L}\p{N}_(]", at(), "u") { e = _mul([e, rules.power()]) }
+      else { return e }
+    }
+  }
+  rules.signed = fn() {
+    if at() == "-" { i += 1; return _mul([_int(-1), rules.signed()]) }
+    if at() == "+" { i += 1; return rules.signed() }
+    return rules.power()
+  }
+  rules.power = fn() {
+    let base = rules.atom()
+    if at() == "^" { i += 1; return _pow(base, rules.signed()) }
+    return base
+  }
+  rules.atom = fn() {
+    let t = at()
+    if t == "" { throw bad() }
+    if t == "(" {
+      i += 1
+      let e = rules.sum()
+      if at() != ")" { throw bad() }
+      i += 1
+      return e
+    }
+    if regex.test(r"^\d", t) {
+      i += 1
+      let [whole, part = ""] = t.split(".")
+      return _frac(int(whole + part), 10 ** len(part))
+    }
+    if not regex.test(r"^[\p{L}_]", t, "u") { throw bad() }
+    i += 1
+    let name = t == "sen" ? "sin" : (t == "tg" ? "tan" : t)
+    if at() == "(" and (name in FUNCTIONS or name == "log") {
+      i += 1
+      let a = rules.sum()
+      if at() != ")" { throw bad() }
+      i += 1
+      return _call(name, a)
+    }
+    if name in FUNCTIONS or name == "log" { throw Error("symbolic: write {t}(...) with the parentheses, in \"{source}\"") }
+    return symbol(name)
+  }
+  let e = rules.sum()
+  if i < len(tokens) { throw bad() }
+  return e
+}
+
+# ---------- numbers out of an expression ----------
+fn _value(e, values) {
+  match e.kind {
+    "num" => { return e.p / e.q }
+    "sym" => {
+      if e.name in values { let v = values[e.name]; return v is Expr ? v.value(values) : v }
+      if e.name in CONSTANTS { return CONSTANTS[e.name] }
+      throw Error("symbolic: \"{e.name}\" has no value")
+    }
+    "add" => { return e.args.map(a => _value(a, values)).sum() }
+    "mul" => { return e.args.map(a => _value(a, values)).reduce((a, b) => a * b, 1) }
+    "pow" => { return _power(_value(e.args[0], values), e.args[1], _value(e.args[1], values)) }
+    _ => { return FUNCTIONS[e.name](_value(e.args[0], values)) }
+  }
+}
+# the odd root of a negative number exists: (-8)^(1/3) is -2
+fn _power(b, ex, n) = b < 0 and ex.kind == "num" and ex.q % 2 == 1 and ex.q > 1 ? (ex.p % 2 == 0 ? 1 : -1) * (-b) ** n : b ** n
+fn _compile(e, order) {
+  match e.kind {
+    "num" => { let v = e.p / e.q; return _xs => v }
+    "sym" => {
+      let i = order.index_of(e.name)
+      if i >= 0 { return xs => xs[i] }
+      let v = CONSTANTS[e.name]
+      return _xs => v
+    }
+    "pow" => {
+      let [a, b] = e.args.map(x => _compile(x, order))
+      let ex = e.args[1]
+      return xs => _power(a(xs), ex, b(xs))
+    }
+    "fn" => { let f = FUNCTIONS[e.name]; let a = _compile(e.args[0], order); return xs => f(a(xs)) }
+    _ => {
+      let parts = e.args.map(a => _compile(a, order))
+      if e.kind == "add" { return xs => { var t = 0; for p in parts { t += p(xs) } ; return t } }
+      return xs => { var t = 1; for p in parts { t *= p(xs) } ; return t }
+    }
+  }
+}
+
+# ---------- calculus ----------
+fn _letter(e, letter) {
+  if letter != nil { return letter is Expr ? letter.name : letter }
+  let all_letters = e.letters()
+  if len(all_letters) > 1 { throw Error("symbolic: say which letter, since there are {all_letters.join(", ")}") }
+  return len(all_letters) == 0 ? "x" : all_letters[0]
+}
+fn _diff(e, x) {
+  match e.kind {
+    "num" => { return _int(0) }
+    "sym" => { return _int(e.name == x ? 1 : 0) }
+    "add" => { return _add(e.args.map(a => _diff(a, x))) }
+    "mul" => { return _add(e.args.map((a, i) => _mul([_diff(a, x), ...e.args.filter((_b, j) => j != i)]))) }
+    "pow" => {
+      let [b, n] = e.args
+      if x not in n.letters() { return _mul([n, _pow(b, _add([n, _int(-1)])), _diff(b, x)]) }
+      if x not in b.letters() { return _mul([e, _call("ln", b), _diff(n, x)]) }
+      return _mul([e, _add([_mul([_diff(n, x), _call("ln", b)]), _mul([n, _diff(b, x), _pow(b, _int(-1))])])])
+    }
+    _ => {
+      let u = e.args[0]
+      let two = _int(2)
+      let one = _int(1)
+      let d = match e.name {
+        "sin" => _call("cos", u)
+        "cos" => _mul([_int(-1), _call("sin", u)])
+        "tan" => _add([one, _pow(e, two)])
+        "asin" => _pow(_add([one, _mul([_int(-1), _pow(u, two)])]), _frac(-1, 2))
+        "acos" => _mul([_int(-1), _pow(_add([one, _mul([_int(-1), _pow(u, two)])]), _frac(-1, 2))])
+        "atan" => _pow(_add([one, _pow(u, two)]), _int(-1))
+        "sinh" => _call("cosh", u)
+        "cosh" => _call("sinh", u)
+        "tanh" => _add([one, _mul([_int(-1), _pow(e, two)])])
+        "ln" => _pow(u, _int(-1))
+        "abs" => _mul([u, _pow(e, _int(-1))])
+        _ => nil
+      }
+      return _mul([d, _diff(u, x)])
+    }
+  }
+}
+
+# a*x + b as [a, b], or nil
+fn _line(e, x) {
+  let a = _diff(e, x)
+  if x in a.letters() or _is(a, 0) { return nil }
+  return [a, _add([e, _mul([_int(-1), a, symbol(x)])])]
+}
+fn _integrate(e, x) {
+  let v = symbol(x)
+  if x not in e.letters() { return _mul([e, v]) }
+  if e.kind == "add" {
+    let parts = e.args.map(a => _integrate(a, x))
+    return parts.contains(nil) ? nil : _add(parts)
+  }
+  if e.kind == "mul" {
+    let out = e.args.filter(a => x not in a.letters())
+    let inside = e.args.filter(a => x in a.letters())
+    if len(out) > 0 { let r = _integrate(_mul(inside), x); return r == nil ? nil : _expand_once(_mul(out + [r])) }
+    # by parts: x^n times sin, cos, or an exponential of a line
+    let power = inside.find(a => a == v or (a.kind == "pow" and a.args[0] == v and a.args[1].kind == "num" and a.args[1].q == 1 and a.args[1].p > 0))
+    let rest = inside.filter(a => not same(a, power))
+    if power != nil and len(rest) == 1 {
+      let g = rest[0]
+      if g.kind == "fn" and g.name == "ln" and g.args[0] == v {
+        let up = _integrate(power, x)
+        let r = _integrate(expand(up / v), x)
+        return r == nil ? nil : up * g - r
+      }
+      if (g.kind == "fn" and g.name in {sin: 1, cos: 1, sinh: 1, cosh: 1}) or (g.kind == "pow" and x not in g.args[0].letters()) {
+        let up = _integrate(g, x)
+        if up == nil { return nil }
+        let r = _integrate(expand(_diff(power, x) * up), x)
+        return r == nil ? nil : power * up - r
+      }
+    }
+    return nil
+  }
+  if e.kind == "sym" { return _mul([_frac(1, 2), _pow(v, _int(2))]) }
+  if e.kind == "pow" {
+    let [b, n] = e.args
+    if x not in n.letters() {
+      let l = _line(b, x)
+      if l != nil {
+        if _is(n, -1) { return _call("ln", _call("abs", b)) / l[0] }
+        let up = _add([n, _int(1)])
+        return _pow(b, up) / (up * l[0])
+      }
+      # 1/(x^2 + a) with a number a > 0
+      if _is(n, -1) and b.kind == "add" and len(b.args) == 2 and b.args[1].kind == "num" and b.args[1].p > 0 {
+        let [k, square] = _split(b.args[0])
+        if square == v ** 2 and k.p > 0 { let c = _pow(b.args[1] * k, _frac(1, 2)); return _call("atan", k * v / c) / c }
+      }
+      # sin^2 and cos^2
+      if _is(n, 2) and b.kind == "fn" and b.name in {sin: 1, cos: 1} and _line(b.args[0], x) != nil {
+        let double = _call("sin", _int(2) * b.args[0]) / (_int(4) * _line(b.args[0], x)[0])
+        return b.name == "sin" ? v / 2 - double : v / 2 + double
+      }
+      return nil
+    }
+    if x in b.letters() { return nil }
+    let l = _line(n, x)
+    return l == nil ? nil : e / (l[0] * _call("ln", b))
+  }
+  if e.kind == "fn" {
+    let u = e.args[0]
+    let l = _line(u, x)
+    if l == nil { return nil }
+    let r = match e.name {
+      "sin" => _mul([_int(-1), _call("cos", u)])
+      "cos" => _call("sin", u)
+      "tan" => _mul([_int(-1), _call("ln", _call("abs", _call("cos", u)))])
+      "sinh" => _call("cosh", u)
+      "cosh" => _call("sinh", u)
+      "tanh" => _call("ln", _call("cosh", u))
+      "ln" => u * e - u
+      "atan" => u * e - _call("ln", _int(1) + u ** 2) / 2
+      "asin" => u * e + _pow(_int(1) - u ** 2, _frac(1, 2))
+      _ => nil
+    }
+    return r == nil ? nil : _expand_once(r / l[0])
+  }
+  return nil
+}
+# whether a function has ordinary values between two points
+fn _steady(f, a, b) {
+  var most = 0.0
+  for i in 0..=400 { let y = f(a + (b - a) * i / 400); if y != y or abs(y) == inf { return false } ; most = max(most, abs(y)) }
+  # it jumps through infinity when neighbours are huge and have different signs
+  for i in 0..400 { let y = f(a + (b - a) * i / 400); let z = f(a + (b - a) * (i + 1) / 400); if y * z < 0 and min(abs(y), abs(z)) > 50 * (1 + abs(f((a + b) / 2)) ) { return false } }
+  return true
+}
+fn _quad(f, a, b) {
+  # Simpson, cutting in half where it is needed
+  let part = (x, y, fx, fm, fy) => (y - x) / 6 * (fx + 4 * fm + fy)
+  let rules = {}
+  rules.go = fn(x, y, fx, fm, fy, whole, tolerance, depth) {
+    let m = (x + y) / 2
+    let [l, r] = [f((x + m) / 2), f((m + y) / 2)]
+    let [left, right] = [part(x, m, fx, l, fm), part(m, y, fm, r, fy)]
+    if left + right != left + right { return nan }
+    if depth <= 0 or abs(left + right - whole) <= 15 * tolerance { return left + right + (left + right - whole) / 15 }
+    return rules.go(x, m, fx, l, fm, left, tolerance / 2, depth - 1) + rules.go(m, y, fm, r, fy, right, tolerance / 2, depth - 1)
+  }
+  let [fa, fm, fb] = [f(a), f((a + b) / 2), f(b)]
+  let v = rules.go(a, b, fa, fm, fb, part(a, b, fa, fm, fb), 1e-11, 40)
+  if v != v or abs(v) == inf or abs(v) > 1e12 { throw Error("symbolic: the function has no area between {a} and {b}: it is not an ordinary number at some point") }
+  return v
+}
+
+# multiply everything out: (x + 1)^2 is x^2 + 2*x + 1
+pub fn expand(a) {
+  let e = _wrap(a)
+  if e.kind == "num" or e.kind == "sym" { return e }
+  let args = e.args.map(b => expand(b))
+  if e.kind == "pow" and args[0].kind == "add" and args[1].kind == "num" and args[1].q == 1 and args[1].p > 1 and args[1].p <= 60 {
+    var out = args[0]
+    for _i in 1..args[1].p { out = _expand_once(Expr("mul", 0, 1, "", [out, args[0]])) }
+    return out
+  }
+  return _expand_once(e.kind == "mul" ? Expr("mul", 0, 1, "", args) : _rebuild(e, args))
+}
+fn _expand_once(e) {
+  if e.kind != "mul" { return e }
+  var sums = [_int(1)]
+  for a in e.args {
+    let parts = a.kind == "add" ? a.args : [a]
+    sums = sums.map(s => parts.map(p => _mul([s, p]))).reduce((x, y) => x.concat(y), [])
+  }
+  return _add(sums)
+}
+
+# the numbers of a polynomial, from the power 0 up, as expressions; nil when it is not one
+pub fn coefficients(a, letter = nil) {
+  let e = expand(a)
+  let x = _letter(e, letter)
+  var out = {}
+  var most = 0
+  for t in e.kind == "add" ? e.args : [e] {
+    var n = 0
+    var rest = []
+    for f in t.kind == "mul" ? t.args : [t] {
+      if x not in f.letters() { rest.append(f); continue }
+      if f.kind == "sym" { n += 1 }
+      else if f.kind == "pow" and f.args[0].kind == "sym" and f.args[1].kind == "num" and f.args[1].q == 1 and f.args[1].p > 0 { n += f.args[1].p }
+      else { return nil }
+    }
+    let c = _mul(rest)
+    out[str(n)] = str(n) in out ? out[str(n)] + c : c
+    most = max(most, n)
+  }
+  return list(range(most + 1)).map(i => str(i) in out ? out[str(i)] : _int(0))
+}
+
+# the real answers of an equation such as "x^2 = 2" (or of an expression equal to zero), from the smallest to the largest
+# exact expressions when they can be; the others come as ordinary numbers, looked for between -1000 and 1000
+pub fn solve(equation, letter = nil) -> list {
+  var e = nil
+  if equation is str {
+    let sides = equation.split("=")
+    if len(sides) > 2 { throw Error("symbolic: an equation has one \"=\"") }
+    e = len(sides) == 2 ? parse(sides[0]) - parse(sides[1]) : parse(sides[0])
+  } else { e = _wrap(equation) }
+  let x = _letter(e, letter)
+  let c = coefficients(e, x)
+  let size = v => v is Expr ? v.value() : v
+  let order = xs => xs.every(v => v is num or len(v.letters()) == 0) ? sorted(xs, key: size) : xs
+  if c != nil {
+    var k = c
+    var out = []
+    while len(k) > 1 and _is(k[0], 0) { if _int(0) not in out { out.append(_int(0)) } ; k = k[1:] }
+    # whole and fraction answers first, taking each one out of the polynomial
+    var again = k.every(v => v.kind == "num")
+    while again and len(k) > 3 {
+      again = false
+      let common = k.reduce((m, v) => m / _gcd(m, v.q) * v.q, 1)
+      let whole = k.map(v => v.p * (common / v.q))
+      if abs(whole[0]) > 1000000 or abs(whole[-1]) > 1000000 { break }
+      for p in _divisors(whole[0]) { for q in _divisors(whole[-1]) { for s in [1, -1] {
+        if again or _gcd(p, q) != 1 { continue }
+        let r = _frac(s * p, q)
+        var left = [_int(0)] * (len(k) - 1)
+        var carry = _int(0)
+        for i in range(len(k) - 1, -1, -1) { let v = k[i] + carry * r; if i > 0 { left[i - 1] = v } ; carry = v }
+        if _is(carry, 0) { if r not in out { out.append(r) } ; k = left; again = true }
+      } } }
+    }
+    if len(k) == 1 { return order(out) }
+    if len(k) == 2 { let r = -k[0] / k[1]; return order(r in out ? out : out + [r]) }
+    if len(k) == 3 {
+      let d = expand(k[1] ** 2 - k[0] * k[2] * 4)
+      if d.kind == "num" and d.p < 0 { return order(out) }
+      let root = _pow(d, _frac(1, 2))
+      for s in [-1, 1] { let r = _expand_once((-k[1] + root * s) / (k[2] * 2)); if r not in out { out.append(r) } }
+      return order(out)
+    }
+    # x^4 + b*x^2 + c is a quadratic in x^2
+    if len(k) == 5 and _is(k[1], 0) and _is(k[3], 0) and k.every(v => v.kind == "num") {
+      for s in solve(k[4] * symbol(x) ** 2 + k[2] * symbol(x) + k[0], x) {
+        if s.value() > 0 { let r = _pow(s, _frac(1, 2)); out = out + [_mul([_int(-1), r]), r] }
+      }
+      return order(out)
+    }
+    if not k.every(v => len(v.letters()) == 0) { throw Error("symbolic: I cannot solve this equation with letters") }
+    var rest = _int(0)
+    for i, v in k { rest = rest + v * symbol(x) ** i }
+    return order(out + _search(rest, x).filter(r => not out.some(o => abs(size(o) - r) < 1e-9)))
+  }
+  if e.letters() != [x] { throw Error("symbolic: I cannot solve this equation with more than one letter") }
+  return order(_search(e, x))
+}
+fn _divisors(n) {
+  let m = abs(n)
+  var out = []
+  for i in 1..=floor(sqrt(m)) { if m % i == 0 { out.append(i); if i * i != m { out.append(m / i) } } }
+  return sorted(out)
+}
+fn _search(e, x) {
+  let f = e.to_fn(x)
+  let d = e.diff(x).to_fn(x)
+  # close steps near zero, wide ones far away
+  var spots = []
+  for i in -4000..=4000 { let t = i / 4000; spots.append(1000 * t * t * t + 10 * t) }
+  var out = []
+  let keep = fn(r) {
+    let near = round(r, 9)
+    let v = abs(f(near)) <= abs(f(r)) + 1e-12 ? near : r
+    if not out.some(o => abs(o - v) < 1e-7 * max(1, abs(v))) { out.append(v) }
+  }
+  for i in 0..(len(spots) - 1) {
+    var [a, b] = [spots[i], spots[i + 1]]
+    var [fa, fb] = [f(a), f(b)]
+    if fa == 0 { keep(a) }
+    if fa != fa or fb != fb or abs(fa) == inf or abs(fb) == inf { continue }
+    if fa * fb < 0 {
+      for _k in 0..200 { let m = (a + b) / 2; let fm = f(m); if fm == 0 { a = m; b = m; break } ; if fa * fm < 0 { b = m } else { a = m; fa = fm } }
+      # a sign that changes through infinity is not an answer
+      if abs(f((a + b) / 2)) < 1e-6 * max(1, abs(d((a + b) / 2))) { keep((a + b) / 2) }
+    } else if d(a) * d(b) < 0 {
+      # it can touch zero without crossing it
+      var [da, l, r] = [d(a), a, b]
+      for _k in 0..100 { let m = (l + r) / 2; let dm = d(m); if da * dm <= 0 { r = m } else { l = m; da = dm } }
+      if abs(f(l)) < 1e-12 { keep(l) }
+    }
+  }
+  return out
+}
+
+# the first terms of the Taylor series around a point: taylor("sin(x)", 5)
+pub fn taylor(a, order: int = 5, around = 0, letter = nil) {
+  let e = _wrap(a)
+  let x = _letter(e, letter)
+  let c = _wrap(around)
+  var d = e
+  var out = []
+  var f = 1
+  for n in 0..=order {
+    if n > 0 { d = _diff(d, x); f *= n }
+    out.append(d.put({[x]: c}) / f * _pow(symbol(x) - c, _int(n)))
+  }
+  return _add(out)
+}
+pub fn diff(a, letter = nil, times: int = 1) = _wrap(a).diff(letter, times)
+pub fn integrate(a, letter = nil) = _wrap(a).integrate(letter)
+
+# ---------- writing ----------
+fn _show(e, level) {
+  let wrap = (s, need) => level > need ? "({s})" : s
+  match e.kind {
+    "num" => { let s = e.q == 1 ? str(e.p) : "{e.p}/{e.q}"; return e.p < 0 or e.q != 1 ? wrap(s, 1) : s }
+    "sym" => { return e.name }
+    "fn" => { return "{e.name}({_show(e.args[0], 0)})" }
+    "pow" => {
+      let [b, n] = e.args
+      if n.kind == "num" and n.p == 1 and n.q == 2 { return "sqrt({_show(b, 0)})" }
+      if n.kind == "num" and n.p < 0 { return wrap("1/{_show(_pow(b, _mul([_int(-1), n])), 2)}", 1) }
+      return wrap("{_show(b, 4)}^{_show(n, 3)}", 3)
+    }
+    "add" => {
+      var out = ""
+      for i, a in e.args {
+        let s = _show(a, 1)
+        let t = s.starts_with("(-") and a.kind == "num" ? s[1:-1] : s
+        out += i == 0 ? t : (t.starts_with("-") ? " - {t[1:]}" : " + {t}")
+      }
+      return wrap(out, 0)
+    }
+    _ => {
+      let [up, down, minus] = _sides(e)
+      let top = up.map(a => _show(a, 2)).join("*")
+      let low = down.map(a => _show(a, 2)).join("*")
+      let s = (minus ? "-" : "") + (top == "" ? "1" : top) + (low == "" ? "" : "/" + (len(down) > 1 ? "({low})" : low))
+      return wrap(s, 1)
+    }
+  }
+}
+# a product as what is above the line, what is below, and whether it is negative
+fn _sides(e) {
+  let [k, _rest] = _split(e)
+  var up = []
+  var down = []
+  if abs(k.p) != 1 { up.append(_int(abs(k.p))) }
+  if k.q != 1 { down.append(_int(k.q)) }
+  for a in e.args {
+    if a.kind == "num" { continue }
+    if a.kind == "pow" and a.args[1].kind == "num" and a.args[1].p < 0 { down.append(_pow(a.args[0], _mul([_int(-1), a.args[1]]))) } else { up.append(a) }
+  }
+  return [up, down, k.p < 0]
+}
+fn _latex(e, level) {
+  let wrap = (s, need) => level > need ? "\\left({s}\\right)" : s
+  match e.kind {
+    "num" => { return wrap(e.q == 1 ? str(e.p) : "{e.p < 0 ? "-" : ""}\\frac\{{abs(e.p)}\}\{{e.q}\}", e.p < 0 ? 1 : (e.q != 1 ? 2 : 9)) }
+    "sym" => { return e.name == "pi" ? "\\pi" : (len(e.name) > 1 and e.name in GREEK ? "\\" + e.name : (len(e.name) > 1 ? "\\mathrm\{{e.name.replace_all("_", "\\_")}\}" : e.name)) }
+    "fn" => {
+      let a = _latex(e.args[0], 0)
+      if e.name == "abs" { return "\\left|{a}\\right|" }
+      let name = {asin: "\\arcsin", acos: "\\arccos", atan: "\\arctan"}[e.name] ?? "\\" + e.name
+      return "{name}\\left({a}\\right)"
+    }
+    "pow" => {
+      let [b, n] = e.args
+      if n.kind == "num" and n.p == 1 and n.q > 1 { return n.q == 2 ? "\\sqrt\{{_latex(b, 0)}\}" : "\\sqrt[{n.q}]\{{_latex(b, 0)}\}" }
+      if n.kind == "num" and n.p < 0 { return "\\frac\{1\}\{{_latex(_pow(b, _mul([_int(-1), n])), 0)}\}" }
+      return wrap("{_latex(b, 4)}^\{{_latex(n, 0)}\}", 3)
+    }
+    "add" => {
+      var out = ""
+      for i, a in e.args { let s = _latex(a, 0); out += i == 0 ? s : (s.starts_with("-") ? " - {s[1:]}" : " + {s}") }
+      return wrap(out, 0)
+    }
+    _ => {
+      let [up, down, minus] = _sides(e)
+      let join_all = xs => xs.map((a, i) => (i > 0 and a.kind == "num" ? "\\cdot " : "") + _latex(a, len(xs) > 1 ? 2 : 0)).join(" ")
+      let s = len(down) == 0 ? join_all(up) : "\\frac\{{len(up) == 0 ? "1" : join_all(up)}\}\{{join_all(down)}\}"
+      return wrap((minus ? "-" : "") + (len(down) == 0 and len(up) == 1 and up[0].kind == "add" ? "\\left({s}\\right)" : s), 1)
+    }
+  }
+}
+let GREEK = {alpha: 1, beta: 1, gamma: 1, delta: 1, epsilon: 1, theta: 1, lambda: 1, mu: 1, nu: 1, rho: 1, sigma: 1, tau: 1, phi: 1, omega: 1, eta: 1, xi: 1}

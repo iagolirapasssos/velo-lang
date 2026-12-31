@@ -1,0 +1,264 @@
+# template.velo - pages, e-mails and other texts made from a model: \{{ name }}, \{% if %}, \{% for %}
+# A template only reads the values that you give: it has no way to run code.
+use regex
+use text
+
+# text that a template puts in the page as it is: safe("<b>ok</b>"). Never with something that a visitor wrote
+class Safe { html: str = "" }
+pub fn safe(html) = Safe(str(html))
+
+fn _plain(v) = v == nil ? "" : (v is Safe ? v.html : str(v))
+
+let FILTERS = {
+  upper: v => str(v).upper(), lower: v => str(v).lower(), title: v => str(v).title(), capitalize: v => str(v).capitalize(), trim: v => str(v).strip(),
+  length: v => v == nil ? 0 : len(v), first: v => v.first(), last: v => v.last(), reverse: v => v is str ? v.reverse() : v.reversed(), sort: v => sorted(v),
+  join: (v, sep = ", ") => v.map(x => _plain(x)).join(sep), default: (v, other = "") => v == nil or v == "" ? other : v,
+  round: (v, digits = 0) => round(float(v), digits), money: (v, digits = 2) => Number(v).toFixed(digits),
+  truncate: (v, n = 80) => text.truncate(str(v), n), lines: v => str(v).lines(), slug: v => text.slug(str(v)), url: v => encodeURIComponent(str(v)),
+  replace: (v, a, b = "") => str(v).replace_all(a, b), number: v => float(v), safe: v => Safe(str(v))
+}
+
+# ---------- expressions: a.b[0] | filter: "x" == 3 and not c ----------
+let TOKEN = r"""\s*(?:("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')|(\d+(?:\.\d+)?)|(==|!=|<=|>=|[<>|.:,()\[\]\-])|([\p{L}_][\p{L}\p{N}_]*))"""
+
+class Reader {
+  tokens = []
+  i = 0
+  source = ""
+  fn init(source) {
+    self.source = source
+    var at = 0
+    let one = regex.compile(TOKEN, "uy")
+    let clean = source.rstrip()
+    while at < len(clean) {
+      one.lastIndex = at
+      let m = one.exec(clean)
+      if m == nil { throw Error("template: I do not understand \"{source.strip()}\"") }
+      at = one.lastIndex
+      if m[1] != nil { self.tokens.append(["text", regex.replace(r"\\(.)", m[1][1:-1], fn(_all, c) => c == "n" ? "\n" : c)]) }
+      else if m[2] != nil { self.tokens.append(["number", float(m[2])]) }
+      else if m[3] != nil { self.tokens.append(["mark", m[3]]) }
+      else { self.tokens.append(["name", m[4]]) }
+    }
+  }
+  fn peek(kind, value = nil) {
+    if self.i >= len(self.tokens) { return false }
+    let [k, v] = self.tokens[self.i]
+    return k == kind and (value == nil or v == value)
+  }
+  fn take(kind, value = nil) {
+    if not self.peek(kind, value) { return nil }
+    self.i += 1
+    return self.tokens[self.i - 1]
+  }
+  fn need(kind, value = nil) = self.take(kind, value) ?? throw_at(self.source, value ?? kind)
+  fn or_part() {
+    var a = self.and_part()
+    while self.take("name", "or") != nil { let b = self.and_part(); a = ["or", a, b] }
+    return a
+  }
+  fn and_part() {
+    var a = self.not_part()
+    while self.take("name", "and") != nil { let b = self.not_part(); a = ["and", a, b] }
+    return a
+  }
+  fn not_part() {
+    if self.take("name", "not") != nil { return ["not", self.not_part()] }
+    let a = self.pipe()
+    for op in ["==", "!=", "<=", ">=", "<", ">"] {
+      if self.take("mark", op) != nil { return ["compare", op, a, self.pipe()] }
+    }
+    if self.take("name", "in") != nil { return ["in", a, self.pipe()] }
+    return a
+  }
+  fn pipe() {
+    var a = self.value()
+    while self.take("mark", "|") != nil {
+      let name = self.need("name")[1]
+      var args = []
+      if self.take("mark", ":") != nil {
+        args.append(self.value())
+        while self.take("mark", ",") != nil { args.append(self.value()) }
+      }
+      a = ["filter", name, a, args]
+    }
+    return a
+  }
+  fn value() {
+    if self.take("mark", "(") != nil { let a = self.or_part(); self.need("mark", ")"); return a }
+    if self.take("mark", "-") != nil { return ["value", -self.need("number")[1]] }
+    let t = self.take("text") ?? self.take("number")
+    if t != nil { return ["value", t[1]] }
+    let name = self.need("name")[1]
+    if name in {true: 1, false: 1, nil: 1} { return ["value", name == "true" ? true : (name == "false" ? false : nil)] }
+    var a = ["name", name]
+    loop {
+      if self.take("mark", ".") != nil { a = ["get", a, ["value", (self.take("name") ?? self.need("number"))[1]]] }
+      else if self.take("mark", "[") != nil { a = ["get", a, self.or_part()]; self.need("mark", "]") }
+      else { return a }
+    }
+  }
+}
+fn throw_at(source, what) { throw Error("template: something is missing in \"{source.strip()}\" (expected {what})") }
+
+fn _expression(source) {
+  let r = Reader(source)
+  let e = r.or_part()
+  if r.i < len(r.tokens) { throw Error("template: I do not understand \"{source.strip()}\"") }
+  return e
+}
+
+# only what is inside maps, lists and the fields of objects; never functions
+fn _get(from, key) {
+  if from == nil { return nil }
+  if from is list or from is str { return key is num and key < len(from) and key >= -len(from) ? from[int(key)] : nil }
+  let k = str(key)
+  if k.starts_with("_") or k == "constructor" or k == "prototype" { return nil }
+  if not (from is map) and not is_object(from) { return nil }
+  if from is map { return k in from ? from[k] : nil }
+  if not keys(from).contains(k) { return nil }
+  let v = from[k]
+  return is_fn(v) ? nil : v
+}
+
+fn _eval(e, scope, filters) {
+  match e[0] {
+    "value" => { return e[1] }
+    "name" => {
+      for i in 1..=len(scope) { let place = scope[-i]; if e[1] in place { return place[e[1]] } }
+      return nil
+    }
+    "get" => { return _get(_eval(e[1], scope, filters), _eval(e[2], scope, filters)) }
+    "not" => { return not _eval(e[1], scope, filters) }
+    "and" => { return _eval(e[1], scope, filters) and _eval(e[2], scope, filters) }
+    "or" => { return _eval(e[1], scope, filters) or _eval(e[2], scope, filters) }
+    "in" => {
+      let place = _eval(e[2], scope, filters)
+      return place != nil and _eval(e[1], scope, filters) in place
+    }
+    "filter" => {
+      let f = e[1] in filters ? filters[e[1]] : (e[1] in FILTERS ? FILTERS[e[1]] : nil)
+      if f == nil { throw Error("template: there is no filter called \"{e[1]}\"") }
+      return f(_eval(e[2], scope, filters), ...e[3].map(a => _eval(a, scope, filters)))
+    }
+    "compare" => {
+      let a = _eval(e[2], scope, filters)
+      let b = _eval(e[3], scope, filters)
+      return match e[1] { "==" => a == b, "!=" => a != b, "<" => a < b, ">" => a > b, "<=" => a <= b, _ => a >= b }
+    }
+  }
+}
+
+# ---------- the template ----------
+fn _nodes(pieces, at, ends) {
+  var out = []
+  var i = at
+  while i < len(pieces) {
+    let p = pieces[i]
+    i += 1
+    if p == "" { continue }
+    if p.starts_with("\{#") { continue }
+    if p.starts_with("\{\{") { out.append({kind: "put", e: _expression(p[2:-2].replace(r"/^-|-$/", ""))}); continue }
+    if not p.starts_with("\{%") { out.append({kind: "text", text: p}); continue }
+    let inside = p[2:-2].strip()
+    let word = inside.split(" ")[0]
+    let rest = inside[len(word):].strip()
+    if word in ends { return [out, i, word, rest] }
+    if word == "if" {
+      var arms = []
+      var test = _expression(rest)
+      var other = []
+      loop {
+        let [body, next, stop, more] = _nodes(pieces, i, ["elif", "else", "end", "endif"])
+        i = next
+        arms.append([test, body])
+        if stop == "elif" { test = _expression(more); continue }
+        if stop == "else" { let [last, after] = _nodes(pieces, i, ["end", "endif"]); other = last; i = after }
+        break
+      }
+      out.append({kind: "if", arms: arms, other: other})
+    } else if word == "for" {
+      let m = regex.match(r"^([\p{L}_][\p{L}\p{N}_]*)(?:\s*,\s*([\p{L}_][\p{L}\p{N}_]*))?\s+in\s+(.+)$", rest, "u")
+      if m == nil { throw Error("template: write \{% for item in items %\}, not \{% {inside} %\}") }
+      let [body, next, stop] = _nodes(pieces, i, ["else", "end", "endfor"])
+      i = next
+      var other = []
+      if stop == "else" { let [last, after] = _nodes(pieces, i, ["end", "endfor"]); other = last; i = after }
+      out.append({kind: "for", name: m[1], second: m[2], e: _expression(m[3]), body: body, other: other})
+    } else if word == "set" {
+      let m = regex.match(r"^([\p{L}_][\p{L}\p{N}_]*)\s*=\s*(.+)$", rest, "u")
+      if m == nil { throw Error("template: write \{% set name = value %\}, not \{% {inside} %\}") }
+      out.append({kind: "set", name: m[1], e: _expression(m[2])})
+    } else if word == "include" { out.append({kind: "include", e: _expression(rest)}) }
+    else { throw Error("template: there is no \{% {word} %\}") }
+  }
+  if len(ends) > 0 { throw Error("template: \{% {ends[-1] == "endfor" ? "for" : "if"} %\} without \{% end %\}") }
+  return [out, i, "", ""]
+}
+
+pub class Template {
+  nodes = []
+  filters = {}
+  parts = {}
+  html = true
+
+  # html: false for texts that are not HTML; parts: other templates, for \{% include "name" %}
+  fn init(source, html = true, filters = {}, parts = {}) {
+    # {%- and -%} eat the spaces around; a tag alone in its line does not leave an empty line
+    var s = regex.replace(r"(^|\n)[ \t]*(\{[%#](?:(?![%#]\}).)*[%#]\})[ \t]*(?=\n)", source, fn(_all, start, tag) => start + tag + "\{#nl#\}")
+    s = s.replace_all("\{#nl#\}\n", "")
+    s = s.replace_all("\{#nl#\}", "")
+    s = regex.replace(r"\s*\{%-", s, "\{%")
+    s = regex.replace(r"-%\}\s*", s, "%\}")
+    let found = s.split(RegExp(r"(\{\{[\s\S]*?\}\}|\{%[\s\S]*?%\}|\{#[\s\S]*?#\})"))
+    self.nodes = _nodes(list(found), 0, [])[0]
+    self.html = html
+    self.filters = filters
+    self.parts = parts
+  }
+  fn _run(nodes, scope, depth) {
+    var out = []
+    for n in nodes {
+      if n.kind == "text" { out.append(n.text) }
+      else if n.kind == "put" {
+        let v = _eval(n.e, scope, self.filters)
+        out.append(v is Safe or not self.html ? _plain(v) : text.escape_html(_plain(v)))
+      } else if n.kind == "if" {
+        var done = false
+        for arm in n.arms {
+          if _eval(arm[0], scope, self.filters) { out.append(self._run(arm[1], scope, depth)); done = true; break }
+        }
+        if not done { out.append(self._run(n.other, scope, depth)) }
+      } else if n.kind == "for" {
+        let value = _eval(n.e, scope, self.filters)
+        let pairs = value == nil ? [] : (value is map ? list(items(value)) : list(value).map((x, i) => [i, x]))
+        if len(pairs) == 0 { out.append(self._run(n.other, scope, depth)) }
+        for i in 0..len(pairs) {
+          let p = pairs[i]
+          var here = {loop: {index: i + 1, first: i == 0, last: i == len(pairs) - 1, length: len(pairs)}}
+          if n.second != nil { here[n.name] = p[0]; here[n.second] = p[1] }
+          else { here[n.name] = value is map ? p[0] : p[1] }
+          out.append(self._run(n.body, scope + [here], depth))
+        }
+      } else if n.kind == "set" { scope[-1][n.name] = _eval(n.e, scope, self.filters) }
+      else {
+        let name = str(_eval(n.e, scope, self.filters))
+        if name not in self.parts { throw Error("template: there is no part called \"{name}\"") }
+        if depth > 40 { throw Error("template: \"{name}\" includes itself without end") }
+        let part = self.parts[name]
+        let t = part is Template ? part : Template(part, self.html, self.filters, self.parts)
+        self.parts[name] = t
+        out.append(t._run(t.nodes, scope + [{}], depth + 1))
+      }
+    }
+    return out.join("")
+  }
+  fn render(values = {}) -> str = self._run(self.nodes, [values, {}], 0)
+}
+
+# prepare a template to use many times: compile(source).render({name: "Ana"})
+pub fn compile(source: str, html: bool = true, filters = {}, parts = {}) = Template(source, html, filters, copy(parts))
+# fill a template once; the values are made safe for HTML
+pub fn render(source: str, values = {}, filters = {}, parts = {}) -> str = compile(source, true, filters, parts).render(values)
+# the same for texts that are not HTML: e-mails, messages, code
+pub fn render_text(source: str, values = {}, filters = {}, parts = {}) -> str = compile(source, false, filters, parts).render(values)

@@ -1,0 +1,463 @@
+# zip.velo - make and open .zip and .gz files, and compress data, with no other program (DEFLATE, RFC 1951; GZIP, RFC 1952)
+use fs
+use path
+
+let LENGTH_BASE = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258]
+let LENGTH_EXTRA = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0]
+let DIST_BASE = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577]
+let DIST_EXTRA = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13]
+let ORDER = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15]
+# nothing opened by this library grows past this many bytes, unless you say so: a small file made with bad intent can hold a huge one
+pub let MAX_SIZE = 512 * 1024 * 1024
+
+fn _bytes(x) {
+  if x is str { return TextEncoder().encode(x) }
+  return Uint8Array(x)
+}
+let CRC = Int32Array(256)
+for i in 0..256 { var c = i; for _k in 0..8 { c = (c & 1) != 0 ? (c >>> 1) ^ 0xedb88320 : c >>> 1 } ; CRC[i] = c }
+# the check number of zip and gzip files
+pub fn crc32(data) -> int {
+  let b = _bytes(data)
+  var c = -1
+  for i in 0..b.length { c = CRC[(c ^ b[i]) & 255] ^ (c >>> 8) }
+  return (c ^ -1) >>> 0
+}
+
+# ---------- opening ----------
+fn _table(lengths) {
+  # how many codes of each length, and the symbols in order
+  let count = Uint16Array(16)
+  let offs = Uint16Array(16)
+  let symbols = Uint16Array(len(lengths))
+  for l in lengths { count[l] += 1 }
+  count[0] = 0
+  for i in 1..16 { offs[i] = offs[i - 1] + count[i - 1] }
+  for i, l in list(lengths) { if l != 0 { symbols[offs[l]] = i; offs[l] += 1 } }
+  return {count: count, symbols: symbols}
+}
+# undo `deflate`: the bytes as they were
+pub fn inflate(data, max_size: int = MAX_SIZE) = _inflate(_bytes(data), max_size)[0]
+fn _inflate(src, max_size) {
+  var out = Uint8Array(max(1024, min(src.length * 4, max_size)))
+  var size = 0
+  var at = 0
+  var hold = 0
+  var have = 0
+  let broken = () => Error("zip: the compressed data is broken")
+  let room = fn(more) {
+    if size + more > max_size { throw Error("zip: the content is larger than the limit of {max_size} bytes") }
+    if size + more > out.length { let big = Uint8Array(min(max_size, max(out.length * 2, size + more))); big.set(out); out = big }
+  }
+  let bits = fn(n) {
+    if n == 0 { return 0 }
+    while have < n { if at >= src.length { throw broken() } ; hold |= src[at] << have; at += 1; have += 8 }
+    let v = hold & ((1 << n) - 1)
+    hold = hold >>> n
+    have -= n
+    return v
+  }
+  let symbol = fn(t) {
+    var code = 0
+    var first = 0
+    var index = 0
+    let count = t.count
+    for l in 1..16 {
+      if have == 0 { if at >= src.length { throw broken() } ; hold = src[at]; at += 1; have = 8 }
+      code |= hold & 1
+      hold = hold >>> 1
+      have -= 1
+      let n = count[l]
+      if code - n < first { return t.symbols[index + code - first] }
+      index += n
+      first = (first + n) << 1
+      code = code << 1
+    }
+    throw broken()
+  }
+  var fixed = nil
+  loop {
+    let last = bits(1)
+    let kind = bits(2)
+    if kind == 3 { throw broken() }
+    if kind == 0 {
+      # stored as it is
+      hold = 0
+      have = 0
+      if at + 4 > src.length { throw broken() }
+      let n = src[at] | (src[at + 1] << 8)
+      if (src[at + 2] | (src[at + 3] << 8)) != (n ^ 0xffff) or at + 4 + n > src.length { throw broken() }
+      room(n)
+      out.set(src.subarray(at + 4, at + 4 + n), size)
+      at += 4 + n
+      size += n
+    } else {
+      var letters = nil
+      var dists = nil
+      if kind == 1 {
+        if fixed == nil { fixed = [_table([8] * 144 + [9] * 112 + [7] * 24 + [8] * 8), _table([5] * 30)] }
+        letters = fixed[0]
+        dists = fixed[1]
+      } else {
+        let nl = bits(5) + 257
+        let nd = bits(5) + 1
+        let nc = bits(4) + 4
+        if nl > 286 or nd > 30 { throw broken() }
+        let small = [0] * 19
+        for i in 0..nc { small[ORDER[i]] = bits(3) }
+        let t = _table(small)
+        var all_lengths = []
+        while len(all_lengths) < nl + nd {
+          let s = symbol(t)
+          if s < 16 { all_lengths.append(s); continue }
+          if s == 16 and len(all_lengths) == 0 { throw broken() }
+          let v = s == 16 ? all_lengths[-1] : 0
+          for _i in 0..(s == 16 ? 3 + bits(2) : (s == 17 ? 3 + bits(3) : 11 + bits(7))) { all_lengths.append(v) }
+        }
+        if len(all_lengths) > nl + nd or all_lengths[256] == 0 { throw broken() }
+        letters = _table(all_lengths[0:nl])
+        dists = _table(all_lengths[nl:])
+      }
+      loop {
+        let s = symbol(letters)
+        if s < 256 { if size >= out.length { room(1) } ; out[size] = s; size += 1; continue }
+        if s == 256 { break }
+        if s > 285 { throw broken() }
+        let n = LENGTH_BASE[s - 257] + bits(LENGTH_EXTRA[s - 257])
+        let d = symbol(dists)
+        if d > 29 { throw broken() }
+        let back = DIST_BASE[d] + bits(DIST_EXTRA[d])
+        if back > size { throw broken() }
+        room(n)
+        var k = size
+        let stop = size + n
+        while k < stop { let from = k - back; out[k] = out[from]; k += 1 }
+        size = stop
+      }
+    }
+    if last == 1 { break }
+  }
+  return [out.slice(0, size), at - (have >> 3)]
+}
+
+# ---------- compressing ----------
+# the length of the code of each symbol, none longer than `most`
+fn _lengths(counts, most) {
+  let n = len(counts)
+  let out = [0] * n
+  let used = list(range(n)).filter(i => counts[i] > 0)
+  if len(used) == 0 { return out }
+  if len(used) == 1 { out[used[0]] = 1; return out }
+  # package-merge: the best codes under a limit of length
+  let leaves = sorted(used.map(i => [counts[i], [i]]), key: p => p[0])
+  var row = leaves
+  for _l in 1..most {
+    var pairs = []
+    for i in range(0, len(row) - 1, 2) { pairs.append([row[i][0] + row[i + 1][0], row[i][1].concat(row[i + 1][1])]) }
+    row = leaves.concat(pairs)
+    row.sort((a, b) => a[0] - b[0])
+  }
+  for i in 0..(2 * len(used) - 2) { for s in row[i][1] { out[s] += 1 } }
+  return out
+}
+# the codes, with their bits already turned around
+fn _codes(lengths) {
+  let count = [0] * 17
+  for l in lengths { count[l] += 1 }
+  count[0] = 0
+  let next = [0] * 17
+  for i in 1..17 { next[i] = (next[i - 1] + count[i - 1]) << 1 }
+  return lengths.map(fn(l) {
+    if l == 0 { return 0 }
+    var c = next[l]
+    next[l] += 1
+    var r = 0
+    for _i in 0..l { r = (r << 1) | (c & 1); c = c >> 1 }
+    return r
+  })
+}
+let LENGTH_CODE = Uint8Array(259)
+for i, b in LENGTH_BASE { for k in b..259 { LENGTH_CODE[k] = i } }
+fn _dist_code(d) {
+  var low = 0
+  var high = 29
+  while low < high { let m = (low + high + 1) >> 1; if DIST_BASE[m] <= d { low = m } else { high = m - 1 } }
+  return low
+}
+
+# compress bytes or a text. effort: 1 is quick, 9 looks for longer repeats
+pub fn deflate(data, effort: int = 6) {
+  let src = _bytes(data)
+  let n = src.length
+  var out = Uint8Array(max(64, n // 2 + 64))
+  var size = 0
+  var hold = 0
+  var have = 0
+  let put = fn(v, k) {
+    hold |= v << have
+    have += k
+    while have >= 8 {
+      if size >= out.length { let big = Uint8Array(out.length * 2); big.set(out); out = big }
+      out[size] = hold & 255
+      size += 1
+      hold = hold >>> 8
+      have -= 8
+    }
+  }
+  let head = Int32Array(32768).fill(-1)
+  let before = Int32Array(32768)
+  let tries = 4 << clamp(effort, 1, 9)
+  let block = 60000
+  var at = 0
+  loop {
+    let stop = min(n, at + block)
+    let start = at
+    var marks = []           # each one is a letter, or length + distance * 512 with the sign changed
+    let letters = [0] * 286
+    let dists = [0] * 30
+    letters[256] = 1
+    while at < stop {
+      var best = 0
+      var from = 0
+      if at + 3 < n {
+        let h = ((src[at] << 10) ^ (src[at + 1] << 5) ^ src[at + 2]) & 32767
+        var k = head[h]
+        var left = tries
+        let most = min(258, n - at)
+        while k >= 0 and at - k <= 32768 and left > 0 {
+          if src[k + best] == src[at + best] {
+            var l = 0
+            while l < most and src[k + l] == src[at + l] { l += 1 }
+            if l > best { best = l; from = k; if l == most { break } }
+          }
+          let next = before[k & 32767]
+          if next >= k { break }
+          k = next
+          left -= 1
+        }
+        before[at & 32767] = head[h]
+        head[h] = at
+      }
+      if best >= 4 or (best == 3 and at - from < 4096) {
+        let d = at - from
+        marks.append(-(best + d * 512))
+        letters[257 + LENGTH_CODE[best]] += 1
+        dists[_dist_code(d)] += 1
+        let end = at + best
+        at += 1
+        while at < end {
+          if at + 3 < n { let h = ((src[at] << 10) ^ (src[at + 1] << 5) ^ src[at + 2]) & 32767; before[at & 32767] = head[h]; head[h] = at }
+          at += 1
+        }
+      } else { let s = src[at]; marks.append(s); letters[s] += 1; at += 1 }
+    }
+    let last = at >= n
+    if sum(dists) == 0 { dists[0] = 1 }
+    let ll = _lengths(letters, 15)
+    let dl = _lengths(dists, 15)
+    var nl = 286
+    while nl > 257 and ll[nl - 1] == 0 { nl -= 1 }
+    var nd = 30
+    while nd > 1 and dl[nd - 1] == 0 { nd -= 1 }
+    # the lengths, with their own repeats
+    let both = ll[0:nl] + dl[0:nd]
+    var runs = []
+    var i = 0
+    while i < len(both) {
+      let v = both[i]
+      var k = 1
+      while i + k < len(both) and both[i + k] == v { k += 1 }
+      i += k
+      if v != 0 { runs.append([v, 0, 0]); k -= 1 }
+      while k > 0 {
+        if v == 0 and k >= 11 { let t = min(k, 138); runs.append([18, t - 11, 7]); k -= t }
+        else if v == 0 and k >= 3 { let t = min(k, 10); runs.append([17, t - 3, 3]); k -= t }
+        else if v != 0 and k >= 3 { let t = min(k, 6); runs.append([16, t - 3, 2]); k -= t }
+        else { runs.append([v, 0, 0]); k -= 1 }
+      }
+    }
+    let counts = [0] * 19
+    for r in runs { counts[r[0]] += 1 }
+    let cl = _lengths(counts, 7)
+    let cc = _codes(cl)
+    var nc = 19
+    while nc > 4 and cl[ORDER[nc - 1]] == 0 { nc -= 1 }
+    let cost = 17 + nc * 3 + runs.map(r => cl[r[0]] + r[2]).sum() + ll.map((l, s) => l * letters[s] + (s > 256 ? letters[s] * LENGTH_EXTRA[s - 257] : 0)).sum() + dl.map((l, s) => (l + DIST_EXTRA[s]) * dists[s]).sum()
+    if cost > (at - start + 4) * 8 + 7 {
+      # it does not get smaller: stored as it is
+      put(last ? 1 : 0, 3)
+      if have > 0 { put(0, 8 - have) }
+      let k = at - start
+      put(k & 255, 8); put(k >> 8, 8); put((k ^ 0xffff) & 255, 8); put((k ^ 0xffff) >> 8, 8)
+      for j in start..at { put(src[j], 8) }
+    } else {
+      put(last ? 5 : 4, 3)
+      put(nl - 257, 5); put(nd - 1, 5); put(nc - 4, 4)
+      for j in 0..nc { put(cl[ORDER[j]], 3) }
+      for r in runs { put(cc[r[0]], cl[r[0]]); if r[2] > 0 { put(r[1], r[2]) } }
+      let lc = _codes(ll)
+      let dc = _codes(dl)
+      for m in marks {
+        if m >= 0 { put(lc[m], ll[m]); continue }
+        let best = -m % 512
+        let d = -m // 512
+        let s = LENGTH_CODE[best]
+        put(lc[257 + s], ll[257 + s])
+        if LENGTH_EXTRA[s] > 0 { put(best - LENGTH_BASE[s], LENGTH_EXTRA[s]) }
+        let k = _dist_code(d)
+        put(dc[k], dl[k])
+        if DIST_EXTRA[k] > 0 { put(d - DIST_BASE[k], DIST_EXTRA[k]) }
+      }
+      put(lc[256], ll[256])
+    }
+    if last { break }
+  }
+  if have > 0 { put(0, 8 - have) }
+  return out.slice(0, size)
+}
+
+fn _little(xs, v, n) { var k = v; for _i in 0..n { xs.push(k % 256); k = k // 256 } }
+fn _join(parts) {
+  let out = Uint8Array(parts.map(p => p.length).sum())
+  var at = 0
+  for p in parts { out.set(p, at); at += p.length }
+  return out
+}
+# a .gz file from bytes or a text
+pub fn gzip(data, effort: int = 6) {
+  let b = _bytes(data)
+  let tail = []
+  _little(tail, crc32(b), 4)
+  _little(tail, b.length % 4294967296, 4)
+  return _join([Uint8Array([31, 139, 8, 0, 0, 0, 0, 0, 0, 255]), deflate(b, effort), Uint8Array(tail)])
+}
+# the content of a .gz file, as bytes
+pub fn gunzip(data, max_size: int = MAX_SIZE) {
+  let b = _bytes(data)
+  let bad = () => Error("zip: this is not a .gz file")
+  if b.length < 18 or b[0] != 31 or b[1] != 139 or b[2] != 8 { throw bad() }
+  let flags = b[3]
+  var at = 10
+  if (flags & 4) != 0 { at += 2 + b[at] + b[at + 1] * 256 }
+  for f in [8, 16] { if (flags & f) != 0 { while at < b.length and b[at] != 0 { at += 1 } ; at += 1 } }
+  if (flags & 2) != 0 { at += 2 }
+  if at >= b.length { throw bad() }
+  let [out, used] = _inflate(b.subarray(at), max_size)
+  let t = at + used
+  if t + 4 > b.length or _read(b, t, 4) != crc32(out) { throw Error("zip: the content does not match its check number") }
+  return out
+}
+fn _read(b, at, n) { var v = 0; for i in range(n - 1, -1, -1) { v = v * 256 + b[at + i] } ; return v }
+
+# ---------- .zip files ----------
+# a .zip from a map of names and contents: create(\{"notes/a.txt": "text", "b.bin": bytes\})
+pub fn create(files: map, effort: int = 6) {
+  let when = Date()
+  let year = clamp(when.getFullYear(), 1980, 2107)
+  let time_of = (when.getHours() << 11) | (when.getMinutes() << 5) | (when.getSeconds() // 2)
+  let day_of = ((year - 1980) << 9) | ((when.getMonth() + 1) << 5) | when.getDate()
+  var parts = []
+  var central = []
+  var at = 0
+  var count = 0
+  for name, content in files {
+    let clean = name.replace_all("\\", "/")
+    let bad = _unsafe(clean)
+    if bad != nil { throw Error("zip: \"{name}\" cannot be the name of a file in a .zip ({bad})") }
+    let raw = clean.ends_with("/") ? Uint8Array(0) : _bytes(content)
+    let packed = raw.length == 0 ? raw : deflate(raw, effort)
+    let small = packed.length < raw.length
+    let body = small ? packed : raw
+    let label = TextEncoder().encode(clean)
+    let info = []
+    # version 2.0, names in UTF-8
+    _little(info, 20, 2); _little(info, 2048, 2); _little(info, small ? 8 : 0, 2); _little(info, time_of, 2); _little(info, day_of, 2)
+    _little(info, crc32(raw), 4); _little(info, body.length, 4); _little(info, raw.length, 4); _little(info, label.length, 2); _little(info, 0, 2)
+    parts.append(Uint8Array([80, 75, 3, 4] + info))
+    parts.append(label)
+    parts.append(body)
+    let more = []
+    _little(more, 0, 2); _little(more, 0, 2); _little(more, 0, 2); _little(more, clean.ends_with("/") ? 16 : 0, 4); _little(more, at, 4)
+    central.append(Uint8Array([80, 75, 1, 2, 20, 0] + info + more))
+    central.append(label)
+    at += 30 + label.length + body.length
+    count += 1
+  }
+  if count > 65535 or at > 4294967295 { throw Error("zip: this is too much for one .zip file") }
+  let index = _join(central)
+  let end = [80, 75, 5, 6, 0, 0, 0, 0]
+  _little(end, count, 2); _little(end, count, 2); _little(end, index.length, 4); _little(end, at, 4); _little(end, 0, 2)
+  return _join(parts + [index, Uint8Array(end)])
+}
+# why a name could write outside of the folder, or nil
+fn _unsafe(name) {
+  if name == "" or name.contains("\0") { return "it is empty or broken" }
+  if name.starts_with("/") or (len(name) > 1 and name[1] == ":") { return "it starts at the root of the disk" }
+  return name.split("/").contains("..") ? "it goes to the folder above" : nil
+}
+# what is in a .zip, without opening: [\{name, size, packed\}]
+pub fn entries(data) -> list {
+  let b = _bytes(data)
+  var end = b.length - 22
+  while end >= 0 and end > b.length - 65558 and _read(b, end, 4) != 0x06054b50 { end -= 1 }
+  if end < 0 or _read(b, end, 4) != 0x06054b50 { throw Error("zip: this is not a .zip file") }
+  let n = _read(b, end + 10, 2)
+  var at = _read(b, end + 16, 4)
+  if at == 4294967295 or n == 65535 { throw Error("zip: files in the ZIP64 format are not supported") }
+  var out = []
+  for _i in 0..n {
+    if at + 46 > b.length or _read(b, at, 4) != 0x02014b50 { throw Error("zip: the file is broken") }
+    let label = _read(b, at + 28, 2)
+    out.append({
+      name: TextDecoder("utf-8").decode(b.subarray(at + 46, at + 46 + label)).replace_all("\\", "/"), size: _read(b, at + 24, 4), packed: _read(b, at + 20, 4),
+      method: _read(b, at + 10, 2), secret: (_read(b, at + 8, 2) & 1) == 1, crc: _read(b, at + 16, 4), at: _read(b, at + 42, 4)
+    })
+    at += 46 + label + _read(b, at + 30, 2) + _read(b, at + 32, 2)
+  }
+  return out
+}
+# the files of a .zip as a map of names and bytes. text: true gives texts. only: f(name) says which ones to open
+pub fn read(data, text: bool = false, only = nil, max_size: int = MAX_SIZE) -> map {
+  let b = _bytes(data)
+  var out = {}
+  var left = max_size
+  for e in entries(b) {
+    if e.name.ends_with("/") or (only != nil and not only(e.name)) { continue }
+    if e.secret { throw Error("zip: \"{e.name}\" is locked with a password, and this library does not open those") }
+    if e.method != 0 and e.method != 8 { throw Error("zip: \"{e.name}\" uses a compression that this library does not know ({e.method})") }
+    if e.at + 30 > b.length or _read(b, e.at, 4) != 0x04034b50 { throw Error("zip: the file is broken") }
+    let from = e.at + 30 + _read(b, e.at + 26, 2) + _read(b, e.at + 28, 2)
+    if from + e.packed > b.length { throw Error("zip: the file is broken") }
+    let body = b.subarray(from, from + e.packed)
+    if e.method == 0 and body.length > left { throw Error("zip: the content is larger than the limit of {max_size} bytes") }
+    let raw = e.method == 0 ? body.slice() : _inflate(body, left)[0]
+    if crc32(raw) != e.crc { throw Error("zip: \"{e.name}\" does not match its check number") }
+    left -= raw.length
+    out[e.name] = text ? TextDecoder("utf-8").decode(raw) : raw
+  }
+  return out
+}
+# bytes as text
+pub fn to_text(data) -> str = TextDecoder("utf-8").decode(_bytes(data))
+# put a folder, or a list of files, in a .zip (terminal)
+pub fn pack(source, file: str, effort: int = 6) {
+  var files = {}
+  if source is list { for f in source { files[path.base(f)] = Uint8Array(fs.read_bytes(f)) } }
+  else {
+    let root = path.abs(source)
+    for f in fs.walk(source) { let full = path.abs(f); if full != path.abs(file) { files[full[len(root) + 1:].replace_all("\\", "/")] = Uint8Array(fs.read_bytes(f)) } }
+  }
+  fs.write_bytes(file, list(create(files, effort)))
+  return keys(files)
+}
+# open a .zip in a folder (terminal). A name that tries to leave the folder stops everything before the first file is written
+pub fn unpack(file: str, folder: str = ".", max_size: int = MAX_SIZE) -> list {
+  let files = read(Uint8Array(fs.read_bytes(file)), max_size: max_size)
+  for name in keys(files) { let bad = _unsafe(name); if bad != nil { throw Error("zip: \"{name}\" is not safe to write: {bad}") } }
+  for name, content in files {
+    let to = path.join(folder, name)
+    fs.mkdir(path.dir(to))
+    fs.write_bytes(to, list(content))
+  }
+  return keys(files)
+}

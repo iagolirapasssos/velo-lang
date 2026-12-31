@@ -10,6 +10,7 @@ VelloScript's libraries in [libs/](libs/) follow the design and the API of these
 - **lifelines** (`libs/science/medicine.velo`): by Cameron Davidson-Pilon and contributors. https://lifelines.readthedocs.io. MIT License, Copyright (c) 2014-2025 Cameron Davidson-Pilon. The survival analysis was transcribed from lifelines 0.30.3 and checked against it.
 - **chempy** (`libs/science/chemistry.velo`): by Björn Dahlgren and contributors. https://github.com/bjodah/chempy. BSD-2-Clause, Copyright (c) 2015-2025 Björn Dahlgren. The periodic table, formula parsing, reaction balancing and the water properties were transcribed from chempy 0.10.2 and checked against it.
 - **Qiskit** (`libs/velloquantum`, `use velloquantum`): by IBM and the Qiskit community. https://github.com/Qiskit/qiskit. Apache License 2.0. The VelloScript library is a new implementation and contains no Qiskit code. Qiskit is a trademark of IBM.
+- **QR Code generator** (`libs/advanced/qrcode.velo`, `use qrcode`): by Project Nayuki. https://www.nayuki.io/page/qr-code-generator-library. MIT License, Copyright (c) Project Nayuki. The tables of the standard and the order of the steps follow it. "QR Code" is a registered trademark of Denso Wave Incorporated.
 
 ## Inside VelloScript's runtime
 

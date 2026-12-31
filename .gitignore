@@ -10,3 +10,8 @@ web/assets/velo-pq.mjs
 web/velo.js
 web/velo-libs.json
 web/velo-pq.mjs
+web/vello.css
+packages/vellocss/index.js
+packages/vellocss/*.css
+packages/vellocss/themes/
+packages/vellocss/LICENSE

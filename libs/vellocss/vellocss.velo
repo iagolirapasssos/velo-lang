@@ -1,0 +1,575 @@
+# vellocss.velo - VelloCSS: a modern style sheet, its themes and its utility classes, all made in VelloScript
+# The OKLab color space is by Björn Ottosson (https://bottosson.github.io/posts/oklab/), public domain.
+use math
+use regex
+use text
+use fs
+use "./vellocss_sheet" as sheet_source
+
+pub let VERSION = "1.0.0"
+pub let CLASSES = sheet_source.CLASSES
+
+# ready themes: theme(PRESETS["forest"]) or theme("forest")
+pub let PRESETS = {
+  velo: {primary: "#5b4bdb", accent: "#cf2f68", neutral: "#6b6a80"},
+  ocean: {primary: "#0b6bcb", accent: "#0d9488", neutral: "#64748b"},
+  forest: {primary: "#1f7a4d", accent: "#b45309", neutral: "#66736b"},
+  sunset: {primary: "#d9480f", accent: "#a21caf", neutral: "#7a6a62"},
+  rose: {primary: "#c2255c", accent: "#6741d9", neutral: "#7a6870"},
+  sun: {primary: "#f5b301", accent: "#0b6bcb", neutral: "#75705f"},
+  graphite: {primary: "#343a46", accent: "#0b6bcb", neutral: "#6b7280"}
+}
+
+let DEFAULTS = {
+  primary: "#5b4bdb", accent: "#cf2f68", neutral: "#6b6a80",
+  success: "#15803d", warning: "#f5b301", danger: "#cc2936", info: "#0b6bcb",
+  radius: "0.65rem", gutter: "clamp(1rem, 4vw, 2rem)", wide: "72rem",
+  font: "system-ui, -apple-system, \"Segoe UI\", Roboto, \"Noto Sans\", Ubuntu, sans-serif",
+  font_title: "var(--vl-font)",
+  font_mono: "ui-monospace, \"Cascadia Code\", \"JetBrains Mono\", Menlo, Consolas, monospace"
+}
+let CHART = [["#257de0", "#338ced"], ["#f47230", "#e76624"], ["#00b894", "#00a888"], ["#f2a600", "#d28e05"], ["#ee7fac", "#e24d8b"], ["#008a17", "#0aac23"], ["#6a4ce2", "#9887ef"], ["#ec4647", "#eb6263"]]
+let TONES = ["primary", "accent", "neutral", "success", "warning", "danger", "info"]
+let STEPS = [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950]
+let LIGHTNESS = [0.975, 0.945, 0.895, 0.82, 0.73, 0.635, 0.545, 0.47, 0.395, 0.33, 0.24]
+let CHROMA = [0.12, 0.25, 0.45, 0.7, 0.92, 1.0, 1.0, 0.92, 0.78, 0.62, 0.45]
+
+# ---------- colors ----------
+
+fn _rgb(code) {
+  let s = text.strip(str(code)).lower()
+  if not regex.test(r"^#([0-9a-f]{3}|[0-9a-f]{6})$", s) { throw Error("VelloCSS needs a color like \"#5b4bdb\", and this is not one: {code}") }
+  let six = len(s) == 4 ? s[1:].chars().map(c => c + c).join("") : s[1:]
+  return [0, 2, 4].map(i => int(six[i:i + 2], 16) / 255)
+}
+fn _linear(v) = v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4
+fn _gamma(v) = v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055
+
+# lightness (0 to 1), chroma and hue (degrees) of a color
+fn _oklch(code) {
+  let [r, g, b] = _rgb(code).map(v => _linear(v))
+  let l = math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b)
+  let m = math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b)
+  let s = math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b)
+  let a = 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s
+  let bb = 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s
+  let h = math.degrees(math.atan2(bb, a))
+  return [0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s, math.hypot(a, bb), h < 0 ? h + 360 : h]
+}
+fn _to_linear(l, c, h) {
+  let a = c * math.cos(math.radians(h))
+  let b = c * math.sin(math.radians(h))
+  let x = (l + 0.3963377774 * a + 0.2158037573 * b) ** 3
+  let y = (l - 0.1055613458 * a - 0.0638541728 * b) ** 3
+  let z = (l - 0.0894841775 * a - 1.2914855480 * b) ** 3
+  return [4.0767416621 * x - 3.3077115913 * y + 0.2309699292 * z, -1.2684380046 * x + 2.6097574011 * y - 0.3413193965 * z, -0.0041960863 * x - 0.7034186147 * y + 1.7076147010 * z]
+}
+# the web code of an OKLCH color; when no screen can show it, the chroma goes down until one can
+fn _hex(l, c, h) {
+  var low = 0.0
+  var high = c
+  let fits = x => _to_linear(l, x, h).every(v => v >= -0.0005 and v <= 1.0005)
+  if not fits(c) {
+    for i in 0..18 {
+      let middle = (low + high) / 2
+      if fits(middle) { low = middle } else { high = middle }
+    }
+    high = low
+  }
+  return "#" + _to_linear(l, high, h).map(v => hex(int(round(clamp(_gamma(clamp(v, 0, 1)), 0, 1) * 255)))[2:].padStart(2, "0")).join("")
+}
+fn _light(code) {
+  let [r, g, b] = _rgb(code).map(v => _linear(v))
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+# how easy it is to read one color on the other: 1 to 21. Ordinary text needs 4.5 (WCAG AA)
+pub fn contrast(a: str, b: str) -> float {
+  let x = _light(a) + 0.05
+  let y = _light(b) + 0.05
+  return x > y ? x / y : y / x
+}
+
+# the text color, white or almost black, that is easier to read on a background
+pub fn readable_on(background: str) -> str = contrast("#ffffff", background) >= 4.5 ? "#ffffff" : (contrast("#14121f", background) >= 4.5 ? "#14121f" : "#000000")
+
+# eleven shades of one color, from 50 (almost white) to 950 (almost black)
+pub fn palette(code: str) -> map {
+  let [_l, c, h] = _oklch(code)
+  var out = {}
+  for i, step in STEPS { out[str(step)] = _hex(LIGHTNESS[i], c * CHROMA[i], h) }
+  return out
+}
+
+# ---------- themes ----------
+
+# a theme from a few choices; what you leave out has a default. theme("ocean") uses a ready one
+pub fn theme(options = nil) -> map {
+  if options is str {
+    if options not in PRESETS { throw Error("there is no theme \"{options}\"; the ready ones are {keys(PRESETS).join(", ")}") }
+    return theme(PRESETS[options])
+  }
+  if options is map and "shades" in options { return options }
+  let t = DEFAULTS + (options ?? {})
+  for k, v in t {
+    if k not in DEFAULTS { throw Error("VelloCSS themes have no \"{k}\"; the choices are {keys(DEFAULTS).join(", ")}") }
+    if regex.test(r"[;<>]|\{|\}|/\*", str(v)) { throw Error("the value of \"{k}\" has characters that a style sheet cannot take: {v}") }
+  }
+  t["shades"] = {}
+  for tone in TONES { t["shades"][tone] = palette(t[tone]) }
+  let [_l, c, h] = _oklch(t["neutral"])
+  let gray = (l, k) => _hex(l, min(c, 0.02) * k, h)
+  # each one as [light, dark]
+  t["surfaces"] = {
+    bg: [gray(0.985, 0.25), gray(0.17, 0.7)], surface: ["#ffffff", gray(0.215, 0.8)], "surface-2": [gray(0.95, 0.5), gray(0.275, 0.9)],
+    text: [gray(0.23, 1.0), gray(0.96, 0.3)], muted: [gray(0.49, 1.0), gray(0.75, 0.6)],
+    line: [gray(0.905, 0.6), gray(0.33, 0.9)], "line-strong": [gray(0.65, 0.8), gray(0.55, 0.9)]
+  }
+  t["tones"] = {}
+  for tone in TONES {
+    let s = t["shades"][tone]
+    let own = _rgb(t[tone]).map(v => hex(int(round(v * 255)))[2:].padStart(2, "0")).join("")
+    let light = tone == "neutral" ? s["800"] : "#" + own
+    let dark = tone == "neutral" ? s["200"] : (_oklch(t[tone])[0] < 0.5 ? s["500"] : "#" + own)
+    t["tones"][tone] = {
+      "": [light, dark], on: [readable_on(light), readable_on(dark)],
+      hover: ["color-mix(in oklab, var(--vl-{tone}) 88%, {readable_on(light) == "#ffffff" ? "black" : "white"})", "color-mix(in oklab, var(--vl-{tone}) 88%, white)"],
+      soft: [s["100"], s["950"]], "soft-hover": [s["200"], s["900"]], line: [s["300"], s["800"]], text: [s["700"], s["300"]]
+    }
+  }
+  return t
+}
+
+fn _pair(p) = p[0] == p[1] ? p[0] : "light-dark({p[0]}, {p[1]})"
+# a size that grows with the screen: from `a` at 360 px of width to `b` at 1280 px (in rem)
+fn _fluid(a, b) {
+  let slope = (b - a) / (80 - 22.5)
+  return "clamp({a}rem, {(a - slope * 22.5):.4f}rem + {(slope * 100):.3f}vw, {b}rem)"
+}
+
+# the variables of a theme, as CSS
+pub fn tokens(options = nil) -> str {
+  let t = theme(options)
+  var v = []
+  for tone in TONES { for step, code in t["shades"][tone] { v.append("--vl-{tone}-{step}: {code};") } }
+  for name, pair in t["surfaces"] { v.append("--vl-{name}: {_pair(pair)};") }
+  for tone, parts in t["tones"] { for part, pair in parts { v.append("--vl-{tone}{part == "" ? "" : "-" + part}: {_pair(pair)};") } }
+  v.append("--vl-link: light-dark(var(--vl-primary-700), var(--vl-primary-300));")
+  v.append("--vl-focus: light-dark(var(--vl-primary-600), var(--vl-primary-400));")
+  v.append("--vl-font: {t.font}; --vl-font-title: {t.font_title}; --vl-font-mono: {t.font_mono};")
+  v.append("--vl-radius: {t.radius}; --vl-gutter: {t.gutter}; --vl-wide: {t.wide};")
+  # the colors of the library `charts`, light and dark, in an order that is easy to tell apart
+  for i, pair in CHART { v.append("--vl-chart-{i + 1}: {_pair(pair)};") }
+  let sizes = {xs: [0.75, 0.78], sm: [0.85, 0.89], md: [1.0, 1.0], lg: [1.1, 1.18], xl: [1.2, 1.4], "2xl": [1.35, 1.7], "3xl": [1.6, 2.15], "4xl": [1.9, 2.8], "5xl": [2.2, 3.6], "6xl": [2.5, 4.6]}
+  for name, size in sizes { v.append("--vl-size-{name}: {size[0] == size[1] ? "{size[0]}rem" : _fluid(size[0], size[1])};") }
+  let shade = (a, b) => "light-dark(rgb(20 18 31 / {a}), rgb(0 0 0 / {b}))"
+  v.append("--vl-shadow-sm: 0 1px 2px {shade(0.07, 0.4)};")
+  v.append("--vl-shadow-md: 0 2px 4px {shade(0.05, 0.3)}, 0 4px 12px {shade(0.08, 0.4)};")
+  v.append("--vl-shadow-lg: 0 4px 8px {shade(0.05, 0.3)}, 0 12px 28px {shade(0.12, 0.5)};")
+  v.append("--vl-shadow-xl: 0 8px 16px {shade(0.06, 0.3)}, 0 28px 64px {shade(0.2, 0.6)};")
+  v.append("--vl-fast: 0.16s ease; --vl-slow: 0.32s cubic-bezier(0.2, 0.8, 0.2, 1); --vl-spring: cubic-bezier(0.3, 1.5, 0.5, 1);")
+  var out = ":root \{\n  color-scheme: light dark;\n  " + v.join("\n  ") + "\n\}\n"
+  out += "[data-theme=\"light\"] \{ color-scheme: light; \}\n[data-theme=\"dark\"] \{ color-scheme: dark; \}\n"
+  out += "[data-theme] \{ color: var(--vl-text); \}\n"
+  for tone in TONES {
+    let on = ["", "-on", "-hover", "-soft", "-soft-hover", "-line", "-text"].map(p => "--vl-tone{p}: var(--vl-{tone}{p});").join(" ")
+    out += "{tone == "primary" ? ":root, " : ""}.vl-{tone} \{ {on} \}\n"
+  }
+  return out
+}
+
+# ---------- utility classes ----------
+
+let SCREENS = {sm: "40rem", md: "48rem", lg: "64rem", xl: "80rem"}
+let STATES = {
+  hover: "&:hover", focus: "&:focus-visible", active: "&:active", disabled: "&:disabled", checked: "&:checked", open: "&:is([open], :popover-open)",
+  first: "&:first-child", last: "&:last-child", odd: "&:nth-child(odd)", even: "&:nth-child(even)", inside: "&:focus-within"
+}
+let QUERIES = {print: "@media print", still: "@media (prefers-reduced-motion: reduce)", moving: "@media (prefers-reduced-motion: no-preference)", tall: "@media (min-height: 45rem)"}
+let WORDS = {
+  block: "display: block", inline: "display: inline", "inline-block": "display: inline-block", flex: "display: flex", "inline-flex": "display: inline-flex", grid: "display: grid", contents: "display: contents", hidden: "display: none",
+  row: "flex-direction: row", col: "flex-direction: column", "row-reverse": "flex-direction: row-reverse", "col-reverse": "flex-direction: column-reverse", wrap: "flex-wrap: wrap", nowrap: "flex-wrap: nowrap", grow: "flex-grow: 1", "shrink-0": "flex-shrink: 0", "flex-1": "flex: 1 1 0", "flex-none": "flex: none",
+  relative: "position: relative", absolute: "position: absolute", fixed: "position: fixed", sticky: "position: sticky", isolate: "isolation: isolate",
+  "text-left": "text-align: start", "text-center": "text-align: center", "text-right": "text-align: end", uppercase: "text-transform: uppercase", lowercase: "text-transform: lowercase", capitalize: "text-transform: capitalize", italic: "font-style: italic", underline: "text-decoration-line: underline", "no-underline": "text-decoration-line: none", strike: "text-decoration-line: line-through",
+  truncate: "overflow: hidden; text-overflow: ellipsis; white-space: nowrap", balance: "text-wrap: balance", pretty: "text-wrap: pretty", "no-wrap": "white-space: nowrap", "keep-lines": "white-space: pre-wrap", "break-words": "overflow-wrap: anywhere", numbers: "font-variant-numeric: tabular-nums",
+  mono: "font-family: var(--vl-font-mono)", light: "font-weight: 300", normal: "font-weight: 400", medium: "font-weight: 500", semibold: "font-weight: 600", bold: "font-weight: 700", black: "font-weight: 900",
+  "leading-tight": "line-height: 1.2", "leading-normal": "line-height: 1.6", "leading-loose": "line-height: 1.9", "tracking-tight": "letter-spacing: -0.02em", "tracking-wide": "letter-spacing: 0.05em",
+  border: "border: 1px solid var(--vl-line)", "border-0": "border-width: 0", "border-2": "border: 2px solid var(--vl-line)", "border-t": "border-block-start: 1px solid var(--vl-line)", "border-b": "border-block-end: 1px solid var(--vl-line)", "border-s": "border-inline-start: 1px solid var(--vl-line)", "border-e": "border-inline-end: 1px solid var(--vl-line)", dashed: "border-style: dashed",
+  rounded: "border-radius: var(--vl-radius)", "rounded-0": "border-radius: 0", "rounded-sm": "border-radius: calc(var(--vl-radius) * 0.5)", "rounded-lg": "border-radius: calc(var(--vl-radius) * 1.5)", "rounded-xl": "border-radius: calc(var(--vl-radius) * 2.2)", "rounded-full": "border-radius: 99rem",
+  "shadow-0": "box-shadow: none", "shadow-sm": "box-shadow: var(--vl-shadow-sm)", shadow: "box-shadow: var(--vl-shadow-md)", "shadow-lg": "box-shadow: var(--vl-shadow-lg)", "shadow-xl": "box-shadow: var(--vl-shadow-xl)",
+  "overflow-hidden": "overflow: hidden", "overflow-auto": "overflow: auto", "overflow-x-auto": "overflow-x: auto", "overflow-clip": "overflow: clip", "scroll-snap": "scroll-snap-type: x mandatory", snap: "scroll-snap-align: start",
+  pointer: "cursor: pointer", "no-select": "user-select: none", "no-pointer": "pointer-events: none", smooth: "transition: all var(--vl-fast)", "smooth-slow": "transition: all var(--vl-slow)",
+  square: "aspect-ratio: 1", video: "aspect-ratio: 16 / 9", cover: "object-fit: cover", contain: "object-fit: contain", "center-x": "margin-inline: auto", "place-center": "place-items: center", box: "container-type: inline-size", inverted: "filter: invert(1)", glass: "background: color-mix(in oklab, var(--vl-surface) 65%, transparent); backdrop-filter: blur(12px)"
+}
+let SPACE = {
+  p: ["padding"], px: ["padding-inline"], py: ["padding-block"], pt: ["padding-block-start"], pb: ["padding-block-end"], ps: ["padding-inline-start"], pe: ["padding-inline-end"],
+  m: ["margin"], mx: ["margin-inline"], my: ["margin-block"], mt: ["margin-block-start"], mb: ["margin-block-end"], ms: ["margin-inline-start"], me: ["margin-inline-end"],
+  gap: ["gap"], "gap-x": ["column-gap"], "gap-y": ["row-gap"], inset: ["inset"], top: ["inset-block-start"], bottom: ["inset-block-end"], start: ["inset-inline-start"], end: ["inset-inline-end"],
+  w: ["width"], h: ["height"], size: ["width", "height"], "min-w": ["min-width"], "max-w": ["max-width"], "min-h": ["min-height"], "max-h": ["max-height"]
+}
+let ALIGN = {start: "start", end: "end", center: "center", between: "space-between", around: "space-around", evenly: "space-evenly", stretch: "stretch", baseline: "baseline"}
+let PAINT = {text: "color", bg: "background-color", border: "border-color"}
+
+fn _num(s) = regex.test(r"^\d+(\.\d+)?$", s)
+# [1.5rem] or [calc(100%-2rem)]: any value, with _ for a space. Only characters that cannot leave the declaration
+fn _free(s) {
+  if not regex.test(r"^\[[A-Za-z0-9.%#(),_+*/\-]+\]$", s) or regex.test(r"url\(|/\*|\*/", s.lower()) { return nil }
+  # calc() needs spaces around + and -: write them when they are missing
+  return regex.replace(r"((?:%|\)|\d(?:rem|em|px|vw|vh|dvh|ch|cqw|deg)))([+\-])(?=[\d(v])", s[1:-1].replace_all("_", " "), "$1 $2 ")
+}
+fn _length(s, prop) {
+  if _num(s) { return s == "0" ? "0" : "{round(float(s) * 0.25, 4)}rem" }
+  let free = _free(s)
+  if free != nil { return free }
+  let part = regex.match(r"^(\d+)/(\d+)$", s)
+  if part != nil and int(part[2]) > 0 { return "{round(int(part[1]) * 100 / int(part[2]), 4)}%" }
+  return match s {
+    "auto" => "auto"
+    "full" => "100%"
+    "screen" => prop.contains("height") ? "100dvh" : "100vw"
+    "fit" => "fit-content"
+    "min" => "min-content"
+    "max" => "max-content"
+    "px" => "1px"
+    "prose" => "68ch"
+    "wide" => "var(--vl-wide)"
+    _ => nil
+  }
+}
+fn _color(s) {
+  let free = _free(s)
+  if free != nil { return free }
+  let cut = regex.match(r"^([a-z0-9\-]+)(?:/(\d{1,3}))?$", s)
+  if cut == nil { return nil }
+  let name = cut[1]
+  var c = nil
+  let shade = regex.match(r"^([a-z]+)-(\d+)$", name)
+  if name in {white: 1, black: 1, transparent: 1} { c = name }
+  else if name == "current" { c = "currentColor" }
+  else if name in {bg: 1, surface: 1, "surface-2": 1, text: 1, muted: 1, line: 1, "line-strong": 1, link: 1} or name in TONES { c = "var(--vl-{name})" }
+  else if shade != nil and shade[1] in TONES and int(shade[2]) in STEPS { c = "var(--vl-{name})" }
+  else if name.ends_with("-text") and name[0:-5] in TONES { c = "var(--vl-{name})" }
+  else if name.ends_with("-soft") and name[0:-5] in TONES { c = "var(--vl-{name})" }
+  if c == nil { return nil }
+  if cut[2] == nil { return c }
+  let share = int(cut[2])
+  return share > 100 ? nil : "color-mix(in oklab, {c} {share}%, transparent)"
+}
+
+# the CSS declarations of one utility class ("p-4", "bg-primary-100"), or nil when there is none with this name
+pub fn utility(name: str) {
+  if name in WORDS { return WORDS[name] }
+  let minus = name.starts_with("-")
+  let n = minus ? name[1:] : name
+  # the longest prefix first: "gap-x-2" is gap-x, not gap
+  for cut in [regex.match(r"^((?:min|max)-[wh]|gap-[xy])-(.+)$", n), regex.match(r"^([a-z]+)-(.+)$", n)] {
+    if cut == nil { continue }
+    let [_all, key, rest] = cut
+    if key in SPACE {
+      let v = _length(rest, SPACE[key][0])
+      if v == nil { continue }
+      if minus and not regex.test(r"^(m[xytbse]?|inset|top|bottom|start|end)$", key) { return nil }
+      return SPACE[key].map(p => "{p}: {minus ? "calc({v} * -1)" : v}").join("; ")
+    }
+    if minus {
+      if _num(rest) and key == "rotate" { return "rotate: -{rest}deg" }
+      return nil
+    }
+    if key in PAINT {
+      if key == "text" and regex.test(r"^(xs|sm|md|lg|xl|[2-6]xl)$", rest) { return "font-size: var(--vl-size-{rest})" }
+      let c = _color(rest)
+      return c == nil ? nil : "{PAINT[key]}: {c}"
+    }
+    if key in {items: 1, justify: 1, self: 1, content: 1} and rest in ALIGN {
+      return {items: "align-items", justify: "justify-content", self: "align-self", content: "align-content"}[key] + ": " + ALIGN[rest]
+    }
+    if key == "cols" {
+      if regex.test(r"^\d{1,2}$", rest) and int(rest) > 0 { return "grid-template-columns: repeat({rest}, minmax(0, 1fr))" }
+      let fit = regex.match(r"^fit-(\d+)$", rest)
+      if fit != nil { return "grid-template-columns: repeat(auto-fit, minmax(min(100%, {int(fit[1]) * 0.25}rem), 1fr))" }
+      let free = _free(rest)
+      return free == nil ? nil : "grid-template-columns: {free}"
+    }
+    if key == "span" { return rest == "full" ? "grid-column: 1 / -1" : (_num(rest) ? "grid-column: span {rest}" : nil) }
+    if key == "rows" and _num(rest) { return "grid-template-rows: repeat({rest}, minmax(0, 1fr))" }
+    if key == "tall" and _num(rest) { return "grid-row: span {rest}" }
+    if key == "lines" and _num(rest) { return "display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: {rest}; overflow: hidden" }
+    if key == "z" and _num(rest) { return "z-index: {rest}" }
+    if key == "order" and _num(rest) { return "order: {rest}" }
+    if key == "opacity" and _num(rest) and float(rest) <= 100 { return "opacity: {float(rest) / 100}" }
+    if key == "scale" and _num(rest) { return "scale: {float(rest) / 100}" }
+    if key == "rotate" and _num(rest) { return "rotate: {rest}deg" }
+    if key == "blur" and _num(rest) { return "filter: blur({rest}px)" }
+    if key == "columns" and _num(rest) { return "columns: {rest}" }
+    if key == "tone" and rest in TONES { return ["", "-on", "-hover", "-soft", "-soft-hover", "-line", "-text"].map(p => "--vl-tone{p}: var(--vl-{rest}{p})").join("; ") }
+  }
+  return nil
+}
+
+fn _escape(name) {
+  var out = ""
+  for i, ch in name.chars() {
+    if ch >= "0" and ch <= "9" and (i == 0 or (i == 1 and name[0] == "-")) { out += "\\3{ch} " }
+    else { out += regex.test(r"[A-Za-z0-9_\-]", ch) ? ch : "\\" + ch }
+  }
+  return out
+}
+# "md:hover:p-4" cut at the colons that are not inside [ ]
+fn _parts(name) {
+  let open = name.find("[")
+  let head = open < 0 ? name : name[0:open]
+  let bits = head.split(":")
+  if open >= 0 { bits[len(bits) - 1] += name[open:] }
+  return bits
+}
+
+# the CSS of the utility classes in a list, in the right order; names that are not utilities are left out
+pub fn utilities(names) -> str {
+  var found = []
+  for i, name in list(set(names)) {
+    let bits = _parts(name)
+    let important = bits[-1].starts_with("!")
+    var body = utility(important ? bits[-1][1:] : bits[-1])
+    if body == nil { continue }
+    if important { body = body.split("; ").map(d => d + " !important").join("; ") }
+    var rank = 0
+    var ok = true
+    var wraps = []
+    for v in bits[0:-1] {
+      if v in STATES { wraps.append(STATES[v]); rank += 1 }
+      else if v == "dark" { wraps.append("dark"); rank += 2 }
+      else if v in QUERIES { wraps.append(QUERIES[v]); rank += 100 }
+      else if v in SCREENS { wraps.append("@media (width >= {SCREENS[v]})"); rank += 10 * (keys(SCREENS).index_of(v) + 1) }
+      else if v.starts_with("@") and v[1:] in SCREENS { wraps.append("@container (width >= {SCREENS[v[1:]]})"); rank += 10 * (keys(SCREENS).index_of(v[1:]) + 1) }
+      else { ok = false }
+    }
+    if not ok { continue }
+    # wide families first, so that "p-4 pt-0" and "border border-primary" do what they say
+    let width = regex.test(r"^(padding|margin|inset|gap|border|flex|overflow|transition|background|border-radius|grid-row|size): ", body) ? 0 : (regex.test(r"^(padding|margin)-(inline|block): ", body) ? 1 : (regex.test(r"^(padding|margin|inset|border)-", body) ? 2 : 3))
+    var css = "{body};"
+    for w in wraps.reversed() {
+      if w == "dark" { css = "@media (prefers-color-scheme: dark) \{ html:not([data-theme]) & \{ {css} \} \} &:is([data-theme=\"dark\"], [data-theme=\"dark\"] *) \{ {css} \}" }
+      else { css = "{w} \{ {css} \}" }
+    }
+    found.append({key: [rank, width, i], css: ".{_escape(name)} \{ {css} \}"})
+  }
+  return sorted(found, key: f => f.key).map(f => f.css).join("\n") + (len(found) > 0 ? "\n" : "")
+}
+
+# every word of an HTML page or of a program that could be a class
+pub fn classes_in(source: str) -> list {
+  return list(set(regex.split(r"[^\w\-:/.\[\]%#(),@!+*]+", source).filter(w => w != "" and w.len() < 80)))
+}
+
+# ---------- the whole style sheet ----------
+
+# take out comments and spaces that a browser does not need; what is inside quotes stays as it is
+pub fn minify(css: str) -> str {
+  var out = ""
+  for piece in regex.find_all(r"""/\*[\s\S]*?\*/|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^"'/]+|/""", css) {
+    if piece.starts_with("/*") { continue }
+    if piece[0] == "\"" or piece[0] == "'" { out += piece; continue }
+    out += regex.replace(r"\s+", piece, " ")
+  }
+  # no spaces around the marks that never need one; "+", "-", "(" and ":" can need theirs
+  var small = ""
+  for piece in regex.find_all(r"""\\.|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^"'\\]+""", out) {
+    if piece[0] in "\"'\\" { small += piece; continue }
+    small += regex.replace(r" ?([{};,>]) ?", regex.replace(r" +", piece, " "), "$1").replace_all(": ", ":")
+  }
+  return small.replace_all(";}", "}").strip()
+}
+
+fn _layer(name, css) = "@layer vl.{name} \{\n{css.strip()}\n\}\n"
+
+# the style sheet: variables, base, components and, with `classes`, the utilities in that list
+pub fn sheet(options = nil, classes = [], small: bool = false) -> str {
+  var css = "/* VelloCSS {VERSION} - part of VelloScript - Apache-2.0 - https://github.com/iagolirapasssos/velo-lang */\n"
+  css += "@layer vl.reset, vl.tokens, vl.base, vl.components, vl.utilities;\n"
+  css += _layer("reset", sheet_source.RESET) + _layer("tokens", tokens(options)) + _layer("base", sheet_source.BASE) + _layer("components", sheet_source.COMPONENTS)
+  let extra = utilities(classes)
+  if extra != "" { css += _layer("utilities", extra) }
+  if not small { return css }
+  let first = css.find("\n")
+  return css[0:first + 1] + minify(css[first + 1:]) + "\n"
+}
+
+# the utilities that vello.css already has, for pages that do not run VelloScript
+pub fn common_classes() -> list {
+  var out = []
+  for w, _css in WORDS { out.append(w) }
+  for key in ["p", "px", "py", "pt", "pb", "ps", "pe", "m", "mx", "my", "mt", "mb", "ms", "me", "gap", "gap-x", "gap-y"] { for n in [0, 1, 2, 3, 4, 5, 6, 8, 10, 12, 16] { out.append("{key}-{n}") } }
+  for w in "m-auto mx-auto ms-auto me-auto mt-auto w-full w-auto w-fit w-1/2 w-1/3 w-2/3 w-1/4 w-3/4 h-full h-auto h-screen min-h-screen min-w-0 max-w-full max-w-prose max-w-wide inset-0 top-0 bottom-0 start-0 end-0 span-full z-0 z-10 z-20 z-50 opacity-0 opacity-50 opacity-75".split(" ") { out.append(w) }
+  for w in ["xs", "sm", "md", "lg", "xl", "2xl", "3xl", "4xl", "5xl", "6xl"] { out.append("text-" + w) }
+  for k in ["items", "justify", "self"] { for w in ["start", "center", "end", "between", "stretch", "baseline"] { out.append("{k}-{w}") } }
+  for n in 1..=6 { out.append("cols-{n}"); out.append("span-{n}"); if n < 5 { out.append("lines-{n}") } }
+  for tone in TONES {
+    for w in ["text-{tone}", "text-{tone}-text", "bg-{tone}", "bg-{tone}-soft", "border-{tone}", "tone-{tone}"] { out.append(w) }
+    for step in STEPS { for k in ["text", "bg", "border"] { out.append("{k}-{tone}-{step}") } }
+  }
+  for w in ["bg-bg", "bg-surface", "bg-surface-2", "bg-transparent", "text-text", "text-muted", "text-link", "text-white", "border-line-strong"] { out.append(w) }
+  for s in ["sm", "md", "lg"] {
+    for w in "block flex grid hidden row col wrap text-left text-center text-right w-full w-auto w-1/2 w-1/3 w-2/3 span-full".split(" ") { out.append("{s}:{w}") }
+    for n in 1..=6 { out.append("{s}:cols-{n}"); out.append("{s}:span-{n}") }
+    for n in [0, 2, 4, 6, 8, 12] { for k in ["p", "px", "py", "gap"] { out.append("{s}:{k}-{n}") } }
+  }
+  return out + ["print:hidden", "hover:underline", "hover:shadow-lg"]
+}
+
+# only what a page uses: give the HTML (or a list of texts) and get the style sheet
+pub fn build(source, options = nil, small: bool = true) -> str {
+  let texts = source is list ? source : [source]
+  return sheet(options, texts.map(t => classes_in(t)).flatten(), small)
+}
+
+# the same for every .html, .velo, .vello, .js and .md file of a folder (terminal)
+pub fn build_folder(folder: str, options = nil, small: bool = true) -> str {
+  let files = fs.walk(folder).filter(f => regex.test(r"\.(html?|velo|vello|[cm]?jsx?|tsx?|md|vue|svelte)$", f) and not regex.test(r"(^|[/\\])(node_modules|\.git|dist)[/\\]", f))
+  return build(sorted(files).map(f => fs.read(f)), options, small)
+}
+
+# ---------- your own rules, written as maps ----------
+
+fn _write(rules, pad) {
+  var out = ""
+  for key, value in rules {
+    if value is map { out += "{pad}{key} \{\n{_write(value, pad + "  ")}{pad}\}\n" }
+    else if value != nil {
+      let name = key.starts_with("--") ? key : key.replace_all("_", "-")
+      out += "{pad}{name}: {value};\n"
+    }
+  }
+  return out
+}
+# CSS from maps: rules({".box": {padding: "1rem", "&:hover": {color: "red"}}}). Do not put in it text that a visitor typed
+pub fn rules(styles: map) -> str = _write(styles, "").replace_all("</", "<\\/")
+
+# ---------- in a web page ----------
+
+fn _page() {
+  if not in_page() { throw Error("this function of vellocss needs a web page (velo.js)") }
+  return document
+}
+# whether the program runs in a web page
+pub fn in_page() -> bool = globalThis["document"] != nil
+
+fn _put(id, css) {
+  let doc = _page()
+  var el = doc.getElementById(id)
+  if el == nil {
+    el = doc.createElement("style")
+    el.id = id
+    doc.head.prepend(el)
+  }
+  el.textContent = css
+  return el
+}
+
+# put the style sheet in this page, with the utilities it uses, and follow the classes that show up later
+pub fn install(options = nil, follow: bool = true) {
+  let doc = _page()
+  _put("vellocss", sheet(options))
+  var known = {}
+  let read = () => {
+    var names = []
+    for el in list(doc.querySelectorAll("[class]")) {
+      for name in list(el.classList) { if name not in known { known[name] = true; names.append(name) } }
+    }
+    if len(names) > 0 {
+      let css = utilities(keys(known))
+      if css != "" { _put("vellocss-utilities", _layer("utilities", css)) }
+    }
+  }
+  _put("vellocss-utilities", "")
+  # the sheet has the order of the layers, so it comes first
+  doc.head.prepend(doc.getElementById("vellocss"))
+  read()
+  if follow and globalThis["MutationObserver"] != nil {
+    MutationObserver(fn(_changes, _me) { read() }).observe(doc.documentElement, {subtree: true, childList: true, attributes: true, attributeFilter: ["class"]})
+  }
+}
+
+# "light", "dark" or "auto" (what the device uses). It is remembered in this browser
+pub fn set_mode(mode: str) {
+  let root = _page().documentElement
+  if mode not in {light: 1, dark: 1, auto: 1} { throw Error("the mode is \"light\", \"dark\" or \"auto\", not \"{mode}\"") }
+  if mode == "auto" { root.removeAttribute("data-theme") } else { root.setAttribute("data-theme", mode) }
+  try { localStorage.setItem("vellocss-mode", mode) } catch e { nil }
+  return mode
+}
+# the mode of the page now: "light" or "dark"
+pub fn mode() -> str {
+  let chosen = _page().documentElement.getAttribute("data-theme")
+  if chosen == "light" or chosen == "dark" { return chosen }
+  return globalThis["matchMedia"] != nil and globalThis.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"
+}
+# change between light and dark
+pub fn toggle_mode() = set_mode(mode() == "dark" ? "light" : "dark")
+# go back to the mode that the person chose the last time
+pub fn remember_mode() {
+  var saved = nil
+  try { saved = localStorage.getItem("vellocss-mode") } catch e { nil }
+  if saved == "light" or saved == "dark" { set_mode(saved) }
+}
+
+# a short message in the corner of the page, which leaves by itself; `tone` is "success", "danger"...
+pub fn toast(message: str, tone: str = "primary", seconds = 4) {
+  let doc = _page()
+  if tone not in TONES { throw Error("the tone is one of {TONES.join(", ")}, not \"{tone}\"") }
+  var place = doc.querySelector(".vl-toasts")
+  if place == nil {
+    place = doc.createElement("div")
+    place.className = "vl-toasts"
+    place.setAttribute("role", "status")
+    doc.body.append(place)
+  }
+  let el = doc.createElement("div")
+  el.className = "vl-toast vl-{tone}"
+  el.textContent = message
+  place.append(el)
+  if seconds > 0 {
+    setTimeout(fn() {
+      el.classList.add("vl-leaving")
+      setTimeout(fn() { el.remove() }, 350)
+    }, seconds * 1000)
+  }
+  return el
+}
+
+# make the tabs of the page work, with the mouse and the keyboard: <button role="tab" aria-controls="id-of-the-panel">
+pub fn tabs(selector: str = ".vl-tabs") {
+  let doc = _page()
+  for box in list(doc.querySelectorAll(selector)) {
+    let all_tabs = list(box.querySelectorAll("[role=tab]"))
+    if len(all_tabs) == 0 { continue }
+    box.setAttribute("role", "tablist")
+    let show = (tab, focus) => {
+      for t in all_tabs {
+        let on = same(t, tab)
+        t.setAttribute("aria-selected", str(on))
+        t.tabIndex = on ? 0 : -1
+        let panel = doc.getElementById(t.getAttribute("aria-controls") ?? "")
+        if panel != nil {
+          panel.setAttribute("role", "tabpanel")
+          panel.hidden = not on
+        }
+      }
+      if focus { tab.focus() }
+    }
+    for i, tab in all_tabs {
+      tab.addEventListener("click", fn(_e) { show(tab, false) })
+      tab.addEventListener("keydown", fn(e) {
+        let n = len(all_tabs)
+        let to = match e.key {
+          "ArrowRight" => (i + 1) % n
+          "ArrowLeft" => (i - 1) % n
+          "Home" => 0
+          "End" => n - 1
+          _ => nil
+        }
+        if to != nil { e.preventDefault(); show(all_tabs[to], true) }
+      })
+    }
+    show(all_tabs.find(t => t.getAttribute("aria-selected") == "true") ?? all_tabs[0], false)
+  }
+}

@@ -1,0 +1,101 @@
+# router.velo - which function answers each address, in a server (http.serve) and in a page
+use regex
+
+fn _compile(pattern) {
+  var names = []
+  let body = pattern.split("/").map(fn(part) {
+    if part.starts_with(":") {
+      let m = regex.match(r"^:(\w+)(?:\((.+)\))?(\?)?$", part)
+      if m == nil { throw Error("router: I do not understand \"{part}\" in {pattern}") }
+      names.append(m[1])
+      return m[3] == nil ? "/({m[2] ?? "[^/]+"})" : "(?:/({m[2] ?? "[^/]+"}))?"
+    }
+    if part.starts_with("*") { names.append(len(part) > 1 ? part[1:] : "rest"); return "(?:/(.*))?" }
+    return part == "" ? "" : "/" + regex.escape(part)
+  }).join("")
+  return {names: names, regex: RegExp("^{body}/?$")}
+}
+fn _decode(s) { try { return decodeURIComponent(s) } catch e { return s } }
+
+pub class Router {
+  routes = []
+  steps = []
+  prefix = ""
+  not_found = nil
+
+  # method "" answers every method
+  fn on(method, pattern, handler) {
+    let c = _compile(self.prefix + pattern)
+    self.routes.append({method: method.upper(), pattern: self.prefix + pattern, handler: handler, names: c.names, regex: c.regex})
+    return self
+  }
+  fn get(pattern, handler) = self.on("GET", pattern, handler)
+  fn post(pattern, handler) = self.on("POST", pattern, handler)
+  fn put(pattern, handler) = self.on("PUT", pattern, handler)
+  fn patch(pattern, handler) = self.on("PATCH", pattern, handler)
+  fn delete(pattern, handler) = self.on("DELETE", pattern, handler)
+  fn any(pattern, handler) = self.on("", pattern, handler)
+  # every route made inside `make` starts with the prefix: r.group("/api", fn(api) { api.get("/users", ...) })
+  fn group(prefix, make) {
+    let old = self.prefix
+    self.prefix = old + prefix
+    defer self.prefix = old
+    make(self)
+    return self
+  }
+  # a step before the answer. When it returns something, that is the answer: a door that asks who is there
+  fn before(step) { self.steps.append(step); return self }
+  fn otherwise(handler) { self.not_found = handler; return self }
+
+  # {handler, params, pattern} for an address, or nil; `allowed` has the methods when only the method is wrong
+  fn match_route(method, path) {
+    let clean = path.split("?")[0].split("#")[0]
+    var allowed = []
+    for r in self.routes {
+      let m = r.regex.exec(clean)
+      if m == nil { continue }
+      if r.method != "" and r.method != method.upper() and not (method.upper() == "HEAD" and r.method == "GET") { allowed.append(r.method); continue }
+      var params = {}
+      for i, name in r.names { params[name] = m[i + 1] == nil ? nil : _decode(m[i + 1]) }
+      return {handler: r.handler, params: params, pattern: r.pattern}
+    }
+    return len(allowed) > 0 ? {handler: nil, params: {}, allowed: allowed.unique()} : nil
+  }
+  # the answer of a request: http.serve(8080, app.handle). The handler gets the request, with its params, and the params
+  async fn handle(req) {
+    let found = self.match_route(req.method ?? "GET", req.path ?? "/")
+    req.params = found == nil ? {} : found.params
+    for step in self.steps { let early = await step(req); if early != nil { return early } }
+    if found == nil { return self.not_found == nil ? {status: 404, body: "Not found", type: "text/plain"} : await self.not_found(req) }
+    if found.handler == nil { return {status: 405, body: "Method not allowed", type: "text/plain", headers: {allow: found.allowed.join(", ")}} }
+    return await found.handler(req, found.params)
+  }
+  # the address of a route with its params filled in: r.link("/users/:id", {id: 7}) is "/users/7"
+  fn link(pattern, params = {}) -> str {
+    return pattern.split("/").map(fn(part) {
+      if not (part.starts_with(":") or part.starts_with("*")) { return part }
+      let name = part.starts_with("*") ? (len(part) > 1 ? part[1:] : "rest") : regex.match(r"^:(\w+)", part)[1]
+      let v = name in params ? params[name] : nil
+      if v == nil { if part.ends_with("?") or part.starts_with("*") { return nil } else { throw Error("router: {pattern} needs \"{name}\"") } }
+      return part.starts_with("*") ? str(v).split("/").map(p => encodeURIComponent(p)).join("/") : encodeURIComponent(str(v))
+    }).filter(p => p != nil).join("/")
+  }
+  # in a web page: run the route of the address after "#" now and each time it changes
+  fn start_page(first = "/") {
+    if globalThis["location"] == nil { throw Error("router: start_page needs a web page") }
+    let go = async fn() {
+      let path = location.hash.length > 1 ? location.hash.slice(1) : first
+      await self.handle({method: "GET", path: path.split("?")[0], query: _query(path)})
+    }
+    window.addEventListener("hashchange", go)
+    go()
+    return self
+  }
+}
+fn _query(path) {
+  var out = {}
+  if "?" in path { URLSearchParams(path[path.find("?") + 1:]).forEach(fn(v, k) { out[k] = v }) }
+  return out
+}
+
+pub fn router() = Router()
