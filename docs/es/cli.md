@@ -1,4 +1,4 @@
-<!-- translated from docs/cli.md, sha256 ec2d601dde83cf2c -->
+<!-- translated from docs/cli.md, sha256 fc8aac79466a55da -->
 
 # Línea de comandos (CLI)
 
@@ -179,6 +179,17 @@ El ejecutable contiene tu programa y lo que VelloScript necesita para ejecutarlo
 | `velo build app.velo --web --precompile` | `index.html`, `app.js`, el programa en JavaScript y la parte de ejecución sin el compilador, para una Content-Security-Policy estricta |
 
 Mira [Páginas web en VelloScript](web.html).
+
+## Aplicaciones para teléfonos: `velo mobile`
+
+```sh
+velo mobile new myapp "My App" com.example.myapp
+velo mobile add android
+velo mobile build android
+velo mobile workflow
+```
+
+`velo mobile` solo lista todos sus comandos. La guía está en [Aplicaciones para Android y iPhone](mobile.html).
 
 ## Prestar núcleos de la CPU: `velo worker`
 

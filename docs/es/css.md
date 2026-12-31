@@ -1,4 +1,4 @@
-<!-- translated from docs/css.md, sha256 0cbd5deae63dcbb5 -->
+<!-- translated from docs/css.md, sha256 f05d0c3ad4ae421e -->
 
 # VelloCSS: una hoja de estilos moderna
 
@@ -14,7 +14,7 @@ Pega esto en un archivo llamado `index.html` y ábrelo:
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/velo-lang@1.9.0/web/vello.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/velo-lang@1.10.0/web/vello.css">
 </head>
 <body>
   <main class="vl-wrap vl-stack">
@@ -78,6 +78,19 @@ Clases pequeñas, cada una para una cosa. Un tamaño de pantalla delante (`sm:`,
 | Cuándo | `hover:`, `focus:`, `dark:`, `print:`, `first:`, `md:`, y `@md:` para el ancho de una `vl-box` |
 
 `vello.css` tiene las más comunes. La biblioteca y el comando `vellocss` hacen cualquier otra, solo las que usan tus páginas.
+
+## Teléfonos y aplicaciones
+
+La hoja sabe cuándo la persona usa el dedo: los botones y campos crecen a 48 píxeles, y nada depende de tener el ratón encima. Para páginas que parecen una aplicación:
+
+| Clase | Qué es |
+|---|---|
+| `vl-app` | toda la pantalla, con una barra arriba, el contenido que se desplaza y pestañas abajo |
+| `vl-tabbar` | las pestañas de abajo |
+| `vl-sheet` | un panel que sube desde abajo |
+| `vl-slides` | tarjetas una al lado de otra que se mueven con el dedo |
+
+Dejan espacio para la cámara y para las esquinas redondeadas de la pantalla. La misma hoja viene en las [aplicaciones para Android y iPhone](mobile.html).
 
 ## Tus colores
 

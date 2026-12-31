@@ -1,5 +1,15 @@
 # Changes
 
+## 1.10.0
+
+- **Apps for Android and iPhone that really build**: `velo mobile` makes a new app, the APK, the AAB for the Play Store and the iOS project, or writes a GitHub workflow that builds them for you. The projects are small and use no other package. Twelve plugins work in the phone and in the browser: `App`, `Device`, `Preferences`, `Filesystem`, `Files`, `Share`, `Network`, `Haptics`, `Clipboard`, `Toast`, `StatusBar` and `LocalNotifications`, and one line adds a plugin of your own. Each change is tested on GitHub inside Android 13, Android 15 and the iPhone simulator. Guide in [docs/mobile.md](docs/mobile.md). Before this version, the projects written by `vellomobile` did not build.
+- **`latex`**: formulas, chemistry (`\ce`), units (`\SI`) and whole LaTeX documents in pages and apps, as MathML with a font of its own, without internet. Guide in [docs/latex.md](docs/latex.md).
+- **`pdf`**: opens, shows, edits and makes PDF files in the terminal, in pages and in apps: text, search, pictures, forms, passwords (RC4 and AES), joining and separating, new documents with tables, fonts of your own, and a reader with tools to write, draw and mark. Its pages were compared with those of MuPDF in 47 test files of Mozilla's PDF.js. Guide in [docs/pdf.md](docs/pdf.md).
+- **`png`**: opens, draws, cuts, resizes and saves PNG pictures.
+- **VelloCSS 1.1** for phones: buttons and fields grow to 48 pixels where the person uses a finger, and `vl-app`, `vl-tabbar`, `vl-sheet` and `vl-slides` make pages that look like an app, with room for the camera and for rounded corners.
+- Faster: operations with bits (`&`, `|`, `^`, `<<`, `>>`) and opening `.zip` files take about half the time.
+- The Linux ARM executable is tested on a real ARM machine before each release.
+
 ## 1.9.0
 
 - **VelloCSS** (`use vellocss`, `web/vello.css` and the npm package [`vellocss`](packages/vellocss)): a modern style sheet of our own, 13 KB compressed and with no JavaScript. Plain HTML already looks right; classes add more than 40 components; light and dark follow the device; one color makes a whole theme in which every text can be read (WCAG AA, checked by the tests); utility classes are made on demand. Guide in [docs/css.md](docs/css.md), every component in [css.html](https://iagolirapasssos.github.io/velo-lang/css.html).

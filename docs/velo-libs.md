@@ -12,7 +12,7 @@ Besides the standard modules, VelloScript comes with libraries written in VelloS
 | `tightbinding` | the tight-binding method for materials: bands, optics, transport, forces, phonons, doping, nanotubes, 23 published parameter sets | |
 | `velloquantum` | quantum circuits, statevector simulation, Grover, QFT, teleportation | [Qiskit](https://github.com/Qiskit/qiskit) by IBM and the Qiskit community |
 | `vellogame` | 2D games: surfaces, drawing, sprites, collisions, keyboard and mouse, game loop | [pygame](https://www.pygame.org) by Pete Shinners and the pygame community |
-| `vellomobile` | mobile apps: native bridge, plugins and the `cap` command line | [Capacitor](https://github.com/ionic-team/capacitor) by the Ionic team (Drifty Co.) |
+| `vellomobile` | [apps for Android and iPhone](mobile.html): `velo mobile` and the plugins | [Capacitor](https://github.com/ionic-team/capacitor) by the Ionic team (Drifty Co.) |
 | `learn` | trees, forests, most similar examples, logistic regression, groups, reports | |
 | `neural` | small neural networks for pictures, sounds and numbers | |
 | `vision` | movement, colors, gestures and drawings | |
@@ -27,6 +27,9 @@ Besides the standard modules, VelloScript comes with libraries written in VelloS
 | `cli` | command line arguments and `--help` | |
 | `trie` | prefix tree, autocomplete, fuzzy search | |
 | `vellocss` | [VelloCSS](css.html): a modern style sheet, themes from one color, utility classes | |
+| `latex` | [LaTeX](latex.html): formulas, chemistry, units and documents, as MathML and HTML | |
+| `pdf` | [PDF](pdf.html): open, show, edit, fill in and make files | |
+| `png` | open, draw and save PNG pictures | |
 | `charts` | bar, line, area, scatter, histogram and pie charts as SVG, light and dark | |
 | `frame` | tables of data: CSV, filters, groups, joins, pivots, statistics | |
 | `symbolic` | exact algebra: simplify, derivatives, integrals, equations, LaTeX | |

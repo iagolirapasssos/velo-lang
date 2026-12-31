@@ -33,7 +33,7 @@ You do not need to install VelloScript or save any file of it. The page takes `v
      <meta charset="utf-8">
      <meta name="viewport" content="width=device-width, initial-scale=1">
      <title>My page</title>
-     <script src="https://cdn.jsdelivr.net/npm/velo-lang@1.9.0/web/velo.js"></script>
+     <script src="https://cdn.jsdelivr.net/npm/velo-lang@1.10.0/web/velo.js"></script>
    </head>
    <body>
      <h1>Shopping list</h1>
@@ -72,7 +72,7 @@ To change the page, edit the file and reload it. To put it on the internet, send
 
 - **Ready example:** download [velo-web-example.zip](../downloads/velo-web-example.zip), unzip it and double-click `index.html`. It has a clock and a savings calculator written in VelloScript.
 - **The file:** [velo.js](../velo.js) (also in every [release](https://github.com/iagolirapasssos/velo-lang/releases/latest)).
-- **From a CDN, with nothing to download:** `https://cdn.jsdelivr.net/npm/velo-lang@1.9.0/web/velo.js`, as in the page above. It is the `velo.js` of the npm package `velo-lang`.
+- **From a CDN, with nothing to download:** `https://cdn.jsdelivr.net/npm/velo-lang@1.10.0/web/velo.js`, as in the page above. It is the `velo.js` of the npm package `velo-lang`.
 - **From your VelloScript program:** `velo build app.velo --web` writes `index.html` and `velo.js`.
 - **Precompiled:** `velo build app.velo --web --precompile` writes a page whose program is already JavaScript (see below).
 
