@@ -742,6 +742,18 @@ await timed("DFT and tight binding with the same settings", async fn() {
   test.ok(tb.tables(r).some(t => t.name == "dft-bands"))
   for kind in ["eminus", "pyscf"] { test.ok(tb.check_program(r.config, tb.from_json(r.structure)).includes(kind)) }
 })
+await timed("DFT: the empty space of a slanted cell stands at right angles to the ribbon", fn() {
+  let s = tb.from_json({cell: [[3, 3, 0], [0, 60, 0], [0, 5, 20]], pbc: [true, false, false], atoms: [["C", 0, 0, 0], ["C", 1.4, 0, 0]]})
+  let c = tb.ks_system(s, {cutoff: 10.0, vacuum: 8.0}).s.cell
+  let dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+  for p in [[0, 1], [0, 2], [1, 2]] { let i = p[0]
+    let j = p[1]
+    close("angle", dot(c[i], c[j]), 0.0, 1e-9) }
+  test.ok(Math.hypot(...c[1]) > 8.9 and Math.hypot(...c[1]) < 9.1)
+  # and the shifted mesh reaches the files of the other programs
+  let f = tb.dft_files({model: "graphene-pz", kspace: {mesh: [4, 1, 1], shift: [1, 0, 0]}}, s, {program: "siesta"}).files[0].text
+  test.ok(f.includes("     4   0   0   0.5"))
+})
 await timed("DFT alone: a molecule relaxes, and its paper is written", async fn() {
   let h2 = {atoms: [["H", 0.0, 0.0, 0.0], ["H", 0.85, 0.0, 0.0]], cell: [[8, 0, 0], [0, 8, 0], [0, 0, 8]], pbc: [false, false, false]}
   let r = await tb.study({method: "dft", structure: h2, dft: {cutoff: 800, vacuum: 5, relax: true, fmax: 0.05}, study: QUICK}, tb.local_pool())

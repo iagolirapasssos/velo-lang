@@ -43,7 +43,7 @@ pub fn dft_files(config, structure, o = {}) {
   let s = roomy(structure, o.room ?? 15.0)
   let kinds = Array.from(set(s.el))
   for e in kinds { if ELEMENTS[e] == nil or e == "X" or e == "Z" { throw Error("DFT needs real elements, and '{e}' is an invented one: replace it first") } }
-  let q = {s: s, kinds: kinds, name: safe(config.name == nil or config.name == "" ? s.formula() : config.name), title: (config.name ?? "") == "" ? s.formula() : config.name, mesh: mesh_of(c, s), legs: s.dims() == 0 ? [] : legs_of(s, config), relax: o.relax == true, spin: o.spin == true, lda: o.functional == "LDA", points: o.points ?? 40}
+  let q = {s: s, kinds: kinds, name: safe(config.name == nil or config.name == "" ? s.formula() : config.name), title: (config.name ?? "") == "" ? s.formula() : config.name, mesh: mesh_of(c, s), shift: [0, 1, 2].map(a => s.pbc[a] and (c.kspace.shift ?? [0, 0, 0])[a] ? 1 : 0), legs: s.dims() == 0 ? [] : legs_of(s, config), relax: o.relax == true, spin: o.spin == true, lda: o.functional == "LDA", points: o.points ?? 40}
   let made = program == "siesta" ? siesta(q) : program == "qe" ? espresso(q) : vasp(q)
   return {files: made.files + [{name: q.name + ".xyz", text: to_xyz(s)}], notes: made.notes, name: q.name}
 }
@@ -58,7 +58,7 @@ fn siesta(q) {
   l.push("%endblock LatticeVectors", "", "AtomicCoordinatesFormat  Ang", "%block AtomicCoordinatesAndAtomicSpecies")
   for i in 0..s.count() { l.push(s.at(i).map(x => pad(x)).join("") + "  {q.kinds.indexOf(s.el[i]) + 1}   # {i + 1} {s.el[i]}") }
   l.push("%endblock AtomicCoordinatesAndAtomicSpecies", "", "XC.functional       {q.lda ? "LDA" : "GGA"}", "XC.authors          {q.lda ? "CA" : "PBE"}", "PAO.BasisSize       DZP", "PAO.EnergyShift     0.02 Ry", "MeshCutoff          300 Ry", q.spin ? "Spin                polarized" : "Spin                non-polarized", "", "%block kgrid_Monkhorst_Pack")
-  for a in 0..3 { l.push("  " + [0, 1, 2].map(b => a == b ? str(q.mesh[a]).padStart(4) : "   0").join("") + "   0.0") }
+  for a in 0..3 { l.push("  " + [0, 1, 2].map(b => a == b ? str(q.mesh[a]).padStart(4) : "   0").join("") + "   {q.shift[a] == 1 ? "0.5" : "0.0"}") }
   l.push("%endblock kgrid_Monkhorst_Pack", "", "ElectronicTemperature  25 meV", "MaxSCFIterations    300", "DM.MixingWeight     0.10", "DM.NumberPulay      5", "DM.Tolerance        1.0d-4", "")
   if q.relax { l.push("MD.TypeOfRun        CG", "MD.NumCGsteps       200", "MD.MaxForceTol      0.01 eV/Ang", s.dims() > 0 ? "MD.VariableCell     false     # true also relaxes the cell" : "", "") }
   if q.legs.length > 0 {
@@ -77,7 +77,7 @@ fn espresso(q) {
   let atoms = ["ATOMIC_SPECIES"] + q.kinds.map(e => "  {e.padEnd(3)} {ELEMENTS[e].mass.toFixed(4)}  {e}.UPF") + ["", "CELL_PARAMETERS angstrom"] + s.cell.map(v => v.map(x => pad(x)).join("")) + ["", "ATOMIC_POSITIONS angstrom"] + Array.from({length: s.count()}, (_, i) => "  {s.el[i].padEnd(3)}{s.at(i).map(x => pad(x)).join("")}")
   let control = kind => ["&CONTROL", "  calculation = '{kind}'", "  prefix = '{q.name}'", "  outdir = './tmp'", "  pseudo_dir = './pseudo'"] + (kind == "relax" ? ["  forc_conv_thr = 4.0d-4"] : []) + ["/"]
   let rest = q.relax ? ["&IONS", "/"] : []
-  let first = control(q.relax ? "relax" : "scf") + system([]) + ["&ELECTRONS", "  conv_thr = 1.0d-8", "  mixing_beta = 0.4", "/"] + rest + [""] + atoms + ["", "K_POINTS automatic", "  {q.mesh.join(" ")} 0 0 0", ""]
+  let first = control(q.relax ? "relax" : "scf") + system([]) + ["&ELECTRONS", "  conv_thr = 1.0d-8", "  mixing_beta = 0.4", "/"] + rest + [""] + atoms + ["", "K_POINTS automatic", "  {q.mesh.join(" ")} {q.shift.join(" ")}", ""]
   let files = [{name: "1-{q.relax ? "relax" : "scf"}.in", text: "! {q.title}, written by VelloTB\n" + first.join("\n")}]
   let runs = ["pw.x -in 1-{q.relax ? "relax" : "scf"}.in > 1.out"]
   if q.legs.length > 0 {
@@ -94,7 +94,7 @@ fn espresso(q) {
 fn vasp(q) {
   let s = q.s
   let incar = ["SYSTEM = {q.title.replace(RegExp("[\\r\\n#!;=]+", "g"), " ")}", "PREC = Accurate", "ENCUT = 520", "EDIFF = 1E-6", "ISMEAR = 0", "SIGMA = 0.03", "LORBIT = 11", "ISPIN = {q.spin ? 2 : 1}"] + (q.lda ? [] : ["GGA = PE"]) + (q.relax ? ["IBRION = 2", "ISIF = 2", "NSW = 200", "EDIFFG = -0.01"] : ["NSW = 0"])
-  let files = [{name: "POSCAR", text: to_poscar(s)}, {name: "INCAR", text: incar.join("\n") + "\n"}, {name: "KPOINTS", text: "Mesh of VelloTB\n0\nGamma\n{q.mesh.join(" ")}\n0 0 0\n"}]
+  let files = [{name: "POSCAR", text: to_poscar(s)}, {name: "INCAR", text: incar.join("\n") + "\n"}, {name: "KPOINTS", text: "Mesh of VelloTB\n0\nGamma\n{q.mesh.join(" ")}\n{q.shift.map(x => x / 2).join(" ")}\n"}]
   if q.legs.length > 0 {
     let rows = q.legs.flatMap(piece => piece.slice(0, -1).map((p, i) => [p, piece[i + 1]]))
     let one = p => "{p[1].map(x => pad(x, 10, 6)).join("")}  ! {p[0] == "G" ? "GAMMA" : p[0]}"
