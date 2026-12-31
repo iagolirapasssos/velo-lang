@@ -137,5 +137,7 @@ fs.copyFileSync(path.join(root, "web/assets/velo-pq.mjs"), path.join(out, "downl
 const { spawnSync } = await import("node:child_process");
 const z = spawnSync("zip", ["-qr", "../velo-web-example.zip", "."], { cwd: path.join(out, "downloads", "velo-web-example") });
 if (z.status !== 0) console.log("zip is not installed: the example folder is published without a .zip");
+// files that must be at the root of the site exactly as they are, such as the one that proves to Google who owns it
+fs.cpSync(path.join(root, "web/root"), out, { recursive: true });
 fs.writeFileSync(path.join(out, ".nojekyll"), "");
 console.log(`site built: ${ORDER.length} docs pages in ${DOC_LANGS.length} languages, ${examples.length} playground examples`);
