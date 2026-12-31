@@ -55,6 +55,30 @@ fn _java(name: str) -> str {
 
 # ---------- the key and the signature ----------
 fn _has(name) = process.env[name] != nil and process.env[name] != ""
+# the place of the key that `velo mobile key` makes
+fn _key_file(cfg) -> str = path.join(os.home(), ".vello", "keys", "{cfg["appId"]}.jks")
+# a password typed in the terminal, that does not show
+fn _secret(words: str) -> str {
+  if WINDOWS {
+    let r = proc.spawnSync("powershell", ["-NoProfile", "-Command", "$s = Read-Host -AsSecureString '{words}'; [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($s))"], to_js({stdio: ["inherit", "pipe", "inherit"], encoding: "utf8"}))
+    return str(r.stdout ?? "").replace(RegExp("\\r?\\n$"), "")
+  }
+  let quiet = on => proc.spawnSync("stty", [on ? "-echo" : "echo"], to_js({stdio: "inherit"}))
+  quiet(true)
+  try { return input("{words}: ") } finally { quiet(false) ; print("") }
+}
+# what is given to people is signed by who makes the app. Without a key there is no file: it says how to make one
+fn _need_key(project_dir, cfg) {
+  if not _has("VELLO_KEYSTORE") {
+    let mine = _key_file(cfg)
+    if not fs.exists(mine) { throw Error("An app for people is signed with your key, and there is none yet. Make it once: velo mobile key\n(on GitHub, give it in the secrets that the workflow explains. For a test on your phone: velo mobile build android)") }
+    process.env.VELLO_KEYSTORE = mine
+    if not _has("VELLO_KEY_ALIAS") { process.env.VELLO_KEY_ALIAS = "upload" }
+    print("Signing with your key: {mine}")
+  }
+  if not _has("VELLO_KEYSTORE_PASSWORD") and process.stdin.isTTY == true { process.env.VELLO_KEYSTORE_PASSWORD = _secret("Password of the key") }
+  _check_key(project_dir)
+}
 # the key given in the variables, checked before the time of a build is spent
 fn _check_key(project_dir) {
   let file = process.env.VELLO_KEYSTORE
@@ -114,7 +138,7 @@ pub fn make_key(project_dir: str, file = nil) {
   let cfg = cli.load_config(project_dir)
   let problem = cli.store_problem(cfg)
   if problem != nil { throw Error(problem) }
-  let to = path.abs(file ?? path.join(os.home(), ".vello", "keys", "{cfg["appId"]}.jks"))
+  let to = path.abs(file ?? _key_file(cfg))
   if fs.exists(to) { throw Error("There is a key in {to} already. It was not touched: with another key, the store does not take new versions of the app") }
   let who = cfg["author"] ?? {}
   let name = who["name"] ?? ""
@@ -159,19 +183,20 @@ fn _out(project_dir, cfg, end) {
 }
 
 # kind: "debug" (an APK to install and test), "release" (an APK for people) or "aab" (the bundle of the Play Store)
-pub async fn build_android(project_dir: str, kind: str = "debug") {
+# With `unsigned`, what is not a test comes out with no signature, for who signs it with a tool of their own
+pub async fn build_android(project_dir: str, kind: str = "debug", unsigned: bool = false) {
   let cfg = cli.load_config(project_dir)
   let dir = path.join(project_dir, "android")
   if not fs.exists(dir) { throw Error("There is no android project here. Run: velo mobile add android") }
   if not _java_ok() { throw Error("Building for Android needs Java 17 or newer (https://adoptium.net), or run: velo mobile workflow, and GitHub builds it for you") }
   let sdk = _sdk()
   if sdk == nil { throw Error("The Android SDK was not found. Install Android Studio (https://developer.android.com/studio), or run: velo mobile workflow, and GitHub builds it for you") }
-  let signed = kind != "debug" and _has("VELLO_KEYSTORE")
+  let signed = kind != "debug" and not unsigned
   if kind == "aab" { let problem = cli.store_problem(cfg) ; if problem != nil { throw Error(problem) } }
-  if signed { _check_key(project_dir) }
+  if signed { _need_key(project_dir, cfg) }
   let task = {debug: "assembleDebug", release: "assembleRelease", aab: "bundleRelease"}[kind]
   let gradle = await _gradle(dir)
-  if not _run(gradle, ["--no-daemon", "--console=plain", ":app:{task}"], dir, {ANDROID_HOME: sdk}) { throw Error("Gradle found a problem: its message is above") }
+  if not _run(gradle, ["--no-daemon", "--console=plain", ":app:{task}"], dir, {ANDROID_HOME: sdk, ...(signed ? {} : {VELLO_KEYSTORE: ""})}) { throw Error("Gradle found a problem: its message is above") }
   let base = path.join(dir, "app", "build", "outputs")
   let made = kind == "debug" ? path.join(base, "apk", "debug", "app-debug.apk") : (kind == "aab" ? path.join(base, "bundle", "release", "app-release.aab") : path.join(base, "apk", "release", signed ? "app-release.apk" : "app-release-unsigned.apk"))
   if signed {
@@ -186,7 +211,7 @@ pub async fn build_android(project_dir: str, kind: str = "debug") {
 
 # ---------- iPhone and iPad ----------
 # kind: "device" (an .ipa, signed when there is a team) or "simulator" (an .app, zipped)
-pub fn build_ios(project_dir: str, kind: str = "device", team = nil, method: str = "debugging") {
+pub fn build_ios(project_dir: str, kind: str = "device", team = nil, method: str = "debugging", unsigned: bool = false) {
   let cfg = cli.load_config(project_dir)
   let dir = path.join(project_dir, "ios")
   if not fs.exists(dir) { throw Error("There is no ios project here. Run: velo mobile add ios") }
@@ -211,7 +236,8 @@ pub fn build_ios(project_dir: str, kind: str = "device", team = nil, method: str
     if not _run("ditto", ["-c", "-k", "--keepParent", app, to], dir) { throw Error("The app could not be zipped") }
     return {file: to, app: app, signed: false}
   }
-  if who == nil or who == "" {
+  if (who == nil or who == "") and not unsigned { throw Error("An app for iPhone is signed with your Apple team. Say it once: velo mobile info --team ABCDE12345\nWith no Apple account: velo mobile build ios --simulator for tests, or --unsigned for an .ipa that you sign with another tool") }
+  if unsigned {
     if not _run("xcodebuild", [...base, "-configuration", "Release", "-sdk", "iphoneos", "-destination", "generic/platform=iOS", "CODE_SIGNING_ALLOWED=NO", "build"], dir) { throw Error("Xcode found a problem: its message is above") }
     let box = path.join(build, "ipa")
     if fs.exists(box) { fs.remove(box) }

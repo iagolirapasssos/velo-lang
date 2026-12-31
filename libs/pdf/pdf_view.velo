@@ -134,6 +134,14 @@ pub class Reader {
     for s in self.sheets { s.box.className = "pdf-page"; s.box.dataset.page = str(s.i); s.box.setAttribute("role", "img"); s.box.setAttribute("aria-label", self._page_name(s.i)); self._hands(s) }
     self.area.replaceChildren(...self.sheets.map(s => s.box))
     if self.fitted { self.fit() } else { self._sizes() }
+    # what shows at the start is drawn now: a browser that is not painting yet only tells what is in view later
+    var room = self.area.clientHeight
+    for s in self.sheets[0:3] {
+      s.near = true
+      self._draw(s)
+      room -= s.page.height() * self.zoom
+      if room <= 0 { break }
+    }
     for s in self.sheets { self.watch.observe(s.box) }
     self._place()
   }

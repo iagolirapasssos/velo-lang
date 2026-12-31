@@ -36,6 +36,8 @@ jobs:
           sed -i 's|// add("Hello"|add("Hello"|' android/app/src/main/java/io/github/iagolirapasssos/vello_test/MainActivity.java
           velo mobile sync android
           velo mobile build android
+          # with no key there is no file for people
+          if velo mobile build android --release; then echo "it made a file that nobody signed"; exit 1; fi
           export VELLO_KEYSTORE="$RUNNER_TEMP/k.jks" VELLO_KEYSTORE_PASSWORD=testtest VELLO_KEY_ALIAS=upload
           velo mobile key --file "$RUNNER_TEMP/k.jks"
           velo mobile build android --release
@@ -86,7 +88,9 @@ jobs:
           sed -i '' 's|// screen.add("Hello")|screen.add("Hello")|' ios/App/App/Main.swift
           velo mobile sync ios
           velo mobile build ios --simulator
-          velo mobile build ios
+          velo mobile build ios --unsigned
+          # with no team and no --unsigned there is no file
+          if velo mobile build ios; then echo "it made a file that nobody signed"; exit 1; fi
           ls -la out
       - name: Run it in the simulator
         run: bash tests/mobile/ios.sh

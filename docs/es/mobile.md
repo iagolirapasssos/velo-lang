@@ -1,4 +1,4 @@
-<!-- translated from docs/mobile.md, sha256 39b5cf92b9a5145f -->
+<!-- translated from docs/mobile.md, sha256 b253b47e92afb530 -->
 
 # Aplicaciones para Android y iPhone
 
@@ -60,6 +60,8 @@ Va a la carpeta `.vello/keys` de tu usuario, nunca dentro del proyecto, y el com
 ```sh
 velo mobile build android --aab
 ```
+
+La construcción encuentra tu clave, pide su contraseña y firma. Sin clave no hay archivo: lo que das a otras personas siempre tiene tu firma. El APK de `velo mobile build android`, sin opción, es solo para pruebas en tus propios teléfonos.
 
 Después de cada construcción firmada, VelloScript lee la firma del archivo y se detiene cuando algo está mal: una clave de prueba, una clave que vence demasiado pronto o una clave que no es la de tu aplicación (`android.key` en la configuración, escrita en la primera construcción firmada).
 

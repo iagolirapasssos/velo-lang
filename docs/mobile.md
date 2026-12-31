@@ -59,6 +59,8 @@ It goes to the folder `.vello/keys` of your user, never inside the project, and 
 velo mobile build android --aab
 ```
 
+The build finds your key, asks for its password and signs. Without a key there is no file: what you give to other people always has your signature. The APK of `velo mobile build android`, with no option, is only for tests on your own phones.
+
 After each signed build, VelloScript reads the signature of the file and stops when something is wrong: a key for tests, a key that ends too soon, or a key that is not that of your app (`android.key` in the configuration, written in the first signed build).
 
 ## What the stores ask for

@@ -19,11 +19,13 @@ let HELP = """VelloMobile {cli.CAP_VERSION}: Android and iPhone apps from a web 
   init <name> <id> [webDir]    Only capacitor.config.json, for a page that you have already
   add <android|ios>            Make the Android or the iOS project
   sync [android|ios]           Build the page and put it, the icon and the configuration in the projects
-  build android [--release]    An APK: for tests, or for people (--release)
-  build android --aab          The bundle for the Play Store
+  build android                An APK for tests, only for your own phones
+  build android --release      An APK for people, signed with your key
+  build android --aab          The bundle for the Play Store, signed with your key
   key [--file app.jks]         Make the key that signs your app for the Play Store, outside of the project
-  build ios [--team ID]        An .ipa for iPhone and iPad (Mac with Xcode); signed when you give your Apple team
+  build ios [--team ID]        An .ipa for iPhone and iPad (Mac with Xcode); signed by your Apple team
   build ios --simulator        The app for the iPhone simulator
+  build ... --unsigned         Without a signature, for who signs it with another tool
   run <android|ios>            Build, install and open on the phone connected (or on the simulator)
   workflow [folder]            GitHub builds the apps: writes .github/workflows/mobile.yml. With a folder, that of the repository
   copy [android|ios]           Only copy webDir into the projects
@@ -112,10 +114,8 @@ async fn main() {
 Keep a copy of it, and its password, in a safe place outside of this computer. Nobody can make it again, and without it you
 have to ask Google for a new one before you send another version. Never put it in the project or in git.
 
-To sign here:
-  VELLO_KEYSTORE={made.file}
-  VELLO_KEY_ALIAS={made.alias}
-  VELLO_KEYSTORE_PASSWORD=(the password)
+To sign here: velo mobile build android --aab
+It finds the key and asks for the password. In a script, give VELLO_KEYSTORE, VELLO_KEY_ALIAS and VELLO_KEYSTORE_PASSWORD.
 To sign on GitHub, in Settings > Secrets and variables > Actions:
   ANDROID_KEYSTORE           this file in base64
   ANDROID_KEYSTORE_PASSWORD  the password
@@ -137,9 +137,10 @@ To sign on GitHub, in Settings > Secrets and variables > Actions:
     # the project always goes with the page, the version and the icon of now
     if plat in cli.cap_ls(cwd)["platforms"] { builder.build_page(cwd, velo) ; cli.cap_sync(cwd, plat) }
     let made = cmd == "run" ? (plat == "android" ? await builder.run_android(cwd) : builder.run_ios(cwd)) : (plat == "android"
-      ? await builder.build_android(cwd, options.aab == true ? "aab" : (options.release == true ? "release" : "debug"))
-      : builder.build_ios(cwd, options.simulator == true ? "simulator" : "device", options.team, options.method ?? "debugging"))
-    print("Ready: {made.file}{made.signed or options.simulator == true or cmd == "run" ? "" : " (not signed yet)"}")
+      ? await builder.build_android(cwd, options.aab == true ? "aab" : (options.release == true ? "release" : "debug"), options.unsigned == true)
+      : builder.build_ios(cwd, options.simulator == true ? "simulator" : "device", options.team, options.method ?? "debugging", options.unsigned == true))
+    print("Ready: {made.file}{made.signed or options.simulator == true or cmd == "run" ? "" : " (with no signature: nobody can install it before you sign it)"}")
+    if plat == "android" and cmd == "build" and options.aab != true and options.release != true { print("This one is for tests. For other people: velo mobile build android --release") }
   }
   else if cmd == "workflow" { print("Created: {cli.cap_workflow(cwd, process.env.VELO_VERSION ?? "latest", options.android == true ? ["android"] : (options.ios == true ? ["ios"] : ["android", "ios"]), len(args) > 1 ? args[1] : nil)["path"]}") }
   else if cmd == "ls" { print("Platforms added:", cli.cap_ls(cwd)["platforms"]) }

@@ -553,7 +553,7 @@ let JOB_IOS = r"""  ios:
       - run: velo mobile sync ios
       # Without an Apple developer account: the app for the iPhone simulator, and an .ipa that still has to be signed
       - run: velo mobile build ios --simulator
-      - run: velo mobile build ios
+      - run: velo mobile build ios --unsigned
       # The app for the App Store. It needs a paid Apple developer account and four secrets: APPLE_TEAM (the Team ID), and a key of
       # App Store Connect (Users and Access > Integrations): APPLE_KEY (the .p8 file in base64), APPLE_KEY_ID and APPLE_ISSUER.
       - name: Signed app for the App Store

@@ -1,4 +1,4 @@
-<!-- translated from docs/mobile.md, sha256 39b5cf92b9a5145f -->
+<!-- translated from docs/mobile.md, sha256 b253b47e92afb530 -->
 
 # Aplicativos para Android e iPhone
 
@@ -60,6 +60,8 @@ Ela vai para a pasta `.vello/keys` do seu usuário, nunca para dentro do projeto
 ```sh
 velo mobile build android --aab
 ```
+
+A montagem encontra a sua chave, pede a senha e assina. Sem chave não há arquivo: o que você entrega a outras pessoas sempre tem a sua assinatura. O APK de `velo mobile build android`, sem opção, é só para testes nos seus próprios celulares.
 
 Depois de cada montagem assinada, o VelloScript lê a assinatura do arquivo e para quando há algo errado: uma chave de teste, uma chave que vence cedo demais ou uma chave que não é a do seu aplicativo (`android.key` na configuração, escrita na primeira montagem assinada).
 
