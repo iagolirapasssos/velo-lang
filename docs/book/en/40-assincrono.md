@@ -202,17 +202,21 @@ balance 20
 
 ```velo
 use time
-let clock = time.every(0.2, fn() { print("tick") })
-await sleep(0.7)
-clock.stop()
-print("I stopped the clock")
+var ticks = 0
+let clock = time.every(0.2, fn() {
+  ticks += 1
+  print("tick", ticks)
+  if ticks == 3 { clock.stop() }
+})
+while ticks < 3 { await sleep(0.1) }
+print("the clock stopped")
 ```
 
 ```out
-tick
-tick
-tick
-I stopped the clock
+tick 1
+tick 2
+tick 3
+the clock stopped
 ```
 
 ## Exercises

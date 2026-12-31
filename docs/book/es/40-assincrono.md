@@ -202,17 +202,21 @@ saldo 20
 
 ```velo
 use time
-let reloj = time.every(0.2, fn() { print("tic") })
-await sleep(0.7)
-reloj.stop()
-print("detuve el reloj")
+var tics = 0
+let reloj = time.every(0.2, fn() {
+  tics += 1
+  print("tic", tics)
+  if tics == 3 { reloj.stop() }
+})
+while tics < 3 { await sleep(0.1) }
+print("el reloj se detuvo")
 ```
 
 ```out
-tic
-tic
-tic
-detuve el reloj
+tic 1
+tic 2
+tic 3
+el reloj se detuvo
 ```
 
 ## Ejercicios
