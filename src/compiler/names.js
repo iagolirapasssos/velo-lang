@@ -30,7 +30,7 @@ export const VELO_LIBS = {
   template: "simple/template.velo", i18n: "simple/i18n.velo", semver: "simple/semver.velo", router: "simple/router.velo",
   machine: "simple/machine.velo", diff: "simple/diff.velo", cron: "simple/cron.velo",
   charts: "advanced/charts.velo", qrcode: "advanced/qrcode.velo", frame: "advanced/frame.velo", symbolic: "advanced/symbolic.velo",
-  solver: "advanced/solver.velo", robotics: "advanced/robotics.velo", search: "advanced/search.velo", zip: "advanced/zip.velo", png: "advanced/png.velo",
+  solver: "advanced/solver.velo", robotics: "advanced/robotics.velo", search: "advanced/search.velo", zip: "advanced/zip.velo", png: "advanced/png.velo", latex: "latex/latex.velo",
   // science (libs/science): research tools transcribed from SciPy, Biopython, lifelines and chempy
   velloscience: "science/velloscience.velo", physics: "science/physics.velo", chemistry: "science/chemistry.velo",
   biology: "science/biology.velo", medicine: "science/medicine.velo",

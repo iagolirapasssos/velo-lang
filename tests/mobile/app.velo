@@ -1,6 +1,7 @@
 # The app that tests vellomobile inside a real phone (or its emulator): it uses each plugin and writes what
 # happened in Documents/result.txt. See .github/workflows/mobile.yml
 use vellomobile
+use latex
 
 let p = vellomobile.register_default_plugins()
 let lines = []
@@ -86,6 +87,16 @@ await check("files of the page: types and one that is missing", async fn() {
   return (await ok.json()).x == 1 and ok.headers.get("content-type").starts_with("application/json") and no.status == 404
 })
 await check("the style sheet", () => window.getComputedStyle(document.querySelector(".vl-btn")).borderRadius != "0px")
+await check("latex: a formula with its font", async fn() {
+  if window.MathMLElement == nil { return true }   # a WebView from before 2023
+  let box = document.createElement("p")
+  box.innerHTML = "$$x = \\frac\{-b \\pm \\sqrt\{b^2-4ac\}\}\{2a\}$$ \\(\\ce\{H2O\}\\)"
+  document.getElementById("log").append(box)
+  let n = latex.render(box)
+  await document.fonts.load("16px 'Vello Math'")
+  let f = box.querySelector("mfrac").getBoundingClientRect()
+  return n == 2 and f.height > 25 and document.fonts.check("16px 'Vello Math'") ? true : "{n} {f.height}"
+})
 await check("a frame of another site has no bridge", async fn() {
   let f = document.createElement("iframe")
   f.srcdoc = "<script>parent.postMessage('answer:' + (window.prompt ? 'p' : ''), '*')</" + "script>"

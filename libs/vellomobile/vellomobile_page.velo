@@ -39,7 +39,7 @@ fn _link() {
         if m.event != nil { _event(m); return }
         let wait = state.waiting[str(m.id)]
         if wait == nil { return }
-        state.waiting.remove(str(m.id))
+        Reflect.deleteProperty(state.waiting, str(m.id))
         if m.error != nil { wait[1](_failed(m)) } else { wait[0](m.value) }
       }
       done(nil)
@@ -172,7 +172,7 @@ pub class FilesystemPage extends PagePlugin {
   fn _options(o) {
     let out = {...o, directory: _folder(o)}
     if o.data != nil { for k, v in _body(o.data) { out[k] = v } }
-    if o.encoding != nil and o.encoding is not str { out.remove("encoding") }
+    if o.encoding != nil and o.encoding is not str { Reflect.deleteProperty(out, "encoding") }
     return out
   }
   fn _bytes(d) = d is str ? TextEncoder().encode(d) : Uint8Array(d)

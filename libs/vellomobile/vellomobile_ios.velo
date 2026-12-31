@@ -238,7 +238,7 @@ final class VelloScreen: UIViewController, WKNavigationDelegate, WKUIDelegate, W
     case "Device.get_language_tag": reply(["value": Locale.preferredLanguages.first ?? "en"], nil)
 
     case "Preferences.set": UserDefaults.standard.set(try text(o, "value"), forKey: group(o) + (try text(o, "key"))); reply(nil, nil)
-    case "Preferences.get": reply(["value": UserDefaults.standard.string(forKey: group(o) + (try text(o, "key"))) ?? NSNull()], nil)
+    case "Preferences.get": reply(["value": UserDefaults.standard.string(forKey: group(o) + (try text(o, "key"))) as Any? ?? NSNull()], nil)
     case "Preferences.remove": UserDefaults.standard.removeObject(forKey: group(o) + (try text(o, "key"))); reply(nil, nil)
     case "Preferences.clear": for k in kept(o) { UserDefaults.standard.removeObject(forKey: k) }; reply(nil, nil)
     case "Preferences.keys": let g = group(o).count; reply(["keys": kept(o).map { String($0.dropFirst(g)) }.sorted()], nil)
