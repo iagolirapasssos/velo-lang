@@ -69,7 +69,7 @@ renderer.link = function ({ href, title, tokens }) {
 renderer.code = function ({ text, lang }) {
   const esc = text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   // a server and the passwords only work in the terminal: no button there
-  const tryBtn = lang === "velo" && !/\bhttp\.serve\(|\bcrypto\.hash_password\(/.test(text) ? `<button class="btn try" data-i18n="tryIt">Try it</button>` : "";
+  const tryBtn = lang === "velo" && !/\buse "\.\//.test(text) && !/\bhttp\.serve\(|\bcrypto\.hash_password\(/.test(text) ? `<button class="btn try" data-i18n="tryIt">Try it</button>` : "";
   return `<pre class="${lang === "velo" ? "hl-src velo" : ""}">${tryBtn}<code>${esc}</code></pre>\n`;
 };
 marked.use({ renderer });
