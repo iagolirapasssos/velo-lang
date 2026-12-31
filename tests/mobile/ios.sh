@@ -1,17 +1,41 @@
 #!/bin/bash
-# installs the test app in the simulator, waits for its answer and shows it
+# installs the test app in the simulator, waits for its answer and shows it: in a common iPhone and in the last one of the list
 cd "$(dirname "$0")"
 ID=io.github.iagolirapasssos.vello-test
-UDID=$(xcrun simctl list devices available -j | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];print([x['udid'] for k in sorted(d) if 'iOS' in k for x in d[k] if 'iPhone' in x['name']][-1])")
-xcrun simctl boot "$UDID"; xcrun simctl bootstatus "$UDID" >/dev/null
-xcrun simctl install "$UDID" ios/build/Build/Products/Debug-iphonesimulator/App.app || exit 1
-xcrun simctl launch "$UDID" $ID || exit 1
-BOX=$(xcrun simctl get_app_container "$UDID" $ID data)
-for i in $(seq 60); do
-  R=$(cat "$BOX/Documents/result.txt" 2>/dev/null)
-  case "$R" in *"ALL OK"*|*FAILED*) break;; esac
-  sleep 2
-done
-xcrun simctl io "$UDID" screenshot out/screen.png
-echo "$R"
-[[ "$R" == *"ALL OK"* ]]
+xcodebuild -version | head -1
+PHONES=$(xcrun simctl list devices available -j | python3 -c "
+import json, sys, re
+d = json.load(sys.stdin)['devices']
+key = lambda k: [int(n) for n in re.findall(r'\d+', k)]
+last = sorted((k for k in d if 'iOS' in k and any('iPhone' in x['name'] for x in d[k])), key=key)[-1]
+phones = [x for x in d[last] if 'iPhone' in x['name']]
+common = [x for x in phones if re.fullmatch(r'iPhone \d+', x['name'])] or phones
+two = [common[-1]] + [x for x in phones[-1:] if x is not common[-1]]
+for x in two: print(x['udid'], x['name'].replace(' ', '_'), last.split('.')[-1])")
+echo "$PHONES"
+all=0
+while read -r UDID NAME SYSTEM; do
+  echo "== $NAME ($SYSTEM)"
+  xcrun simctl boot "$UDID"; xcrun simctl bootstatus "$UDID" >/dev/null
+  xcrun simctl install "$UDID" ios/build/Build/Products/Debug-iphonesimulator/App.app || exit 1
+  xcrun simctl launch "$UDID" $ID || exit 1
+  BOX=$(xcrun simctl get_app_container "$UDID" $ID data)
+  R=""
+  END=$((SECONDS + 300))
+  while [ $SECONDS -lt $END ]; do
+    R=$(cat "$BOX/Documents/result.txt" 2>/dev/null)
+    case "$R" in *"ALL OK"*|*FAILED*) break;; esac
+    sleep 2
+  done
+  echo "$R"
+  # a phone that folds has two screens
+  xcrun simctl io "$UDID" screenshot "out/$NAME.png" 2>/dev/null || for n in 1 2 3; do xcrun simctl io "$UDID" screenshot --display=$n "out/$NAME-$n.png" 2>/dev/null; done
+  if [[ "$R" != *"ALL OK"* ]]; then
+    all=1
+    xcrun simctl spawn "$UDID" launchctl list | grep -i vello
+    xcrun simctl spawn "$UDID" log show --last 6m --style compact --predicate 'process == "App" AND (messageType >= 16 OR subsystem CONTAINS "WebKit")' | tail -60 | cut -c1-300
+    ls -t ~/Library/Logs/DiagnosticReports 2>/dev/null | head -5
+  fi
+  xcrun simctl shutdown "$UDID"
+done <<< "$PHONES"
+exit $all
