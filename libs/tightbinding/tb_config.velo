@@ -10,11 +10,14 @@ use "./tb_lattice" { from_json, Structure }
 use "./tb_kspace" { auto_mesh, special_points }
 use "./tb_orbitals" { make_orbitals }
 use "./tb_elements" { ELEMENTS }
+use "./tb_gth" { covered }
 
 pub let DEFAULTS = {
   format: "vellotb", version: 1, name: "",
   structure: {build: {kind: "crystal", prototype: "honeycomb", a: 2.46, elements: ["C"]}, steps: []},
   model: "graphene-pz",
+  method: "tb",                     # tb, dft, or both: the DFT uses the same structure, k-points, smearing, doping and field
+  dft: {functional: "pbe", cutoff: "auto", vacuum: 10.0, spin: "auto", start: nil, grid: "fast", tolerance: 3e-6, steps: 80, mixing: 0.7, screen: nil, empty: "auto", points: "auto", charges: {}, relax: false, fmax: 0.03, relax_steps: 60},
   mechanics_model: "auto",          # the model for energies and forces, when the first one has no energies
   terms: {
     scc: {on: false, gamma: "dftb", mixing: "broyden", alpha: 0.3, tolerance: 1e-6, steps: 200},
@@ -113,7 +116,9 @@ pub fn mechanics_model(config, model, s) {
 }
 pub fn mesh_of(config, s, factor = 1) {
   let k = config.kspace
-  let step = k.spacing == nil or k.spacing == "auto" ? (s.dims() == 3 ? 0.25 : s.dims() == 2 ? 0.12 : 0.08) : k.spacing
+  # a DFT pays much more for each point, and needs fewer: both methods then use the same coarser mesh
+  let heavy = (config.method ?? "tb") != "tb"
+  let step = k.spacing == nil or k.spacing == "auto" ? (s.dims() == 3 ? (heavy ? 0.3 : 0.25) : s.dims() == 2 ? (heavy ? 0.2 : 0.12) : heavy ? 0.15 : 0.08) : k.spacing
   let m = k.mesh == nil or k.mesh == "auto" ? auto_mesh(s, step) : k.mesh
   return [0, 1, 2].map(a => s.pbc[a] ? Math.max(1, Math.round(m[a] * factor)) : 1)
 }
@@ -175,7 +180,7 @@ pub fn check(config) {
   let out = []
   let bad = (where, text) => { out.push({where: where, text: text}) }
   for k in keys(config) { if not (k in DEFAULTS) and not ["notes", "article", "created", "view"].includes(k) { bad(k, "'{k}' is not a part of a configuration. The parts are {join(keys(DEFAULTS), ", ")}") } }
-  for group in ["terms", "fields", "kspace", "smearing", "solver", "study"] { for k in keys(config[group] ?? {}) { if not (k in DEFAULTS[group]) and k != "flux" { bad("{group}.{k}", "'{k}' does not exist in {group}. It has {join(keys(DEFAULTS[group]), ", ")}") } } }
+  for group in ["terms", "fields", "kspace", "smearing", "solver", "study", "dft"] { for k in keys(config[group] ?? {}) { if not (k in DEFAULTS[group]) and k != "flux" { bad("{group}.{k}", "'{k}' does not exist in {group}. It has {join(keys(DEFAULTS[group]), ", ")}") } } }
   let c = complete(config)
   if not ["fermi", "gaussian", "mp", "none"].includes(c.smearing.kind) { bad("smearing.kind", "use fermi, gaussian, mp (Methfessel-Paxton) or none") }
   if not (c.smearing.width is num) or c.smearing.width < 0 { bad("smearing.width", "the width is a number of eV, zero or more") }
@@ -194,14 +199,24 @@ pub fn check(config) {
     if not (a.width is num) or a.width <= 0 { bad("study.arpes.width", "the resolution of the photoemission is a number of eV above zero") } }
   if c.study.sweep.on == true { try { let v = sweep_values(c.study.sweep)
     swept(config, c.study.sweep.what, v[0]) } catch e { bad("study.sweep", e.message) } }
+  let only_dft = c.method == "dft"
+  if not ["tb", "dft", "both"].includes(c.method) { bad("method", "the method is tb (tight binding), dft, or both") }
+  if c.method != "tb" { let d = c.dft
+    if not ["pbe", "lda"].includes(d.functional) { bad("dft.functional", "the functional is pbe or lda") }
+    if d.cutoff != "auto" and (not (d.cutoff is num) or d.cutoff < 50 or d.cutoff > 5000) { bad("dft.cutoff", "the cutoff is auto, or a number of eV from 50 to 5000") }
+    if not (d.vacuum is num) or d.vacuum < 3 or d.vacuum > 60 { bad("dft.vacuum", "the empty space is 3 to 60 angstrom") }
+    if not (d.tolerance is num) or d.tolerance <= 0 { bad("dft.tolerance", "the tolerance is a number of eV above zero") }
+    if d.spin != "auto" and d.spin != true and d.spin != false { bad("dft.spin", "the spin of the DFT is auto, true or false") }
+    if not ["fast", "full"].includes(d.grid) and not (d.grid is list and d.grid.length == 3) { bad("dft.grid", "the grid is fast, full, or three numbers") } }
   var model = nil
   try { model = model_of(c.model) } catch e { bad("model", e.message) }
   var s = nil
   try { s = structure_of(c.structure) } catch e { bad("structure", e.message) }
+  if s != nil and c.method != "tb" { for e in Array.from(set(s.el)) { if e == "X" or e == "Z" or not covered(e) { bad("structure", "the DFT has no pseudopotential for {e}") } } }
   if model != nil {
     for e, spec in (model.species ?? {}) { try { make_orbitals(spec, e) } catch x { bad("model.species.{e}", x.message) } }
     if s != nil {
-      for e in Array.from(set(s.el)) { if (model.species ?? {})[e] == nil and not (model.ignore ?? ["H"]).includes(e) { bad("model.species.{e}", "the structure has {e}, and the model has no orbitals for it. Give it a basis and on-site energies, or choose a model that knows it") } }
+      if not only_dft { for e in Array.from(set(s.el)) { if (model.species ?? {})[e] == nil and not (model.ignore ?? ["H"]).includes(e) { bad("model.species.{e}", "the structure has {e}, and the model has no orbitals for it. Give it a basis and on-site energies, or choose a model that knows it") } } }
       if s.count() == 0 { bad("structure", "there are no atoms") }
     }
   }

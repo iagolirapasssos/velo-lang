@@ -1,0 +1,272 @@
+# tb_pwfast.velo - the inner loops of the plane-wave DFT: Fourier transforms of many lines at once and products of
+# blocks of vectors, with WebAssembly instructions that work on pairs of doubles (the assembler is in tb_fast.velo).
+#
+# Complex numbers are kept as two rows, real and imaginary parts. All lengths and steps are in bytes, and every length
+# is a multiple of 16 (one pair of doubles).
+use "./tb_fast" { routine, module_with, I, at, both }
+
+let load = (base, o, u = 0) => at("v", base, o, u)
+# o over 0, 16, 32 ... while o + 16 <= len
+fn pairs(f, o, len, body) {
+  f.set(o, 0)
+  f.whilst(["+", o, 16], len, () => { body()
+    f.set(o, ["+", o, 16]) })
+}
+
+# ---------- Fourier transform ----------
+# One pass of the Stockham transform with radix r, on lines that lie side by side. The input of piece i starts at
+# i*gap; the output of (p, i) goes to (r p + i)*len. `turned` multiplies by the twiddle factors in tw: for each p, the
+# r - 1 pairs (cos, sin). The other direction is the same call with real and imaginary parts exchanged.
+let S3 = Math.sqrt(3.0) / 2
+let C51 = Math.cos(2 * Math.PI / 5)
+let C52 = Math.cos(4 * Math.PI / 5)
+let S51 = Math.sin(2 * Math.PI / 5)
+let S52 = Math.sin(4 * Math.PI / 5)
+fn radix(r: int, turned) = routine("r{r}{turned ? "t" : ""}", [I("sr"), I("si"), I("dr"), I("di"), I("tw"), I("m"), I("gap"), I("len")], f => {
+  let set = f.set
+  let number = (name, x) => { set(name, ["pair", ["f64", x]]) }
+  if r == 3 { number("h", 0.5)
+    number("ks3", S3) }
+  if r == 5 { number("kc1", C51)
+    number("kc2", C52)
+    number("ks1", S51)
+    number("ks2", S52) }
+  let plus = (o, a, b) => { set(o + "r", ["+", a + "r", b + "r"])
+    set(o + "i", ["+", a + "i", b + "i"]) }
+  let minus = (o, a, b) => { set(o + "r", ["-", a + "r", b + "r"])
+    set(o + "i", ["-", a + "i", b + "i"]) }
+  # o = a - i b and o = a + i b
+  let down = (o, a, b) => { set(o + "r", ["+", a + "r", b + "i"])
+    set(o + "i", ["-", a + "i", b + "r"]) }
+  let up = (o, a, b) => { set(o + "r", ["-", a + "r", b + "i"])
+    set(o + "i", ["+", a + "i", b + "r"]) }
+  set("p", 0)
+  f.whilst(["+", "p", 1], "m", () => {
+    for i in 0..r {
+      set("a{i}", i == 0 ? "sr" : ["+", "a{i - 1}", "gap"])
+      set("b{i}", i == 0 ? "si" : ["+", "b{i - 1}", "gap"])
+      set("c{i}", i == 0 ? "dr" : ["+", "c{i - 1}", "len"])
+      set("d{i}", i == 0 ? "di" : ["+", "d{i - 1}", "len"])
+      if turned and i > 0 {
+        set("u{i}s", at("s", "tw", (i - 1) * 16))
+        set("w{i}s", at("s", "tw", (i - 1) * 16 + 8))
+        set("u{i}", ["pair", "u{i}s"])
+        set("w{i}", ["pair", "w{i}s"])
+      }
+    }
+    pairs(f, "o", "len", () => {
+      for i in 0..r { set("x{i}r", load("a{i}", "o"))
+        set("x{i}i", load("b{i}", "o")) }
+      if r == 2 { plus("y0", "x0", "x1")
+        minus("y1", "x0", "x1") }
+      if r == 3 {
+        plus("t", "x1", "x2")
+        minus("q", "x1", "x2")
+        plus("y0", "x0", "t")
+        for z in ["r", "i"] { set("t" + z, ["-", "x0" + z, ["*", "h", "t" + z]])
+          set("q" + z, ["*", "ks3", "q" + z]) }
+        down("y1", "t", "q")
+        up("y2", "t", "q")
+      }
+      if r == 4 {
+        plus("t", "x0", "x2")
+        minus("q", "x0", "x2")
+        plus("v", "x1", "x3")
+        minus("e", "x1", "x3")
+        plus("y0", "t", "v")
+        minus("y2", "t", "v")
+        down("y1", "q", "e")
+        up("y3", "q", "e")
+      }
+      if r == 5 {
+        plus("t", "x1", "x4")
+        minus("q", "x1", "x4")
+        plus("v", "x2", "x3")
+        minus("e", "x2", "x3")
+        for z in ["r", "i"] {
+          set("y0" + z, ["+", "x0" + z, ["+", "t" + z, "v" + z]])
+          set("g" + z, ["+", "x0" + z, ["+", ["*", "kc1", "t" + z], ["*", "kc2", "v" + z]]])
+          set("k" + z, ["+", "x0" + z, ["+", ["*", "kc2", "t" + z], ["*", "kc1", "v" + z]]])
+          set("l" + z, ["+", ["*", "ks1", "q" + z], ["*", "ks2", "e" + z]])
+          set("n" + z, ["-", ["*", "ks2", "q" + z], ["*", "ks1", "e" + z]])
+        }
+        down("y1", "g", "l")
+        up("y4", "g", "l")
+        down("y2", "k", "n")
+        up("y3", "k", "n")
+      }
+      for i in 0..r {
+        if turned and i > 0 {
+          f.store("v", "c{i}", "o", ["-", ["*", "y{i}r", "u{i}"], ["*", "y{i}i", "w{i}"]])
+          f.store("v", "d{i}", "o", ["+", ["*", "y{i}r", "w{i}"], ["*", "y{i}i", "u{i}"]])
+        } else { f.store("v", "c{i}", "o", "y{i}r")
+          f.store("v", "d{i}", "o", "y{i}i") }
+      }
+    })
+    set("sr", ["+", "sr", "len"])
+    set("si", ["+", "si", "len"])
+    set("dr", ["+", "c{r - 1}", "len"])
+    set("di", ["+", "d{r - 1}", "len"])
+    if turned { set("tw", ["+", "tw", (r - 1) * 16]) }
+    set("p", ["+", "p", 1])
+  })
+})
+# ---------- moving numbers ----------
+# `many` single numbers, from every fs bytes to every ts bytes
+fn hop() = routine("hop", [I("from"), I("to"), I("many"), I("fs"), I("ts")], f => {
+  f.whilst(1, "many", () => {
+    f.store("s", "to", 0, at("s", "from", 0))
+    f.set("from", ["+", "from", "fs"])
+    f.set("to", ["+", "to", "ts"])
+    f.set("many", ["-", "many", 1])
+  })
+})
+# `many` pieces of len bytes
+fn lay() = routine("lay", [I("from"), I("to"), I("many"), I("fs"), I("ts"), I("len")], f => {
+  f.whilst(1, "many", () => {
+    pairs(f, "o", "len", () => { f.store("v", "to", "o", load("from", "o")) })
+    f.set("from", ["+", "from", "fs"])
+    f.set("to", ["+", "to", "ts"])
+    f.set("many", ["-", "many", 1])
+  })
+})
+fn wipe() = routine("wipe", [I("to"), I("len")], f => {
+  f.set("z", ["pair", ["f64", 0.0]])
+  pairs(f, "o", "len", () => { f.store("v", "to", "o", "z") })
+})
+# x and y times v
+fn times() = routine("times", [I("x"), I("y"), I("v"), I("len")], f => {
+  pairs(f, "o", "len", () => {
+    f.set("a", load("v", "o"))
+    f.store("v", "x", "o", ["*", load("x", "o"), "a"])
+    f.store("v", "y", "o", ["*", load("y", "o"), "a"])
+  })
+})
+# d += w (x^2 + y^2)
+fn weigh() = routine("weigh", [I("x"), I("y"), I("d"), I("len"), ["w", "s"]], f => {
+  both(f, "w")
+  pairs(f, "o", "len", () => {
+    f.set("a", load("x", "o"))
+    f.set("b", load("y", "o"))
+    f.store("v", "d", "o", ["+", load("d", "o"), ["*", "wv", ["+", ["*", "a", "a"], ["*", "b", "b"]]]])
+  })
+})
+
+# ---------- blocks of vectors ----------
+# The products <a|b> of two rows a and two rows b over len bytes, added to eight numbers at `to`:
+# re and im of a0b0, a0b1, a1b0, a1b1. as and bs are the steps to the second row (0 for a single one)
+fn meet() = routine("meet", [I("ar"), I("ai"), I("as"), I("br"), I("bi"), I("bs"), I("to"), I("len")], f => {
+  f.set("cr", ["+", "ar", "as"])
+  f.set("ci", ["+", "ai", "as"])
+  f.set("dr", ["+", "br", "bs"])
+  f.set("di", ["+", "bi", "bs"])
+  let sums = [0, 1, 2, 3].flatMap(k => ["s{k}", "t{k}"])
+  for x in sums { f.set(x, ["pair", ["f64", 0.0]]) }
+  pairs(f, "o", "len", () => {
+    f.set("pr", load("br", "o"))
+    f.set("pi", load("bi", "o"))
+    f.set("qr", load("dr", "o"))
+    f.set("qi", load("di", "o"))
+    for g in [["ar", "ai", 0], ["cr", "ci", 2]] {
+      f.set("xr", load(g[0], "o"))
+      f.set("xi", load(g[1], "o"))
+      for h in [["pr", "pi", 0], ["qr", "qi", 1]] {
+        let k = g[2] + h[2]
+        f.set("s{k}", ["+", "s{k}", ["+", ["*", "xr", h[0]], ["*", "xi", h[1]]]])
+        f.set("t{k}", ["+", "t{k}", ["-", ["*", "xr", h[1]], ["*", "xi", h[0]]]])
+      }
+    }
+  })
+  for i, x in sums { f.store("s", "to", i * 8, ["+", at("s", "to", i * 8), ["sum", x]]) }
+})
+# two rows y (ys apart) += sums over four rows x that are xs bytes apart; c: re and im of the 2 x 4 numbers, the four
+# of the first y, then the four of the second
+fn blend() = routine("blend", [I("yr"), I("yi"), I("ys"), I("xr"), I("xi"), I("xs"), I("c"), I("len")], f => {
+  f.set("zr", ["+", "yr", "ys"])
+  f.set("zi", ["+", "yi", "ys"])
+  for j in 0..4 {
+    f.set("a{j}", j == 0 ? "xr" : ["+", "a{j - 1}", "xs"])
+    f.set("b{j}", j == 0 ? "xi" : ["+", "b{j - 1}", "xs"])
+  }
+  for j in 0..8 { f.set("e{j}s", at("s", "c", j * 16))
+    f.set("g{j}s", at("s", "c", j * 16 + 8))
+    f.set("e{j}", ["pair", "e{j}s"])
+    f.set("g{j}", ["pair", "g{j}s"]) }
+  pairs(f, "o", "len", () => {
+    f.set("p", load("yr", "o"))
+    f.set("q", load("yi", "o"))
+    f.set("r", load("zr", "o"))
+    f.set("s", load("zi", "o"))
+    for j in 0..4 {
+      f.set("x", load("a{j}", "o"))
+      f.set("y", load("b{j}", "o"))
+      for t in [["p", "q", j], ["r", "s", j + 4]] {
+        f.set(t[0], ["+", t[0], ["-", ["*", "e{t[2]}", "x"], ["*", "g{t[2]}", "y"]]])
+        f.set(t[1], ["+", t[1], ["+", ["*", "e{t[2]}", "y"], ["*", "g{t[2]}", "x"]]]) }
+    }
+    f.store("v", "yr", "o", "p")
+    f.store("v", "yi", "o", "q")
+    f.store("v", "zr", "o", "r")
+    f.store("v", "zi", "o", "s")
+  })
+})
+
+let made = {}
+# The routines with a memory of their own for each name, once for each worker
+pub fn wave_loops(name = "waves") {
+  if made[name] != nil { return made[name] }
+  let r = module_with([2, 3, 4, 5].flatMap(r => [radix(r, true), radix(r, false)]) + [hop(), lay(), wipe(), times(), weigh(), meet(), blend()])
+  if r == nil { throw Error("the DFT needs WebAssembly, which this browser does not have") }
+  made[name] = r
+  return r
+}
+
+# ---------- the transform of n points on many lines ----------
+let W = 16                                       # how many lines go together
+pub let LINES = W
+pub fn good_size(n: int) -> int {
+  var m = Math.max(1, Math.ceil(n))
+  loop {
+    var x = m
+    for p in [2, 3, 5] { while x % p == 0 { x = x / p } }
+    if x == 1 { return m }
+    m += 1
+  }
+}
+# The passes for n points and where their twiddle factors go. `put(list)` writes numbers and answers their address
+pub fn plan_line(n: int, put) {
+  let list = []
+  var left = n
+  for r in [5, 3, 4, 2] { while left % r == 0 { list.push(r)
+    left = left / r } }
+  if left != 1 { throw Error("a grid of {n} points: only products of 2, 3 and 5") }
+  let steps = []
+  var size = n
+  var s = 1
+  for r in list {
+    let m = size / r
+    let tw = []
+    for p in 0..m { for i in 1..r { let t = -2 * Math.PI * ((p * i) % size) / size
+      tw.push(Math.cos(t), Math.sin(t)) } }
+    steps.push({name: m == 1 ? "r{r}" : "r{r}t", m: m, s: s, tw: m == 1 ? 0 : put(tw)})
+    size = m
+    s = s * r
+  }
+  return {n: n, steps: steps}
+}
+# In place on `a` (n rows of W numbers, real part, then the imaginary part at a + im), with `b` as the other buffer of
+# the same shape. Answers the buffer that holds the result
+pub fn run_line(run, plan, a: int, b: int, im: int, back) -> int {
+  var x = a
+  var y = b
+  let u = back ? im : 0
+  let v = back ? 0 : im
+  for st in plan.steps {
+    let len = st.s * W * 8
+    run[st.name](x + u, x + v, y + u, y + v, st.tw, st.m, st.m * len, len)
+    let t = x
+    x = y
+    y = t
+  }
+  return x
+}

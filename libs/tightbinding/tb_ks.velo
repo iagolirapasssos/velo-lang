@@ -1,0 +1,675 @@
+# tb_ks.velo - density functional theory in VelloScript: the density that makes the energy of Kohn and Sham smallest.
+#
+# The same method as eminus, written again in VelloScript: plane waves, k-points, the pseudopotentials of Goedecker,
+# Teter and Hutter, LDA or PBE, with or without spin, and smearing.
+#   https://github.com/wangenau/eminus (Apache-2.0)
+#   S. Schulze, S. Schwalbe, K. Trepte, S. Gräfe, eminus - Pythonic electronic structure theory,
+#   SoftwareX 29, 102035 (2025), doi 10.1016/j.softx.2025.102035
+# eminus was validated by its authors against Quantum ESPRESSO, PWDFT.jl and JDFTx; the tests of this library repeat its
+# reference energies. Where eminus walks down the energy directly, this module mixes the density from one step to the
+# next (P. Pulay, Chem. Phys. Lett. 73, 393 (1980); D. G. Anderson, J. ACM 12, 547 (1965)), as DFTK.jl does.
+#   P. Hohenberg, W. Kohn, Phys. Rev. 136, B864 (1964); W. Kohn, L. J. Sham, Phys. Rev. 140, A1133 (1965)
+#   J. P. Perdew, K. Burke, M. Ernzerhof, Phys. Rev. Lett. 77, 3865 (1996)
+#
+# Inside, everything is in hartree and bohr; what comes out is in eV and angstrom.
+use "./tb_gth" { pseudo }
+use "./tb_xc" { xc_point }
+use "./tb_atom" { solve_atom, configuration, over_r, BOHR, HARTREE }
+use "./tb_elements" { ELEMENTS }
+use "./tb_lattice" { norm3, dot3, cross3, inverse3, xyz_to_frac, unit3 }
+use "./tb_pw" { grid_transform }
+use "./tb_pwfast" { good_size }
+use "./tb_kspace" { fermi_level, occupation, entropy_term, erfc }
+use "./tb_linalg" { inverse, dense }
+
+let PI = Math.PI
+
+# ---------- the system ----------
+# A cell with room around what does not repeat: plane waves repeat everything
+pub fn roomy(s, room: float) {
+  let t = s.copy()
+  for a in 0..3 { if s.pbc[a] { continue }
+    let u = s.cell[a].map(x => x / norm3(s.cell[a]))
+    let along = Array.from({length: s.count()}, (_, i) => dot3(s.at(i), u))
+    let need = Math.max(...along) - Math.min(...along) + room
+    t.cell[a] = u.map(x => x * need)
+  }
+  return t
+}
+# o: {functional: pbe | lda, cutoff (hartree), vacuum (angstrom), grid, spin, moments, charges: {element: valence}}
+# Everything the cores need to know, and what the side that plans keeps for itself
+pub fn ks_system(structure, o) {
+  if structure.count() == 0 { throw Error("there are no atoms") }
+  let functional = o.functional ?? "pbe"
+  if functional != "pbe" and functional != "lda" { throw Error("the DFT has the functionals pbe and lda, not '{functional}'") }
+  let s = o.keep_cell == true ? structure.copy() : roomy(structure, o.vacuum ?? 10.0)
+  # while the atoms relax the empty space stays as it was
+  if o.box != nil { s.cell = o.box }
+  let cell = s.cell.map(v => v.map(x => x / BOHR))
+  let omega = Math.abs(dot3(cell[0], cross3(cell[1], cell[2])))
+  let inv = inverse3(cell)
+  # rows of 2 pi (a^-1) transposed
+  let vol = dot3(cell[0], cross3(cell[1], cell[2]))
+  let rec = [cross3(cell[1], cell[2]), cross3(cell[2], cell[0]), cross3(cell[0], cell[1])].map(v => v.map(x => 2 * PI * x / vol))
+  let cutoff = o.cutoff ?? 30.0
+  let n = o.grid ?? cell.map(v => good_size(2 * Math.floor(2 * Math.sqrt(2 * cutoff) * norm3(v) / (2 * PI)) + 1))
+  let kinds = {}
+  for e in set(s.el) {
+    if ELEMENTS[e] == nil or e == "X" or e == "Z" { throw Error("DFT needs real elements, and '{e}' is an invented one: replace it first") }
+    kinds[e] = pseudo(e, functional, o.charges?.[e]) }
+  let atoms = Array.from({length: s.count()}, (_, i) => ({at: s.at(i).map(x => x / BOHR), kind: s.el[i]}))
+  # tables of the free atoms: valence orbitals and valence charge as functions of |G|
+  let step = 0.05
+  let far = Math.sqrt(2 * cutoff)
+  let seeds = {}
+  let clouds = {}
+  for e, ps in kinds { let t = free_atom(e, ps, step, far)
+    seeds[e] = t.orbitals
+    clouds[e] = t.cloud }
+  let ions = atoms.reduce((q, a) => q + kinds[a.kind].charge, 0)
+  return {s: s, functional: functional, clouds: clouds, step: step, ions: ions, inv: inv, field: o.field, moments: o.moments,
+    context: {cell: cell, rec: rec, n: n, cutoff: cutoff, omega: omega, atoms: atoms, kinds: kinds, seeds: seeds, seed_step: step}}
+}
+fn bessel(l: int, x: float) -> float {
+  if x < 0.05 { let x2 = x * x
+    return l == 0 ? 1 - x2 / 6 : l == 1 ? x / 3 * (1 - x2 / 10) : l == 2 ? x2 / 15 * (1 - x2 / 14) : x2 * x / 105 * (1 - x2 / 18) }
+  let j0 = Math.sin(x) / x
+  if l == 0 { return j0 }
+  let j1 = (j0 - Math.cos(x)) / x
+  if l == 1 { return j1 }
+  let j2 = 3 * j1 / x - j0
+  return l == 2 ? j2 : 5 * j2 / x - j1
+}
+let FREE = {}
+# The valence shells that this pseudopotential leaves in play, from the free atom of tb_atom
+fn free_atom(e, ps, step: float, far: float) {
+  let key = "{e} {ps.charge} {far}"
+  if FREE[key] != nil { return FREE[key] }
+  let z = ELEMENTS[e].z
+  let atom = solve_atom(z)
+  let occ = configuration(z)
+  # the outermost shells first, until the electrons of the pseudopotential are all there
+  let order = keys(atom.shells).sort((a, b) => atom.shells[b].e - atom.shells[a].e)
+  let mine = []
+  var left: float = ps.charge
+  for s in order { if left < 0.5 { break }
+    let q = Math.min(left, occ[s])
+    mine.push({name: s, l: "spdf".indexOf(s[1]), u: atom.shells[s].u, q: q})
+    left -= q }
+  # p orbitals bond even where the free atom has none (Li, Be, Na, Mg)
+  let r: [float] = atom.r
+  let many = Math.ceil(2 * far / step) + 2
+  let few = Math.ceil(far / step) + 2
+  let cloud = Float64Array.from({length: many}, (_, i) => { let G = i * step
+    return mine.reduce((sum, m) => sum + m.q * over_r(r, j => m.u[j] * m.u[j] * bessel(0, G * r[j])), 0) })
+  let f = ps.charge / cloud[0]
+  let out = {cloud: cloud.map(x => x * f), orbitals: mine.map(m => ({name: m.name, l: m.l, table: Float64Array.from({length: few}, (_, i) => over_r(r, j => m.u[j] * r[j] * bessel(m.l, i * step * r[j])))}))}
+  FREE[key] = out
+  return out
+}
+
+# ---------- the grid ----------
+# Lists over half of the plane waves of the density (the other half are the complex conjugates)
+fn half_sphere(c) {
+  let n = c.n
+  let at = []
+  let mirror = []
+  let g = []
+  let g2 = []
+  let top = 8 * c.cutoff
+  let wrap = (i, m) => i > m / 2 ? i - m : i
+  for x in 0..n[0] { for y in 0..n[1] { for z in 0..n[2] {
+    let h = [wrap(x, n[0]), wrap(y, n[1]), wrap(z, n[2])]
+    # one of each pair, and nothing on the edge of an even grid
+    if h[0] < 0 or (h[0] == 0 and (h[1] < 0 or (h[1] == 0 and h[2] < 0))) { continue }
+    if 2 * h[0] == n[0] or 2 * h[1] == n[1] or 2 * h[2] == n[2] { continue }
+    let q = [0, 1, 2].map(a => h[0] * c.rec[0][a] + h[1] * c.rec[1][a] + h[2] * c.rec[2][a])
+    let s = dot3(q, q)
+    at.push((x * n[1] + y) * n[2] + z)
+    mirror.push((((n[0] - x) % n[0]) * n[1] + (n[1] - y) % n[1]) * n[2] + (n[2] - z) % n[2])
+    g.push(q[0], q[1], q[2])
+    g2.push(s)
+  } } }
+  let inside = g2.reduce((m, s) => m + (s <= top + 1e-9 ? 1 : 0), 0)
+  return {at: Int32Array.from(at), mirror: Int32Array.from(mirror), g: Float64Array.from(g), g2: Float64Array.from(g2), many: at.length, inside: inside}
+}
+# The mathematics of densities and potentials on the grid
+fn stage(q) {
+  let c = q.context
+  let n = c.n
+  let size = n[0] * n[1] * n[2]
+  let H = half_sphere(c)
+  let many = H.many
+  let turn = grid_transform(n)
+  let at: [int] = H.at
+  let mirror: [int] = H.mirror
+  let g2: [float] = H.g2
+  let g: [float] = H.g
+  let me = {H: H, size: size, many: many}
+  # real grids to coefficients: one or two at once
+  me.down = (a, b = nil) => {
+    let re: [float] = Float64Array.from(a)
+    let im: [float] = b == nil ? Float64Array(size) : Float64Array.from(b)
+    turn(re, im, false)
+    let f = 0.5 / size
+    let [ar, ai, br, bi] = [0, 1, 2, 3].map(_ => Float64Array(many))
+    split(re, im, at, mirror, many, f, ar, ai, br, bi)
+    return b == nil ? [{re: ar, im: ai}] : [{re: ar, im: ai}, {re: br, im: bi}]
+  }
+  # coefficients to real grids, one or two at once
+  me.up = (a, b = nil) => {
+    let re = Float64Array(size)
+    let im = Float64Array(size)
+    join_(re, im, at, mirror, many, a.re, a.im, b?.re ?? Float64Array(many), b?.im ?? Float64Array(many))
+    turn(re, im, true)
+    return b == nil ? [re] : [re, im]
+  }
+  # the three slopes of a function given by its coefficients
+  me.slopes = list => {
+    let parts = list.flatMap(f => [0, 1, 2].map(a => { let r = Float64Array(many)
+      let i = Float64Array(many)
+      along(f.re, f.im, g, a, many, r, i)
+      return {re: r, im: i} }))
+    let out = []
+    var i = 0
+    while i < parts.length { out.push(...(i + 1 < parts.length ? me.up(parts[i], parts[i + 1]) : me.up(parts[i])))
+      i += 2 }
+    return list.map((_, f) => out.slice(3 * f, 3 * f + 3))
+  }
+  # coefficients of the divergence of real fields
+  me.divergence = list => {
+    let flat = list.flat()
+    let parts = []
+    var i = 0
+    while i < flat.length { parts.push(...(i + 1 < flat.length ? me.down(flat[i], flat[i + 1]) : me.down(flat[i])))
+      i += 2 }
+    return list.map((_, f) => { let r = Float64Array(many)
+      let m = Float64Array(many)
+      for a in 0..3 { along(parts[3 * f + a].re, parts[3 * f + a].im, g, a, many, r, m) }
+      return {re: r, im: m} })
+  }
+  return me
+}
+fn split(re: [float], im: [float], at: [int], mirror: [int], many: int, f: float, ar: [float], ai: [float], br: [float], bi: [float]) {
+  for i in 0..many { let p = at[i]
+    let m = mirror[i]
+    let a = re[p]
+    let b = im[p]
+    let c = re[m]
+    let d = im[m]
+    ar[i] = f * (a + c)
+    ai[i] = f * (b - d)
+    br[i] = f * (b + d)
+    bi[i] = f * (c - a) }
+}
+fn join_(re: [float], im: [float], at: [int], mirror: [int], many: int, ar: [float], ai: [float], br: [float], bi: [float]) {
+  for i in 0..many { let p = at[i]
+    let m = mirror[i]
+    re[m] = ar[i] + bi[i]
+    im[m] = br[i] - ai[i]
+    re[p] = ar[i] - bi[i]
+    im[p] = ai[i] + br[i] }
+}
+fn along(fr: [float], fi: [float], g: [float], a: int, many: int, r: [float], m: [float]) {
+  for i in 0..many { let k = g[3 * i + a]
+    r[i] -= k * fi[i]
+    m[i] += k * fr[i] }
+}
+fn table_at(t: [float], x: float) -> float { let i = Math.floor(x)
+  return i + 1 < t.length ? t[i] + (x - i) * (t[i + 1] - t[i]) : 0.0 }
+# sum over the atoms of a function of |G| for each kind, times the phase of its place, over the cell volume
+fn superpose(c, H, of, weight = nil) {
+  let many: int = H.many
+  let re: [float] = Float64Array(many)
+  let im: [float] = Float64Array(many)
+  let g: [float] = H.g
+  for i, atom in c.atoms {
+    let f: [float] = of(atom.kind)
+    let w: float = (weight == nil ? 1.0 : weight[i]) / c.omega
+    if w == 0 { continue }
+    let [x, y, z] = atom.at
+    phase_sum(re, im, g, f, many, x, y, z, w)
+  }
+  return {re: re, im: im}
+}
+fn phase_sum(re: [float], im: [float], g: [float], f: [float], many: int, x: float, y: float, z: float, w: float) {
+  for i in 0..many { let j = 3 * i
+    let t = g[j] * x + g[j + 1] * y + g[j + 2] * z
+    let v = w * f[i]
+    re[i] += v * Math.cos(t)
+    im[i] -= v * Math.sin(t) }
+}
+# The local part of a pseudopotential as a function of G^2
+fn local_part(ps, g2: float) -> float {
+  let r = ps.rloc
+  let [c1, c2, c3, c4] = ps.c
+  let k = (2 * PI) ** 1.5 * r ** 3
+  if g2 < 1e-12 { return 2 * PI * ps.charge * r * r + k * (c1 + 3 * c2 + 15 * c3 + 105 * c4) }
+  let x = g2 * r * r
+  let e = Math.exp(-0.5 * x)
+  return e * (-4 * PI * ps.charge / g2 + k * (c1 + c2 * (3 - x) + c3 * (15 - 10 * x + x * x) + c4 * (105 - 105 * x + 21 * x * x - x * x * x)))
+}
+
+# ---------- ions with ions ----------
+# Point charges in a uniform background, by the method of Ewald
+pub fn ewald(c) = ewald_sum(c, nil)
+fn ewald_forces(c, force) { ewald_sum(c, force) }
+fn ewald_sum(c, force) {
+  let Z = c.atoms.map(a => c.kinds[a.kind].charge)
+  let total = Z.reduce((a, b) => a + b, 0)
+  let squares = Z.reduce((a, b) => a + b * b, 0)
+  # a width that shares the work between the two sums
+  let eta = PI * (1 / c.omega) ** (2 / 3) * 1.5
+  let root = Math.sqrt(eta)
+  let far = 6.5 / root
+  let top = 6.5 * 2 * root
+  var e = -root / Math.sqrt(PI) * squares - PI * total * total / (2 * c.omega * eta)
+  let reach = (cells, length) => [0, 1, 2].map(a => { let [u, v] = [cells[(a + 1) % 3], cells[(a + 2) % 3]]
+    let w = cross3(u, v)
+    return Math.ceil(length * norm3(w) / Math.abs(dot3(cells[a], w))) + 1 })
+  let R = reach(c.cell, far)
+  let pairs = c.atoms.length
+  for x in -R[0]..=R[0] { for y in -R[1]..=R[1] { for z in -R[2]..=R[2] {
+    let T = [0, 1, 2].map(a => x * c.cell[0][a] + y * c.cell[1][a] + z * c.cell[2][a])
+    for i in 0..pairs { for j in 0..pairs {
+      if i == j and x == 0 and y == 0 and z == 0 { continue }
+      let [a, b] = [c.atoms[i].at, c.atoms[j].at]
+      let r = Math.hypot(a[0] - b[0] + T[0], a[1] - b[1] + T[1], a[2] - b[2] + T[2])
+      if r < far { let k = Z[i] * Z[j] * erfc(root * r) / r
+        e += 0.5 * k
+        if force != nil { let s = (k + 2 * root / Math.sqrt(PI) * Z[i] * Z[j] * Math.exp(-eta * r * r)) / (r * r)
+          for q in 0..3 { force[3 * i + q] = force[3 * i + q] + s * (a[q] - b[q] + T[q]) } } }
+    } }
+  } } }
+  let K = reach(c.rec, top)
+  for x in 0..=K[0] { for y in -K[1]..=K[1] { for z in -K[2]..=K[2] {
+    if x == 0 and (y < 0 or (y == 0 and z <= 0)) { continue }
+    let G = [0, 1, 2].map(a => x * c.rec[0][a] + y * c.rec[1][a] + z * c.rec[2][a])
+    let g2 = dot3(G, G)
+    if g2 > top * top { continue }
+    var [re, im] = [0.0, 0.0]
+    for i in 0..pairs { let t = dot3(G, c.atoms[i].at)
+      re += Z[i] * Math.cos(t)
+      im += Z[i] * Math.sin(t) }
+    let k = 4 * PI / c.omega * Math.exp(-g2 / (4 * eta)) / g2
+    e += k * (re * re + im * im)
+    if force != nil { for i in 0..pairs { let t = dot3(G, c.atoms[i].at)
+      let s = 2 * k * Z[i] * (Math.sin(t) * re - Math.cos(t) * im)
+      for q in 0..3 { force[3 * i + q] = force[3 * i + q] + s * G[q] } } }
+  } } }
+  return e
+}
+
+# ---------- potentials from a density ----------
+# rho: coefficients [total] or [total, up minus down]. Gives the potential of each spin on the grid (repulsion of the
+# electrons, exchange and correlation) and the energies in hartree
+fn potentials(q, S, rho) {
+  let c = q.context
+  let spins = rho.length
+  let pbe = q.functional == "pbe"
+  let many = S.many
+  let g2: [float] = S.H.g2
+  let grids = spins == 1 ? S.up(rho[0]) : S.up(rho[0], rho[1])
+  let slopes = pbe ? S.slopes(rho) : nil
+  let xc = through(grids, slopes, pbe, S.size)
+  let dv = c.omega / S.size
+  var hartree = 0.0
+  let vh = {re: Float64Array(many), im: Float64Array(many)}
+  hartree = repulsion(rho[0].re, rho[0].im, g2, many, vh.re, vh.im) * c.omega
+  let vh_only = {re: Float64Array.from(vh.re), im: Float64Array.from(vh.im)}
+  let sums = [vh]
+  if spins == 2 { sums.push({re: Float64Array(many), im: Float64Array(many)}) }
+  if pbe { let d = S.divergence(xc.flow)
+    # flow is that of the total and of the difference: subtract its divergence
+    for s in 0..spins { take_from(sums[s].re, d[s].re, many)
+      take_from(sums[s].im, d[s].im, many) } }
+  let smooth = spins == 1 ? S.up(sums[0]) : S.up(sums[0], sums[1])
+  let V = []
+  var with_density = 0.0
+  for s in 0..spins { let v: [float] = xc.v[s]
+    let a: [float] = smooth[0]
+    let b: [float] = spins == 2 ? smooth[1] : a
+    let sign = spins == 1 ? 0.0 : s == 0 ? 1.0 : -1.0
+    for i in 0..S.size { v[i] += a[i] + sign * b[i] }
+    V.push(v) }
+  # sum over the spins of V rho
+  let t: [float] = grids[0]
+  let m: [float] = spins == 2 ? grids[1] : t
+  let v0: [float] = V[0]
+  let v1: [float] = spins == 2 ? V[1] : V[0]
+  if spins == 1 { for i in 0..S.size { with_density += v0[i] * t[i] } } else { for i in 0..S.size { with_density += 0.5 * (v0[i] * (t[i] + m[i]) + v1[i] * (t[i] - m[i])) } }
+  return {vh: vh_only, V: V, hartree: hartree, xc: xc.energy * dv, double: with_density * dv, grids: grids}
+}
+fn take_from(a: [float], b: [float], many: int) { for i in 0..many { a[i] -= b[i] } }
+fn repulsion(r: [float], m: [float], g2: [float], many: int, vr: [float], vi: [float]) -> float {
+  var e = 0.0
+  for i in 0..many { if g2[i] < 1e-12 { continue }
+    let k = 4 * PI / g2[i]
+    vr[i] = k * r[i]
+    vi[i] = k * m[i]
+    e += k * (r[i] * r[i] + m[i] * m[i]) }        # half of the sum over G and -G
+  return e
+}
+# exchange and correlation point by point. flow: 2 de/ds grad n, combined for the total and the difference
+fn through(grids, slopes, pbe: bool, size: int) {
+  let spins = grids.length
+  let out: [float] = Float64Array(6)
+  let t: [float] = grids[0]
+  let m: [float] = spins == 2 ? grids[1] : grids[0]
+  let va: [float] = Float64Array(size)
+  let vb: [float] = spins == 2 ? Float64Array(size) : va
+  var e = 0.0
+  if not pbe {
+    for i in 0..size { let d = spins == 2 ? m[i] : 0.0
+      xc_point(false, Math.max(0.0, (t[i] + d) / 2), Math.max(0.0, (t[i] - d) / 2), 0.0, 0.0, 0.0, out)
+      e += out[0]
+      va[i] = out[1]
+      if spins == 2 { vb[i] = out[2] } }
+    return {energy: e, v: spins == 2 ? [va, vb] : [va], flow: nil}
+  }
+  let tx: [float] = slopes[0][0]
+  let ty: [float] = slopes[0][1]
+  let tz: [float] = slopes[0][2]
+  if spins == 1 {
+    for i in 0..size { let s = (tx[i] * tx[i] + ty[i] * ty[i] + tz[i] * tz[i]) / 4
+      let h = Math.max(0.0, t[i] / 2)
+      xc_point(true, h, h, s, s, s, out)
+      e += out[0]
+      va[i] = out[1]
+      # d/ds of the total: the three parts together
+      let f = 2 * (out[3] + out[4] + out[5]) / 4
+      tx[i] = f * tx[i]
+      ty[i] = f * ty[i]
+      tz[i] = f * tz[i] }
+    return {energy: e, v: [va], flow: [[tx, ty, tz]]}
+  }
+  let mx: [float] = slopes[1][0]
+  let my: [float] = slopes[1][1]
+  let mz: [float] = slopes[1][2]
+  for i in 0..size {
+    let ax = (tx[i] + mx[i]) / 2
+    let ay = (ty[i] + my[i]) / 2
+    let az = (tz[i] + mz[i]) / 2
+    let bx = (tx[i] - mx[i]) / 2
+    let by = (ty[i] - my[i]) / 2
+    let bz = (tz[i] - mz[i]) / 2
+    xc_point(true, Math.max(0.0, (t[i] + m[i]) / 2), Math.max(0.0, (t[i] - m[i]) / 2), ax * ax + ay * ay + az * az, ax * bx + ay * by + az * bz, bx * bx + by * by + bz * bz, out)
+    e += out[0]
+    va[i] = out[1]
+    vb[i] = out[2]
+    let u = 2 * out[3]
+    let w = out[4]
+    let d = 2 * out[5]
+    # flow of up and of down, then their half sum and half difference
+    let fx = u * ax + w * bx
+    let fy = u * ay + w * by
+    let fz = u * az + w * bz
+    let hx = d * bx + w * ax
+    let hy = d * by + w * ay
+    let hz = d * bz + w * az
+    tx[i] = (fx + hx) / 2
+    ty[i] = (fy + hy) / 2
+    tz[i] = (fz + hz) / 2
+    mx[i] = (fx - hx) / 2
+    my[i] = (fy - hy) / 2
+    mz[i] = (fz - hz) / 2
+  }
+  return {energy: e, v: [va, vb], flow: [[tx, ty, tz], [mx, my, mz]]}
+}
+
+# ---------- the loop ----------
+# How different two densities are: the repulsion energy of the difference (hartree); the magnetization without 1/G^2
+fn distance(a, b, S, omega: float) -> float {
+  var sum = 0.0
+  for s in 0..a.length { sum += overlap(a[s].re, b[s].re, S.H.g2, S.many, s == 1) + overlap(a[s].im, b[s].im, S.H.g2, S.many, s == 1) }
+  return sum * omega
+}
+fn overlap(x: [float], y: [float], g2: [float], many: int, flat: bool) -> float {
+  var s = 0.0
+  if flat { for i in 0..many { s += x[i] * y[i] }
+    return 4 * PI * s }
+  for i in 0..many { if g2[i] > 1e-12 { s += x[i] * y[i] / g2[i] } }
+  return 4 * PI * s
+}
+fn mixed(list, coefs, many: int) {
+  let out = list[0].map(_ => ({re: Float64Array(many), im: Float64Array(many)}))
+  for i, x in list { for s in 0..x.length { plus(out[s].re, x[s].re, coefs[i], many)
+    plus(out[s].im, x[s].im, coefs[i], many) } }
+  return out
+}
+fn plus(a: [float], b: [float], f: float, many: int) { for i in 0..many { a[i] += f * b[i] } }
+
+# q: from ks_system. o: {mesh: {k, w}, electrons, smearing (eV), pool, id, tolerance (hartree), steps, extra bands,
+# report(step, change)}. Gives the levels (eV), the Fermi level, energies (eV) and the potential
+pub async fn ground_dft(q, o) {
+  let c = q.context
+  let pool = o.pool
+  let sm = o.smearing
+  let spins = o.spin == true ? 2 : 1
+  let full = spins == 1 ? 2 : 1
+  let electrons: float = o.electrons ?? q.ions
+  let half = Math.ceil(electrons / 2 - 1e-9)
+  let bands = o.bands ?? half + Math.max(4, Math.ceil(0.15 * half))
+  # how many bands have to be right: those with electrons
+  var need = Math.min(bands, spins == 2 ? half + 2 : half)
+  let S = stage(q)
+  let H = S.H
+  let many = S.many
+  let norms = Float64Array.from(H.g2, x => Math.sqrt(x) / q.step)
+  # the pull of the ions
+  let shapes = {}
+  for e, ps in c.kinds { shapes[e] = Float64Array.from(H.g2, x => local_part(ps, x)) }
+  let vloc = S.up(superpose(c, H, e => shapes[e]))[0]
+  if q.field != nil { add_field(q, vloc) }
+  # the first density: the free atoms side by side
+  let clouds = {}
+  for e, t in q.clouds { clouds[e] = Float64Array.from(norms, x => table_at(t, x)) }
+  var rho = [superpose(c, H, e => clouds[e])]
+  let f = electrons / (rho[0].re[0] * c.omega)
+  for i in 0..many { rho[0].re[i] = f * rho[0].re[i]
+    rho[0].im[i] = f * rho[0].im[i] }
+  if spins == 2 { rho.push(superpose(c, H, e => clouds[e], q.moments ?? c.atoms.map(_ => 0.0))) }
+  # or, when the atoms only moved a little, the last density with the free atoms carried along
+  let free = rho[0]
+  let near = o.near != nil and o.near.cloud.length == spins and o.near.cloud[0].re.length == free.re.length ? o.near : nil
+  if near != nil { rho = near.cloud.map((x, s) => s == 0 ? mixed([[x], [free], [near.free]], [1.0, 1.0, -1.0], many)[0] : x) }
+  let ions = ewald(c) + in_field(q)
+  let jobs = []
+  for i in 0..o.mesh.k.length { for s in 0..spins { jobs.push({key: "m{i}", k: o.mesh.k[i], spin: s, w: o.mesh.w[i]}) } }
+  let lanes = Math.max(1, Math.min(pool.size, jobs.length))
+  let shares = Array.from({length: lanes}, (_, l) => jobs.map((x, i) => i).filter(i => i % lanes == l))
+  let id = o.id
+  pool.put(id, c)
+  let tolerance = o.tolerance ?? 1e-7
+  let past = []
+  let history = []
+  var tight = near == nil ? 3e-2 : 2e-3
+  var step = 0
+  var done = false
+  var out = nil
+  var levels = []
+  var mu = 0.0
+  var P = nil
+  var energy = nil
+  var V = nil
+  var next_cloud = nil
+  loop {
+    step += 1
+    P = potentials(q, S, rho)
+    V = P.V.map(v => { let t = Float64Array(S.size)
+      sum_two(t, v, vloc, S.size)
+      return t })
+    let args = shares.map((list, l) => ({lane: l, items: list.map(i => ({key: jobs[i].key, k: jobs[i].k, spin: jobs[i].spin})), V: V, bands: bands, need: need, tolerance: tight, coarse: step == 1 ? 0.05 : 0.3, steps: step == 1 and near == nil ? 12 : 5, keep: o.keep}))
+    let solved = await pool.map("waves", id, args)
+    levels = Array.from({length: jobs.length})
+    for l, list in shares { for j, i in list { levels[i] = solved[l][j] } }
+    let table = jobs.map((x, i) => ({k: x.k, channel: x.spin, w: x.w, e: levels[i].e.map(v => v * HARTREE)}))
+    mu = fermi_level(table, electrons, full, sm)
+    let filled = table.map(t => Float64Array.from(t.e, e => t.w * full * occupation(e - mu, sm)))
+    var sum_e = 0.0
+    var entropy = 0.0
+    for i, t in table { for b in 0..bands { sum_e += filled[i][b] * t.e[b] / HARTREE
+      entropy += t.w * full * entropy_term(t.e[b] - mu, sm) / HARTREE } }
+    let top = Math.max(...filled.map((v, i) => v[bands - 1] / (table[i].w * full)))
+    if top > 1e-3 and o.bands == nil { throw Error("too few empty states for this smearing: the last one is {(100 * top).toFixed(1)} % full") }
+    need = Math.max(1, ...filled.map((v, i) => { var n = bands
+      while n > 1 and v[n - 1] < 1e-7 * table[i].w * full { n -= 1 }
+      return n }))
+    # the energy with this density, correct to second order in its error
+    energy = {total: sum_e - P.double + P.hartree + P.xc + ions + entropy, band: sum_e, hartree: P.hartree, xc: P.xc, ions: ions, entropy: entropy}
+    let parts = await pool.map("waves-density", id, shares.map((list, l) => ({lane: l, spins: spins, items: list.map(i => ({key: jobs[i].key, k: jobs[i].k, spin: jobs[i].spin, w: filled[i]}))})))
+    if parts.some(x => x == nil) { throw Error("a computer left in the middle of the DFT: start the study again") }
+    let up = add_all(parts.map(x => x[0]), S.size)
+    var next = nil
+    if spins == 1 { next = S.down(up) } else { let dn = add_all(parts.map(x => x[1]), S.size)
+      let [a, b] = S.down(up, dn)
+      next = mixed([[a, a], [b, b]], [1.0, 1.0], many)
+      for i in 0..many { next[1].re[i] = a.re[i] - b.re[i]
+        next[1].im[i] = a.im[i] - b.im[i] } }
+    next_cloud = next
+    # the missing piece, and how much energy it could still give
+    let miss = mixed([next, rho], [1.0, -1.0], many)
+    let change = distance(miss, miss, S, c.omega)
+    history.push({energy: energy.total * HARTREE, change: change * HARTREE, applied: solved.flat().reduce((s, x) => s + x.applied, 0)})
+    if o.report != nil { o.report(step, change, tolerance, energy.total * HARTREE) }
+    if change < tolerance and step > 2 { done = true
+      break }
+    if step >= (o.steps ?? 80) { break }
+    tight = Math.min(tight, Math.max(1e-6, (near == nil ? 0.06 : 0.15) * Math.sqrt(change / Math.max(1, electrons))))
+    past.push({rho: rho, miss: miss})
+    if past.length > 8 { past.shift() }
+    # the combination of the past densities whose missing piece is the smallest, plus a part of that piece
+    let w = best(past.map(p => p.miss), S, c.omega)
+    let base = mixed(past.map(p => p.rho), w, many)
+    let rest = mixed(past.map(p => p.miss), w, many)
+    let alpha = o.mixing ?? 0.7
+    if o.screen != nil and o.screen > 0 { let k2 = o.screen * o.screen
+      for i in 0..many { let d = H.g2[i] / (H.g2[i] + k2)
+        rest[0].re[i] = d * rest[0].re[i]
+        rest[0].im[i] = d * rest[0].im[i] } }
+    rho = mixed([base, rest], [1.0, alpha], many)
+  }
+  let table = jobs.map((x, i) => ({k: x.k, channel: x.spin, w: x.w, e: levels[i].e.map(v => v * HARTREE)}))
+  let eV = {}
+  for k, v in energy { eV[k] = v * HARTREE }
+  return {mu: mu, levels: table, energy: eV, V: V, rho: P.grids, cloud: rho, free: free, converged: done, steps: step, history: history, bands: bands, need: need, spins: spins, electrons: electrons, n: c.n, waves: Math.max(...levels.map(x => x.waves)), S: S, electro: electro(S, P.vh, vloc), shares: shares, jobs: jobs, id: id, cloud: next_cloud}
+}
+# ---------- after the loop ----------
+# Electrons on each atom (Loewdin), magnetic moments, and the force on each atom in eV/angstrom
+pub async fn after_dft(q, g, pool, smearing) {
+  let c = q.context
+  let S = g.S
+  let full = g.spins == 1 ? 2 : 1
+  let args = g.shares.map((list, l) => ({lane: l, spins: g.spins, items: list.map(i => ({key: g.jobs[i].key, k: g.jobs[i].k, spin: g.jobs[i].spin, w: g.levels[i].e.map(e => g.levels[i].w * full * occupation(e - g.mu, smearing))}))}))
+  let parts = await pool.map("waves-finish", g.id, args)
+  if parts.some(x => x == nil) { throw Error("a computer left in the middle of the DFT: start the study again") }
+  let n = c.atoms.length
+  let force = Float64Array(3 * n)
+  for p in parts { for i in 0..3 * n { force[i] = force[i] + p.force[i] } }
+  # the local part: how the energy of the density changes when an atom moves
+  let rho = g.cloud[0]
+  let many = S.many
+  let shapes = {}
+  for e, ps in c.kinds { shapes[e] = Float64Array.from(S.H.g2, x => local_part(ps, x)) }
+  for i, atom in c.atoms { pull(rho.re, rho.im, shapes[atom.kind], S.H.g, many, atom.at, force, 3 * i) }
+  ewald_forces(c, force)
+  if q.field != nil { let E = q.field.map(x => x * BOHR / HARTREE)
+    for i, atom in c.atoms { for a in 0..3 { force[3 * i + a] = force[3 * i + a] + c.kinds[atom.kind].charge * E[a] } } }
+  # what is left of the sum is the error of the grid: the forces of a crystal add up to nothing
+  for a in 0..3 { var sum = 0.0
+    for i in 0..n { sum += force[3 * i + a] }
+    for i in 0..n { force[3 * i + a] = force[3 * i + a] - sum / n } }
+  # charges
+  let on = Array.from({length: g.spins}, (_, s) => { var t = nil
+    for p in parts { if p.on[s] == nil { continue }
+      if t == nil { t = Float64Array.from(p.on[s]) } else { plus(t, p.on[s], 1.0, t.length) } }
+    return t })
+  let orbitals = orbitals_of(q)
+  let atoms = on.map(t => { let v = Float64Array(n)
+    for o, x in orbitals { v[x.atom] = v[x.atom] + t[o] }
+    return v })
+  let found = atoms.reduce((s, v) => s + v.reduce((a, b) => a + b, 0), 0)
+  # what the orbitals of the free atoms do not hold is shared in proportion
+  let f = g.electrons / found
+  return {force: force.map(x => x * HARTREE / BOHR), electrons: Float64Array.from({length: n}, (_, i) => f * atoms.reduce((s, v) => s + v[i], 0)), moment: g.spins == 2 ? Float64Array.from({length: n}, (_, i) => f * (atoms[0][i] - atoms[1][i])) : nil, held: found / g.electrons}
+}
+# The orbitals behind the shares of a state: atom, shell and m, in the order of the cores
+pub fn orbitals_of(q) {
+  let out = []
+  for i, atom in q.context.atoms { for s in q.context.seeds[atom.kind] { for m in 0..2 * s.l + 1 { out.push({atom: i, el: atom.kind, l: s.l, m: m, name: s.name + (s.l == 1 ? ["y", "z", "x"][m] : s.l == 2 ? ["xy", "yz", "z2", "xz", "x2-y2"][m] : s.l == 3 ? str(m - 3) : ""), shell: s.name}) } } }
+  return out
+}
+fn pull(re: [float], im: [float], f: [float], g: [float], many: int, at, force, p: int) {
+  let [x, y, z] = at
+  var fx = 0.0
+  var fy = 0.0
+  var fz = 0.0
+  for i in 0..many { let j = 3 * i
+    let t = g[j] * x + g[j + 1] * y + g[j + 2] * z
+    # E = sum_G rho*(G) v(G) e^(-iGR); both halves of the sphere
+    let s = 2 * f[i] * (re[i] * Math.sin(t) + im[i] * Math.cos(t))
+    fx += g[j] * s
+    fy += g[j + 1] * s
+    fz += g[j + 2] * s }
+  force[p] = force[p] + fx
+  force[p + 1] = force[p + 1] + fy
+  force[p + 2] = force[p + 2] + fz
+}
+# the potential without exchange and correlation, for the level outside
+fn electro(S, vh, vloc) { let t = Float64Array(S.size)
+  sum_two(t, S.up(vh)[0], vloc, S.size)
+  return t }
+fn sum_two(t: [float], a: [float], b: [float], n: int) { for i in 0..n { t[i] = a[i] + b[i] } }
+fn add_all(list, size: int) { let out = Float64Array.from(list[0])
+  for i in 1..list.length { plus(out, list[i], 1.0, size) }
+  return out }
+fn best(list, S, omega) {
+  let n = list.length
+  if n == 1 { return [1.0] }
+  # least squares with the sum of the weights equal to one
+  let A = dense(n)
+  for i in 0..n { for j in 0..=i { let v = distance(list[i], list[j], S, omega)
+    A.re[i * n + j] = v
+    A.re[j * n + i] = v } }
+  let scale = A.re[n * n - 1]
+  for i in 0..n * n { A.re[i] = A.re[i] / scale + (i % (n + 1) == 0 ? 1e-12 : 0.0) }
+  let B = inverse(A).re
+  let x = Array.from({length: n}, (_, i) => { var t = 0.0
+    for j in 0..n { t += B[i * n + j] }
+    return t })
+  let sum = x.reduce((a, b) => a + b, 0)
+  return x.map(v => v / sum)
+}
+# the charges of the ions in the electric field, from the middle of the atoms
+fn in_field(q) {
+  if q.field == nil { return 0.0 }
+  let E = q.field.map(x => x * BOHR / HARTREE)
+  let mid = q.s.center().map(x => x / BOHR)
+  return -q.context.atoms.reduce((s, a) => s + q.context.kinds[a.kind].charge * dot3(E, [0, 1, 2].map(i => a.at[i] - mid[i])), 0)
+}
+# e E.r inside, brought back in the middle of the empty space
+fn add_field(q, v) {
+  let c = q.context
+  let s = q.s
+  let E = q.field.map(x => x * BOHR / HARTREE)
+  let mid = s.center().map(x => x / BOHR)
+  let n = c.n
+  for a in 0..3 {
+    let u = unit3(c.cell[a])
+    let e = dot3(E, u)
+    if s.pbc[a] or Math.abs(e) < 1e-15 { continue }
+    let L = norm3(c.cell[a])
+    let at = dot3(mid, u)
+    for i in 0..n[a] {
+      let t = ((i / n[a] - at / L + 0.5) % 1 + 1) % 1 - 0.5
+      let edge = 0.45
+      let w = Math.abs(t) <= edge ? t : Math.sign(t) * edge * (0.5 - Math.abs(t)) / (0.5 - edge)
+      let add = e * L * w
+      for x in 0..n[0] { if a == 0 and x != i { continue }
+        for y in 0..n[1] { if a == 1 and y != i { continue }
+          for z in 0..n[2] { if a == 2 and z != i { continue }
+            let p = (x * n[1] + y) * n[2] + z
+            v[p] = v[p] + add } } }
+    }
+  }
+}

@@ -1,0 +1,1053 @@
+# tb_pw.velo - electrons in plane waves: the Hamiltonian of Kohn and Sham at one k-point and its lowest states.
+#
+# This is the part of the DFT that runs on the cores of the pool. The method (plane waves, k-points, separable
+# pseudopotentials of Goedecker, Teter and Hutter) follows eminus (Apache-2.0, https://github.com/wangenau/eminus;
+# Schulze, Schwalbe, Trepte and Gräfe, SoftwareX 29, 102035 (2025)), whose pseudopotential part was adapted from
+# PWDFT.jl (https://github.com/f-fathurrahman/PWDFT.jl), written again in VelloScript. The states come from the LOBPCG
+# method (A. V. Knyazev, SIAM J. Sci. Comput. 23, 517 (2001)) with the preconditioner of Teter, Payne and Allan
+# (Phys. Rev. B 40, 12255 (1989)), the way DFTK.jl does it (MIT, https://github.com/JuliaMolSim/DFTK.jl).
+#
+# Hartree atomic units. A state is a row of coefficients c(G), real and imaginary parts apart, with sum |c|^2 = 1.
+use "./tb_pwfast" { wave_loops, plan_line, run_line, LINES }
+use "./tb_linalg" { eigh, dense, zeros }
+
+let PI = Math.PI
+let W = LINES
+let PIECE = 512                                  # how many plane waves of a row go through the products at a time
+
+# ---------- the machine: memory cut in pieces ----------
+fn arena(name) {
+  let run = wave_loops(name)
+  let me = {run: run, top: 65536, memory: nil}
+  me.start = bytes => { me.memory = run.room(65536 + bytes)
+    me.top = 65536 }
+  me.take = bytes => { let at = me.top
+    me.top += Math.ceil(bytes / 64) * 64
+    if me.top > me.memory.byteLength { throw Error("the DFT ran out of memory for this cell") }
+    return at }
+  me.view = (at, many) => Float64Array(me.memory, at, many)
+  me.put = list => { let at = me.take(list.length * 8)
+    me.view(at, list.length).set(list)
+    return at }
+  return me
+}
+
+# ---------- Fourier transforms of the whole grid (density and potentials) ----------
+# transform(re, im, back) in place; without a factor in either direction. Index (x*n2 + y)*n3 + z
+pub fn grid_transform(n) {
+  let A = arena("grid")
+  let size = n[0] * n[1] * n[2]
+  let most = Math.max(...n)
+  let bytes = 2 * size * 8 + 2 * most * W * 16 + 64 * most * 16 + 65536
+  A.start(bytes)
+  let run = A.run
+  let G = A.take(size * 16)
+  let a = A.take(most * W * 16)
+  let b = A.take(most * W * 16)
+  let plans = n.map(k => plan_line(k, A.put))
+  return (re, im, back) => {
+    let part = size * 8
+    A.view(G, size).set(re)
+    A.view(G + part, size).set(im)
+    let row = n[2] * 8
+    let wide = W * 8
+    # along z: lines are contiguous
+    var many = n[0] * n[1]
+    var h = n[2] * wide
+    var i = 0
+    while i < many {
+      let k = Math.min(W, many - i)
+      if k < W { run.wipe(a, 2 * h) }
+      for l in 0..k { run.hop(G + (i + l) * row, a + l * 8, n[2], 8, wide)
+        run.hop(G + part + (i + l) * row, a + h + l * 8, n[2], 8, wide) }
+      let r = run_line(run, plans[2], a, b, h, back)
+      for l in 0..k { run.hop(r + l * 8, G + (i + l) * row, n[2], wide, 8)
+        run.hop(r + h + l * 8, G + part + (i + l) * row, n[2], wide, 8) }
+      i += W
+    }
+    # along y, then x: W neighbours in z go together
+    let across = (start, points, step, plan) => {
+      let h = points * wide
+      var z = 0
+      while z < n[2] {
+        let k = Math.min(W, n[2] - z)
+        let from = start + z * 8
+        if k == W { run.lay(from, a, points, step, wide, wide)
+          run.lay(from + part, a + h, points, step, wide, wide)
+          let r = run_line(run, plan, a, b, h, back)
+          run.lay(r, from, points, wide, step, wide)
+          run.lay(r + h, from + part, points, wide, step, wide)
+        } else {
+          run.wipe(a, 2 * h)
+          for l in 0..k { run.hop(from + l * 8, a + l * 8, points, step, wide)
+            run.hop(from + part + l * 8, a + h + l * 8, points, step, wide) }
+          let r = run_line(run, plan, a, b, h, back)
+          for l in 0..k { run.hop(r + l * 8, from + l * 8, points, wide, step)
+            run.hop(r + h + l * 8, from + part + l * 8, points, wide, step) }
+        }
+        z += W
+      }
+    }
+    for x in 0..n[0] { across(G + x * n[1] * row, n[1], row, plans[1]) }
+    for y in 0..n[1] { across(G + y * row, n[0], n[1] * row, plans[0]) }
+    re.set(A.view(G, size))
+    im.set(A.view(G + part, size))
+  }
+}
+
+# ---------- real harmonics times |q|^l ----------
+# without the division by |q|^l, so that q = 0 needs no care
+pub fn harmonics(l: int, x: float, y: float, z: float) {
+  let f = Math.sqrt
+  if l == 0 { return [f(1 / (4 * PI))] }
+  if l == 1 { let c = f(3 / (4 * PI))
+    return [c * y, c * z, c * x] }
+  if l == 2 { let c = f(15 / (4 * PI))
+    return [c * x * y, c * y * z, f(5 / (16 * PI)) * (2 * z * z - x * x - y * y), c * x * z, c / 2 * (x * x - y * y)] }
+  let r2 = x * x + y * y + z * z
+  let a = f(35 / (32 * PI))
+  let b = f(105 / (4 * PI))
+  let c = f(21 / (32 * PI))
+  return [a * y * (3 * x * x - y * y), b * x * y * z, c * y * (5 * z * z - r2), f(7 / (16 * PI)) * z * (5 * z * z - 3 * r2), c * x * (5 * z * z - r2), b / 2 * z * (x * x - y * y), a * x * (x * x - 3 * y * y)]
+}
+# the projector i of angular momentum l, divided by |q|^l (the harmonics above carry it)
+fn projector(part, i: int, q2: float, omega: float) -> float {
+  let l = part.l
+  let r = part.r
+  let g = q2 * r * r
+  let p = 4 * PI ** 1.25 * Math.sqrt(2 ** (l + 1) * r ** (2 * l + 3) / omega) * Math.exp(-0.5 * g)
+  if l == 0 { return i == 0 ? p : i == 1 ? 2 / Math.sqrt(15) * (3 - g) * p : 4 / 3 / Math.sqrt(105) * (15 - 10 * g + g * g) * p }
+  if l == 1 { return i == 0 ? p / Math.sqrt(3) : i == 1 ? 2 / Math.sqrt(105) * (5 - g) * p : 4 / 3 / Math.sqrt(1155) * (35 - 14 * g + g * g) * p }
+  if l == 2 { return i == 0 ? p / Math.sqrt(15) : 2 / 3 / Math.sqrt(105) * (7 - g) * p }
+  return p / Math.sqrt(105)
+}
+
+# ---------- one k-point ----------
+# c: {cell (bohr), rec (2 pi / bohr), n, cutoff, omega, atoms: [{at, kind}], kinds: {name: pseudopotential}, guess}
+# Plane waves in columns along z, and the projectors of every atom
+pub fn station(c, k) {
+  let [b1, b2, b3] = c.rec
+  let n = c.n
+  let top = 2 * c.cutoff
+  # how far each index can go
+  let reach = [0, 1, 2].map(a => Math.floor(Math.sqrt(top) * Math.hypot(...c.cell[a]) / (2 * PI) + Math.abs(k[a]) + 1))
+  let columns = []
+  let zs = []
+  let kin = []
+  let q = []
+  let index = []
+  for h1 in -reach[0]..=reach[0] { for h2 in -reach[1]..=reach[1] {
+    let from = zs.length
+    let [f1, f2] = [h1 + k[0], h2 + k[1]]
+    let [px, py, pz] = [0, 1, 2].map(a => f1 * b1[a] + f2 * b2[a])
+    for h3 in -reach[2]..=reach[2] {
+      let f3 = h3 + k[2]
+      let x = px + f3 * b3[0]
+      let y = py + f3 * b3[1]
+      let z = pz + f3 * b3[2]
+      let g2 = x * x + y * y + z * z
+      if g2 <= top { zs.push((h3 + n[2]) % n[2])
+        kin.push(g2 / 2)
+        q.push(x, y, z)
+        index.push(h1, h2, h3) }
+    }
+    if zs.length > from { columns.push({x: (h1 + n[0]) % n[0], y: (h2 + n[1]) % n[1], from: from, to: zs.length}) }
+  } }
+  let planes = Array.from(set(columns.map(v => v.x))).sort((a, b) => a - b)
+  for v in columns { v.plane = planes.indexOf(v.x) }
+  let many = zs.length
+  let me = {k: k, many: many, row: Math.ceil(many / 8) * 8, columns: columns, planes: planes, z: Int32Array.from(zs), kinetic: Float64Array.from(kin), q: Float64Array.from(q), index: Int32Array.from(index)}
+  # projectors: rows of numbers, and how they talk to each other
+  let rows = []
+  let links = []
+  for ia, atom in c.atoms {
+    let ps = c.kinds[atom.kind]
+    for part in ps.parts { if part.many == 0 { continue }
+      for m in 0..2 * part.l + 1 { let first = rows.length
+        for i in 0..part.many { rows.push({atom: ia, part: part, i: i, m: m}) }
+        links.push({first: first, many: part.many, h: part.h}) } }
+  }
+  me.rows = rows
+  me.links = links
+  return me
+}
+# e^(-i (k+G).R) of an atom for every plane wave
+fn phases(st, at) {
+  let re: [float] = zeros(st.many)
+  let im: [float] = zeros(st.many)
+  let q: [float] = st.q
+  let [x, y, z] = at
+  for g in 0..st.many { let j = 3 * g
+    let t = q[j] * x + q[j + 1] * y + q[j + 2] * z
+    re[g] = Math.cos(t)
+    im[g] = -Math.sin(t) }
+  return [re, im]
+}
+# rows of projectors into the memory at (pr, pi)
+fn fill_projectors(c, st, A, pr: int, pi: int) {
+  let row = st.row
+  let q: [float] = st.q
+  var atom = -1
+  var ph = nil
+  let radial = Map()
+  let angular = Map()
+  for r, w in st.rows {
+    if w.atom != atom { atom = w.atom
+      ph = phases(st, c.atoms[atom].at) }
+    let kind = c.atoms[atom].kind
+    let key = "{kind} {w.part.l} {w.i}"
+    if not radial.has(key) { radial.set(key, Float64Array.from(st.kinetic, e => projector(w.part, w.i, 2 * e, c.omega))) }
+    let turn = "{w.part.l} {w.m}"
+    if not angular.has(turn) { angular.set(turn, Float64Array.from({length: st.many}, (_, g) => harmonics(w.part.l, q[3 * g], q[3 * g + 1], q[3 * g + 2])[w.m])) }
+    let f: [float] = radial.get(key)
+    let y: [float] = angular.get(turn)
+    let a: [float] = A.view(pr + r * row * 8, st.many)
+    let b: [float] = A.view(pi + r * row * 8, st.many)
+    let [cr, ci] = ph
+    # (-i)^l
+    let l = w.part.l % 4
+    for g in 0..st.many { let s = f[g] * y[g]
+      let x = s * cr[g]
+      let z = s * ci[g]
+      a[g] = l == 0 ? x : l == 1 ? z : l == 2 ? -x : -z
+      b[g] = l == 0 ? z : l == 1 ? -x : l == 2 ? -z : x }
+  }
+}
+
+# ---------- products of blocks ----------
+# A block: {re, im: addresses, n: rows}. Rows are st.row numbers apart
+fn blocks(A, run, row: int) {
+  let step = row * 8
+  let me = {}
+  let scratch = A.take(256)
+  me.make = n => { let rows = Math.ceil(n / 4) * 4
+    let at = A.take(2 * rows * step)
+    run.wipe(at, 2 * rows * step)
+    return {re: at, im: at + rows * step, n: n} }
+  me.part = (b, from, n) => ({re: b.re + from * step, im: b.im + from * step, n: n})
+  # <a|b> for all rows: {re, im} with a.n * b.n numbers
+  # half: a and b give a hermitian matrix, so one side is enough
+  me.meet = (a, b, space, half = false) => {
+    let [h, w] = [Math.ceil(a.n / 2), Math.ceil(b.n / 2)]
+    run.wipe(space, h * w * 64)
+    var o = 0
+    while o < row {
+      let len = Math.min(PIECE, row - o) * 8
+      let at = o * 8
+      for i in 0..h { let two = 2 * i + 1 < a.n ? step : 0
+        let [ar, ai] = [a.re + 2 * i * step + at, a.im + 2 * i * step + at]
+        for j in (half ? i : 0)..w { run.meet(ar, ai, two, b.re + 2 * j * step + at, b.im + 2 * j * step + at, 2 * j + 1 < b.n ? step : 0, space + (i * w + j) * 64, len) } }
+      o += PIECE
+    }
+    let v: [float] = A.view(space, h * w * 8)
+    let re: [float] = zeros(a.n * b.n)
+    let im: [float] = zeros(a.n * b.n)
+    for i in 0..a.n { for j in 0..b.n {
+      let s = ((i >> 1) * w + (j >> 1)) * 8 + ((i & 1) * 2 + (j & 1)) * 2
+      let t = i * b.n + j
+      re[t] = v[s]
+      im[t] = v[s + 1] } }
+    if half { for i in 0..a.n { for j in 0..i { let t = i * b.n + j
+      let u = j * b.n + i
+      re[t] = re[u]
+      im[t] = -im[u] } } }
+    return {re: re, im: im, h: a.n, w: b.n}
+  }
+  # y[r] += sum_j m(j, r) x[j] over one piece of the rows. m: {re, im, h, w}, taken from row `top` on
+  let spare = A.take(PIECE * 8)
+  me.blend = (yr, yi, ystep, many, x, m, top, at, len) => {
+    let s: [float] = A.view(scratch, 16)
+    var r = 0
+    while r < many {
+      let two = r + 1 < many
+      var j = 0
+      while j < x.n {
+        numbers(s, m.re, m.im, m.w, top + j, Math.min(4, x.n - j), r, two)
+        # a single row: the second one can be anywhere, because nothing is added to it
+        if two { run.blend(yr + r * ystep, yi + r * ystep, ystep, x.re + j * step + at, x.im + j * step + at, step, scratch, len) } else { run.blend(yr + r * ystep, yi + r * ystep, spare - (yr + r * ystep), x.re + j * step + at, x.im + j * step + at, step, scratch, len) }
+        j += 4
+      }
+      r += 2
+    }
+  }
+  # y += x m, whole rows
+  me.add = (y, x, m) => { var o = 0
+    while o < row { let len = Math.min(PIECE, row - o) * 8
+      let at = o * 8
+      me.blend(y.re + at, y.im + at, step, y.n, x, m, 0, at, len)
+      o += PIECE } }
+  # the targets become sums over the sources, all at once: targets = [{to: block, m: matrix}], sources = [block]
+  me.turn = (targets, sources, space) => {
+    let total = targets.reduce((s, t) => s + t.to.n, 0)
+    let wide = PIECE * 8
+    var o = 0
+    while o < row {
+      let len = Math.min(PIECE, row - o) * 8
+      let at = o * 8
+      run.wipe(space, 2 * total * wide)
+      var y = 0
+      for t in targets { var top = 0
+        for x in sources { if top >= (t.skip ?? 0) { me.blend(space + y * wide, space + (total + y) * wide, wide, t.to.n, x, t.m, top, at, len) }
+          top += x.n }
+        y += t.to.n }
+      y = 0
+      for t in targets { for r in 0..t.to.n {
+        run.lay(space + (y + r) * wide, t.to.re + r * step + at, 1, 0, 0, len)
+        run.lay(space + (total + y + r) * wide, t.to.im + r * step + at, 1, 0, 0, len) }
+        y += t.to.n }
+      o += PIECE
+    }
+  }
+  return me
+}
+
+# ---------- the Hamiltonian at one k-point, with everything in memory ----------
+# most: the largest number of rows that go through it at a time
+pub fn workshop(c, st, bands: int, rows: int) {
+  let A = arena("waves")
+  let n = c.n
+  let row = st.row
+  let wide = W * 8
+  let most = Math.max(...n)
+  let bricks = Math.ceil(n[2] / W)                # pieces of W points along z
+  let slabs = bricks * n[1]
+  let np = st.rows.length
+  let groups = Math.ceil(st.columns.length / W)
+  let line = n[2] * wide * 2
+  let round = x => Math.ceil(x / 4) * 4
+  let m3 = Math.max(3 * bands, rows) + 4
+  let big = Math.max(bands, rows)
+  let need = (4 * 2 * round(bands) + 2 * 2 * round(big) + 24) * row * 8 + 2 * round(np) * row * 8 + slabs * n[0] * wide + groups * line + 2 * st.planes.length * slabs * wide + 6 * most * wide * 2 + m3 * m3 * 32 + np * big * 32 + 4 * big * PIECE * 16 + 64 * most * 16 + 1048576
+  if need > 2e9 { throw Error("this cell is too large for the DFT here: about {(need / 1e9).toFixed(1)} GB for one k-point. Lower the cutoff or use a smaller cell") }
+  A.start(need)
+  let run = A.run
+  let B = blocks(A, run, row)
+  let plans = n.map(k => plan_line(k, A.put))
+  let a = A.take(most * wide * 2)
+  let b = A.take(most * wide * 2)
+  let store = A.take(groups * line)
+  let sheet = slabs * wide
+  let sheets = A.take(2 * st.planes.length * sheet)
+  let half = st.planes.length * sheet
+  let field = A.take(slabs * n[0] * wide)         # a potential or a density, folded: [slab][x][W]
+  let space = A.take(Math.max(m3 * m3 * 32, np * big * 32, 4 * big * PIECE * 16) + 4096)
+  let beta = B.make(np)
+  if np > 0 { fill_projectors(c, st, A, beta.re, beta.im) }
+  let size = n[0] * n[1] * n[2]
+  # the planes in use are 0..low and high..n
+  let low = st.planes.filter(x => x <= n[0] / 2).length
+  let high = st.planes.length - low
+  let contiguous = st.planes.every((x, i) => i < low ? x == i : x == n[0] - st.planes.length + i)
+  # for each plane wave, its place in the bundle of W columns it belongs to
+  let place = Int32Array(st.many)
+  let bundle = Int32Array(groups + 1)
+  for i, v in st.columns { for j in v.from..v.to { place[j] = st.z[j] * W + i % W }
+    if i % W == 0 { bundle[Math.floor(i / W)] = v.from } }
+  bundle[groups] = st.many
+  # for each plane, where its columns are in the bundles and in y: byte offsets
+  let first = Int32Array(st.planes.length + 1)
+  let source = Int32Array(st.columns.length)
+  let target = Int32Array(st.columns.length)
+  var seen = 0
+  for p in 0..st.planes.length { first[p] = seen
+    for i, v in st.columns { if v.plane == p { source[seen] = store + Math.floor(i / W) * line + (i % W) * 8
+      target[seen] = v.y * wide
+      seen += 1 } } }
+  first[st.planes.length] = seen
+  let me = {A: A, B: B, st: st, run: run, space: space, beta: beta}
+
+  let refold = (grid, back) => {
+    let v: [float] = A.view(field, slabs * n[0] * W)
+    let g: [float] = grid
+    if not back { v.fill(0.0) }
+    for x in 0..n[0] { for y in 0..n[1] { let s = (x * n[1] + y) * n[2]
+      for z in 0..n[2] { let p = ((Math.floor(z / W) * n[1] + y) * n[0] + x) * W + z % W
+        let t = s + z
+        if back { g[t] = v[p] } else { v[p] = g[t] } } } }
+  }
+  me.potential = grid => { refold(grid, false) }
+  me.clear = () => { A.view(field, slabs * n[0] * W).fill(0.0) }
+  me.density = grid => { refold(grid, true) }
+
+  # from the coefficients to the sheets (x still in G, y and z in space)
+  let rise = (re, im) => {
+    let cr: [float] = A.view(re, st.many)
+    let ci: [float] = A.view(im, st.many)
+    let h = n[2] * wide
+    for g in 0..groups {
+      run.wipe(a, 2 * h)
+      let u: [float] = A.view(a, n[2] * W)
+      let v: [float] = A.view(a + h, n[2] * W)
+      scatter(u, v, cr, ci, place, bundle[g], bundle[g + 1])
+      let r = run_line(run, plans[2], a, b, h, true)
+      run.lay(r, store + g * line, 1, 0, 0, line)
+    }
+    let hy = n[1] * wide
+    for p in 0..st.planes.length { for z in 0..bricks {
+      run.wipe(a, 2 * hy)
+      let k = Math.min(W, n[2] - z * W)
+      comb_in(run.hop, source, target, first[p], first[p + 1], z * W * wide, a, h, hy, k, wide)
+      let r = run_line(run, plans[1], a, b, hy, true)
+      let to = sheets + p * sheet + z * hy
+      run.lay(r, to, 1, 0, 0, hy)
+      run.lay(r + hy, to + half, 1, 0, 0, hy)
+    } }
+  }
+  # and back, adding factor * result to the coefficients
+  let fall = (re, im) => {
+    let hy = n[1] * wide
+    let h = n[2] * wide
+    for p in 0..st.planes.length { for z in 0..bricks {
+      let from = sheets + p * sheet + z * hy
+      run.lay(from, a, 1, 0, 0, hy)
+      run.lay(from + half, a + hy, 1, 0, 0, hy)
+      let r = run_line(run, plans[1], a, b, hy, false)
+      let k = Math.min(W, n[2] - z * W)
+      comb_out(run.hop, source, target, first[p], first[p + 1], z * W * wide, r, h, hy, k, wide)
+    } }
+    let cr: [float] = A.view(re, st.many)
+    let ci: [float] = A.view(im, st.many)
+    let f = 1 / size
+    for g in 0..groups {
+      run.lay(store + g * line, a, 1, 0, 0, line)
+      let r = run_line(run, plans[2], a, b, h, false)
+      let u: [float] = A.view(r, n[2] * W)
+      let v: [float] = A.view(r + h, n[2] * W)
+      collect(u, v, cr, ci, place, bundle[g], bundle[g + 1], f)
+    }
+  }
+  let hx = n[0] * wide
+  # the last direction, one brick at a time: `middle` works on the real-space values
+  let across = (middle, return_) => { for s in 0..slabs {
+    run.wipe(a, 2 * hx)
+    let from = sheets + s * wide
+    let far = (n[0] - high) * wide
+    if low > 0 { run.lay(from, a, low, sheet, wide, wide)
+      run.lay(from + half, a + hx, low, sheet, wide, wide) }
+    if high > 0 { run.lay(from + low * sheet, a + far, high, sheet, wide, wide)
+      run.lay(from + half + low * sheet, a + hx + far, high, sheet, wide, wide) }
+    let r = run_line(run, plans[0], a, b, hx, true)
+    middle(r, field + s * hx)
+    if return_ {
+      let t = run_line(run, plans[0], r, r == a ? b : a, hx, false)
+      if low > 0 { run.lay(t, from, low, wide, sheet, wide)
+        run.lay(t + hx, from + half, low, wide, sheet, wide) }
+      if high > 0 { run.lay(t + far, from + low * sheet, high, wide, sheet, wide)
+        run.lay(t + hx + far, from + half + low * sheet, high, wide, sheet, wide) }
+    }
+  } }
+  if not contiguous { throw Error("the grid of the DFT is too coarse for this cutoff") }
+  let by_field = (r, v) => { run.times(r, r + hx, v, hx) }
+  # y = H x for whole rows
+  me.apply = (x, y) => {
+    let kin: [float] = st.kinetic
+    for r in 0..x.n { let o = r * row * 8
+      let xr: [float] = A.view(x.re + o, st.many)
+      let xi: [float] = A.view(x.im + o, st.many)
+      let yr: [float] = A.view(y.re + o, st.many)
+      let yi: [float] = A.view(y.im + o, st.many)
+      for g in 0..st.many { yr[g] = kin[g] * xr[g]
+        yi[g] = kin[g] * xi[g] }
+      rise(x.re + o, x.im + o)
+      across(by_field, true)
+      fall(y.re + o, y.im + o)
+    }
+    if np > 0 { B.add(y, beta, me.talk(B.meet(beta, x, space))) }
+  }
+  # h times <beta|x>
+  me.talk = m => {
+    let re = zeros(m.h * m.w)
+    let im = zeros(m.h * m.w)
+    for l in st.links { for i in 0..l.many { for j in 0..l.many { let h: float = l.h[i][j]
+      let to = (l.first + i) * m.w
+      let from = (l.first + j) * m.w
+      for r in 0..m.w { let p = to + r
+        let s = from + r
+        re[p] += h * m.re[s]
+        im[p] += h * m.im[s] } } } }
+    return {re: re, im: im, h: m.h, w: m.w}
+  }
+  # adds w |psi(r)|^2 of row r to the folded density
+  me.gather = (x, r, w) => { let o = r * row * 8
+    rise(x.re + o, x.im + o)
+    across((r, v) => { run.weigh(r, r + hx, v, hx, w) }, false) }
+  me.base = A.top
+  return me
+}
+
+# the coefficients of four rows x for the targets r and r + 1
+fn numbers(s: [float], re: [float], im: [float], w: int, j: int, many: int, r: int, two: bool) {
+  for u in 0..4 { let t = (j + u) * w + r
+    let on = u < many
+    s[2 * u] = on ? re[t] : 0.0
+    s[2 * u + 1] = on ? im[t] : 0.0
+    s[2 * u + 8] = on and two ? re[t + 1] : 0.0
+    s[2 * u + 9] = on and two ? im[t + 1] : 0.0 } }
+fn scatter(u: [float], v: [float], cr: [float], ci: [float], place: [int], from: int, to: int) {
+  for i in from..to { let p = place[i]
+    u[p] = cr[i]
+    v[p] = ci[i] } }
+fn collect(u: [float], v: [float], cr: [float], ci: [float], place: [int], from: int, to: int, f: float) {
+  for i in from..to { let p = place[i]
+    cr[i] += f * u[p]
+    ci[i] += f * v[p] } }
+fn comb_in(hop, source: [int], target: [int], from: int, to: int, z: int, a: int, h: int, hy: int, k: int, wide: int) {
+  for i in from..to { let s = source[i] + z
+    let t = a + target[i]
+    hop(s, t, k, wide, 8)
+    hop(s + h, t + hy, k, wide, 8) } }
+fn comb_out(hop, source: [int], target: [int], from: int, to: int, z: int, r: int, h: int, hy: int, k: int, wide: int) {
+  for i in from..to { let s = source[i] + z
+    let t = r + target[i]
+    hop(t, s, k, 8, wide)
+    hop(t + hy, s + h, k, 8, wide) } }
+
+# ---------- the lowest states ----------
+# x: rows of coefficients to start from ({re, im} of `bands` rows of st.row numbers), improved in place.
+# o: {tolerance: largest |H x - e x| in hartree, steps, need: how many of the bands have to reach it}
+pub fn lowest(shop, start, bands: int, o) {
+  let A = shop.A
+  let B = shop.B
+  let st = shop.st
+  let run = shop.run
+  let row = st.row
+  let many = st.many
+  let step = row * 8
+  A.top = shop.base
+  let first_rows: int = start.n
+  let X = B.make(first_rows)
+  let HX = B.make(first_rows)
+  let R = B.make(bands)
+  let HR = B.make(bands)
+  let P = B.make(bands)
+  let HP = B.make(bands)
+  A.view(X.re, first_rows * row).set(start.re)
+  A.view(X.im, first_rows * row).set(start.im)
+  let need = Math.min(bands, o.need ?? bands)
+  let kin: [float] = st.kinetic
+  let lengths = b => { let out = zeros(b.n)
+    for r in 0..b.n { let u: [float] = A.view(b.re + r * step, many)
+      let v: [float] = A.view(b.im + r * step, many)
+      var s = 0.0
+      for g in 0..many { s += u[g] * u[g] + v[g] * v[g] }
+      out[r] = Math.sqrt(s) }
+    return out }
+  let scale = (b, r, f: float) => { let u: [float] = A.view(b.re + r * step, many)
+    let v: [float] = A.view(b.im + r * step, many)
+    for g in 0..many { u[g] *= f
+      v[g] *= f } }
+  # Rayleigh and Ritz on the first guess
+  shop.apply(X, HX)
+  let first = eigh(full(B.meet(X, HX, shop.space, true)), full(B.meet(X, X, shop.space, true)))
+  let m0 = columns_of(first, bands, 0, bands)
+  B.turn([{to: B.part(X, 0, bands), m: m0}], [X], shop.space)
+  B.turn([{to: B.part(HX, 0, bands), m: m0}], [HX], shop.space)
+  X.n = bands
+  HX.n = bands
+  var e = first.values.slice(0, bands)
+  var np = 0
+  var left = zeros(bands)
+  var turns = 0
+  var applied = first_rows
+  # all together until the states are the right ones; the last digits are cheaper one band at a time
+  let coarse = Math.max(o.tolerance, o.coarse ?? 0.02)
+  loop {
+    # what is missing in each band
+    let active = []
+    for r in 0..bands {
+      let to = active.length
+      let [xr, xi, hr, hi] = [X.re, X.im, HX.re, HX.im].map(p => A.view(p + r * step, many))
+      let u: [float] = A.view(R.re + to * step, many)
+      let v: [float] = A.view(R.im + to * step, many)
+      let er: float = e[r]
+      var s = 0.0
+      var t = 0.0
+      residue(xr, xi, hr, hi, u, v, er, kin, many, where2)
+      s = where2[0]
+      t = where2[1]
+      left[r] = Math.sqrt(s)
+      if left[r] > coarse and (r < need or left[r] > 10 * coarse) {
+        precondition(u, v, kin, many, Math.max(0.05, t))
+        active.push(r) }
+    }
+    let open = active.filter(r => r < need).length
+    if open == 0 or turns >= o.steps { break }
+    turns += 1
+    let na = active.length
+    let Ra = B.part(R, 0, na)
+    let HRa = B.part(HR, 0, na)
+    # perpendicular to the states
+    let m = B.meet(X, Ra, shop.space)
+    for i in 0..m.re.length { m.re[i] = -m.re[i]
+      m.im[i] = -m.im[i] }
+    B.add(Ra, X, m)
+    let size = lengths(Ra)
+    for r in 0..na { scale(Ra, r, 1 / Math.max(1e-300, size[r])) }
+    shop.apply(Ra, HRa)
+    applied += na
+    var found = nil
+    if np > 0 {
+      let Pa = B.part(P, 0, np)
+      let HPa = B.part(HP, 0, np)
+      let s = lengths(Pa)
+      for r in 0..np { let f = 1 / Math.max(1e-300, s[r])
+        scale(Pa, r, f)
+        scale(HPa, r, f) }
+      found = small(B, [X, Ra, Pa], [HX, HRa, HPa], e, shop.space)
+    }
+    if found == nil { np = 0
+      found = small(B, [X, Ra], [HX, HRa], e, shop.space) }
+    if found == nil { break }
+    let all = np > 0 ? [X, Ra, B.part(P, 0, np)] : [X, Ra]
+    let hall = np > 0 ? [HX, HRa, B.part(HP, 0, np)] : [HX, HRa]
+    let mx = columns_of(found, bands, 0, bands)
+    # the new direction: the same sums without the old states, for the bands still at work
+    let mp = columns_of(found, active, bands, na)
+    B.turn([{to: X, m: mx}, {to: B.part(P, 0, na), m: mp, skip: bands}], all, shop.space)
+    B.turn([{to: HX, m: mx}, {to: B.part(HP, 0, na), m: mp, skip: bands}], hall, shop.space)
+    np = na
+    e = found.values.slice(0, bands)
+  }
+  if coarse > o.tolerance { let p = polish(shop, X, HX, e, left, bands, need, o)
+    e = p.e
+    left = p.left
+    applied += p.applied }
+  return {e: e, left: left, steps: turns, applied: applied, X: X}
+}
+# Each band on its own goes to where its residual vanishes (residual minimization with the direct inversion of P. Pulay,
+# Chem. Phys. Lett. 73, 393 (1980), as in G. Kresse and J. Furthmueller, Phys. Rev. B 54, 11169 (1996)); then the bands
+# are made orthogonal again. The products between bands, the slow part of a large cell, happen only once.
+fn polish(shop, X, HX, e0, left0, bands: int, need: int, o) {
+  let A = shop.A
+  let B = shop.B
+  let st = shop.st
+  let row = st.row
+  let many = st.many
+  let kin: [float] = st.kinetic
+  let before = A.top
+  let room = 5
+  let T = B.make(2 * room + 2)
+  let get = i => [A.view(T.re + i * row * 8, many), A.view(T.im + i * row * 8, many)]
+  let phi = Array.from({length: room}, (_, i) => get(i))
+  let hphi = Array.from({length: room}, (_, i) => get(room + i))
+  let K = B.part(T, 2 * room, 1)
+  let HK = B.part(T, 2 * room + 1, 1)
+  let [kr, ki] = get(2 * room)
+  let [gr, gi] = get(2 * room + 1)
+  let e = Float64Array.from(e0)
+  let left = Float64Array.from(left0)
+  var applied = 0
+  for b in 0..bands {
+    let goal = b < need ? o.tolerance : 10 * o.tolerance
+    if left[b] <= goal { continue }
+    let at = b * row * 8
+    let [xr, xi, hr, hi] = [X.re, X.im, HX.re, HX.im].map(p => A.view(p + at, many))
+    phi[0][0].set(xr)
+    phi[0][1].set(xi)
+    hphi[0][0].set(hr)
+    hphi[0][1].set(hi)
+    let es = [e[b]]
+    let n0 = left[b]
+    let S = dense(room)
+    let M = dense(room)
+    let stop = Math.max(goal, 0.05 * n0)
+    var used = 1
+    var lambda = 0.0
+    overlaps(S, M, phi, hphi, es, 0, room, many)
+    while used < room {
+      # the mixture of what is known with the smallest residual
+      var c = [1.0]
+      if used > 1 { c = smallest(S, M, used, room) }
+      mixture(kr, ki, gr, gi, phi, hphi, es, c, used, many)
+      # phi[used] = mixture; its residual, preconditioned, is the next direction
+      let [pr, pi] = phi[used]
+      let [qr, qi] = hphi[used]
+      pr.set(kr)
+      pi.set(ki)
+      qr.set(gr)
+      qi.set(gi)
+      residue(pr, pi, qr, qi, kr, ki, energy_of(pr, pi, qr, qi, many), kin, many, where2)
+      precondition(kr, ki, kin, many, Math.max(0.05, where2[1]))
+      shop.apply(K, HK)
+      applied += 1
+      # how far to go: the lowest energy on the line, once
+      if lambda == 0 { lambda = line(pr, pi, qr, qi, kr, ki, gr, gi, many) }
+      forward(pr, pi, kr, ki, lambda, many)
+      forward(qr, qi, gr, gi, lambda, many)
+      let en = energy_of(pr, pi, qr, qi, many)
+      es.push(en)
+      overlaps(S, M, phi, hphi, es, used, room, many)
+      used += 1
+      let t = (used - 1) * (room + 1)
+      if Math.sqrt(M.re[t] / S.re[t]) < stop { break }
+    }
+    let last = used - 1
+    xr.set(phi[last][0])
+    xi.set(phi[last][1])
+    hr.set(hphi[last][0])
+    hi.set(hphi[last][1])
+  }
+  if applied > 0 {
+    let r = eigh(full(B.meet(X, HX, shop.space, true)), full(B.meet(X, X, shop.space, true)))
+    let m = columns_of(r, bands, 0, bands)
+    B.turn([{to: X, m: m}], [X], shop.space)
+    B.turn([{to: HX, m: m}], [HX], shop.space)
+    for b in 0..bands { e[b] = r.values[b]
+      let at = b * row * 8
+      let [xr, xi, hr, hi] = [X.re, X.im, HX.re, HX.im].map(p => A.view(p + at, many))
+      residue(xr, xi, hr, hi, kr, ki, e[b], kin, many, where2)
+      left[b] = Math.sqrt(where2[0]) }
+  }
+  A.top = before
+  return {e: e, left: left, applied: applied}
+}
+fn energy_of(xr: [float], xi: [float], hr: [float], hi: [float], many: int) -> float {
+  var a = 0.0
+  var b = 0.0
+  for g in 0..many { a += xr[g] * hr[g] + xi[g] * hi[g]
+    b += xr[g] * xr[g] + xi[g] * xi[g] }
+  return a / b }
+fn forward(x: [float], y: [float], u: [float], v: [float], f: float, many: int) { for g in 0..many { x[g] += f * u[g]
+  y[g] += f * v[g] } }
+fn mixture(kr: [float], ki: [float], gr: [float], gi: [float], phi, hphi, es, c, used: int, many: int) {
+  for x in [kr, ki, gr, gi] { x.fill(0.0) }
+  for i in 0..used { forward(kr, ki, phi[i][0], phi[i][1], c[i], many)
+    forward(gr, gi, hphi[i][0], hphi[i][1], c[i], many) }
+}
+# products of state i with the others: S of the states, M of their residuals (real parts: the weights are real)
+fn overlaps(S, M, phi, hphi, es, i: int, room: int, many: int) {
+  for j in 0..=i {
+    pair_of(phi[i][0], phi[i][1], hphi[i][0], hphi[i][1], es[i], phi[j][0], phi[j][1], hphi[j][0], hphi[j][1], es[j], many)
+    for t in [i * room + j, j * room + i] { S.re[t] = where2[0]
+      M.re[t] = where2[1] } } }
+fn pair_of(ar: [float], ai: [float], br: [float], bi: [float], ea: float, cr: [float], ci: [float], dr: [float], di: [float], ec: float, many: int) {
+  var s = 0.0
+  var t = 0.0
+  for g in 0..many { s += ar[g] * cr[g] + ai[g] * ci[g]
+    t += (br[g] - ea * ar[g]) * (dr[g] - ec * cr[g]) + (bi[g] - ea * ai[g]) * (di[g] - ec * ci[g]) }
+  where2[0] = s
+  where2[1] = t }
+fn smallest(S, M, n: int, room: int) {
+  let a = dense(n)
+  let b = dense(n)
+  for i in 0..n { for j in 0..n { a.re[i * n + j] = M.re[i * room + j]
+    b.re[i * n + j] = S.re[i * room + j] + (i == j ? 1e-12 : 0.0) } }
+  var r = nil
+  try { r = eigh(a, b) } catch x { r = nil }
+  if r == nil or not Number.isFinite(r.values[0]) { return Array.from({length: n}, (_, i) => i == n - 1 ? 1.0 : 0.0) }
+  let c = Array.from(r.re.subarray(0, n))
+  let sum = c.reduce((x, y) => x + y, 0)
+  return Math.abs(sum) < 1e-3 ? Array.from({length: n}, (_, i) => i == n - 1 ? 1.0 : 0.0) : c.map(x => x / sum)
+}
+# the step along k that lowers <x + t k|H|x + t k> / <x + t k|x + t k> the most, kept between 0.1 and 1 in size
+fn line(xr: [float], xi: [float], hr: [float], hi: [float], kr: [float], ki: [float], gr: [float], gi: [float], many: int) -> float {
+  var xx = 0.0
+  var xk = 0.0
+  var kk = 0.0
+  var xhx = 0.0
+  var xhk = 0.0
+  var khk = 0.0
+  for g in 0..many {
+    xx += xr[g] * xr[g] + xi[g] * xi[g]
+    xk += xr[g] * kr[g] + xi[g] * ki[g]
+    kk += kr[g] * kr[g] + ki[g] * ki[g]
+    xhx += xr[g] * hr[g] + xi[g] * hi[g]
+    xhk += kr[g] * hr[g] + ki[g] * hi[g]
+    khk += kr[g] * gr[g] + ki[g] * gi[g] }
+  # (xhk xk' - ...) the derivative of the quotient is a second-degree equation in t
+  let a = khk * xk - xhk * kk
+  let b = khk * xx - xhx * kk
+  let c = xhk * xx - xhx * xk
+  let d = b * b - 4 * a * c
+  var t = -0.3
+  if d >= 0 and Math.abs(b) > 0 { t = 2 * c / (-b - Math.sign(b) * Math.sqrt(d)) }
+  let size = Math.min(1.0, Math.max(0.1, Math.abs(t)))
+  return t > 0 ? size : -size
+}
+let where2 = [0.0, 0.0]
+# u + i v = H x - e x; how long it is, and the kinetic energy of x
+fn residue(xr: [float], xi: [float], hr: [float], hi: [float], u: [float], v: [float], e: float, kin: [float], many: int, out) {
+  var s = 0.0
+  var t = 0.0
+  for g in 0..many {
+    let a = hr[g] - e * xr[g]
+    let b = hi[g] - e * xi[g]
+    u[g] = a
+    v[g] = b
+    s += a * a + b * b
+    t += kin[g] * (xr[g] * xr[g] + xi[g] * xi[g])
+  }
+  out[0] = s
+  out[1] = t
+}
+fn precondition(u: [float], v: [float], kin: [float], many: int, t: float) {
+  let f = 1 / (1.5 * t)
+  for g in 0..many { let x = kin[g] * f
+    let a = 27 + x * (18 + x * (12 + x * 8))
+    let k = a / (a + 16 * x * x * x * x)
+    u[g] *= k
+    v[g] *= k }
+}
+fn full(m) { let D = dense(m.h, true)
+  D.re = m.re
+  D.im = m.im
+  return D }
+# the small problem in the space of all the blocks; nil when the blocks are no longer independent
+fn small(B, xs, hs, e, space) {
+  let sizes = xs.map(x => x.n)
+  let n = sizes.reduce((a, b) => a + b, 0)
+  let H = dense(n, true)
+  let S = dense(n, true)
+  let nx = sizes[0]
+  for i in 0..nx { let q = i * n + i
+    H.re[q] = e[i]
+    S.re[q] = 1.0 }
+  var top = 0
+  for i in 0..xs.length { var left = 0
+    for j in 0..xs.length {
+      if j >= i and j > 0 {
+        place(H, B.meet(xs[i], hs[j], space, i == j), top, left, i == j)
+        place(S, B.meet(xs[i], xs[j], space, i == j), top, left, i == j)
+      }
+      left += sizes[j] }
+    top += sizes[i] }
+  var r = nil
+  try { r = eigh(H, S) } catch x { return nil }
+  for v in r.values { if not Number.isFinite(v) { return nil } }
+  return r
+}
+fn place(M, m, top: int, left: int, same) {
+  let n = M.n
+  for i in 0..m.h { for j in 0..m.w {
+    let s = i * m.w + j
+    let a = (top + i) * n + left + j
+    let b = (left + j) * n + top + i
+    if same { let t = j * m.w + i
+      M.re[a] = (m.re[s] + m.re[t]) / 2
+      M.im[a] = (m.im[s] - m.im[t]) / 2
+    } else { M.re[a] = m.re[s]
+      M.im[a] = m.im[s]
+      M.re[b] = m.re[s]
+      M.im[b] = -m.im[s] } } }
+}
+# eigenvectors as sums over the basis: m(j, r). which: how many of the lowest, or a list of them; rows before `skip`
+# are zero
+fn columns_of(r, which, skip: int, many: int) {
+  let n = r.n
+  let re = zeros(n * many)
+  let im = zeros(n * many)
+  for c in 0..many { let v = which is list ? which[c] : c
+    for j in skip..n { let t = j * many + c
+      let s = v * n + j
+      re[t] = r.re[s]
+      im[t] = r.im == nil ? 0.0 : r.im[s] } }
+  return {re: re, im: im, h: n, w: many}
+}
+
+# ---------- starting points ----------
+# Orbitals of the free atoms (tables made by tb_ks), then a few random rows, so that no state is left out
+pub fn seed(c, st, rows: int, extra = true) {
+  let row = st.row
+  let list = []
+  for ia, atom in c.atoms { for s in c.seeds[atom.kind] { for m in 0..2 * s.l + 1 { list.push({atom: ia, s: s, m: m}) } } }
+  let n = extra ? Math.max(rows, list.length + 2) : list.length
+  let re = Float64Array(n * row)
+  let im = Float64Array(n * row)
+  let q: [float] = st.q
+  var atom = -1
+  var ph = nil
+  for r, w in list {
+    if w.atom != atom { atom = w.atom
+      ph = phases(st, c.atoms[atom].at) }
+    let [cr, ci] = ph
+    let l: int = w.s.l
+    let t: [float] = w.s.table
+    let dg: float = c.seed_step
+    for g in 0..st.many {
+      let x = q[3 * g]
+      let y = q[3 * g + 1]
+      let z = q[3 * g + 2]
+      let G = Math.max(1e-6, Math.sqrt(x * x + y * y + z * z))
+      let at = G / dg
+      let i = Math.floor(at)
+      let f = i + 1 < t.length ? t[i] + (at - i) * (t[i + 1] - t[i]) : 0.0
+      let v = f * harmonics(l, x / G, y / G, z / G)[w.m]
+      let a = v * cr[g]
+      let b = v * ci[g]
+      let p = r * row + g
+      re[p] = l == 0 ? a : l == 1 ? b : l == 2 ? -a : -b
+      im[p] = l == 0 ? b : l == 1 ? -a : l == 2 ? -b : a
+    }
+  }
+  # the same "random" numbers every time, so that a study can be repeated
+  var x = 12345
+  for r in list.length..n { for g in 0..st.many { let p = r * row + g
+    let k = 1 / (1 + st.kinetic[g] * st.kinetic[g])
+    x = (x * 16807) % 2147483647
+    re[p] = k * (x / 2147483647 - 0.5)
+    x = (x * 16807) % 2147483647
+    im[p] = k * (x / 2147483647 - 0.5) } }
+  return {re: re, im: im, n: n}
+}
+# States of one k-point as a start for another: the same coefficients on the plane waves they share
+fn carried(old, from, to, bands: int) {
+  let find = Map()
+  let key = (a, i) => (a[3 * i] + 512) * 1048576 + (a[3 * i + 1] + 512) * 1024 + a[3 * i + 2] + 512
+  for i in 0..from.many { find.set(key(from.index, i), i) }
+  let re = Float64Array(bands * to.row)
+  let im = Float64Array(bands * to.row)
+  for i in 0..to.many { let j = find.get(key(to.index, i))
+    if j == nil { continue }
+    for b in 0..bands { let p = b * to.row + i
+      let s = b * from.row + j
+      re[p] = old.re[s]
+      im[p] = old.im[s] } }
+  return {re: re, im: im, n: bands}
+}
+
+# ---------- the jobs of the pool ----------
+# One workshop at a time in the memory of each worker
+var bench = nil
+fn shop_for(c, key, k, bands: int, rows: int, stations) {
+  if stations[key] == nil { stations[key] = station(c, k) }
+  let st = stations[key]
+  if st.many < bands { throw Error("the cutoff is too low: {st.many} plane waves for {bands} states") }
+  if bench != nil and bench.c == c and bench.key == key and bench.bands >= bands and bench.rows >= rows { return bench.shop }
+  bench = {c: c, key: key, bands: bands, rows: rows, shop: workshop(c, st, bands, rows)}
+  return bench.shop
+}
+# {items: [{key, k, spin}], V: one potential for each spin, bands, need, tolerance, steps, chain}: levels in hartree.
+# chain: the next k-point starts from the one before (a line of the band structure), and nothing is kept
+# The states of the last run with the same name, for atoms that moved a little: {name, waves}
+let KEPT = {name: "", waves: {}}
+pub fn solve_waves(entry, a) {
+  if a.keep != nil and KEPT.name != a.keep { KEPT.name = a.keep
+    KEPT.waves = {} }
+  let c = entry.context
+  if entry.built.waves == nil { entry.built.waves = {}
+    entry.built.stations = {} }
+  let {waves, stations} = entry.built
+  var last = nil
+  return a.items.map(x => {
+    let key = x.key
+    if stations[key] == nil { stations[key] = station(c, x.k) }
+    let st = stations[key]
+    var start = waves["{key}/{x.spin}"]
+    if start == nil and a.keep != nil { start = KEPT.waves["{key}/{x.spin}"]
+      if start != nil and start.re.length != start.n * st.row { start = nil } }
+    if start != nil and start.n < a.bands { start = nil }
+    if start == nil and last != nil { start = carried(last.x, last.st, st, a.bands) }
+    if start == nil { start = seed(c, st, a.bands) }
+    let shop = shop_for(c, key, x.k, a.bands, start.n, stations)
+    shop.potential((a.V ?? c.V)[x.spin])
+    let r = lowest(shop, start, a.bands, {tolerance: a.tolerance, steps: a.steps, need: a.need, coarse: a.coarse})
+    let keep = {re: shop.A.view(r.X.re, a.bands * st.row).slice(), im: shop.A.view(r.X.im, a.bands * st.row).slice(), n: a.bands}
+    if a.chain == true { last = {x: keep, st: st}
+      Reflect.deleteProperty(stations, key) } else { waves["{key}/{x.spin}"] = keep
+      if a.keep != nil { KEPT.waves["{key}/{x.spin}"] = keep } }
+    return {e: Float64Array.from(r.e), left: Float64Array.from(r.left), steps: r.steps, applied: r.applied, waves: st.many, parts: a.parts == true ? characters(c, st, shop, keep) : nil}
+  })
+}
+# How much of each state sits on each orbital of the free atoms, made orthogonal by the method of Loewdin (J. Chem.
+# Phys. 18, 365 (1950)): row = state, column = orbital, in the order atom, shell, m (y z x for p)
+fn characters(c, st, shop, psi) {
+  let B = shop.B
+  shop.A.top = shop.base
+  let list = seed(c, st, 0, false)
+  let many = list.n
+  let O = B.make(many)
+  shop.A.view(O.re, many * st.row).set(list.re)
+  shop.A.view(O.im, many * st.row).set(list.im)
+  let X = B.make(psi.n)
+  shop.A.view(X.re, psi.n * st.row).set(psi.re)
+  shop.A.view(X.im, psi.n * st.row).set(psi.im)
+  let r = eigh(full(B.meet(O, O, shop.space)))
+  let m = B.meet(O, X, shop.space)
+  # S^(-1/2) <O|X>: in the axes of S, then back
+  let out: [float] = Float64Array(psi.n * many)
+  let half = r.values.map(x => x > 1e-8 ? 1 / Math.sqrt(x) : 0.0)
+  let ur: [float] = Float64Array(many)
+  let ui: [float] = Float64Array(many)
+  let im = r.im ?? Float64Array(many * many)
+  for b in 0..psi.n { ur.fill(0.0)
+    ui.fill(0.0)
+    turn_about(r.re, im, half, m.re, m.im, many, psi.n, b, ur, ui)
+    for o in 0..many { out[b * many + o] = ur[o] * ur[o] + ui[o] * ui[o] } }
+  return out
+}
+fn turn_about(vr: [float], vi: [float], half: [float], mr: [float], mi: [float], n: int, w: int, b: int, ur: [float], ui: [float]) {
+  for a in 0..n {
+    var x = 0.0
+    var y = 0.0
+    for o in 0..n { let p = a * n + o
+      let q = o * w + b
+      x += vr[p] * mr[q] + vi[p] * mi[q]
+      y += vr[p] * mi[q] - vi[p] * mr[q] }
+    x = x * half[a]
+    y = y * half[a]
+    for o in 0..n { let p = a * n + o
+      ur[o] += vr[p] * x - vi[p] * y
+      ui[o] += vr[p] * y + vi[p] * x } }
+}
+# After the loop: electrons on each orbital and the forces that come from the projectors (hartree/bohr).
+# {items: [{key, k, spin, w}], spins}
+pub fn finish_waves(entry, a) {
+  let c = entry.context
+  let force = Float64Array(3 * c.atoms.length)
+  let on = Array.from({length: a.spins}, () => nil)
+  for x in a.items {
+    let psi = entry.built.waves?.["{x.key}/{x.spin}"]
+    if psi == nil { return nil }
+    let shop = shop_for(c, x.key, x.k, psi.n, psi.n, entry.built.stations)
+    let st = shop.st
+    let share = characters(c, st, shop, psi)
+    let many = share.length / psi.n
+    if on[x.spin] == nil { on[x.spin] = Float64Array(many) }
+    for b in 0..psi.n { for o in 0..many { on[x.spin][o] = on[x.spin][o] + x.w[b] * share[b * many + o] } }
+    if st.rows.length == 0 { continue }
+    shop.A.top = shop.base
+    let X = shop.B.make(psi.n)
+    let fill = axis => { for r in 0..psi.n { let u: [float] = shop.A.view(X.re + r * st.row * 8, st.many)
+      let v: [float] = shop.A.view(X.im + r * st.row * 8, st.many)
+      weighed(u, v, psi.re, psi.im, r * st.row, st.q, axis, st.many) } }
+    fill(-1)
+    let b0 = shop.B.meet(shop.beta, X, shop.space)
+    for axis in 0..3 { fill(axis)
+      let d = shop.talk(shop.B.meet(shop.beta, X, shop.space))
+      for i, w in st.rows { var f = 0.0
+        for n in 0..psi.n { let q = i * psi.n + n
+          f += x.w[n] * (b0.re[q] * d.im[q] - b0.im[q] * d.re[q]) }
+        let at = 3 * w.atom + axis
+        force[at] = force[at] + 2 * f } }
+  }
+  return {on: on, force: force}
+}
+fn weighed(u: [float], v: [float], re: [float], im: [float], from: int, q: [float], axis: int, many: int) {
+  for g in 0..many { let k = axis < 0 ? 1.0 : q[3 * g + axis]
+    u[g] = k * re[from + g]
+    v[g] = k * im[from + g] } }
+# {items: [{key, k, spin, w: weight of each band}], spins}: the density of these states, one grid for each spin
+pub fn density_of_waves(entry, a) {
+  let c = entry.context
+  let size = c.n[0] * c.n[1] * c.n[2]
+  let out = []
+  for spin in 0..a.spins {
+    let sum: [float] = Float64Array(size)
+    for x in a.items { if x.spin != spin { continue }
+      let psi = entry.built.waves?.["{x.key}/{spin}"]
+      if psi == nil { return nil }
+      let shop = shop_for(c, x.key, x.k, psi.n, psi.n, entry.built.stations)
+      shop.A.top = shop.base
+      let X = shop.B.make(psi.n)
+      shop.A.view(X.re, psi.n * shop.st.row).set(psi.re)
+      shop.A.view(X.im, psi.n * shop.st.row).set(psi.im)
+      shop.clear()
+      for b in 0..psi.n { if Math.abs(x.w[b]) > 1e-14 { shop.gather(X, b, x.w[b] / c.omega) } }
+      let part: [float] = Float64Array(size)
+      shop.density(part)
+      for i in 0..size { sum[i] += part[i] }
+    }
+    out.push(sum)
+  }
+  return out
+}

@@ -8,6 +8,7 @@
 - **`pdf`**: opens, shows, edits and makes PDF files in the terminal, in pages and in apps: text, search, pictures, forms, passwords (RC4 and AES), joining and separating, new documents with tables, fonts of your own, and a reader with tools to write, draw and mark. Its pages were compared with those of MuPDF in 47 test files of Mozilla's PDF.js. Guide in [docs/pdf.md](docs/pdf.md).
 - **`png`**: opens, draws, cuts, resizes and saves PNG pictures.
 - **VelloCSS 1.1** for phones: buttons and fields grow to 48 pixels where the person uses a finger, and `vl-app`, `vl-tabbar`, `vl-sheet` and `vl-slides` make pages that look like an app, with room for the camera and for rounded corners.
+- **Density functional theory in `tightbinding`**: `method: "both"` runs plane-wave DFT (PBE or LDA, pseudopotentials for 94 elements, spin, forces, relaxation) with the same atoms and settings as the tight-binding model, and sets the two side by side. Written after [eminus](https://github.com/wangenau/eminus); 22 published reference energies come out the same.
 - Faster: operations with bits (`&`, `|`, `^`, `<<`, `>>`) and opening `.zip` files take about half the time.
 - The Linux ARM executable is tested on a real ARM machine before each release.
 

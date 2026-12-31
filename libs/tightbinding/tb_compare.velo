@@ -95,7 +95,7 @@ pub fn compare_bands(ours, our_fermi: float, ref, o = {}) {
     for b in 0..there.length {
       let m = b + offset
       for q in 0..nx { let e = there[b][q]
-        if e < window[0] or e > window[1] { continue }
+        if not (e >= window[0] and e <= window[1]) { continue }
         if m < 0 or m >= here.length { lost += 1
           continue }
         let d = here[m][q] - e
@@ -143,3 +143,28 @@ pub fn compare_dos(ours, our_fermi: float, ref, o = {}) {
   let vb = total(scaled.map(y => (y - mb) ** 2))
   return {window: window, rmse: rmse, relative: mean > 0 ? rmse / mean : nil, correlation: va > 0 and vb > 0 ? cov / Math.sqrt(va * vb) : nil, e: E, ours: a, theirs: scaled}
 }
+
+# ---------- the DFT that ran in the same study ----------
+# As a reference for compare_bands. A model with one p orbital on each atom of a flat structure describes the pi bands
+# alone: then only the states of the DFT that are mostly of that orbital enter, counted from the lowest at each k.
+pub fn dft_reference(R, only_p = false) {
+  let D = R.dft
+  if D == nil or D.bands == nil or D.bands.x.length < 2 { return nil }
+  let name = "DFT ({D.functional.toUpperCase()})"
+  let half = D.electrons / 2
+  let first = D.bands.channels[0]
+  if not only_p or first.pi == nil { return {kind: "bands", bands: D.bands.channels.map(c => c.bands), x: D.bands.x, k: D.bands.k, fermi: D.fermi, filled: D.spin ? nil : Math.round(half), name: name, own: true} }
+  let nx = D.bands.x.length
+  let sets = D.bands.channels.map(c => { let at = Array.from({length: nx}, (_, q) => c.bands.map((e, b) => [e[q], c.pi[b][q]]).filter(x => x[1] > 0.5).map(x => x[0]))
+    let many = Math.max(...at.map(x => x.length))
+    # high up some of them mix with the waves of the empty space and are not there at every k: a hole in the line
+    return Array.from({length: many}, (_, b) => Float64Array.from(at, x => b < x.length ? x[b] : nan)) })
+  if sets[0].length == 0 { return nil }
+  let filled = sets[0].filter(b => b[0] <= D.fermi).length
+  return {kind: "bands", bands: sets, x: D.bands.x, k: D.bands.k, fermi: D.fermi, filled: D.spin ? nil : filled, name: name + ", π", own: true}
+}
+pub fn dft_states(R, only_p = false) { let D = R.dft
+  let pi = only_p ? D?.dos?.pi : nil
+  return D?.dos == nil ? nil : {kind: "dos", e: D.dos.energies, total: pi == nil ? D.dos.total : pi[0], down: pi == nil ? D.dos.down : pi.length > 1 ? pi[1] : nil, fermi: D.fermi, name: "DFT ({D.functional.toUpperCase()})", own: true} }
+# Does every atom of the model carry a single p orbital?
+pub fn one_p(model) = values(model?.species ?? {}).every(s => s.basis == "pz" or (s.orbitals?.length == 1 and str(s.orbitals[0]).startsWith("pz")))

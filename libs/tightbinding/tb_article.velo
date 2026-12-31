@@ -46,7 +46,9 @@ pub fn draft(config, R, o = {}) {
   let lang = o.lang ?? "en"
   let k = index_of(lang)
   let t = (en, pt, es) => k == 1 ? pt : k == 2 ? es : en
-  let f = facts(config, R)
+  let only = R.plan?.solver == "dft"
+  let D = only ? R + R.dft : R.method == "both" or R.dft?.gap != nil ? R.dft : nil
+  let f = only ? nil : facts(config, R)
   let used = []
   let cite = list => { for x in list { if REFS[x] != nil and not used.includes(x) { used.push(x) } }
     return cites(list.filter(x => REFS[x] != nil)) }
@@ -54,12 +56,13 @@ pub fn draft(config, R, o = {}) {
   # a dollar sign in a name is not a formula
   let shown = name.replaceAll("$", "\\$")
   let out = {}
+  if only { return dft_paper(config, D, t, cite, shown) + {lang: lang, authors: o.authors ?? "", affiliation: o.affiliation ?? "", refs: used} }
   out.introduction = introduction(f, R, t, cite, shown)
   out.methods = methods(f, R, t, cite)
   out.details = details(f, R, t, cite)
   out.results = results(f, R, t, cite, shown)
   out.approximations = approximations(f, R, t, cite)
-  out.dft = with_dft(f, R, t, cite, o.comparison)
+  out.dft = with_dft(f, R, t, cite, o.comparison, D)
   out.abstract = abstract(f, R, t, shown, o.comparison)
   out.conclusion = conclusion(f, R, t, shown, o.comparison)
   let title = t("Tight-binding study of {name}", "Estudo de {name} pelo método tight-binding", "Estudio de {name} con el método tight-binding")
@@ -378,8 +381,65 @@ fn approximations(f, R, t, cite) {
   if f.kpm { item(t("Resolution of the expansion.", "Resolução da expansão.", "Resolución de la expansión."), t("Features narrower than about ${num_(R.dos.width, 3)}$ eV are smoothed, and random vectors add a small noise that falls with $1/\\sqrt\{N\}$.", "Detalhes mais estreitos que cerca de ${num_(R.dos.width, 3)}$ eV são suavizados, e os vetores aleatórios somam um pequeno ruído que cai com $1/\\sqrt\{N\}$.", "Los detalles más estrechos que unos ${num_(R.dos.width, 3)}$ eV se suavizan, y los vectores aleatorios suman un pequeño ruido que cae con $1/\\sqrt\{N\}$.")) }
   return out.join("\n")
 }
-fn with_dft(f, R, t, cite, cmp) {
+# How the DFT was made, with its programs and their addresses
+pub fn dft_method(D, t, cite) {
+  let pbe = D.functional == "pbe"
   let out = []
+  out.push(t("The first-principles part solves the Kohn-Sham equations{cite(["hohenberg1964", "kohn1965"])}", "A parte de primeiros princípios resolve as equações de Kohn-Sham{cite(["hohenberg1964", "kohn1965"])}", "La parte de primeros principios resuelve las ecuaciones de Kohn-Sham{cite(["hohenberg1964", "kohn1965"])}"))
+  out.push("$$\\left[-\\frac\{\\hbar^2\}\{2m\}\\nabla^2 + V_{sub("loc")} + V_{sub("nl")} + V_{sub("H")}[n] + V_{sub("xc")}[n]\\right]\\psi_\{n\\mathbf k\} = \\varepsilon_\{n\\mathbf k\}\\,\\psi_\{n\\mathbf k\},\\qquad \\psi_\{n\\mathbf k\}(\\mathbf r) = \\frac\{1\}\{\\sqrt\{\\Omega\}\}\\sum_\{|\\mathbf k+\\mathbf G|^2/2 < E_{sub("cut")}\} c_\{n\}(\\mathbf G)\\,e^\{i(\\mathbf k+\\mathbf G)\\cdot\\mathbf r\}$$")
+  let xc = pbe ? cite(["perdew1996"]) : cite(["perdew1992"])
+  let name = pbe ? "PBE" : "LDA"
+  out.push(t(
+    "with the {name} functional{xc}, separable norm-conserving pseudopotentials{cite(["goedecker1996", "hartwigsen1998", "krack2005"])} and plane waves up to ${num_(D.cutoff, 0)}$ eV ({D.waves} waves per state). The density was mixed until the energy still missing was small{cite(["pulay1980"])}, and the states come from the block method of Knyazev{cite(["knyazev2001"])}. The method was written in VelloScript after the open-source program eminus{cite(["eminus2025"])} (https://github.com/wangenau/eminus), with ideas of DFTK{cite(["dftk2021"])}; it gives the reference energies published with eminus, and VelloTB writes a script that repeats this calculation in eminus or in PySCF{cite(["pyscf2020"])} (https://github.com/pyscf/pyscf).",
+    "com o funcional {name}{xc}, pseudopotenciais separáveis de norma conservada{cite(["goedecker1996", "hartwigsen1998", "krack2005"])} e ondas planas até ${num_(D.cutoff, 0)}$ eV ({D.waves} ondas por estado). A densidade foi misturada até que a energia que ainda faltava fosse pequena{cite(["pulay1980"])}, e os estados vêm do método em blocos de Knyazev{cite(["knyazev2001"])}. O método foi escrito em VelloScript a partir do programa de código aberto eminus{cite(["eminus2025"])} (https://github.com/wangenau/eminus), com ideias do DFTK{cite(["dftk2021"])}; ele dá as energias de referência publicadas com o eminus, e o VelloTB escreve um script que repete este cálculo no eminus ou no PySCF{cite(["pyscf2020"])} (https://github.com/pyscf/pyscf).",
+    "con el funcional {name}{xc}, pseudopotenciales separables de norma conservada{cite(["goedecker1996", "hartwigsen1998", "krack2005"])} y ondas planas hasta ${num_(D.cutoff, 0)}$ eV ({D.waves} ondas por estado). La densidad se mezcló hasta que la energía que faltaba fue pequeña{cite(["pulay1980"])}, y los estados vienen del método en bloques de Knyazev{cite(["knyazev2001"])}. El método se escribió en VelloScript a partir del programa de código abierto eminus{cite(["eminus2025"])} (https://github.com/wangenau/eminus), con ideas de DFTK{cite(["dftk2021"])}; da las energías de referencia publicadas con eminus, y VelloTB escribe un script que repite este cálculo en eminus o en PySCF{cite(["pyscf2020"])} (https://github.com/pyscf/pyscf)."))
+  if D.relax != nil { let last = D.relax.track[D.relax.track.length - 1]
+    out.push(t("The atoms were relaxed with these forces until the largest one was ${num_(last.f, 3)}$ eV/Å, with the cell fixed.", "Os átomos foram relaxados com estas forças até que a maior fosse de ${num_(last.f, 3)}$ eV/Å, com a célula fixa.", "Los átomos se relajaron con estas fuerzas hasta que la mayor fue de ${num_(last.f, 3)}$ eV/Å, con la celda fija.")) }
+  return out
+}
+fn mass_text(M) = M == nil ? "-" : M.map(x => x.masses.map(m => num_(m, 3)).join(", ")).join("; ")
+fn gap_cell(g, t) = g == nil ? "-" : g.metal ? t("none", "nenhum", "ninguno") : num_(g.value, 3) + " (" + (g.direct ? t("direct", "direto", "directo") : t("indirect", "indireto", "indirecto")) + ")"
+# The paper of a study that ran only the DFT
+fn dft_paper(config, R, t, cite, name) {
+  let s = {}
+  let dims = (R.structure?.pbc ?? [false, false, false]).filter(x => x).length
+  let gap = R.gap == nil ? "" : R.gap.metal ? t("No gap opens at the Fermi level.", "Não há gap no nível de Fermi.", "No hay gap en el nivel de Fermi.") : t("The gap is {R.gap.direct ? "direct" : "indirect"}, of ${num_(R.gap.value, 3)}$ eV.", "O gap é {R.gap.direct ? "direto" : "indireto"}, de ${num_(R.gap.value, 3)}$ eV.", "El gap es {R.gap.direct ? "directo" : "indirecto"}, de ${num_(R.gap.value, 3)}$ eV.")
+  s.introduction = t("Density functional theory{cite(["hohenberg1964", "kohn1965"])} gives the electronic structure of a material from its atoms alone. We use it here for {name}.", "A teoria do funcional da densidade{cite(["hohenberg1964", "kohn1965"])} dá a estrutura eletrônica de um material só a partir de seus átomos. Aqui a usamos para {name}.", "La teoría del funcional de la densidad{cite(["hohenberg1964", "kohn1965"])} da la estructura electrónica de un material solo a partir de sus átomos. Aquí la usamos para {name}.")
+  s.methods = ["### " + t("Structure", "Estrutura", "Estructura"), t("The system is {dims_word(dims, t)} with formula {R.plan?.formula ?? ""}.", "O sistema é {dims_word(dims, t)} de fórmula {R.plan?.formula ?? ""}.", "El sistema es {dims_word(dims, t)} de fórmula {R.plan?.formula ?? ""}."), "![" + t("The structure used in the calculation.", "A estrutura usada no cálculo.", "La estructura usada en el cálculo.") + "](fig:structure)", "### " + t("Density functional theory", "Teoria do funcional da densidade", "Teoría del funcional de la densidad")].concat(dft_method(R, t, cite)).join("\n\n")
+  s.details = dft_table(R, t)
+  let out = [gap]
+  if R.bands != nil and R.bands.x?.length > 1 { out.push("![" + t("Bands, with the Fermi level at zero.", "Bandas, com o nível de Fermi no zero.", "Bandas, con el nivel de Fermi en cero.") + "](fig:bands)") }
+  if R.dos != nil { out.push("![" + t("Total and projected density of states.", "Densidade de estados total e projetada.", "Densidad de estados total y proyectada.") + "](fig:dos)") }
+  if R.masses != nil { out.push(t("The effective masses are ${mass_text(R.masses.valence)}$ (valence) and ${mass_text(R.masses.conduction)}$ (conduction), in $m_e$.", "As massas efetivas são ${mass_text(R.masses.valence)}$ (valência) e ${mass_text(R.masses.conduction)}$ (condução), em $m_e$.", "Las masas efectivas son ${mass_text(R.masses.valence)}$ (valencia) y ${mass_text(R.masses.conduction)}$ (conducción), en $m_e$.")) }
+  s.results = out.filter(x => x != "").join("\n\n")
+  s.approximations = t("Local and semilocal functionals give gaps that are too small, and excitons are not included. The total energy follows the pseudopotentials used, so only differences between structures have a meaning.", "Funcionais locais e semilocais dão gaps pequenos demais, e éxcitons não estão incluídos. A energia total depende dos pseudopotenciais usados, então só diferenças entre estruturas têm significado.", "Los funcionales locales y semilocales dan gaps demasiado pequeños, y los excitones no están incluidos. La energía total depende de los pseudopotenciales usados, así que solo las diferencias entre estructuras tienen significado.")
+  s.dft = ""
+  s.abstract = t("We compute {name} with density functional theory in plane waves.", "Calculamos {name} com a teoria do funcional da densidade em ondas planas.", "Calculamos {name} con la teoría del funcional de la densidad en ondas planas.") + " " + gap
+  s.conclusion = s.abstract
+  return {title: t("First-principles study of {name}", "Estudo de {name} por primeiros princípios", "Estudio de {name} por primeros principios"), sections: s}
+}
+fn dft_table(D, t) {
+  let row = (a, b) => b == nil ? nil : "| {a} | {b} |"
+  return ["| {t("DFT", "DFT", "DFT")} | {t("Value", "Valor", "Valor")} |", "|---|---|",
+    row(t("Functional", "Funcional", "Funcional"), D.functional.toUpperCase()),
+    row(t("Cutoff", "Energia de corte", "Energía de corte"), "${num_(D.cutoff, 0)}$ eV"),
+    row(t("Plane waves per state", "Ondas planas por estado", "Ondas planas por estado"), D.waves),
+    row(t("Grid of the density", "Malha da densidade", "Malla de la densidad"), D.grid == nil ? nil : "${D.grid.join("\\times")}$"),
+    row(t("k mesh", "Malha de pontos k", "Malla de puntos k"), D.mesh == nil ? nil : "${D.mesh.size.join("\\times")}$ ({D.mesh.points} {t("points", "pontos", "puntos")})"),
+    row(t("Valence electrons", "Elétrons de valência", "Electrones de valencia"), D.electrons),
+    row(t("Steps of the density", "Passos da densidade", "Pasos de la densidad"), D.scf == nil ? nil : "{D.scf.steps}{D.scf.converged ? "" : t(" (not converged)", " (não convergiu)", " (no convergió)")}"),
+    row(t("Total energy", "Energia total", "Energía total"), D.energy == nil ? nil : "${num_(D.energy.total, 4)}$ eV")
+  ].filter(x => x != nil).join("\n")
+}
+fn with_dft(f, R, t, cite, cmp, D = nil) {
+  let out = []
+  if D != nil {
+    for x in dft_method(D, t, cite) { out.push(x) }
+    out.push(t("Both methods used the same atoms, k-points, smearing, charge and electric field.", "Os dois métodos usaram os mesmos átomos, pontos k, alargamento, carga e campo elétrico.", "Los dos métodos usaron los mismos átomos, puntos k, ensanchamiento, carga y campo eléctrico."))
+    out.push(dft_table(D, t))
+    let rows = ["| | {t("Tight binding", "Tight binding", "Tight binding")} | DFT ({D.functional.toUpperCase()}) |", "|---|---|---|", "| Gap (eV) | {gap_cell(R.gap, t)} | {gap_cell(D.gap, t)} |"]
+    if D.masses != nil and R.masses != nil { rows.push("| {t("Mass, valence ($m_e$)", "Massa, valência ($m_e$)", "Masa, valencia ($m_e$)")} | {mass_text(R.masses.valence)} | {mass_text(D.masses.valence)} |", "| {t("Mass, conduction ($m_e$)", "Massa, condução ($m_e$)", "Masa, conducción ($m_e$)")} | {mass_text(R.masses.conduction)} | {mass_text(D.masses.conduction)} |") }
+    out.push(rows.join("\n")) }
   out.push(t("The table below sets this model beside a typical Kohn-Sham calculation{cite(["hohenberg1964", "kohn1965"])}.", "A tabela abaixo coloca este modelo ao lado de um cálculo Kohn-Sham típico{cite(["hohenberg1964", "kohn1965"])}.", "La tabla siguiente pone este modelo al lado de un cálculo Kohn-Sham típico{cite(["hohenberg1964", "kohn1965"])}."))
   let own = f.wannier ? t("same as the DFT inside the Wannier window", "igual ao DFT dentro da janela de Wannier", "igual al DFT dentro de la ventana de Wannier") : t("fitted; best near the gap", "ajustadas; melhores perto do gap", "ajustadas; mejores cerca del gap")
   let exp = f.kpm ? "O(N)" : "O(N^3)"
@@ -504,7 +564,7 @@ pub fn order_refs(article) {
   return out
 }
 pub fn reference(key, own = {}) = (own ?? {})[key] ?? REFS[key] ?? {authors: [key], title: "", year: ""}
-fn listed(a) = a.length <= 1 ? a.join("") : a.slice(0, -1).join(", ") + " and " + a[a.length - 1]
+fn listed(a) = a[a.length - 1] == "et al." ? a.join(", ").replace(", et al.", " et al.") : a.length <= 1 ? a.join("") : a.slice(0, -1).join(", ") + " and " + a[a.length - 1]
 pub fn reference_text(r) {
   let where = r.journal != nil ? "{r.journal} {r.volume}, {r.pages} ({r.year})" : "{r.publisher ?? ""} ({r.year})".trim()
   return "{listed(r.authors)}, {r.title == "" ? "" : r.title + ", "}{where}."
@@ -563,7 +623,7 @@ pub fn to_tex(article, figures = {}, own_refs = nil) {
     for k in refs { let r = reference(k, own_refs)
       let where = r.journal != nil ? "{tex(r.journal)} \\textbf\{{r.volume}\}, {tex(r.pages)} ({r.year})" : "\\emph\{{tex(r.title)}\} ({tex(r.publisher ?? "")}, {r.year})"
       let text = tex(listed(r.authors)) + ", " + (r.journal != nil and r.title != "" ? tex(r.title) + ", " : "") + where
-      out.push("\\bibitem\{{k}\} " + (r.doi != nil ? text + ", \\href\{https://doi.org/{r.doi}\}\{doi:{tex(r.doi)}\}" : text) + ".") }
+      out.push("\\bibitem\{{k}\} " + (r.doi != nil ? text + ", \\href\{https://doi.org/{r.doi}\}\{doi:{tex(r.doi)}\}" : text) + (r.url != nil ? ", \\url\{{r.url}\}" : "") + ".") }
     out.push("\\end\{thebibliography\}")
   }
   out.push("\\end\{document\}")
@@ -680,7 +740,7 @@ pub fn to_markdown(article, own_refs = nil) {
     out.push("## {section_title(id, lang)}", "", s.replace(RegExp("\\[@([^\\]]+)\\]", "g"), (_, list) => "[" + list.split(";").map(x => refs.indexOf(x.trim().replace("@", "")) + 1).join(", ") + "]").replace(RegExp("\\(fig:([\\w-]+)\\)", "g"), "(figures/$1.svg)"), "") }
   if refs.length > 0 { out.push("## {section_title("references", lang)}", "")
     for i, k in refs { let r = reference(k, own_refs)
-      out.push("{i + 1}. {reference_text(r)}{r.doi == nil ? "" : " https://doi.org/" + r.doi}") } }
+      out.push("{i + 1}. {reference_text(r)}{r.doi == nil ? "" : " https://doi.org/" + r.doi}{r.url == nil ? "" : " " + r.url}") } }
   return out.join("\n") + "\n"
 }
 pub fn escape_html(t) = str(t).replaceAll(DOLLAR, "$").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll("\"", "&quot;")
@@ -713,7 +773,7 @@ pub fn to_html(article, math = nil, figures = {}, css = "", own_refs = nil) {
     number += 1
     body.push("<h2>{["I", "II", "III", "IV", "V", "VI", "VII", "VIII"][number - 1]}. {escape_html(section_title(id, lang))}</h2>", section_html(article.sections[id], refs, math, figures, n)) }
   if refs.length > 0 { body.push("<h2>{section_title("references", lang)}</h2><ol>" + refs.map(k => { let r = reference(k, own_refs)
-    return "<li id=\"ref-{escape_html(k)}\">{escape_html(reference_text(r))}{r.doi == nil ? "" : " <a href=\"https://doi.org/" + escape_html(r.doi) + "\">doi</a>"}</li>" }).join("") + "</ol>") }
+    return "<li id=\"ref-{escape_html(k)}\">{escape_html(reference_text(r))}{r.doi == nil ? "" : " <a href=\"https://doi.org/" + escape_html(r.doi) + "\">doi</a>"}{r.url == nil ? "" : " <a href=\"" + escape_html(r.url) + "\">" + escape_html(r.url.replace("https://", "")) + "</a>"}</li>" }).join("") + "</ol>") }
   let who = (article.authors ?? "").replaceAll("\n", ", ")
   return "<!doctype html><html lang=\"{lang == "pt" ? "pt-BR" : lang}\"><head><meta charset=\"utf-8\"><title>{escape_html(article.title)}</title><style>{css}{PAPER}</style></head><body><h1>{escape_html(article.title)}</h1><p class=\"who\">{escape_html(who)}</p><p class=\"who\"><i>{escape_html(article.affiliation ?? "")}</i></p><div class=\"abstract\">{html_line(article.sections.abstract ?? "", refs, math)}</div><div class=\"cols\">{body.join("\n")}</div></body></html>"
 }

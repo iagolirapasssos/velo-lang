@@ -169,7 +169,7 @@ pub fn mesh(s, size, shift = nil, reversal = true) {
 pub fn auto_mesh(s, spacing = 0.15) = s.reciprocal().map((g, a) => s.pbc[a] ? Math.max(1, Math.ceil(norm3(g) / spacing)) : 1)
 
 # ---------- occupations ----------
-fn erfc(x: float) -> float {
+pub fn erfc(x: float) -> float {
   # W. J. Cody's rational form is overkill here: this series and continued fraction are good to 1e-14
   let a = Math.abs(x)
   var r = 0.0

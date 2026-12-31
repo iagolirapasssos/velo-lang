@@ -27,6 +27,11 @@
 #   tb_atom       a free atom solved from its protons, and the electron that leaves it
 #   tb_arpes      photoemission: the intensity of each state, for any light
 #   tb_dft        input files for SIESTA, Quantum ESPRESSO, VASP
+#   tb_ks         density functional theory in plane waves, after eminus (https://github.com/wangenau/eminus)
+#   tb_pw         one k-point: the Hamiltonian in plane waves and its lowest states, with tb_pwfast (inner loops)
+#   tb_xc         LDA and PBE              tb_gth         pseudopotentials of Goedecker, Teter and Hutter
+#   tb_ksrun      a DFT study with the settings of the tight-binding one
+#   tb_check      the same DFT as a program for eminus and PySCF
 #   tb_compare    errors against DFT      tb_article      papers in LaTeX, Markdown and HTML
 use "./tb_elements" as el
 use "./tb_orbitals" as orb
@@ -57,6 +62,10 @@ use "./tb_values" as val_
 use "./tb_kp" as kp_
 use "./tb_atom" as atm
 use "./tb_arpes" as arp
+use "./tb_ks" as kohn
+use "./tb_ksrun" as ksr
+use "./tb_gth" as gth
+use "./tb_check" as chk
 
 pub let ELEMENTS = el.ELEMENTS
 pub let element = el.element
@@ -285,6 +294,19 @@ pub let sweep_values = cfg.sweep_values
 pub let swept = cfg.swept
 pub let DFT = dft.DFT
 pub let dft_files = dft.dft_files
+# density functional theory in plane waves
+pub let ks_system = kohn.ks_system
+pub let ground_dft = kohn.ground_dft
+pub let after_dft = kohn.after_dft
+pub let run_dft = ksr.run_dft
+pub let dft_plan = ksr.dft_plan
+pub let good_cutoff = ksr.good_cutoff
+pub let pseudo = gth.pseudo
+pub let pseudo_choices = gth.choices
+pub let check_program = chk.check_program
+pub let dft_reference = cmp.dft_reference
+pub let dft_states = cmp.dft_states
+pub let one_p = cmp.one_p
 pub let slater = cld.slater
 # overlaps and hoppings from the orbitals: extended Hueckel
 pub let slater_overlap = huc.slater_overlap
