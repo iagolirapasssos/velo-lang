@@ -249,6 +249,9 @@ pub fn neighbors(s, cutoff: float) {
           let dz = pz[g] - z
           let r2 = dx * dx + dy * dy + dz * dz
           if r2 <= rc2 {
+            # X is the centre of a Wannier function and not an atom: several of them can share a place
+            if r2 < 1e-4 and s.el[i] == "X" and s.el[owner[g]] == "X" { g = link[g]
+              continue }
             if r2 < 1e-4 { throw Error("two atoms sit at the same place: atom {i + 1} ({s.el[i]}) and atom {owner[g] + 1} ({s.el[owner[g]]})") }
             found.push([owner[g], g, dx, dy, dz, Math.sqrt(r2)])
           }

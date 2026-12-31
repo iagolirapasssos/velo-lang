@@ -32,7 +32,7 @@ pub let DEFAULTS = {
     states: {on: "auto", at: "edges", count: 2},
     map: {on: "auto", mesh: "auto", bands: 1},
     charges: {on: true},
-    optics: {on: "auto", max: 8.0, points: 240, width: 0.08, mesh_factor: "auto", axes: [0]},
+    optics: {on: "auto", max: 8.0, points: 240, width: 0.08, mesh_factor: "auto", axes: [0], shift: []},
     topology: {on: false, mesh: 18},
     transport: {on: "auto", range: "auto", points: 161, temperature: 300, device: nil},
     energy: {on: "auto"},
@@ -184,6 +184,7 @@ pub fn check(config) {
   if not ["z", "x", "y", "across"].includes(c.fields.direction) and not (c.fields.direction is list and c.fields.direction.length == 3 and c.fields.direction.some(x => x != 0)) { bad("fields.direction", "the direction of the magnetic field is x, y, z, across, or a vector of three numbers") }
   if c.study.kp.on == true and not [1, 2].includes(c.study.kp.order) { bad("study.kp.order", "the k.p theory has order 1 or 2") }
   if c.study.fan.on == true and (not (c.study.fan.points is num) or c.study.fan.points < 2 or c.study.fan.points > 2001 or (c.study.fan.to is num and c.study.fan.to <= c.study.fan.from)) { bad("study.fan", "the magnetic field should go up, in 2 to 2001 points") }
+  if c.study.optics.shift != nil and not (c.study.optics.shift is list and c.study.optics.shift.every(x => x is str and RegExp("^[xyz][xyz][xyz]$").test(x))) { bad("study.optics.shift", "the shift current is a list of three letters each, such as yyy: the current, and the light twice") }
   if c.study.arpes.on == true { let a = c.study.arpes
     if not ["p", "s", "left", "right", "dichroism"].includes(a.light) and not (a.light is list and [3, 6].includes(a.light.length)) { bad("study.arpes.light", "the light of the photoemission is p, s, left, right, dichroism, or a vector") }
     if not ["atom", "hydrogen", "plane", "measured"].includes(a.wave) { bad("study.arpes.wave", "the wave that leaves is atom, hydrogen, plane or measured") }

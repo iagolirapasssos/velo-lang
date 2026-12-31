@@ -4,10 +4,12 @@
 # References
 #   Gusynin, Sharapov and Carbotte, Phys. Rev. Lett. 96, 256802 (2006): optical conductivity of graphene, e^2 / 4 hbar
 #   Pedersen, Pedersen and Kriestensen, Phys. Rev. B 63, 201101 (2001): optical matrix elements from dH/dk
+#   Sipe and Shkrebtii, Phys. Rev. B 61, 5337 (2000): the shift current
+#   Ibanez-Azpiroz, Tsirkin and Souza, Phys. Rev. B 97, 245143 (2018): the shift current from a matrix of hoppings
 #   Mayer, Chem. Phys. Lett. 97, 270 (1983): bond orders
 #   Fukui, Hatsugai and Suzuki, J. Phys. Soc. Jpn. 74, 1674 (2005): Chern numbers on a mesh
 use "./tb_linalg" { eigh, zeros, dense }
-use "./tb_hamiltonian" { at_k, slope_at, k_cartesian }
+use "./tb_hamiltonian" { at_k, slope_at, bend_at, k_cartesian }
 use "./tb_kspace" { broad_delta, occupation }
 use "./tb_lattice" { norm3, dot3, add3, inverse3, cross3, unit3 }
 use "./tb_scf" { levels_at }
@@ -210,6 +212,95 @@ pub fn optical_result(s, omegas, sum) {
     return {omegas: omegas, sigma: sigma, unit: "S/m", epsilon2: Float64Array.from(sigma, (x, i) => omegas[i] > 0.02 ? x * 6.582119569e-16 / (8.8541878128e-12 * omegas[i]) : 0.0)}
   }
   return {omegas: omegas, sigma: Float64Array.from(sum), unit: "arb. units"}
+}
+
+# One k-point's part of the shift current: the steady current along `a` that light polarized along `b` and `c` makes in
+# a crystal with no centre of inversion, before the volume is divided out:
+#   sum over v, c of (f_v - f_c) Im[r_cv^b r_vc;a^c + r_cv^c r_vc;a^b] delta(E_c - E_v - w)
+# r_nm = -i <n|dH/dk|m> / (E_n - E_m), and r_nm;a is its derivative along k_a that does not depend on the phases of the states.
+pub fn shift_at(sys, k, weight: float, channel, tensor, omegas, mu: float, sm, width: float) {
+  let m = at_k(sys, k, channel, true)
+  let r = eigh(m.H, m.S, true)
+  let n: int = r.n
+  let e = r.values
+  let vec = {re: r.re, im: r.im ?? zeros(n * n)}
+  let [a, b, c] = tensor
+  let out = zeros(omegas.length)
+  let f = Float64Array.from(e, x => occupation(x - mu, sm))
+  let top = omegas[omegas.length - 1] + 7 * width
+  let line = {kind: "gaussian", width: width}
+  let full = sys.weight()
+  let v = Map()
+  for x in [a, b, c] { if not v.has(x) { v.set(x, between(slope_at(sys, k, x, channel).H, vec, n)) } }
+  let va = v.get(a)
+  let pairs = b == c ? [[v.get(b), v.get(c), between(bend_at(sys, k, a, c, channel).H, vec, n)]] : [[v.get(b), v.get(c), between(bend_at(sys, k, a, c, channel).H, vec, n)], [v.get(c), v.get(b), between(bend_at(sys, k, a, b, channel).H, vec, n)]]
+  let same = b == c ? 2.0 : 1.0
+  # two levels that touch are kept apart by this much, in eV
+  let near = 0.02
+  let over = x => x / (x * x + near * near)
+  for i in 0..n {
+    if f[i] < 1e-8 { continue }
+    for j in 0..n {
+      let de = e[j] - e[i]
+      let df = f[i] - f[j]
+      if de < 1e-3 or de > top or df < 1e-8 { continue }
+      var total = 0.0
+      let p = i * n + j
+      let q = j * n + i
+      for u in pairs {
+        let [vb, vc, w] = u
+        # r_ij;a of vc, times i: (vc_ij D_a + va_ij D_c) / E_ij - w_ij + sum over the other states
+        let g = -de
+        let da = va.re[i * n + i] - va.re[j * n + j]
+        let dc = vc.re[i * n + i] - vc.re[j * n + j]
+        var x = (vc.re[p] * da + va.re[p] * dc) / g - w.re[p]
+        var y = (vc.im[p] * da + va.im[p] * dc) / g - w.im[p]
+        for l in 0..n { if l != i and l != j {
+          let s = i * n + l
+          let d = l * n + j
+          let o1 = over(e[l] - e[j])
+          let o2 = over(e[i] - e[l])
+          x += (vc.re[s] * va.re[d] - vc.im[s] * va.im[d]) * o1 - (va.re[s] * vc.re[d] - va.im[s] * vc.im[d]) * o2
+          y += (vc.re[s] * va.im[d] + vc.im[s] * va.re[d]) * o1 - (va.re[s] * vc.im[d] + va.im[s] * vc.re[d]) * o2
+        } }
+        # r_ji^b = -i vb_ji / de, r_ij;a^c = i (x + i y) / g: the product is vb_ji (x + i y) / (de g)
+        total += same * (vb.re[q] * y + vb.im[q] * x) / (de * g)
+      }
+      let t = weight * full * df * total
+      for z in 0..omegas.length { let d = omegas[z] - de
+        if Math.abs(d) < 7 * width { out[z] += t * broad_delta(d, line) } }
+    }
+  }
+  return out
+}
+# <n|M|m> for every pair of states
+fn between(M, vec, n: int) {
+  let hr = zeros(n)
+  let hi = zeros(n)
+  let re = zeros(n * n)
+  let im = zeros(n * n)
+  let vr: [float] = vec.re
+  let vi: [float] = vec.im
+  for m in 0..n {
+    apply(M, vec.re, vec.im, m, hr, hi, n)
+    for l in 0..n {
+      var x = 0.0
+      var y = 0.0
+      let row = l * n
+      for o in 0..n { let p = row + o
+        x += vr[p] * hr[o] + vi[p] * hi[o]
+        y += vr[p] * hi[o] - vi[p] * hr[o] }
+      re[row + m] = x
+      im[row + m] = y
+    }
+  }
+  return {re: re, im: im}
+}
+# In J_a = 2 sigma_abc(0; w, -w) E_b(w) E_c(-w), for spins that count twice. Sheets: nm uA / V^2. Crystals: uA / V^2.
+pub fn shift_result(s, sum) {
+  # pi e^3 / (2 hbar): e^2 / hbar = 2.4341e-4 A / V
+  let f = Math.PI / 2 * 243.4134807 / s.measure()
+  return s.dims() == 2 ? {sigma: Float64Array.from(sum, x => 0.1 * f * x), unit: "nm µA/V²"} : {sigma: Float64Array.from(sum, x => f * x), unit: "µA/V²"}
 }
 
 # ---------- bonds ----------

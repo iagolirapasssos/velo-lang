@@ -30,13 +30,13 @@ print(r.gap, r.fermi)
 | `tb_lattice`, `tb_build`, `tb_defects` | cells and neighbours; crystals, ribbons, flakes, nanotubes, tori, coils, cones, C60, ribbons and sheets of opened C60, scrolls, twisted layers, slabs, wires, dots; doping, vacancies, adatoms, strain |
 | `tb_hamiltonian` | H(k) and S(k); constant, Harrison, exponential, Goodwin-Skinner-Pettifor, polynomial, NRL and tabulated hoppings; screening, crystal fields, electric and magnetic fields, spin-orbit coupling; `add_hoppings` and `edit_hoppings` for anything else |
 | `tb_linalg`, `tb_kspace`, `tb_scf`, `tb_kpm` | eigenvalues, meshes and paths, self-consistent charges and Hubbard U with Broyden mixing, Chebyshev expansion for thousands of atoms |
-| `tb_analysis`, `tb_transport`, `tb_mechanics` | densities, masses, optics, Chern numbers; Landauer conductance and thermopower; energies, forces, relaxation, elastic constants, phonons |
+| `tb_analysis`, `tb_transport`, `tb_mechanics` | densities, masses, optics, the shift current (off by default), Chern numbers; Landauer conductance and thermopower; energies, forces, relaxation, elastic constants, phonons |
 | `tb_maps` | states on the atoms, bands over the whole zone, sweeps of the gap |
 | `tb_kp` | carbon nanotubes in the k·p theory, with a magnetic field across or along them |
 | `tb_huckel` | hoppings and overlaps worked out from the orbitals of 62 elements (extended Hückel), off in every model of a paper |
 | `tb_atom`, `tb_arpes` | an atom solved with density functional theory, and what a photoemission (ARPES) detector sees of the bands, off by default |
 | `tb_values` | reads and writes hoppings that were calculated elsewhere, one to a line |
-| `tb_models` | 24 parameter sets, each with its paper, and any element from its orbitals |
+| `tb_models` | 40 parameter sets, each with its paper, and any element from its orbitals |
 | `tb_dft` | input files for SIESTA, Quantum ESPRESSO and VASP, in one zip |
 | `tb_io`, `tb_export`, `tb_compare`, `tb_article` | XYZ, CIF, POSCAR, Wannier90, SKF, Quantum ESPRESSO, VASP and SIESTA bands; CSV, JSON, HDF5; errors against DFT; papers |
 | `tb_config`, `tb_jobs` | configuration files in YAML or JSON; studies cut into jobs for many cores |

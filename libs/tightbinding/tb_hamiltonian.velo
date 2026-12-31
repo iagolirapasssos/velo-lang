@@ -884,7 +884,10 @@ pub fn sparse_at(sys, k = [0.0, 0.0, 0.0], channel = 0) {
   return {H: make(sys.h, sys.hi, true), S: sys.o == nil ? nil : make(sys.o, nil, false)}
 }
 # dH/dk along x, y or z (and dS/dk), in eV angstrom, with phases from atom to atom: the velocity times hbar
-pub fn slope_at(sys, k, axis: int, channel = 0) {
+pub fn slope_at(sys, k, axis: int, channel = 0) = slope(sys, k, axis, -1, channel)
+# d2H/dk_a dk_b, in eV angstrom^2: the shift current needs it
+pub fn bend_at(sys, k, a: int, b: int, channel = 0) = slope(sys, k, a, b, channel)
+fn slope(sys, k, axis: int, second: int, channel) {
   let ph = phases(sys, k, true)
   let n = sys.n
   let total = sys.size()
@@ -893,8 +896,14 @@ pub fn slope_at(sys, k, axis: int, channel = 0) {
   for q in 0..sys.count {
     # i d exp(i k d)
     let d = sys.bd[4 * q + axis]
-    cs[q] = -d * ph.sn[q]
-    sn[q] = d * ph.cs[q]
+    if second < 0 {
+      cs[q] = -d * ph.sn[q]
+      sn[q] = d * ph.cs[q]
+    } else {
+      let e = sys.bd[4 * q + second]
+      cs[q] = -d * e * ph.cs[q]
+      sn[q] = -d * e * ph.sn[q]
+    }
   }
   let H = dense(total, true)
   let S = sys.o == nil ? nil : dense(total, true)

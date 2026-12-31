@@ -14,8 +14,8 @@ fn vogl(name, a, els, t) {
   let [esa, epa, esc, epc, eta, etc_, vss, vxx, vxy, vsapc, vscpa, vtapc, vpatc] = t
   let one = els.length == 1
   let species = {}
-  species[els[0]] = {basis: "sp3s*", onsite: {"s": esa, "p": epa, "s*": eta}, electrons: one ? 4 : {As: 5, P: 5, Sb: 5, Se: 6}[els[0]]}
-  if not one { species[els[1]] = {basis: "sp3s*", onsite: {"s": esc, "p": epc, "s*": etc_}, electrons: {Ga: 3, Al: 3, In: 3, Zn: 2}[els[1]]} }
+  species[els[0]] = {basis: "sp3s*", onsite: {"s": esa, "p": epa, "s*": eta}, electrons: {As: 5, P: 5, Sb: 5, Se: 6, Te: 6}[els[0]] ?? 4}
+  if not one { species[els[1]] = {basis: "sp3s*", onsite: {"s": esc, "p": epc, "s*": etc_}, electrons: {Ga: 3, Al: 3, In: 3, Zn: 2}[els[1]] ?? 4} }
   let v = {"ss_sigma": vss / 4, "sp_sigma": vsapc * K3, "s*p_sigma": vtapc * K3, "pp_sigma": (vxx + 2 * vxy) / 4, "pp_pi": (vxx - vxy) / 4}
   if not one { v["ps_sigma"] = vscpa * K3
     v["ps*_sigma"] = vpatc * K3 }
@@ -26,6 +26,57 @@ fn vogl(name, a, els, t) {
     ref: "vogl1983", good_for: ["bands"], structure: {kind: "crystal", prototype: one ? "diamond" : "zincblende", a: a, elements: els},
     species: species, pairs: pairs, range: {shells: 1}
   }
+}
+# The 11 orbitals of a layer MX2 as Silva-Guillen, San-Jose and Roldan write them: spin-orbit of M and X, then the levels
+# D0 (dz2), D1 (dxz, dyz), D2 (dxy, dx2-y2), Dp (px, py), Dz (pz), and the integrals M-X, M-M and X-X
+fn tmd(name, els, a, u, soc, d, pd, dd, pp) {
+  let [M, X] = els
+  let species = {}
+  species[M] = {basis: "d5", onsite: {"dz2": d[0], "dxz": d[1], "dyz": d[1], "dxy": d[2], "dx2-y2": d[2]}, electrons: 6, soc: {"d": soc[0]}}
+  species[X] = {basis: "p", onsite: {"px": d[3], "py": d[3], "pz": d[4]}, electrons: 4, soc: {"p": soc[1]}}
+  let pairs = {}
+  pairs["{X}-{M}"] = {type: "constant", values: {"pd_sigma": [pd[0]], "pd_pi": [pd[1]]}}
+  pairs["{M}-{M}"] = {type: "constant", values: {"dd_sigma": [0.0, dd[0]], "dd_pi": [0.0, dd[1]], "dd_delta": [0.0, dd[2]]}}
+  pairs["{X}-{X}"] = {type: "constant", values: {"pp_sigma": [0.0, pp[0]], "pp_pi": [0.0, pp[1]]}}
+  return {title: "{name}, 11 orbitals (Silva-Guillen)", about: "One layer of {name}: valence and conduction bands fitted to DFT with the right orbitals, for light and spin-orbit coupling", ref: "silva2016", more_refs: ["cappelluti2013"], good_for: ["bands", "soc", "optics"],
+    structure: {kind: "crystal", prototype: "mx2", a: a, height: u, elements: els, title: name}, species: species, pairs: pairs, range: {shells: 2}}
+}
+# MoS2 with the d orbitals of the metal only and hoppings to third neighbours: Liu et al. (dz2, dxy, dx2-y2), and
+# with the two bands (dxz, dyz) that Wu, Qu and MacDonald add. Each shell is written for one neighbour; the rest are its
+# rotations. The orbitals of the list: 1 dxy, 2 dyz, 3 dz2, 4 dxz, 5 dx2-y2.
+fn liu(odd) {
+  let q = Math.sqrt(3)
+  let even = (t0, t1, t2, t11, t12, t22) => [[t0, t1, t2], [-t1, t11, t12], [t2, -t12, t22]]
+  # neighbours along x at a and 2 a, and along y at sqrt(3) a, in the basis (dz2, dxy, dx2-y2)
+  let shells = [
+    [[1, 0], even(-0.146, -0.114, 0.506, 0.085, 0.162, 0.073), [[-0.189, 0.024], [-0.024, -0.117]]],
+    [[-1, 2], [[0.060, 0.0, 2 * -0.236 / q], [0.0, 0.016 + q * 0.087, 0.0], [2 * 0.067 / q, 0.0, 0.016 - 0.087 / q]], [[(3 * 0.003 + 0.041) / 2, 0.0], [0.0, (-3 * 0.041 - 0.003) / 2]]],
+    [[2, 0], even(-0.038, 0.046, 0.001, 0.266, -0.176, -0.150), [[0.165, -0.140], [0.140, -0.122]]]
+  ]
+  let hops = []
+  let put = (names, R, E) => { for i, a in names { for j, b in names { if Math.abs(E[i][j]) > 1e-12 { hops.push({i: 1, j: 1, a: a, b: b, R: [R[0], R[1], 0], t: E[i][j]}) } } } }
+  let times = (A, B) => A.map(r => B[0].map((_, j) => r.reduce((s, x, k) => s + x * B[k][j], 0.0)))
+  let flip = A => A[0].map((_, j) => A.map(r => r[j]))
+  for turn in 0..3 {
+    let w = 2 * Math.PI * turn / 3
+    let c = Math.cos(w)
+    let s = Math.sin(w)
+    # how (dxy, dx2-y2) and (dxz, dyz) turn with the crystal
+    let D = [[1.0, 0.0, 0.0], [0.0, Math.cos(2 * w), Math.sin(2 * w)], [0.0, -Math.sin(2 * w), Math.cos(2 * w)]]
+    let O = [[c, -s], [s, c]]
+    for shell in shells {
+      let [R, E, F] = shell
+      # 120 degrees takes a1 to a2 - a1 and a2 to -a1. Of R and -R only one is listed: the program adds the other
+      var v = R
+      for _ in 0..turn { v = [-v[0] - v[1], v[0]] }
+      put([3, 1, 5], v, times(times(D, E), flip(D)))
+      if odd { put([4, 2], v, times(times(O, F), flip(O))) }
+    }
+  }
+  let onsite = {"dz2": 0.683, "dxy": 1.707, "dx2-y2": 1.707, "dxz": odd ? 3.558 : 50.0, "dyz": odd ? 3.558 : 50.0}
+  return {title: "MoS2, {odd ? "five" : "three"} bands ({odd ? "Wu" : "Liu"})", about: "Only the d orbitals of the metal, with hoppings to third neighbours: a small model that follows the DFT bands of MoS2 near the gap", ref: odd ? "wu2015" : "liu2013", more_refs: odd ? ["liu2013"] : [], good_for: ["bands", "soc"],
+    structure: {kind: "crystal", prototype: "mx2", a: 3.190, height: 1.565, elements: ["Mo", "S"], title: "MoS2"},
+    species: {Mo: {basis: "d5", onsite: onsite, electrons: 2, soc: {"d": 0.073}}}, ignore: ["S", "H"], pairs: {}, missing: "none", range: {cutoff: 1.0}, hoppings: hops}
 }
 fn boykin(name, el, a, e, v, lambda) {
   let pairs = {}
@@ -138,9 +189,17 @@ pub let MODELS = {
   "germanium-sp3s": vogl("germanium", 5.658, ["Ge"], [-5.88, 1.61, -5.88, 1.61, 6.39, 6.39, -6.78, 1.61, 4.9, 5.4649, 5.4649, 5.2191, 5.2191]),
   "gaas-sp3s": vogl("gallium arsenide", 5.6533, ["As", "Ga"], [-8.3431, 1.0414, -2.6569, 3.6686, 8.5914, 6.7386, -6.4513, 1.9546, 5.0779, 4.48, 5.7839, 4.8422, 4.8077]),
   "gap-sp3s": vogl("gallium phosphide", 5.4505, ["P", "Ga"], [-8.1124, 1.1250, -2.1976, 4.1150, 8.5150, 7.1850, -7.4709, 2.1516, 5.1369, 4.2771, 6.3190, 4.6541, 5.0950]),
-  "alas-sp3s": vogl("aluminium arsenide", 5.6611, ["As", "Al"], [-7.5273, 0.9833, -1.1627, 3.5867, 7.4033, 6.7267, -6.6642, 1.8780, 4.2919, 5.1106, 5.4965, 4.5216, 4.9950]),
+  "alas-sp3s": vogl("aluminium arsenide", 5.6611, ["As", "Al"], [-7.5273, 0.9833, -1.1627, 3.5867, 7.4833, 6.7267, -6.6642, 1.8780, 4.2919, 5.1106, 5.4965, 4.5216, 4.9950]),
   "inas-sp3s": vogl("indium arsenide", 6.0583, ["As", "In"], [-9.5381, 0.9099, -2.7219, 3.7201, 7.4099, 6.7401, -5.6052, 1.8398, 4.4693, 3.0354, 5.4389, 3.3744, 3.9097]),
   "inp-sp3s": vogl("indium phosphide", 5.8697, ["P", "In"], [-8.5274, 0.8735, -1.4826, 4.0465, 8.2635, 7.0665, -5.3614, 1.8801, 4.2324, 2.2265, 5.5825, 3.4623, 4.4814]),
+  "tin-sp3s": vogl("grey tin", 6.4892, ["Sn"], [-5.6700, 1.3300, -5.6700, 1.3300, 5.9000, 5.9000, -5.6700, 1.3300, 4.0800, 4.5116, 4.5116, 5.8939, 5.8939]),
+  "sic-sp3s": vogl("silicon carbide", 4.3596, ["C", "Si"], [-8.4537, 2.1234, -4.8463, 4.3466, 9.6534, 9.3166, -12.4197, 3.0380, 5.9216, 9.4900, 9.2007, 8.7138, 4.4051]),
+  "alp-sp3s": vogl("aluminium phosphide", 5.4672, ["P", "Al"], [-7.8466, 1.3169, -1.2534, 4.2831, 8.7069, 7.4231, -7.4535, 2.3749, 4.8378, 5.2451, 5.2775, 5.2508, 4.6388]),
+  "alsb-sp3s": vogl("aluminium antimonide", 6.1355, ["Sb", "Al"], [-6.1714, 0.9807, -2.0716, 3.0163, 6.7607, 6.1543, -5.6448, 1.7199, 3.6648, 4.9121, 4.2137, 4.3662, 3.0739]),
+  "gasb-sp3s": vogl("gallium antimonide", 6.0959, ["Sb", "Ga"], [-7.3207, 0.8554, -3.8993, 2.9146, 6.6354, 5.9846, -6.1567, 1.5789, 4.1285, 4.9601, 4.6675, 4.9895, 4.2180]),
+  "insb-sp3s": vogl("indium antimonide", 6.4794, ["Sb", "In"], [-8.0157, 0.6738, -3.4643, 2.9162, 6.4530, 5.9362, -5.5193, 1.4018, 3.8761, 3.7880, 4.5900, 3.5666, 3.4048]),
+  # the paper prints +0.9350 for the s level of Zn. With -0.9350 the model gives the energies of its own Table 2
+  "znte-sp3s": vogl("zinc telluride", 6.1037, ["Te", "Zn"], [-9.8150, 1.4834, -0.9350, 5.2666, 7.0834, 8.2666, -6.5765, 2.7951, 5.4670, 5.9827, 5.8199, 1.3196, 0.0]),
   "znse-sp3s": vogl("zinc selenide", 5.6676, ["Se", "Zn"], [-11.8383, 1.5072, 0.0183, 5.9928, 7.5872, 8.9928, -6.2163, 3.0054, 5.9942, 3.4980, 6.3191, 2.5891, 3.9533]),
   "phosphorene": {
     title: "Phosphorene, five hoppings", about: "One orbital per atom; the gap and the very different masses of one layer of black phosphorus", ref: "rudenko2014", more_refs: ["yuan2015"], good_for: ["bands", "transport"],
@@ -156,6 +215,14 @@ pub let MODELS = {
     pairs: {"S-Mo": {type: "constant", values: {"pd_sigma": [-2.619], "pd_pi": [-1.396]}}, "Mo-Mo": {type: "constant", values: {"dd_sigma": [0.0, -0.933], "dd_pi": [0.0, -0.478], "dd_delta": [0.0, -0.442]}}, "S-S": {type: "constant", values: {"pp_sigma": [0.0, 0.696], "pp_pi": [0.0, 0.278]}}},
     range: {shells: 2}
   },
+  "mos2-sk": tmd("MoS2", ["Mo", "S"], 3.160, 1.586, [0.086, 0.052], [-1.094, -0.050, -1.511, -3.559, -6.886], [3.689, -1.241], [-0.895, 0.252, 0.228], [1.225, -0.467]),
+  "mose2-sk": tmd("MoSe2", ["Mo", "Se"], 3.288, 1.664, [0.089, 0.256], [-1.144, -0.250, -1.488, -4.931, -7.503], [3.728, -1.222], [-0.823, 0.215, 0.192], [1.256, -0.205]),
+  # Table 2 of the paper prints 7.911 for the first integral of W-S. With 4.911 the model gives the shares of its own
+  # Table 3 (0.94, 0.76 and 0.98) and the start of the light of its Fig. 5; with 7.911 it gives neither
+  "ws2-sk": tmd("WS2", ["W", "S"], 3.153, 1.571, [0.271, 0.057], [-1.155, -0.650, -2.279, -3.864, -7.327], [4.911, -1.220], [-1.328, 0.121, 0.442], [1.178, -0.273]),
+  "wse2-sk": tmd("WSe2", ["W", "Se"], 3.260, 1.657, [0.251, 0.439], [-0.935, -1.250, -2.321, -5.629, -6.759], [5.803, -1.081], [-1.129, 0.094, 0.317], [1.530, -0.123]),
+  "mos2-three-band": liu(false),
+  "mos2-five-band": liu(true),
   "harrison": harrison(),
   "extended-huckel": huckel(),
   "carbon-huckel": {
@@ -197,6 +264,9 @@ pub let REFS = {
   "rudenko2014": {authors: ["A. N. Rudenko", "M. I. Katsnelson"], title: "Quasiparticle band structure and tight-binding model for single- and bilayer black phosphorus", journal: "Phys. Rev. B", volume: "89", pages: "201408", year: 2014, doi: "10.1103/PhysRevB.89.201408", arxiv: "1404.0618"},
   "yuan2015": {authors: ["S. Yuan", "A. N. Rudenko", "M. I. Katsnelson"], title: "Transport and optical properties of single- and bilayer black phosphorus with defects", journal: "Phys. Rev. B", volume: "91", pages: "115436", year: 2015, doi: "10.1103/PhysRevB.91.115436", arxiv: "1411.1681"},
   "roldan2014": {authors: ["R. Roldan", "M. P. Lopez-Sancho", "F. Guinea", "E. Cappelluti", "J. A. Silva-Guillen", "P. Ordejon"], title: "Momentum dependence of spin-orbit interaction effects in single-layer and multi-layer transition metal dichalcogenides", journal: "2D Mater.", volume: "1", pages: "034003", year: 2014, doi: "10.1088/2053-1583/1/3/034003", arxiv: "1401.5009"},
+  "silva2016": {authors: ["J. Á. Silva-Guillén", "P. San-Jose", "R. Roldán"], title: "Electronic Band Structure of Transition Metal Dichalcogenides from Ab Initio and Slater–Koster Tight-Binding Model", journal: "Appl. Sci.", volume: "6", pages: "284", year: 2016, doi: "10.3390/app6100284"},
+  "liu2013": {authors: ["G.-B. Liu", "W.-Y. Shan", "Y. Yao", "W. Yao", "D. Xiao"], title: "Three-band tight-binding model for monolayers of group-VIB transition metal dichalcogenides", journal: "Phys. Rev. B", volume: "88", pages: "085433", year: 2013, doi: "10.1103/PhysRevB.88.085433"},
+  "wu2015": {authors: ["F. Wu", "F. Qu", "A. H. MacDonald"], title: "Exciton band structure of monolayer MoS2", journal: "Phys. Rev. B", volume: "91", pages: "075310", year: 2015, doi: "10.1103/PhysRevB.91.075310"},
   "cappelluti2013": {authors: ["E. Cappelluti", "R. Roldan", "J. A. Silva-Guillen", "P. Ordejon", "F. Guinea"], title: "Tight-binding model and direct-gap/indirect-gap transition in single-layer and multilayer MoS2", journal: "Phys. Rev. B", volume: "88", pages: "075409", year: 2013, doi: "10.1103/PhysRevB.88.075409", arxiv: "1304.4831"},
   "harrison1999": {authors: ["W. A. Harrison"], title: "Elementary Electronic Structure", publisher: "World Scientific, Singapore", year: 1999},
   "ashcroft1976": {authors: ["N. W. Ashcroft", "N. D. Mermin"], title: "Solid State Physics", publisher: "Saunders, Philadelphia", year: 1976},

@@ -12,7 +12,7 @@ use "./tb_lattice" { from_json, supercell, recell, norm3, add3, dot3, neighbors,
 use "./tb_hamiltonian" { assemble, sparse_at, E_OVER_HBAR }
 use "./tb_kspace" { path, mesh, special_points, occupation, fermi_level, broad_delta }
 use "./tb_scf" { levels_at, ground, gap_of }
-use "./tb_analysis" { dos, groups_by, shares, effective_mass, mass_along, fermi_velocity, optical_at, optical_result, chern }
+use "./tb_analysis" { dos, groups_by, shares, effective_mass, mass_along, fermi_velocity, optical_at, optical_result, shift_at, shift_result, chern }
 use "./tb_linalg" { eigs_near, slicer, zeros }
 use "./tb_kpm" { scaling, trace_moments, local_moments, density, filling, resolution }
 use "./tb_mechanics" { energy, relax, elastic_plan, elastic_point, elastic_result, birch_fit, phonon_plan, phonon_point, phonon_matrix, phonons_at, thermal, stress_of, GPA, CM1 }
@@ -105,7 +105,7 @@ pub async fn run_task(task: str, id: str, a, hooks = nil, on_step = nil) {
       set_v(sys, a.v)
       let w = grid(a.omegas)
       let sum = zeros(w.length)
-      for x in a.ks { let part = optical_at(sys, x[0], x[2], x[1], a.axis, w, a.mu, a.smearing, a.width)
+      for x in a.ks { let part = a.tensor != nil ? shift_at(sys, x[0], x[2], x[1], a.tensor, w, a.mu, a.smearing, a.width) : optical_at(sys, x[0], x[2], x[1], a.axis, w, a.mu, a.smearing, a.width)
         for i in 0..w.length { sum[i] += part[i] } }
       return sum
     }
@@ -262,7 +262,8 @@ fn plan_of(c, model, s) {
   decide("kp", dense and dims == 1 and tube != nil and orbitals == s.count() and (c.structure.build.cells ?? 1) == 1 and not (c.structure.steps ?? []).some(x => x.off != true), tube != nil and orbitals != s.count() ? "one-pi" : "carbon-tube", false)
   let flat = dims == 2 and [0, 1, 2].every(a => not s.pbc[a] or Math.abs(s.cell[a][2]) < 1e-6)
   decide("arpes", dense and flat and model.wannier != true, model.wannier == true ? "wannier" : flat ? "dense" : "sheet", false)
-  decide("optics", dense and model.wannier != true, dense ? "wannier" : "dense", size <= SMALL.optics)
+  # with Wannier functions the light takes each one as a point at its centre, so it runs only when asked for
+  decide("optics", dense and (model.wannier != true or c.study.optics.on == true), dense ? "wannier-light" : "dense", size <= SMALL.optics)
   decide("topology", dense and dims == 2 and model.orthogonal != false, dims != 2 ? "sheet" : "orthogonal", size <= 60)
   decide("transport", dims == 1, "wire", size <= SMALL.transport)
   let atoms = s.count()
@@ -616,6 +617,16 @@ pub async fn study(config, pool, report = nil, hooks = nil) {
         R.optics.axes.push({axis: axis} + optical_result(s, grid(g), sum))
       }
       R.optics.mesh = mk.size
+      if (o.shift ?? []).length > 0 and s.dims() >= 2 and sys.o == nil {
+        R.optics.shift = []
+        for name in o.shift {
+          let tensor = name.split("").map(x => ["x", "y", "z"].indexOf(x))
+          let parts = await send("optics", id, chunks(jobs, pieces_for(jobs.length, sys.size() * 3, pool)).map(p => ({ks: p, tensor: tensor, omegas: g, mu: R.fermi, smearing: sm, width: o.width, v: v})), "optics")
+          let sum = zeros(g.n)
+          for p in parts { add(sum, p) }
+          R.optics.shift.push({tensor: name, omegas: grid(g)} + shift_result(s, sum))
+        }
+      }
     })
   }
   if run.topology {
