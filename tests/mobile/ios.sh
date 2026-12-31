@@ -1,17 +1,16 @@
 #!/bin/bash
-# installs the test app in the simulator, waits for its answer and shows it: in a common iPhone and in the last one of the list
+# installs the test app in the simulator, waits for its answer and shows it: in a common iPhone, and in the one that folds when there is one
 cd "$(dirname "$0")"
 ID=io.github.iagolirapasssos.vello-test
-xcodebuild -version | head -1
+xcodebuild -version
 PHONES=$(xcrun simctl list devices available -j | python3 -c "
 import json, sys, re
 d = json.load(sys.stdin)['devices']
 key = lambda k: [int(n) for n in re.findall(r'\d+', k)]
-last = sorted((k for k in d if 'iOS' in k and any('iPhone' in x['name'] for x in d[k])), key=key)[-1]
-phones = [x for x in d[last] if 'iPhone' in x['name']]
-common = [x for x in phones if re.fullmatch(r'iPhone \d+', x['name'])] or phones
-two = [common[-1]] + [x for x in phones[-1:] if x is not common[-1]]
-for x in two: print(x['udid'], x['name'].replace(' ', '_'), last.split('.')[-1])")
+last = sorted((k for k in d if re.search(r'iOS-\d+-\d+$', k) and any(re.fullmatch(r'iPhone \d+', x['name']) for x in d[k])), key=key)[-1]
+one = [x for x in d[last] if re.fullmatch(r'iPhone \d+', x['name'])][-1]
+two = [(one, last)] + [(x, k) for k in sorted(d, key=key) if 'iOS' in k for x in d[k] if 'Duo' in x['name'] or 'Fold' in x['name']][-1:]
+for x, k in two: print(x['udid'], x['name'].replace(' ', '_'), k.split('.')[-1])")
 echo "$PHONES"
 all=0
 while read -r UDID NAME SYSTEM <&3; do

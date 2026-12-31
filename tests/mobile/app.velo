@@ -107,8 +107,11 @@ await check("pdf: make, keep, open and show", async fn() {
   box.style.height = "20rem"
   document.getElementById("log").append(box)
   let r = pdf.show(box, b, {edit: true})
-  await sleep(0.6)
-  return pdf.open(b).text() == "Olá, celular" and box.querySelector(".pdf-page > svg") != nil and len(r.sheets) == 1
+  # the page is drawn when it comes into view, and the simulator can be slow
+  var turns = 0
+  while box.querySelector(".pdf-page > svg") == nil and turns < 100 { await sleep(0.1); turns += 1 }
+  let words = pdf.open(b).text()
+  return words == "Olá, celular" and turns < 100 and len(r.sheets) == 1 ? true : "text {words}, {turns} turns, {len(r.sheets)} sheets"
 })
 await check("a frame of another site has no bridge", async fn() {
   let f = document.createElement("iframe")
