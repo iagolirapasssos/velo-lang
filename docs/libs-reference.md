@@ -41,6 +41,8 @@ Every function, class and value of the [libraries written in VelloScript](velo-l
 | [`robotics`](#robotics) | Control and movement for robots: PID, wheels, sensors, filters, paths and arms. |
 | [`search`](#search) | A search engine for your own texts, which understands accents, typing mistakes and beginnings of words. |
 | [`zip`](#zip) | Make and open `.zip` and `.gz` files, and compress data. |
+| [`png`](#png) | Open, draw and save PNG pictures. |
+| [`latex`](#latex) | LaTeX in pages and in apps, without internet: formulas, chemistry, units and whole documents. |
 
 ## velloscience
 
@@ -461,7 +463,7 @@ use vellomobile
 | `vellomobile.Directory` | the folders of `Filesystem`, such as `Documents` |
 | `vellomobile.Encoding` | the text formats of `Filesystem` |
 | `vellomobile.register_plugin(name, impl)` | add a plugin of yours |
-| `vellomobile.register_default_plugins(base_dir = "")` | the ready plugins, in a map: `App`, `Device`, `Preferences`, `Filesystem`, `Network`, `Haptics`, `Clipboard`, `Toast`, `StatusBar`, `LocalNotifications` |
+| `vellomobile.register_default_plugins(base_dir = "")` | the ready plugins, in a map: `App`, `Device`, `Preferences`, `Filesystem`, `Network`, `Haptics`, `Clipboard`, `Toast`, `StatusBar`, `LocalNotifications`, `Files` and `Share` |
 | `vellomobile.get_platform()` | `"web"`, `"android"` or `"ios"` |
 | `vellomobile.is_native_platform()` | whether it runs in an app |
 | `vellomobile.is_plugin_available(name)` | whether a plugin exists |
@@ -473,6 +475,12 @@ use vellomobile
 | `vellomobile.sync(project_dir, target_platform = nil, plugin_names = [])` | copy and update at once |
 | `vellomobile.ls(project_dir)` | the platforms and plugins of a project |
 | `vellomobile.doctor(project_dir)` | check what is missing |
+| `vellomobile.new_app(folder, app_name, app_id)` | make the folder of a new app, ready to open |
+| `vellomobile.write_workflow(project_dir, version = "latest", platforms = ["android", "ios"], repo_dir = nil)` | write the GitHub workflow that builds the APK, the AAB and the iOS app |
+| `vellomobile.app_platform()` | where the page runs now: `"web"`, `"android"` or `"ios"` |
+| `vellomobile.call(plugin, method, options = {})` | call a method of a native plugin, also one of yours: `await call("Hello", "say", {name: "Ana"})` |
+| `vellomobile.to_base64(data)` | bytes as base64 text |
+| `vellomobile.from_base64(s)` | base64 text as bytes |
 
 ## learn
 
@@ -1044,7 +1052,7 @@ use zip
 |---|---|
 | `zip.MAX_SIZE` | the most that is opened, in bytes, unless you pass `max_size` |
 | `zip.crc32(data)` | the check number of zip and gzip files |
-| `zip.inflate(data, max_size = MAX_SIZE)` | undo `deflate` |
+| `zip.inflate(data, max_size = MAX_SIZE, partial = false)` | undo `deflate` |
 | `zip.deflate(data, effort = 6)` | compress bytes or text; `effort` from 1 to 9 |
 | `zip.gzip(data, effort = 6)` | a `.gz` file, as bytes |
 | `zip.gunzip(data, max_size = MAX_SIZE)` | the content of a `.gz` file |
@@ -1054,3 +1062,43 @@ use zip
 | `zip.to_text(data)` | bytes as text |
 | `zip.pack(source, file, effort = 6)` | put a folder or files in a `.zip` (terminal) |
 | `zip.unpack(file, folder = ".", max_size = MAX_SIZE)` | open a `.zip` in a folder, refusing names that leave it (terminal) |
+
+## png
+
+Open, draw and save PNG pictures. A picture is `{width, height, data}`, with four numbers (red, green, blue and opacity, 0 to 255) for each dot.
+
+```velo
+use png
+```
+
+| How to use it | What it does |
+|---|---|
+| `png.is_png(data)` | whether the bytes are a PNG |
+| `png.decode(data)` | open a PNG of any kind |
+| `png.encode(image, effort = 6)` | a picture as the bytes of a PNG; `effort` from 1 to 9 |
+| `png.blank(width, height, color = "#00000000")` | a new picture of one color |
+| `png.dot(image, x, y)` | the color of a dot, as `[red, green, blue, opacity]` |
+| `png.draw(image, top, x = 0, y = 0)` | put a picture on another one |
+| `png.crop(image, x, y, width, height)` | a piece of a picture |
+| `png.resize(image, width, height)` | a picture in another size |
+| `png.zlib(data, effort = 6)` | compress bytes in the zlib format, as PNG and PDF use |
+| `png.unfilter(raw, line, step, height)` | undo the filters of the lines of a PNG |
+
+## latex
+
+LaTeX in pages and in apps, without internet: formulas, chemistry, units and whole documents. It has [its own page](latex.html).
+
+```velo
+use latex
+```
+
+| How to use it | What it does |
+|---|---|
+| `latex.math(source, display = false, macros = {})` | the MathML of one formula; `display: true` puts it alone, larger |
+| `latex.text(source, options = {})` | a text with formulas between `$ $`, as safe HTML |
+| `latex.to_html(source, options = {})` | a document as HTML; options: `lang`, `macros`, `page`, `images`, `font` |
+| `latex.render(target = nil, macros = {}, font = nil)` | draw the formulas between `$ $` in a part of the page; says how many |
+| `latex.install(font = nil)` | put the style and the font in the page |
+| `latex.css(font = nil)` | the style and the font, to write in a file |
+| `latex.font_bytes()` | the font of the formulas, as the bytes of a `.woff2` |
+| `latex.problems(source)` | what could not be understood, in a list |

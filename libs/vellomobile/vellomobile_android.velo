@@ -84,6 +84,20 @@ public class VelloActivity extends Activity {
     if (getIntent().getData() != null) firstUrl = getIntent().getDataString();
     watchNetwork();
     if (state == null || web.restoreState(state) == null) web.loadUrl(HOME);
+    java.util.regex.Matcher old = java.util.regex.Pattern.compile("Chrome/([0-9]+)").matcher(s.getUserAgentString());
+    if (old.find() && Integer.parseInt(old.group(1)) < OLDEST_WEBVIEW) askForUpdate();
+  }
+  /** Pages of VelloScript need the WebView of 2022 or newer. It is updated by the Play Store, not with Android. */
+  static final int OLDEST_WEBVIEW = 99;
+  private void askForUpdate() {
+    String l = Locale.getDefault().getLanguage();
+    boolean pt = l.equals("pt"), es = l.equals("es");
+    PackageInfo v = Build.VERSION.SDK_INT >= 26 ? WebView.getCurrentWebViewPackage() : null;
+    String id = v == null ? "com.google.android.webview" : v.packageName;
+    new android.app.AlertDialog.Builder(this)
+      .setMessage(pt ? "Este aplicativo precisa de um Android System WebView mais novo. Atualize-o na Play Store." : es ? "Esta aplicaci\u00f3n necesita un Android System WebView m\u00e1s reciente. Actual\u00edzalo en Play Store." : "This app needs a newer Android System WebView. Update it in the Play Store.")
+      .setPositiveButton(pt ? "Atualizar" : es ? "Actualizar" : "Update", (d, w) -> outside(Uri.parse("market://details?id=" + id)))
+      .setNegativeButton(android.R.string.cancel, null).show();
   }
   @Override protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); web.saveState(out); }
 
