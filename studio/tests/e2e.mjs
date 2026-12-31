@@ -367,6 +367,10 @@ try {
     assert.equal(await evalIn(() => window.__veloStudio.root()), project);
     await until(() => evalIn(() => window.__veloStudio.editors.getGroups().length === 1), "the empty column to be gone");
     await shot("15-restored");
+    // new files get a name that no file from the last session has
+    const titles = await evalIn(() => { const e = window.__veloStudio.editors; e.newUntitled({ title: "same.velo" }); e.newUntitled({ title: "same.velo" }); e.newUntitled(); e.newUntitled(); return e.allDocs().filter((d) => d.untitled).map((d) => d.title); });
+    assert.ok(titles.includes("same-2.velo"), titles.join());
+    assert.equal(new Set(titles).size, titles.length, titles.join());
   });
 
   assert.deepEqual(pageErrors.filter((e) => !/ResizeObserver|Canceled/.test(e)), [], "errors in the window");
