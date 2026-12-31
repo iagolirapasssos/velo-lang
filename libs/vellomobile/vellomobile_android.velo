@@ -86,6 +86,14 @@ public class VelloActivity extends Activity {
     if (state == null || web.restoreState(state) == null) web.loadUrl(HOME);
     java.util.regex.Matcher old = java.util.regex.Pattern.compile("Chrome/([0-9]+)").matcher(s.getUserAgentString());
     if (old.find() && Integer.parseInt(old.group(1)) < OLDEST_WEBVIEW) askForUpdate();
+    // since Android 17 the person allows, or not, talking to other devices of the same network
+    if (Build.VERSION.SDK_INT >= 37 && wants("android.permission.ACCESS_LOCAL_NETWORK")) allow(Collections.singletonList("android.permission.ACCESS_LOCAL_NETWORK"), (ok, e) -> { });
+  }
+  private boolean wants(String permission) {
+    try {
+      String[] all = getPackageManager().getPackageInfo(getPackageName(), PackageManager.GET_PERMISSIONS).requestedPermissions;
+      return all != null && Arrays.asList(all).contains(permission);
+    } catch (PackageManager.NameNotFoundException e) { return false; }
   }
   /** Pages of VelloScript need the WebView of 2022 or newer. It is updated by the Play Store, not with Android. */
   static final int OLDEST_WEBVIEW = 99;
@@ -307,6 +315,11 @@ public class VelloActivity extends Activity {
       } catch (JSONException e) { android.util.Log.e("VelloMobile", "event", e); }
     });
   }
+  /** A text of the configuration, from strings.xml. */
+  private String words(String name) {
+    int id = getResources().getIdentifier(name, "string", getPackageName());
+    return id == 0 ? "" : getString(id);
+  }
   /** Android only gives the clipboard to the app in front, and at the start the page can be faster than the window. */
   private void inFront(int tries, Reply reply, java.util.concurrent.Callable<Object> act) {
     if (hasWindowFocus()) { try { reply.send(act.call(), null); } catch (Exception e) { reply.send(null, e); } }
@@ -325,7 +338,7 @@ public class VelloActivity extends Activity {
       case "App.listen": heard.add(o.getString("event")); if (firstUrl != null && o.getString("event").equals("appUrlOpen")) { tell("App", "appUrlOpen", map("url", firstUrl)); firstUrl = null; } return null;
       case "App.get_info": {
         PackageInfo p = getPackageManager().getPackageInfo(getPackageName(), 0);
-        return map("name", getApplicationInfo().loadLabel(getPackageManager()).toString(), "id", getPackageName(), "version", p.versionName, "build", String.valueOf(Build.VERSION.SDK_INT >= 28 ? p.getLongVersionCode() : p.versionCode));
+        return map("name", getApplicationInfo().loadLabel(getPackageManager()).toString(), "id", getPackageName(), "version", p.versionName, "build", String.valueOf(Build.VERSION.SDK_INT >= 28 ? p.getLongVersionCode() : p.versionCode), "author", words("vello_author"), "email", words("vello_email"), "site", words("vello_site"));
       }
       case "App.get_state": return map("isActive", active);
       case "App.open_url": return map("completed", outside(Uri.parse(o.getString("url"))));
@@ -677,7 +690,7 @@ include ':app'
 pub let GRADLE_APP = r"""plugins {
   id 'com.android.application'
 }
-// the version, written by `cap sync` from capacitor.config.json
+// the id, the version and the SDK, written by `velo mobile sync` from capacitor.config.json
 def vello = new Properties()
 file('vello.properties').withInputStream { vello.load(it) }
 // the key that signs the app for the store: give it in these four variables, never in a file of the project
@@ -685,11 +698,11 @@ def key = System.getenv('VELLO_KEYSTORE')
 
 android {
   namespace '__ID__'
-  compileSdk __SDK__
+  compileSdk vello['sdk'] as int
   defaultConfig {
-    applicationId '__ID__'
-    minSdk __MIN__
-    targetSdk __SDK__
+    applicationId vello['id']
+    minSdk vello['min'] as int
+    targetSdk vello['sdk'] as int
     versionCode vello['build'] as int
     versionName vello['version']
   }
@@ -704,6 +717,8 @@ android {
         storePassword System.getenv('VELLO_KEYSTORE_PASSWORD')
         keyAlias System.getenv('VELLO_KEY_ALIAS')
         keyPassword System.getenv('VELLO_KEY_PASSWORD') ?: System.getenv('VELLO_KEYSTORE_PASSWORD')
+        enableV2Signing true
+        enableV3Signing true
       }
     }
   }
@@ -715,7 +730,7 @@ android {
   lint { abortOnError false; checkReleaseBuilds false }
 }
 """
-pub let GRADLE_PROPERTIES = "org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8\nandroid.useAndroidX=true\n"
+pub let GRADLE_PROPERTIES = "# the key of the store goes to Gradle in variables: do not keep them in a cache\norg.gradle.configuration-cache=false\norg.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8\nandroid.useAndroidX=true\n"
 pub let WRAPPER = r"""distributionBase=GRADLE_USER_HOME
 distributionPath=wrapper/dists
 distributionSha256Sum=__SHA__

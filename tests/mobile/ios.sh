@@ -1,7 +1,7 @@
 #!/bin/bash
 # installs the test app in the simulator, waits for its answer and shows it
 cd "$(dirname "$0")"
-ID=com.example.vello-test
+ID=io.github.iagolirapasssos.vello-test
 UDID=$(xcrun simctl list devices available -j | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];print([x['udid'] for k in sorted(d) if 'iOS' in k for x in d[k] if 'iPhone' in x['name']][-1])")
 xcrun simctl boot "$UDID"; xcrun simctl bootstatus "$UDID" >/dev/null
 xcrun simctl install "$UDID" ios/build/Build/Products/Debug-iphonesimulator/App.app || exit 1

@@ -115,7 +115,7 @@ pub class AppPage extends PagePlugin {
     super.init("App")
     if app_platform() == nil { root.document.addEventListener("visibilitychange", _e => self.notify_listeners("appStateChange", {isActive: not root.document.hidden})) }
   }
-  async fn get_info() = await self.go("get_info", {}, () => ({name: root.document.title, id: root.location.host, version: "", build: ""}))
+  async fn get_info() = await self.go("get_info", {}, () => ({name: root.document.title, id: root.location.host, version: "", build: "", author: "", email: "", site: ""}))
   async fn get_state() = await self.go("get_state", {}, () => ({isActive: not root.document.hidden}))
   async fn open_url(url: str) = await self.go("open_url", {url: url}, () => ({completed: root.open(url, "_blank", "noopener") == nil}))
   async fn minimize_app() = await self.go("minimize_app", {}, () => ({minimized: false}))

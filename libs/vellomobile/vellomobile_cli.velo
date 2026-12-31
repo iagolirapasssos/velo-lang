@@ -12,8 +12,10 @@ use "../advanced/png" as png
 use "../vellocss/vellocss" as vellocss
 
 pub let CAP_VERSION = "2.0.0"
-# the versions of Android that the projects use
-pub let ANDROID = {agp: "8.13.2", gradle: "8.14.9", sha: "a74b0d619ee5e00f660528209c00d653b176ff2bdd98f449573c5817c74cb8ff", sdk: 36, min: 24}
+# the versions of Android that the projects use. Since August 31, 2026 the Play Store asks for a target of 36 or more; 37 is Android 17
+pub let ANDROID = {agp: "9.5.3", gradle: "9.6.1", sha: "9c0f7faeeb306cb14e4279a3e084ca6b596894089a0638e68a07c945a32c9e14", sdk: 37, min: 24}
+# App Store Connect takes apps built with Xcode 26 or newer, and from April 2027 only with Xcode 27 and for iOS 15 or newer
+pub let IOS = {xcode: 26, min: "15.0"}
 
 fn _ensure_dir(dir_path: str) {
   if not fs.exists(dir_path) {
@@ -63,16 +65,66 @@ pub fn load_config(project_dir: str) {
   if not is_valid_app_id(str(cfg["appId"])) { throw Error("Invalid appId '{cfg["appId"]}' in capacitor.config.json. Use a form like 'com.example.app'.") }
   if cfg["version"] != nil and not regex.test(r"^\d+(\.\d+){0,2}$", str(cfg["version"])) { throw Error("The version in capacitor.config.json is like \"1.0.2\": three numbers at most") }
   if cfg["build"] != nil and (cfg["build"] is not int or cfg["build"] < 1) { throw Error("The build in capacitor.config.json is a whole number that grows with each version sent to the store: 1, 2, 3...") }
+  if str(cfg["appName"] ?? "").strip() == "" { throw Error("The app has no name: velo mobile info --name \"My App\"") }
+  if cfg["build"] != nil and cfg["build"] > 2100000000 { throw Error("The Play Store takes a build of at most 2100000000") }
+  if cfg["author"] != nil { _check_author(cfg["author"]) }
+  let low = cfg["android"]?.minSdk
+  if low != nil and (low is not int or low < ANDROID.min or low > ANDROID.sdk) { throw Error("android.minSdk is a number from {ANDROID.min} to {ANDROID.sdk}") }
+  let old = cfg["ios"]?.minVersion
+  if old != nil and (not regex.test(r"^\d+(\.\d+)?$", str(old)) or float(str(old)) < 15) { throw Error("ios.minVersion is a version like \"16.0\", from 15.0 on") }
+  if cfg["ios"]?.team != nil and not regex.test(r"^[A-Z0-9]{10}$|^$", str(cfg["ios"].team)) { throw Error("ios.team is the Team ID of your Apple account: 10 letters and numbers") }
   for p in cfg["permissions"] ?? [] { if PERMISSIONS[p] == nil { throw Error("There is no permission called \"{p}\". Use {", ".join(keys(PERMISSIONS))}.") } }
   if cfg["orientation"] ?? "any" not in ["any", "portrait", "landscape"] { throw Error("The orientation is \"any\", \"portrait\" or \"landscape\"") }
   if cfg["scheme"] != nil and not regex.test(r"^[a-z][a-z0-9+.-]*$", str(cfg["scheme"])) { throw Error("The scheme is a word like \"myapp\", with small letters") }
   return cfg
 }
 
+# who makes the app: {name, email, site, country}. All of them are optional
+fn _check_author(a) {
+  if a is str { throw Error("The author in capacitor.config.json is like {json.stringify({name: "Ana Souza", email: "ana@site.com"})}") }
+  if a["email"] != nil and a["email"] != "" and not regex.test(r"^[^\s@]+@[^\s@]+\.[^\s@]+$", str(a["email"])) { throw Error("\"{a["email"]}\" is not an e-mail address") }
+  if a["site"] != nil and a["site"] != "" and not regex.test(r"^https?://\S+$", str(a["site"])) { throw Error("The site starts with https://") }
+  if a["country"] != nil and a["country"] != "" and not regex.test(r"^[A-Z][A-Z]$", str(a["country"])) { throw Error("The country has two capital letters, like BR") }
+}
+fn _author(cfg, k) = str((cfg["author"] ?? {})[k] ?? "")
+
+# changes the configuration, and leaves the file as it was when something is wrong.
+# `changes` has: id, name, version, build, author, email, site, country, team
+pub fn cap_info(project_dir: str, changes = {}) {
+  let file = path.join(project_dir, "capacitor.config.json")
+  let cfg = load_config(project_dir)
+  if len(changes) == 0 { return cfg }
+  let before = fs.read(file)
+  let now = json.parse(before)
+  for k, v in changes {
+    if v == nil or v == true { throw Error("--{k} is missing its value") }
+    if k == "id" { now["appId"] = v }
+    else if k == "name" { now["appName"] = v }
+    else if k == "version" { now["version"] = v }
+    else if k == "build" { if not regex.test(r"^\d+$", str(v)) { throw Error("--build is a whole number") } ; now["build"] = int(v) }
+    else if k == "team" { now["ios"] = {...(now["ios"] ?? {}), team: v} }
+    else if k in ["author", "email", "site", "country"] {
+      let who = {...(now["author"] ?? {})}
+      who[k == "author" ? "name" : k] = v
+      now["author"] = who
+    }
+    else { throw Error("There is no --{k}. Use: id, name, version, build, author, email, site, country, team") }
+  }
+  _write_file(file, json.pretty(now))
+  try { return load_config(project_dir) } catch e { fs.write(file, before) ; throw e }
+}
+# what the stores refuse, said before the time of a build is spent
+pub fn store_problem(cfg) {
+  let id = text.lower(cfg["appId"])
+  if id == "com.example" or id.starts_with("com.example.") { return "The stores do not take an id that starts with com.example. Choose yours, like com.yourname.app: velo mobile info --id com.yourname.app" }
+  if len(cfg["appName"]) > 30 { return "The stores take a name of at most 30 letters, and \"{cfg["appName"]}\" has {len(cfg["appName"])}" }
+  return nil
+}
+
 fn _xml(s) = str(s).replace_all("&", "&amp;").replace_all("<", "&lt;").replace_all(">", "&gt;").replace_all("\"", "&quot;")
 # a text inside strings.xml of Android, where ' \ @ and ? have a meaning
 fn _android_text(s) {
-  let t = _xml(str(s).replace_all("\\", "\\\\").replace_all("'", "\\'"))
+  let t = _xml(str(s).replace_all("\\", "\\\\").replace_all("'", "\\'").replace_all("\"", "\\\""))
   return t.starts_with("@") or t.starts_with("?") ? "\\" + t : t
 }
 # a name with only what every system takes in the name of a file
@@ -91,6 +143,7 @@ let PERMISSIONS = {
   camera: {android: ["CAMERA"], ios: ["NSCameraUsageDescription"], why: "This app uses the camera when you ask for it."},
   microphone: {android: ["RECORD_AUDIO", "MODIFY_AUDIO_SETTINGS"], ios: ["NSMicrophoneUsageDescription"], why: "This app uses the microphone when you ask for it."},
   location: {android: ["ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION"], ios: ["NSLocationWhenInUseUsageDescription"], why: "This app uses your location when you ask for it."},
+  localNetwork: {android: ["ACCESS_LOCAL_NETWORK"], ios: ["NSLocalNetworkUsageDescription"], why: "This app talks to other devices of your network when you ask for it."},
   photos: {android: [], ios: ["NSPhotoLibraryUsageDescription", "NSPhotoLibraryAddUsageDescription"], why: "This app opens and saves your photos when you ask for it."}
 }
 
@@ -163,12 +216,13 @@ let NEW_PAGE = r"""<!doctype html>
 </html>
 """
 # a new app: a folder with app.velo, web/index.html and the configuration
-pub fn cap_new(folder: str, app_name: str, app_id: str) {
+pub fn cap_new(folder: str, app_name: str, app_id: str, more = {}) {
   if fs.exists(path.join(folder, "capacitor.config.json")) { throw Error("There is an app in {folder} already") }
   cap_init(folder, app_name, app_id, "dist", {source: "app.velo", pages: "web"})
+  if len(more) > 0 { cap_info(folder, more) }
   _write_once(path.join(folder, "app.velo"), NEW_PROGRAM)
   _write_once(path.join(folder, "web", "index.html"), _fill(NEW_PAGE, {NAME: _xml(app_name)}))
-  _write_once(path.join(folder, ".gitignore"), "dist/\nout/\nandroid/.gradle/\nandroid/build/\nandroid/app/build/\nandroid/local.properties\nios/build/\n*.keystore\n*.jks\n")
+  _write_once(path.join(folder, ".gitignore"), "dist/\nout/\nandroid/.gradle/\nandroid/build/\nandroid/app/build/\nandroid/local.properties\nios/build/\n*.keystore\n*.jks\n*.p8\n*.p12\n")
   return {ok: true, path: folder}
 }
 
@@ -222,6 +276,26 @@ fn _android_dirs(project_dir) {
   let app = path.join(project_dir, "android", "app")
   return {root: path.join(project_dir, "android"), app: app, main: path.join(app, "src", "main"), res: path.join(app, "src", "main", "res")}
 }
+fn _older(a: str, b: str) -> bool {
+  let x = a.split(".").map(n => int(n))
+  let y = b.split(".").map(n => int(n))
+  for i in 0..3 { if (x[i:i + 1][0] ?? 0) != (y[i:i + 1][0] ?? 0) { return (x[i:i + 1][0] ?? 0) < (y[i:i + 1][0] ?? 0) } }
+  return false
+}
+# a project of another time gets the versions of now. Only the numbers change: the rest of these files may have changes of yours
+fn _android_tools(root) {
+  let top = path.join(root, "build.gradle")
+  let wrap = path.join(root, "gradle", "wrapper", "gradle-wrapper.properties")
+  if not fs.exists(top) or not fs.exists(wrap) { return }
+  let a = fs.read(top)
+  let m = a.match(RegExp("('com\\.android\\.application' version ')([0-9.]+)'"))
+  if m != nil and _older(m[2], ANDROID.agp) { fs.write(top, a.replace(m[0], "{m[1]}{ANDROID.agp}'")) }
+  let g = fs.read(wrap)
+  let w = g.match(RegExp("gradle-([0-9.]+)-(bin|all)\\.zip"))
+  if w != nil and _older(w[1], ANDROID.gradle) {
+    fs.write(wrap, regex.replace(r"distributionSha256Sum=\S*", g, "distributionSha256Sum={ANDROID.sha}").replace(w[0], "gradle-{ANDROID.gradle}-bin.zip"))
+  }
+}
 # what comes from the configuration: written again at each sync
 fn _android_config(project_dir, cfg) {
   let d = _android_dirs(project_dir)
@@ -229,7 +303,8 @@ fn _android_config(project_dir, cfg) {
   _write_file(path.join(shell, "VelloActivity.java"), droid.ACTIVITY)
   _write_file(path.join(shell, "VelloNotices.java"), droid.NOTICES)
   _write_file(path.join(shell, "VelloFiles.java"), droid.FILES)
-  _write_file(path.join(d.app, "vello.properties"), "# written by cap sync, from capacitor.config.json\nversion={cfg["version"] ?? "1.0.0"}\nbuild={cfg["build"] ?? 1}\n")
+  _write_file(path.join(d.app, "vello.properties"), "# written by velo mobile sync, from capacitor.config.json\nversion={cfg["version"] ?? "1.0.0"}\nbuild={cfg["build"] ?? 1}\nid={cfg["appId"]}\nsdk={ANDROID.sdk}\nmin={cfg["android"]?.minSdk ?? ANDROID.min}\n")
+  _android_tools(d.root)
   let need = (cfg["permissions"] ?? []).flatMap(p => PERMISSIONS[p].android)
   # a phone with no camera can have the app too
   let extra = "camera" in (cfg["permissions"] ?? []) ? "  <uses-feature android:name=\"android.hardware.camera\" android:required=\"false\" />\n" : ""
@@ -240,7 +315,7 @@ fn _android_config(project_dir, cfg) {
     ORIENTATION: turn == "any" ? "" : "\n      android:screenOrientation=\"{turn}\"",
     SCHEME: cfg["scheme"] == nil ? "" : "\n      <intent-filter>\n        <action android:name=\"android.intent.action.VIEW\" />\n        <category android:name=\"android.intent.category.DEFAULT\" />\n        <category android:name=\"android.intent.category.BROWSABLE\" />\n        <data android:scheme=\"{cfg["scheme"]}\" />\n      </intent-filter>"
   }))
-  _write_file(path.join(d.res, "values", "strings.xml"), "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<resources>\n  <string name=\"app_name\">{_android_text(cfg["appName"])}</string>\n</resources>\n")
+  _write_file(path.join(d.res, "values", "strings.xml"), "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<resources>\n  <string name=\"app_name\">{_android_text(cfg["appName"])}</string>\n{["name", "email", "site"].map(k => "  <string name=\"vello_{k == "name" ? "author" : k}\" translatable=\"false\">{_android_text(_author(cfg, k))}</string>\n").join("")}</resources>\n")
   let icon = _icon(project_dir, cfg)
   let light = cfg["backgroundColor"] ?? "#ffffff"
   let dark = cfg["backgroundColorDark"] ?? cfg["backgroundColor"] ?? "#101014"
@@ -279,6 +354,12 @@ fn _scaffold_android(project_dir: str, cfg) {
   return {platform: "android", path: d.root}
 }
 
+# the package of the Java files: the id that the app had when the project was made
+pub fn android_namespace(project_dir: str) -> str {
+  let m = fs.read(path.join(project_dir, "android", "app", "build.gradle")).match(RegExp("namespace\\s*=?\\s*['\"]([^'\"]+)"))
+  return m == nil ? load_config(project_dir)["appId"] : m[1]
+}
+
 # Apple does not take _ in the name of an app
 pub fn ios_app_id(app_id: str) -> str = app_id.replace_all("_", "-")
 
@@ -287,12 +368,15 @@ fn _ios_config(project_dir, cfg) {
   _write_file(path.join(app, "VelloScreen.swift"), apple.SCREEN)
   _write_file(path.join(app, "PrivacyInfo.xcprivacy"), apple.PRIVACY)
   let team = cfg["ios"]?.team ?? ""
-  _write_file(path.join(app, "Vello.xcconfig"), "// written by cap sync, from capacitor.config.json\nPRODUCT_BUNDLE_IDENTIFIER = {ios_app_id(cfg["appId"])}\nMARKETING_VERSION = {cfg["version"] ?? "1.0.0"}\nCURRENT_PROJECT_VERSION = {cfg["build"] ?? 1}\nIPHONEOS_DEPLOYMENT_TARGET = 15.0\nTARGETED_DEVICE_FAMILY = 1,2\nDEVELOPMENT_TEAM = {team}\n")
+  _write_file(path.join(app, "Vello.xcconfig"), "// written by velo mobile sync, from capacitor.config.json\nPRODUCT_BUNDLE_IDENTIFIER = {ios_app_id(cfg["appId"])}\nMARKETING_VERSION = {cfg["version"] ?? "1.0.0"}\nCURRENT_PROJECT_VERSION = {cfg["build"] ?? 1}\nIPHONEOS_DEPLOYMENT_TARGET = {cfg["ios"]?.minVersion ?? IOS.min}\nTARGETED_DEVICE_FAMILY = 1,2\nDEVELOPMENT_TEAM = {team}\n")
   let turn = cfg["orientation"] ?? "any"
   let sides = turn == "portrait" ? ["Portrait"] : (turn == "landscape" ? ["LandscapeLeft", "LandscapeRight"] : ["Portrait", "LandscapeLeft", "LandscapeRight"])
   var more = ""
   let why = cfg["why"] ?? {}
   for p in cfg["permissions"] ?? [] { for k in PERMISSIONS[p].ios { more += "  <key>{k}</key><string>{_xml(why[p] ?? PERMISSIONS[p].why)}</string>\n" } }
+  if _author(cfg, "name") != "" { more += "  <key>NSHumanReadableCopyright</key><string>{_xml(_author(cfg, "name"))}</string>\n  <key>VelloAuthor</key><string>{_xml(_author(cfg, "name"))}</string>\n" }
+  if _author(cfg, "email") != "" { more += "  <key>VelloEmail</key><string>{_xml(_author(cfg, "email"))}</string>\n" }
+  if _author(cfg, "site") != "" { more += "  <key>VelloSite</key><string>{_xml(_author(cfg, "site"))}</string>\n" }
   if cfg["scheme"] != nil { more += "  <key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>{ios_app_id(cfg["appId"])}</string><key>CFBundleURLSchemes</key><array><string>{cfg["scheme"]}</string></array></dict></array>\n" }
   _write_file(path.join(app, "Info.plist"), _fill(apple.PLIST, {
     NAME: _xml(cfg["appName"]),
@@ -425,10 +509,10 @@ let JOB_ANDROID = r"""  android:
       run:
         working-directory: __FOLDER__
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with: { node-version: 24 }
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with: { distribution: temurin, java-version: 17 }
       - run: npm install -g velo-lang@__VELO__
       - run: test -d android || velo mobile add android
@@ -436,6 +520,7 @@ let JOB_ANDROID = r"""  android:
       - run: velo mobile build android
       # The app for the Play Store, signed with your key. It needs four secrets (Settings > Secrets and variables > Actions):
       # ANDROID_KEYSTORE (the .jks file in base64), ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD.
+      # Make the key once, on your computer, with: velo mobile key. The build checks the signature before it gives you the files.
       - name: Signed app for the store
         env:
           KEY_FILE: ${{ secrets.ANDROID_KEYSTORE }}
@@ -444,22 +529,24 @@ let JOB_ANDROID = r"""  android:
           VELLO_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           if [ -z "$KEY_FILE" ]; then echo "No key yet: only the test APK was made"; exit 0; fi
+          umask 077
+          trap 'rm -f "$RUNNER_TEMP/key.jks"' EXIT
           echo "$KEY_FILE" | base64 -d > "$RUNNER_TEMP/key.jks"
           export VELLO_KEYSTORE="$RUNNER_TEMP/key.jks"
           velo mobile build android --release
           velo mobile build android --aab
-          rm "$RUNNER_TEMP/key.jks"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with: { name: android, path: "__FOLDER__/out/*" }
 """
 let JOB_IOS = r"""  ios:
-    runs-on: macos-latest
+    # the machine with the Xcode that the App Store asks for from April 2027
+    runs-on: xcode-27
     defaults:
       run:
         working-directory: __FOLDER__
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with: { node-version: 24 }
       - run: npm install -g velo-lang@__VELO__
       - run: test -d ios || velo mobile add ios
@@ -467,7 +554,22 @@ let JOB_IOS = r"""  ios:
       # Without an Apple developer account: the app for the iPhone simulator, and an .ipa that still has to be signed
       - run: velo mobile build ios --simulator
       - run: velo mobile build ios
-      - uses: actions/upload-artifact@v4
+      # The app for the App Store. It needs a paid Apple developer account and four secrets: APPLE_TEAM (the Team ID), and a key of
+      # App Store Connect (Users and Access > Integrations): APPLE_KEY (the .p8 file in base64), APPLE_KEY_ID and APPLE_ISSUER.
+      - name: Signed app for the App Store
+        env:
+          KEY_FILE: ${{ secrets.APPLE_KEY }}
+          TEAM: ${{ secrets.APPLE_TEAM }}
+          VELLO_APPLE_KEY_ID: ${{ secrets.APPLE_KEY_ID }}
+          VELLO_APPLE_ISSUER: ${{ secrets.APPLE_ISSUER }}
+        run: |
+          if [ -z "$KEY_FILE" ]; then echo "No Apple key yet: only the app without a signature was made"; exit 0; fi
+          umask 077
+          trap 'rm -f "$RUNNER_TEMP/key.p8"' EXIT
+          echo "$KEY_FILE" | base64 -d > "$RUNNER_TEMP/key.p8"
+          export VELLO_APPLE_KEY="$RUNNER_TEMP/key.p8"
+          velo mobile build ios --team "$TEAM" --method app-store-connect
+      - uses: actions/upload-artifact@v7
         with: { name: ios, path: "__FOLDER__/out/*" }
 """
 # writes .github/workflows/mobile.yml. `repo_dir` is the folder of the repository, when the app is in a folder inside it

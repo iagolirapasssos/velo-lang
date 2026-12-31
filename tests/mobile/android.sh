@@ -1,9 +1,10 @@
 #!/bin/bash
 # installs the test app in the emulator, waits for its answer and shows it
 cd "$(dirname "$0")"
-ID=com.example.vello_test
+ID=io.github.iagolirapasssos.vello_test
 adb install -r out/*-test.apk || exit 1
 adb shell pm grant $ID android.permission.POST_NOTIFICATIONS 2>/dev/null
+adb shell pm grant $ID android.permission.ACCESS_LOCAL_NETWORK 2>/dev/null
 adb logcat -c
 adb shell am start -W -n $ID/.MainActivity
 for i in $(seq 40); do

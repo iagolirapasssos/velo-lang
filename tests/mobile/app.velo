@@ -24,7 +24,7 @@ let bytes = Uint8Array(256 * 3).map((_v, i) => i % 256)
 
 await check("inside the app", () => plat == "android" or plat == "ios")
 await check("a safe page (crypto.subtle)", async () => window.isSecureContext and (await crypto.subtle.digest("SHA-256", bytes)).byteLength == 32)
-await check("App.get_info", async fn() { let i = await p.App.get_info(); return i.id.starts_with("com.example.vello") and i.version == "2.5.1" and str(i.build) == "7" and i.name == "Teste D'Água & <Cia>" ? true : str(i) })
+await check("App.get_info", async fn() { let i = await p.App.get_info(); return i.id.starts_with("io.github.iagolirapasssos.vello") and i.author == "Ana & \"Bia\", Ltda" and i.email == "ana@example.com" and i.site == "https://example.com" and i.version == "2.5.1" and str(i.build) == "7" and i.name == "Teste D'Água & <Cia>" ? true : str(i) })
 await check("App.get_state", async () => (await p.App.get_state()).isActive is bool)
 await check("Device.get_info", async fn() { let i = await p.Device.get_info(); return i.platform == plat and i.osVersion != "" and i.isVirtual ? true : str(i) })
 await check("Device.get_id", async () => len((await p.Device.get_id()).identifier) > 5)

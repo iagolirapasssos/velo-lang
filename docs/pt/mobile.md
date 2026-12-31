@@ -1,4 +1,4 @@
-<!-- translated from docs/mobile.md, sha256 fc37e3dfcea1aa02 -->
+<!-- translated from docs/mobile.md, sha256 39b5cf92b9a5145f -->
 
 # Aplicativos para Android e iPhone
 
@@ -7,11 +7,13 @@ Com `velo mobile`, uma página feita em VelloScript vira um aplicativo: um APK p
 ## Seu primeiro aplicativo
 
 ```sh
-velo mobile new myapp "My App" com.example.myapp
+velo mobile new
 cd myapp
 velo mobile add android
 velo mobile build android
 ```
+
+`new` pergunta o nome, o id, a versão e quem faz o aplicativo. Você também pode dizer tudo de uma vez: `velo mobile new myapp "My App" com.yourname.myapp --author "Ana Souza" --email ana@site.com`.
 
 - `new` cria uma pasta com um programa (`app.velo`), uma página (`web/index.html`) e a configuração.
 - `build android` precisa do [Android SDK](https://developer.android.com/studio) e do Java 17. O APK sai na pasta `out`.
@@ -25,15 +27,50 @@ velo mobile workflow
 git add . && git commit -m "My app" && git push
 ```
 
-Isso escreve o `.github/workflows/mobile.yml`. A cada push, o GitHub monta o APK, o AAB e o app de iOS, e os deixa na página da execução, em Artifacts. É grátis para repositórios públicos.
+Isso escreve o `.github/workflows/mobile.yml`. Para montar, abra Actions > Mobile app > Run workflow, ou envie uma tag como `v1.0.0`. Os arquivos ficam na página da execução, em Artifacts. É grátis para repositórios públicos.
 
 | O que sai | Para quê |
 |---|---|
 | APK de teste | instalar no seu próprio celular |
-| AAB assinado | para a Play Store. Precisa da sua chave, em quatro segredos que o arquivo explica |
-| App de iOS sem assinatura | conferir que monta. Para instalar em um iPhone ou enviar para a App Store, a Apple pede uma conta paga de desenvolvedor |
+| AAB assinado | para a Play Store. Precisa da sua chave: veja [abaixo](#the-key-of-the-app) |
+| App de iOS sem assinatura | conferir que monta. Para instalar em um iPhone ou enviar para a App Store, a Apple pede uma conta paga de desenvolvedor; com ela, quatro segredos que o arquivo explica montam o app assinado |
 
-Guarde a chave da Play Store em um lugar seguro: com outra chave, a loja não aceita versões novas do mesmo aplicativo.
+## Quem é o aplicativo
+
+```sh
+velo mobile info
+velo mobile info --id com.yourname.myapp --version 1.1.0 --build 2
+velo mobile info --author "Ana Souza" --email ana@site.com --site https://ana.com --country BR
+```
+
+- O **id** é o nome do pacote no Android e o bundle ID no iOS. Ele tem de ser só seu, e não pode mudar depois que o aplicativo está em uma loja. As lojas recusam `com.example`.
+- A **versão** é o que a pessoa lê. O **build** aumenta um a cada versão que você envia.
+- A próxima montagem já leva o que você mudou. Na página, `phone.App.get_info()` devolve tudo, para uma tela "Sobre".
+
+## A chave do aplicativo
+
+O Android só atualiza um aplicativo quando a versão nova tem a mesma chave da antiga. Crie a chave uma vez:
+
+```sh
+velo mobile key
+```
+
+Ela vai para a pasta `.vello/keys` do seu usuário, nunca para dentro do projeto, e o comando diz como usar a chave aqui e no GitHub. Guarde uma cópia da chave e da senha em um lugar seguro. Depois:
+
+```sh
+velo mobile build android --aab
+```
+
+Depois de cada montagem assinada, o VelloScript lê a assinatura do arquivo e para quando há algo errado: uma chave de teste, uma chave que vence cedo demais ou uma chave que não é a do seu aplicativo (`android.key` na configuração, escrita na primeira montagem assinada).
+
+## O que as lojas pedem
+
+| Loja | Hoje | Os projetos do VelloScript |
+|---|---|---|
+| Play Store | alvo Android 16 (API 36) ou mais novo, desde 31 de agosto de 2026 | Android 17 (API 37) |
+| App Store | Xcode 26, e a partir de abril de 2027 Xcode 27 e iOS 15 ou mais novo | Xcode 27 no GitHub, iOS 15 ou mais novo |
+
+Quando um VelloScript novo traz versões mais novas, `velo mobile sync` as põe nos projetos que você já tem, e o que você mudou neles fica.
 
 ## O que o aplicativo pode fazer
 
@@ -81,10 +118,11 @@ O `capacitor.config.json` guarda tudo sobre o aplicativo. Mude e rode `velo mobi
 
 ```json
 {
-  "appId": "com.example.myapp",
+  "appId": "com.yourname.myapp",
   "appName": "My App",
   "version": "1.0.0",
   "build": 1,
+  "author": {"name": "Ana Souza", "email": "ana@site.com"},
   "source": "app.velo",
   "pages": "web",
   "webDir": "dist",
@@ -99,8 +137,10 @@ O `capacitor.config.json` guarda tudo sobre o aplicativo. Mude e rode `velo mobi
 ```
 
 - `icon`: uma imagem PNG quadrada de 1024 por 1024. Todos os outros tamanhos saem dela.
-- `permissions`: `camera`, `microphone`, `location`, `photos`. `why` é o texto que a pessoa lê.
+- `permissions`: `camera`, `microphone`, `location`, `photos` e `localNetwork` (robôs e outros aparelhos da mesma rede). `why` é o texto que a pessoa lê.
 - `build` aumenta um a cada versão que você envia para uma loja.
+- `author`: `name`, `email`, `site` e `country`. Todos são opcionais.
+- `android.minSdk` (24 ou mais) e `ios.minVersion` (15.0 ou mais): o sistema mais antigo que aceita o aplicativo.
 
 ## Um visual feito para celular
 
@@ -129,3 +169,4 @@ No iPhone é igual, no `Main.swift`, que tem um exemplo.
 - Android 7 ou mais novo, com um Android System WebView de 2022 em diante. A Play Store o mantém atualizado; quando ele é antigo, o aplicativo avisa.
 - iOS 15 ou mais novo.
 - Avisos enviados por um servidor (push) não estão incluídos.
+- A assinatura para a App Store segue os passos da Apple, e não foi testada com uma conta real da Apple. A assinatura para a Play Store é testada a cada mudança.

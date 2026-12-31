@@ -5,11 +5,13 @@ With `velo mobile`, a page made with VelloScript becomes an app: an APK to insta
 ## Your first app
 
 ```sh
-velo mobile new myapp "My App" com.example.myapp
+velo mobile new
 cd myapp
 velo mobile add android
 velo mobile build android
 ```
+
+`new` asks for the name, the id, the version and who makes the app. You can also say everything at once: `velo mobile new myapp "My App" com.yourname.myapp --author "Ana Souza" --email ana@site.com`.
 
 - `new` makes a folder with a program (`app.velo`), a page (`web/index.html`) and the configuration.
 - `build android` needs the [Android SDK](https://developer.android.com/studio) and Java 17. The APK comes out in the folder `out`.
@@ -23,15 +25,50 @@ velo mobile workflow
 git add . && git commit -m "My app" && git push
 ```
 
-This writes `.github/workflows/mobile.yml`. At each push, GitHub builds the APK, the AAB and the iOS app, and leaves them in the page of the run, under Artifacts. It is free for public repositories.
+This writes `.github/workflows/mobile.yml`. To build, open Actions > Mobile app > Run workflow, or send a tag like `v1.0.0`. The files stay in the page of the run, under Artifacts. It is free for public repositories.
 
 | What comes out | For what |
 |---|---|
 | APK for tests | to install on your own phone |
-| Signed AAB | for the Play Store. It needs your key, in four secrets that the file explains |
-| iOS app without a signature | to check that it builds. To install it on an iPhone or send it to the App Store, Apple asks for a paid developer account |
+| Signed AAB | for the Play Store. It needs your key: see [below](#the-key-of-the-app) |
+| iOS app without a signature | to check that it builds. To install it on an iPhone or send it to the App Store, Apple asks for a paid developer account; with it, four secrets that the file explains make the signed app |
 
-Keep the key of the Play Store in a safe place: with another key, the store does not accept new versions of the same app.
+## Who the app is
+
+```sh
+velo mobile info
+velo mobile info --id com.yourname.myapp --version 1.1.0 --build 2
+velo mobile info --author "Ana Souza" --email ana@site.com --site https://ana.com --country BR
+```
+
+- The **id** is the name of the package in Android and the bundle ID in iOS. It has to be only yours, and it cannot change after the app is in a store. The stores refuse `com.example`.
+- The **version** is what the person reads. The **build** goes up by one for each version that you send.
+- The next build has what you changed. In the page, `phone.App.get_info()` gives it all, for an "About" screen.
+
+## The key of the app
+
+Android only updates an app when the new version has the same key as the old one. Make the key once:
+
+```sh
+velo mobile key
+```
+
+It goes to the folder `.vello/keys` of your user, never inside the project, and the command says how to use it here and on GitHub. Keep a copy of the key and of its password in a safe place. Then:
+
+```sh
+velo mobile build android --aab
+```
+
+After each signed build, VelloScript reads the signature of the file and stops when something is wrong: a key for tests, a key that ends too soon, or a key that is not that of your app (`android.key` in the configuration, written in the first signed build).
+
+## What the stores ask for
+
+| Store | Today | The projects of VelloScript |
+|---|---|---|
+| Play Store | target Android 16 (API 36) or newer, since August 31, 2026 | Android 17 (API 37) |
+| App Store | Xcode 26, and from April 2027 Xcode 27 and iOS 15 or newer | Xcode 27 on GitHub, iOS 15 or newer |
+
+When a new VelloScript brings newer versions, `velo mobile sync` puts them in the projects that you already have, and what you changed in them stays.
 
 ## What the app can do
 
@@ -79,10 +116,11 @@ if len(files) > 0 {
 
 ```json
 {
-  "appId": "com.example.myapp",
+  "appId": "com.yourname.myapp",
   "appName": "My App",
   "version": "1.0.0",
   "build": 1,
+  "author": {"name": "Ana Souza", "email": "ana@site.com"},
   "source": "app.velo",
   "pages": "web",
   "webDir": "dist",
@@ -97,8 +135,10 @@ if len(files) > 0 {
 ```
 
 - `icon`: a square PNG picture of 1024 by 1024. All the other sizes come from it.
-- `permissions`: `camera`, `microphone`, `location`, `photos`. `why` is the text that the person reads.
+- `permissions`: `camera`, `microphone`, `location`, `photos` and `localNetwork` (robots and other devices of the same network). `why` is the text that the person reads.
 - `build` goes up by one for each version that you send to a store.
+- `author`: `name`, `email`, `site` and `country`. All of them are optional.
+- `android.minSdk` (24 or more) and `ios.minVersion` (15.0 or more): the oldest system that takes the app.
 
 ## A look made for phones
 
@@ -127,3 +167,4 @@ On iPhone it is the same, in `Main.swift`, which has an example.
 - Android 7 or newer, with an Android System WebView from 2022 or later. The Play Store keeps it up to date; when it is old, the app says so.
 - iOS 15 or newer.
 - Notices sent by a server (push) are not included.
+- The signature for the App Store follows the steps of Apple, and was not tested with a real Apple account. The signature for the Play Store is tested in each change.

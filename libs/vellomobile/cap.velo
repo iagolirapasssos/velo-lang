@@ -7,18 +7,21 @@
 use os
 use fs
 use json
+use regex
 
 use "./vellomobile_cli" as cli
 use "./vellomobile_build" as builder
 
 let HELP = """VelloMobile {cli.CAP_VERSION}: Android and iPhone apps from a web page
 
-  new <folder> <name> <id>     A new app: app.velo, web/index.html and the configuration
+  new [folder] [name] [id]     A new app: app.velo, web/index.html and the configuration. It asks for what you leave out
+  info [--id com.you.app]      See or change who the app is: --id --name --version --build --author --email --site --country --team
   init <name> <id> [webDir]    Only capacitor.config.json, for a page that you have already
   add <android|ios>            Make the Android or the iOS project
   sync [android|ios]           Build the page and put it, the icon and the configuration in the projects
   build android [--release]    An APK: for tests, or for people (--release)
   build android --aab          The bundle for the Play Store
+  key [--file app.jks]         Make the key that signs your app for the Play Store, outside of the project
   build ios [--team ID]        An .ipa for iPhone and iPad (Mac with Xcode); signed when you give your Apple team
   build ios --simulator        The app for the iPhone simulator
   run <android|ios>            Build, install and open on the phone connected (or on the simulator)
@@ -27,35 +30,98 @@ let HELP = """VelloMobile {cli.CAP_VERSION}: Android and iPhone apps from a web 
   ls                           The projects that there are
   doctor                       Look for problems
 
-The key of the store goes in VELLO_KEYSTORE, VELLO_KEYSTORE_PASSWORD, VELLO_KEY_ALIAS and VELLO_KEY_PASSWORD."""
+The key of the Play Store goes in VELLO_KEYSTORE, VELLO_KEYSTORE_PASSWORD, VELLO_KEY_ALIAS and VELLO_KEY_PASSWORD,
+and a key of App Store Connect in VELLO_APPLE_KEY, VELLO_APPLE_KEY_ID and VELLO_APPLE_ISSUER."""
 
 let all = os.args()
 let cwd = fs.cwd()
 # the command that started this program, to build the page with the same VelloScript
 let velo = process.env.VELO_SELF == nil ? ["velo"] : json.parse(process.env.VELO_SELF)
+let FACTS = ["id", "name", "version", "build", "author", "email", "site", "country", "team"]
 let options = {}
 let args = []
 var i = 0
 while i < len(all) {
   let a = all[i]
-  if a in ["--team", "--method"] { options[a[2:]] = all[i + 1]; i += 1 }
+  if a.starts_with("--") and a[2:] in [...FACTS, "method", "file"] { options[a[2:]] = i + 1 < len(all) and not all[i + 1].starts_with("--") ? all[i + 1] : nil; i += 1 }
   else if a.starts_with("--") { options[a[2:]] = true }
   else { args.append(a) }
   i += 1
 }
 fn need(n, what) { if len(args) <= n { throw Error("{what} is missing. See: velo mobile --help") } ; return args[n] }
+# what was given about the app in the options
+fn facts() {
+  let out = {}
+  for k in FACTS { if k in options { out[k] = options[k] } }
+  return out
+}
+# asks in the terminal. In a script, where nobody answers, what is missing is an error
+fn question(words, usual, what) {
+  if process.stdin.isTTY != true { throw Error("{what} is missing. See: velo mobile --help") }
+  let a = input(usual == "" ? "{words}: " : "{words} [{usual}]: ").strip()
+  return a == "" ? usual : a
+}
+fn new_app() {
+  let given = facts()
+  let asks = len(args) < 4 and process.stdin.isTTY == true
+  let name = options.name ?? (len(args) > 2 ? args[2] : question("Name of the app", "My App", "The name of the app"))
+  let plain = regex.replace(r"[^a-z0-9]", cli.plain_name(name).toLowerCase(), "")
+  let folder = len(args) > 1 ? args[1] : question("Folder", plain == "" ? "app" : plain, "The folder")
+  var id = options.id ?? (len(args) > 3 ? args[3] : question("Id of the app. Only yours, and it does not change after you publish", "com.example.{regex.test(r"^[a-z]", plain) ? plain : "app" + plain}", "The id, like com.example.app,"))
+  while asks and not cli.is_valid_app_id(id) { id = question("The id has two parts or more, with letters and numbers, like com.yourname.app", "", "The id") }
+  if asks {
+    for k, words in {version: "Version", author: "Your name, or that of your company", email: "E-mail for the people who use it", site: "Site, with https://"} {
+      if k not in given { let a = question(words, k == "version" ? "1.0.0" : "", words) ; if a != "" { given[k] = a } }
+    }
+  }
+  Reflect.deleteProperty(given, "id")
+  Reflect.deleteProperty(given, "name")
+  cli.cap_new(folder, name, id, given)
+  print("Made {folder}. Now:\n  cd {folder}\n  velo mobile add android\n  velo mobile build android")
+  let problem = cli.store_problem(cli.load_config(folder))
+  if problem != nil { print("For tests this is fine. {problem}") }
+}
 fn both(plat) { if plat not in ["android", "ios"] { throw Error("Say android or ios") } ; return plat }
 
 async fn main() {
   let cmd = len(args) == 0 or options.help == true ? "help" : args[0]
   let plat = len(args) > 1 ? args[1] : nil
   if cmd == "help" { print(HELP) }
-  else if cmd == "new" {
-    let folder = need(1, "The folder")
-    cli.cap_new(folder, need(2, "The name of the app"), need(3, "The id, like com.example.app,"))
-    print("Made {folder}. Now:\n  cd {folder}\n  velo mobile add android\n  velo mobile sync\n  velo mobile build android")
+  else if cmd == "new" { new_app() }
+  else if cmd == "init" {
+    let made = cli.cap_init(cwd, options.name ?? need(1, "The name of the app"), options.id ?? need(2, "The id, like com.example.app,"), len(args) > 3 ? args[3] : "dist")
+    let rest = facts()
+    Reflect.deleteProperty(rest, "id")
+    Reflect.deleteProperty(rest, "name")
+    if len(rest) > 0 { cli.cap_info(cwd, rest) }
+    print("Created: {made["configPath"]}")
   }
-  else if cmd == "init" { print("Created: {cli.cap_init(cwd, need(1, "The name of the app"), need(2, "The id, like com.example.app,"), len(args) > 3 ? args[3] : "dist")["configPath"]}") }
+  else if cmd == "info" {
+    let cfg = cli.cap_info(cwd, facts())
+    let who = cfg["author"] ?? {}
+    for k, v in {Name: cfg["appName"], Id: cfg["appId"], Version: cfg["version"] ?? "1.0.0", Build: cfg["build"] ?? 1, Author: who["name"], "E-mail": who["email"], Site: who["site"], Country: who["country"], "Apple team": cfg["ios"]?.team, "Play Store key": cfg["android"]?.key} {
+      print("{(k + ":").padEnd(16)}{v == nil or v == "" ? "-" : v}")
+    }
+    let problem = cli.store_problem(cfg)
+    if problem != nil { print(problem) }
+    if len(facts()) > 0 and len(cli.cap_ls(cwd)["platforms"]) > 0 { print("The next build has it") }
+  }
+  else if cmd == "key" {
+    let made = builder.make_key(cwd, options.file)
+    print("""Made the key of your app: {made.file}
+Keep a copy of it, and its password, in a safe place outside of this computer. Nobody can make it again, and without it you
+have to ask Google for a new one before you send another version. Never put it in the project or in git.
+
+To sign here:
+  VELLO_KEYSTORE={made.file}
+  VELLO_KEY_ALIAS={made.alias}
+  VELLO_KEYSTORE_PASSWORD=(the password)
+To sign on GitHub, in Settings > Secrets and variables > Actions:
+  ANDROID_KEYSTORE           this file in base64
+  ANDROID_KEYSTORE_PASSWORD  the password
+  ANDROID_KEY_ALIAS          {made.alias}
+  ANDROID_KEY_PASSWORD       the same password""")
+  }
   else if cmd == "add" {
     let res = cli.cap_add(cwd, both(need(1, "The platform (android or ios)")))
     print("Platform {res["platform"]} added in {res["path"]}")
@@ -68,6 +134,8 @@ async fn main() {
   }
   else if cmd == "build" or cmd == "run" {
     both(need(1, "The platform (android or ios)"))
+    # the project always goes with the page, the version and the icon of now
+    if plat in cli.cap_ls(cwd)["platforms"] { builder.build_page(cwd, velo) ; cli.cap_sync(cwd, plat) }
     let made = cmd == "run" ? (plat == "android" ? await builder.run_android(cwd) : builder.run_ios(cwd)) : (plat == "android"
       ? await builder.build_android(cwd, options.aab == true ? "aab" : (options.release == true ? "release" : "debug"))
       : builder.build_ios(cwd, options.simulator == true ? "simulator" : "device", options.team, options.method ?? "debugging"))

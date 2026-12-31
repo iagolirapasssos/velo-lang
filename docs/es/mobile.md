@@ -1,4 +1,4 @@
-<!-- translated from docs/mobile.md, sha256 fc37e3dfcea1aa02 -->
+<!-- translated from docs/mobile.md, sha256 39b5cf92b9a5145f -->
 
 # Aplicaciones para Android y iPhone
 
@@ -7,11 +7,13 @@ Con `velo mobile`, una página hecha en VelloScript se convierte en una aplicaci
 ## Tu primera aplicación
 
 ```sh
-velo mobile new myapp "My App" com.example.myapp
+velo mobile new
 cd myapp
 velo mobile add android
 velo mobile build android
 ```
+
+`new` pregunta el nombre, el id, la versión y quién hace la aplicación. También puedes decirlo todo de una vez: `velo mobile new myapp "My App" com.yourname.myapp --author "Ana Souza" --email ana@site.com`.
 
 - `new` crea una carpeta con un programa (`app.velo`), una página (`web/index.html`) y la configuración.
 - `build android` necesita el [Android SDK](https://developer.android.com/studio) y Java 17. El APK sale en la carpeta `out`.
@@ -25,15 +27,50 @@ velo mobile workflow
 git add . && git commit -m "My app" && git push
 ```
 
-Esto escribe `.github/workflows/mobile.yml`. En cada push, GitHub construye el APK, el AAB y la aplicación de iOS, y los deja en la página de la ejecución, en Artifacts. Es gratis para repositorios públicos.
+Esto escribe `.github/workflows/mobile.yml`. Para construir, abre Actions > Mobile app > Run workflow, o envía una etiqueta como `v1.0.0`. Los archivos quedan en la página de la ejecución, en Artifacts. Es gratis para repositorios públicos.
 
 | Qué sale | Para qué |
 |---|---|
 | APK de prueba | instalarlo en tu propio teléfono |
-| AAB firmado | para Play Store. Necesita tu clave, en cuatro secretos que el archivo explica |
-| Aplicación de iOS sin firma | comprobar que se construye. Para instalarla en un iPhone o enviarla a la App Store, Apple pide una cuenta de desarrollador de pago |
+| AAB firmado | para Play Store. Necesita tu clave: mira [abajo](#the-key-of-the-app) |
+| Aplicación de iOS sin firma | comprobar que se construye. Para instalarla en un iPhone o enviarla a la App Store, Apple pide una cuenta de desarrollador de pago; con ella, cuatro secretos que el archivo explica construyen la aplicación firmada |
 
-Guarda la clave de Play Store en un lugar seguro: con otra clave, la tienda no acepta versiones nuevas de la misma aplicación.
+## Quién es la aplicación
+
+```sh
+velo mobile info
+velo mobile info --id com.yourname.myapp --version 1.1.0 --build 2
+velo mobile info --author "Ana Souza" --email ana@site.com --site https://ana.com --country BR
+```
+
+- El **id** es el nombre del paquete en Android y el bundle ID en iOS. Tiene que ser solo tuyo, y no puede cambiar después de que la aplicación está en una tienda. Las tiendas rechazan `com.example`.
+- La **versión** es lo que lee la persona. El **build** sube uno con cada versión que envías.
+- La próxima construcción lleva lo que cambiaste. En la página, `phone.App.get_info()` lo devuelve todo, para una pantalla "Acerca de".
+
+## La clave de la aplicación
+
+Android solo actualiza una aplicación cuando la versión nueva tiene la misma clave que la anterior. Crea la clave una vez:
+
+```sh
+velo mobile key
+```
+
+Va a la carpeta `.vello/keys` de tu usuario, nunca dentro del proyecto, y el comando dice cómo usarla aquí y en GitHub. Guarda una copia de la clave y de su contraseña en un lugar seguro. Después:
+
+```sh
+velo mobile build android --aab
+```
+
+Después de cada construcción firmada, VelloScript lee la firma del archivo y se detiene cuando algo está mal: una clave de prueba, una clave que vence demasiado pronto o una clave que no es la de tu aplicación (`android.key` en la configuración, escrita en la primera construcción firmada).
+
+## Qué piden las tiendas
+
+| Tienda | Hoy | Los proyectos de VelloScript |
+|---|---|---|
+| Play Store | destino Android 16 (API 36) o más nuevo, desde el 31 de agosto de 2026 | Android 17 (API 37) |
+| App Store | Xcode 26, y desde abril de 2027 Xcode 27 e iOS 15 o más nuevo | Xcode 27 en GitHub, iOS 15 o más nuevo |
+
+Cuando un VelloScript nuevo trae versiones más nuevas, `velo mobile sync` las pone en los proyectos que ya tienes, y lo que cambiaste en ellos se queda.
 
 ## Qué puede hacer la aplicación
 
@@ -81,10 +118,11 @@ if len(files) > 0 {
 
 ```json
 {
-  "appId": "com.example.myapp",
+  "appId": "com.yourname.myapp",
   "appName": "My App",
   "version": "1.0.0",
   "build": 1,
+  "author": {"name": "Ana Souza", "email": "ana@site.com"},
   "source": "app.velo",
   "pages": "web",
   "webDir": "dist",
@@ -99,8 +137,10 @@ if len(files) > 0 {
 ```
 
 - `icon`: una imagen PNG cuadrada de 1024 por 1024. Todos los demás tamaños salen de ella.
-- `permissions`: `camera`, `microphone`, `location`, `photos`. `why` es el texto que lee la persona.
+- `permissions`: `camera`, `microphone`, `location`, `photos` y `localNetwork` (robots y otros aparatos de la misma red). `why` es el texto que lee la persona.
 - `build` sube uno con cada versión que envías a una tienda.
+- `author`: `name`, `email`, `site` y `country`. Todos son opcionales.
+- `android.minSdk` (24 o más) e `ios.minVersion` (15.0 o más): el sistema más antiguo que acepta la aplicación.
 
 ## Un aspecto hecho para teléfonos
 
@@ -129,3 +169,4 @@ En iPhone es igual, en `Main.swift`, que tiene un ejemplo.
 - Android 7 o más nuevo, con un Android System WebView de 2022 en adelante. Play Store lo mantiene al día; cuando es antiguo, la aplicación avisa.
 - iOS 15 o más nuevo.
 - Los avisos enviados por un servidor (push) no están incluidos.
+- La firma para la App Store sigue los pasos de Apple, y no se probó con una cuenta real de Apple. La firma para Play Store se prueba en cada cambio.

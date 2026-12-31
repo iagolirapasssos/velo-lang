@@ -213,7 +213,7 @@ final class VelloScreen: UIViewController, WKNavigationDelegate, WKUIDelegate, W
       heard.insert(event)
       if event == "appUrlOpen", let url = firstURL { firstURL = nil; tell("App", "appUrlOpen", ["url": url.absoluteString]) }
       reply(nil, nil)
-    case "App.get_info": reply(["name": info["CFBundleDisplayName"] ?? "", "id": Bundle.main.bundleIdentifier ?? "", "version": info["CFBundleShortVersionString"] ?? "", "build": info["CFBundleVersion"] ?? ""], nil)
+    case "App.get_info": reply(["name": info["CFBundleDisplayName"] ?? "", "id": Bundle.main.bundleIdentifier ?? "", "version": info["CFBundleShortVersionString"] ?? "", "build": info["CFBundleVersion"] ?? "", "author": info["VelloAuthor"] ?? "", "email": info["VelloEmail"] ?? "", "site": info["VelloSite"] ?? ""], nil)
     case "App.get_state": reply(["isActive": UIApplication.shared.applicationState == .active], nil)
     case "App.open_url": reply(["completed": URL(string: try text(o, "url")).map(outside) ?? false], nil)
     // an iPhone app does not close or hide itself: Apple does not allow it
@@ -507,7 +507,7 @@ pub let PROJECT = r"""// !$*UTF8*$!
     };
     E10000000000000000000002 = {
       isa = PBXProject;
-      attributes = {BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 1600; };
+      attributes = {BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 2700; };
       buildConfigurationList = F10000000000000000000001;
       compatibilityVersion = "Xcode 14.0";
       developmentRegion = en;
@@ -530,7 +530,7 @@ pub let PROJECT = r"""// !$*UTF8*$!
 }
 """
 pub let SCHEME = r"""<?xml version="1.0" encoding="UTF-8"?>
-<Scheme LastUpgradeVersion="1600" version="1.7">
+<Scheme LastUpgradeVersion="2700" version="1.7">
   <BuildAction parallelizeBuildables="YES" buildImplicitDependencies="YES">
     <BuildActionEntries>
       <BuildActionEntry buildForTesting="YES" buildForRunning="YES" buildForProfiling="YES" buildForArchiving="YES" buildForAnalyzing="YES">

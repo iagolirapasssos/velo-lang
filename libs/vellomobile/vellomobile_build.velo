@@ -22,6 +22,13 @@ fn _run(cmd: str, args: list, folder: str, env = {}) -> bool {
   if r.error != nil { throw Error("{path.base(cmd)} did not start: {r.error.message}") }
   return r.status == 0
 }
+# runs a program and gives back what it said
+fn _ask(cmd: str, args: list) {
+  let shell = WINDOWS and regex.test(r"\.(bat|cmd)$", cmd)
+  let quote = a => regex.test(r"[\s&()^]", a) ? "\"" + a + "\"" : a
+  let r = proc.spawnSync(shell ? quote(cmd) : cmd, shell ? args.map(quote) : args, to_js({encoding: "utf8", shell: shell}))
+  return {ok: r.error == nil and r.status == 0, text: str(r.stdout ?? "") + str(r.stderr ?? ""), missing: r.error != nil}
+}
 fn _which(name: str) {
   let r = proc.spawnSync(WINDOWS ? "where" : "which", [name], to_js({encoding: "utf8"}))
   return r.status == 0 ? r.stdout.split("\n")[0].strip() : nil
@@ -35,12 +42,95 @@ fn _sdk() {
   return places.find(p => p != nil and p != "" and fs.exists(p))
 }
 fn _java_ok() -> bool {
-  let bin = process.env.JAVA_HOME != nil ? path.join(process.env.JAVA_HOME, "bin", WINDOWS ? "java.exe" : "java") : "java"
-  let r = proc.spawnSync(bin, ["-version"], to_js({encoding: "utf8"}))
+  let r = proc.spawnSync(_java("java"), ["-version"], to_js({encoding: "utf8"}))
   if r.error != nil { return false }
   let m = str(r.stderr).match(RegExp("version \"(\\d+)"))
   return m != nil and int(m[1]) >= 17
 }
+fn _java(name: str) -> str {
+  let home = process.env.JAVA_HOME
+  let file = home == nil or home == "" ? "" : path.join(home, "bin", WINDOWS ? name + ".exe" : name)
+  return file != "" and fs.exists(file) ? file : name
+}
+
+# ---------- the key and the signature ----------
+fn _has(name) = process.env[name] != nil and process.env[name] != ""
+# the key given in the variables, checked before the time of a build is spent
+fn _check_key(project_dir) {
+  let file = process.env.VELLO_KEYSTORE
+  if not fs.exists(file) { throw Error("The key {file} (VELLO_KEYSTORE) does not exist") }
+  let miss = ["VELLO_KEYSTORE_PASSWORD", "VELLO_KEY_ALIAS"].filter(n => not _has(n))
+  if len(miss) > 0 { throw Error("To sign, also give {miss.join(" and ")}") }
+  let tracked = proc.spawnSync("git", ["ls-files", "--error-unmatch", path.abs(file)], to_js({cwd: path.dir(path.abs(file)), encoding: "utf8"}))
+  if tracked.error == nil and tracked.status == 0 { throw Error("The key {file} is inside the git repository, where others can take it. Take it out of there (git rm --cached), and think about making another one") }
+}
+# reads the signature of the file that was made. `apk` files are read by apksigner, of the SDK, and .aab files by jarsigner and keytool, of Java
+pub fn signature(file: str, sdk = nil) {
+  if file.ends_with(".aab") {
+    let good = _ask(_java("jarsigner"), ["-J-Duser.language=en", "-verify", file])
+    if good.missing { throw Error("The signature could not be checked: jarsigner is part of the JDK, and it was not found") }
+    if not good.ok or "jar verified" not in good.text { throw Error("The signature of {path.base(file)} is not right:\n{good.text.strip()}") }
+    let who = _ask(_java("keytool"), ["-J-Duser.language=en", "-printcert", "-jarfile", file]).text
+    let sha = who.match(RegExp("SHA-?256: ([0-9A-F:]+)"))
+    let name = who.match(RegExp("Owner: (.*)"))
+    let end = who.match(RegExp("until: (.*)"))
+    if sha == nil { throw Error("The certificate of {path.base(file)} could not be read") }
+    return {sha: text_sha(sha[1]), owner: name == nil ? "" : name[1].strip(), until: end == nil ? nil : end[1].strip()}
+  }
+  let place = path.join(sdk ?? _sdk() ?? "", "build-tools")
+  let order = v => v.split(".").map(n => int(n) * 1.0)
+  let versions = (fs.exists(place) ? fs.list(place) : []).filter(v => regex.test(r"^\d+\.\d+\.\d+$", v))
+  versions.sort((a, b) => { let x = order(a); let y = order(b); return (x[0] - y[0]) * 1000000 + (x[1] - y[1]) * 1000 + x[2] - y[2] })
+  if len(versions) == 0 { throw Error("The signature could not be checked: the SDK has no build-tools") }
+  let r = _ask(path.join(place, versions[-1], WINDOWS ? "apksigner.bat" : "apksigner"), ["verify", "--verbose", "--print-certs", file])
+  if r.missing or not r.ok { throw Error("The signature of {path.base(file)} is not right:\n{r.text.strip()}") }
+  let sha = r.text.match(RegExp("certificate SHA-256 digest: ([0-9a-f]+)"))
+  let name = r.text.match(RegExp("certificate DN: (.*)"))
+  if sha == nil { throw Error("The certificate of {path.base(file)} could not be read") }
+  return {sha: sha[1], owner: name == nil ? "" : name[1].strip(), until: nil}
+}
+fn text_sha(s) = s.replace_all(":", "").toLowerCase()
+# the first signed build writes in the configuration which key the app has. A build with another key stops: phones and stores would refuse it
+pub fn check_owner(project_dir, sign) {
+  if "CN=Android Debug" in sign.owner { throw Error("The key is the one for tests of Android (Android Debug), and the store does not take it. Make yours: velo mobile key") }
+  if sign.until != nil {
+    let end = Date.parse(regex.replace(r" [A-Z]{2,5} (\d{4})$", sign.until, " $1"))
+    if not Number.isNaN(end) and end < Date.UTC(2033, 9, 22) { throw Error("The key is only good until {sign.until}, and the Play Store asks for a date after October 22, 2033") }
+  }
+  let file = path.join(project_dir, "capacitor.config.json")
+  let cfg = json.parse(fs.read(file))
+  let known = cfg["android"]?.key
+  if known == nil or known == "" {
+    cfg["android"] = {...(cfg["android"] ?? {}), key: sign.sha}
+    fs.write(file, json.pretty(cfg))
+    print("This is the key of the app from now on (android.key in capacitor.config.json): {sign.sha}")
+  } else if text_sha(known) != sign.sha {
+    throw Error("This is not the key of the app.\n  expected {text_sha(known)}\n  this one {sign.sha}\nWith another key, phones that have the app do not update it. If you changed the key on purpose, take android.key out of capacitor.config.json")
+  }
+}
+fn _dn(s) = list(str(s).replace_all("\n", " ").strip()).map(c => c in ",+\"\\<>;=#" ? "\\" + c : c).join("")
+# makes the key that signs the app for the store, outside of the project. Never writes over a key
+pub fn make_key(project_dir: str, file = nil) {
+  let cfg = cli.load_config(project_dir)
+  let problem = cli.store_problem(cfg)
+  if problem != nil { throw Error(problem) }
+  let to = path.abs(file ?? path.join(os.home(), ".vello", "keys", "{cfg["appId"]}.jks"))
+  if fs.exists(to) { throw Error("There is a key in {to} already. It was not touched: with another key, the store does not take new versions of the app") }
+  let who = cfg["author"] ?? {}
+  let name = who["name"] ?? ""
+  if name == "" { throw Error("The key has the name of its owner. Say yours: velo mobile info --author \"Ana Souza\" --country BR") }
+  nodefs.mkdirSync(path.dir(to), to_js({recursive: true, mode: 0o700}))
+  let dn = "CN={_dn(name)}" + ((who["country"] ?? "") == "" ? "" : ", C={who["country"]}")
+  let args = ["-genkeypair", "-v", "-keystore", to, "-storetype", "PKCS12", "-alias", "upload", "-keyalg", "RSA", "-keysize", "4096", "-validity", "10950", "-dname", dn]
+  # with no password in the variable, keytool asks for it, and does not show it
+  if _has("VELLO_KEYSTORE_PASSWORD") { args.push("-storepass:env", "VELLO_KEYSTORE_PASSWORD") }
+  let made = proc.spawnSync(_java("keytool"), args, to_js({stdio: "inherit"}))
+  if made.error != nil { throw Error("keytool was not found: install Java 17 or newer (https://adoptium.net)") }
+  if made.status != 0 or not fs.exists(to) { throw Error("The key was not made: the message is above") }
+  if not WINDOWS { nodefs.chmodSync(to, 0o600) }
+  return {file: to, alias: "upload"}
+}
+
 # Gradle: the wrapper of the project, or the version that the project asks for, downloaded once and checked
 async fn _gradle(android_dir: str) -> str {
   let wrapper = path.join(android_dir, WINDOWS ? "gradlew.bat" : "gradlew")
@@ -76,12 +166,19 @@ pub async fn build_android(project_dir: str, kind: str = "debug") {
   if not _java_ok() { throw Error("Building for Android needs Java 17 or newer (https://adoptium.net), or run: velo mobile workflow, and GitHub builds it for you") }
   let sdk = _sdk()
   if sdk == nil { throw Error("The Android SDK was not found. Install Android Studio (https://developer.android.com/studio), or run: velo mobile workflow, and GitHub builds it for you") }
+  let signed = kind != "debug" and _has("VELLO_KEYSTORE")
+  if kind == "aab" { let problem = cli.store_problem(cfg) ; if problem != nil { throw Error(problem) } }
+  if signed { _check_key(project_dir) }
   let task = {debug: "assembleDebug", release: "assembleRelease", aab: "bundleRelease"}[kind]
   let gradle = await _gradle(dir)
   if not _run(gradle, ["--no-daemon", "--console=plain", ":app:{task}"], dir, {ANDROID_HOME: sdk}) { throw Error("Gradle found a problem: its message is above") }
   let base = path.join(dir, "app", "build", "outputs")
-  let signed = kind != "debug" and process.env.VELLO_KEYSTORE != nil and process.env.VELLO_KEYSTORE != ""
   let made = kind == "debug" ? path.join(base, "apk", "debug", "app-debug.apk") : (kind == "aab" ? path.join(base, "bundle", "release", "app-release.aab") : path.join(base, "apk", "release", signed ? "app-release.apk" : "app-release-unsigned.apk"))
+  if signed {
+    let sign = signature(made, sdk)
+    check_owner(project_dir, sign)
+    print("Signed by {sign.owner}")
+  }
   let to = _out(project_dir, cfg, kind == "debug" ? "-test.apk" : ((signed ? "" : "-unsigned") + (kind == "aab" ? ".aab" : ".apk")))
   fs.copy(made, to)
   return {file: to, signed: signed or kind == "debug"}
@@ -95,6 +192,15 @@ pub fn build_ios(project_dir: str, kind: str = "device", team = nil, method: str
   if not fs.exists(dir) { throw Error("There is no ios project here. Run: velo mobile add ios") }
   if os.name() != "macos" or _which("xcodebuild") == nil { throw Error("Apps for iPhone are only built on a Mac with Xcode. With no Mac, run: velo mobile workflow, and GitHub builds it for you") }
   let who = team ?? cfg["ios"]?.team
+  if who != nil and who != "" and not regex.test(r"^[A-Z0-9]{10}$", str(who)) { throw Error("The team is the Team ID of your Apple account: 10 letters and numbers") }
+  let store = method in ["app-store-connect", "app-store"]
+  if store and kind != "simulator" {
+    if who == nil or who == "" { throw Error("For the App Store, say your Apple team: velo mobile info --team ABCDE12345") }
+    let problem = cli.store_problem(cfg)
+    if problem != nil { throw Error(problem) }
+    let v = _ask("xcodebuild", ["-version"]).text.match(RegExp("Xcode (\\d+)"))
+    if v != nil and int(v[1]) < cli.IOS.xcode { throw Error("The App Store only takes apps built with Xcode {cli.IOS.xcode} or newer, and this is Xcode {v[1]}") }
+  }
   let build = path.join(dir, "build")
   let base = ["-project", path.join(dir, "App", "App.xcodeproj"), "-scheme", "App", "-derivedDataPath", build, "-quiet"]
   if kind == "simulator" {
@@ -117,13 +223,27 @@ pub fn build_ios(project_dir: str, kind: str = "device", team = nil, method: str
     return {file: to, signed: false}
   }
   let archive = path.join(build, "App.xcarchive")
-  if not _run("xcodebuild", [...base, "-configuration", "Release", "-destination", "generic/platform=iOS", "-archivePath", archive, "-allowProvisioningUpdates", "DEVELOPMENT_TEAM={who}", "archive"], dir) { throw Error("Xcode found a problem: its message is above") }
+  # a key of App Store Connect, for a computer with no Apple account in Xcode, such as those of GitHub. The signature is made in the export
+  let names = ["VELLO_APPLE_KEY", "VELLO_APPLE_KEY_ID", "VELLO_APPLE_ISSUER"]
+  let with_key = _has(names[0])
+  let miss = names.filter(n => not _has(n))
+  if with_key and len(miss) > 0 { throw Error("To sign with a key of App Store Connect, also give {miss.join(" and ")}") }
+  let access = with_key ? ["-allowProvisioningUpdates", "-authenticationKeyPath", path.abs(process.env[names[0]]), "-authenticationKeyID", process.env[names[1]], "-authenticationKeyIssuerID", process.env[names[2]]] : ["-allowProvisioningUpdates"]
+  if not _run("xcodebuild", [...base, "-configuration", "Release", "-destination", "generic/platform=iOS", "-archivePath", archive, ...(with_key ? ["CODE_SIGNING_ALLOWED=NO"] : access), "DEVELOPMENT_TEAM={who}", "archive"], dir) { throw Error("Xcode found a problem: its message is above") }
   let options = path.join(build, "export.plist")
   fs.write(options, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict><key>method</key><string>{method}</string><key>teamID</key><string>{who}</string><key>signingStyle</key><string>automatic</string></dict></plist>\n")
   let folder = path.join(build, "export")
-  if not _run("xcodebuild", ["-exportArchive", "-archivePath", archive, "-exportOptionsPlist", options, "-exportPath", folder, "-allowProvisioningUpdates"], dir) { throw Error("Xcode could not sign the app: its message is above") }
+  if not _run("xcodebuild", ["-exportArchive", "-archivePath", archive, "-exportOptionsPlist", options, "-exportPath", folder, ...access], dir) { throw Error("Xcode could not sign the app: its message is above") }
   let made = fs.list(folder).find(f => f.ends_with(".ipa"))
   if made == nil { throw Error("Xcode made no .ipa (with the method app-store-connect it may have sent the app already)") }
+  # opens the app that came out and reads its signature
+  let look = path.join(build, "look")
+  if fs.exists(look) { fs.remove(look) }
+  if not _run("ditto", ["-x", "-k", path.join(folder, made), look], dir) { throw Error("The .ipa could not be opened") }
+  let app = path.join(look, "Payload", "App.app")
+  let good = _ask("codesign", ["--verify", "--deep", "--strict", app])
+  if not good.ok { throw Error("The signature of the app is not right:\n{good.text.strip()}") }
+  if "TeamIdentifier={who}" not in _ask("codesign", ["-dv", app]).text { throw Error("The app was not signed by the team {who}") }
   let to = _out(project_dir, cfg, ".ipa")
   fs.copy(path.join(folder, made), to)
   return {file: to, signed: true}
@@ -136,7 +256,7 @@ pub async fn run_android(project_dir: str) {
   let sdk = _sdk()
   let adb = _which("adb") ?? path.join(sdk, "platform-tools", WINDOWS ? "adb.exe" : "adb")
   if not _run(adb, ["install", "-r", made.file], project_dir) { throw Error("The app was built, but no phone took it. Turn on USB debugging on the phone, connect it and look at: adb devices") }
-  _run(adb, ["shell", "am", "start", "-n", "{cfg["appId"]}/.MainActivity"], project_dir)
+  _run(adb, ["shell", "am", "start", "-n", "{cfg["appId"]}/{cli.android_namespace(project_dir)}.MainActivity"], project_dir)
   return made
 }
 pub fn run_ios(project_dir: str) {
