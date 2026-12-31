@@ -35,7 +35,7 @@ export const DEFAULTS = {
   "editor.linkedEditing": [false, "Rename matching names together while typing."],
   "editor.mouseWheelZoom": [true, "Change the font size with Ctrl + mouse wheel."],
   "editor.multiCursorModifier": ["alt", "Key to add cursors with the mouse: \"alt\" or \"ctrlCmd\"."],
-  "editor.columnSelection": [false, "Mouse drag selects columns (also: Shift+Alt+drag)."],
+  "editor.columnSelection": [false, "Mouse drag and Shift+arrows select columns (F6 turns it on and off; Shift+Alt+drag works without it)."],
   "workbench.colorTheme": ["VelloScript Dark", "Color theme for the editor and the window."],
   "workbench.language": ["en", "Interface language: \"en\" (English, the default), \"pt\", \"es\" or \"auto\" (the language of the system)."],
   "workbench.sideBar.visible": [true, "Show the side bar."],

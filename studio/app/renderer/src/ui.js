@@ -29,7 +29,7 @@ function menuKeys(e) {
 }
 
 /**
- * Shows a menu at {x, y}. Items: { label, icon, keys, run, checked, disabled } or "-" for a line.
+ * Shows a menu at {x, y}. Items: { label, icon, keys, run, checked, disabled } or "-" for a line. A "hint" item only tells keys.
  */
 export function showMenu(items, pos, opts = {}) {
   closeMenu();
@@ -37,7 +37,7 @@ export function showMenu(items, pos, opts = {}) {
   for (const it of items) {
     if (it === "-" || it.separator) { if (el.lastChild && !el.lastChild.classList.contains("menu-sep")) el.append(h("div.menu-sep")); continue; }
     if (it.hidden) continue;
-    const row = h("div.menu-item" + (it.disabled ? ".disabled" : ""), { role: "menuitem" },
+    const row = h("div.menu-item" + (it.disabled || it.hint ? ".disabled" : "") + (it.hint ? ".hint" : ""), { role: "menuitem" },
       it.checked !== undefined ? h("span.check", it.checked ? icon("check", "small") : "") : it.icon ? icon(it.icon, "small") : h("span.check"),
       h("span.mlabel", it.label),
       it.keys ? h("span.mkey", it.keys) : null);

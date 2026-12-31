@@ -143,7 +143,7 @@ async function boot() {
   buildStatusbar();
   wireEvents();
   applyWorkbenchSettings();
-  settings.onDidChange.on(() => { applyWorkbenchSettings(); themes.apply(settings.get("workbench.colorTheme")); });
+  settings.onDidChange.on(() => { applyWorkbenchSettings(); themes.apply(settings.get("workbench.colorTheme")); renderStatus(); });
   await ext.start(wb);
   // open what we were given, or bring back the last session
   const given = await call("app:take-open-files");
@@ -416,6 +416,7 @@ function buildStatusbar() {
     item("problems", { click: () => { togglePanel(true); panel.showPage("problems"); }, title: t("Problems") }),
     item("run", { click: () => (build.isRunning() ? build.stop() : cmd.execute("build.run")), title: t("Run (Ctrl+B)") }),
     item("message"), chordEl, h("div.grow"), h("span.ext-left"),
+    item("column", { click: () => cmd.execute("selection.normal"), title: t("Back to Normal Selection") + " (" + cmd.keyLabel("selection.normal") + ")" }),
     item("position", { click: () => cmd.execute("goto.line"), title: t("Go to Line") }),
     item("indent", { click: () => indentMenu(), title: t("Indentation") }),
     item("encoding", { title: t("Encoding") }),
@@ -438,6 +439,8 @@ function renderStatus() {
   const ed = editors.activeEditor();
   const showText = d && d.kind === "text" && ed;
   for (const k of ["position", "indent", "encoding", "eol", "lang"]) statusEls[k].style.display = showText ? "" : "none";
+  statusEls.column.style.display = showText && settings.get("editor.columnSelection") ? "" : "none";
+  statusEls.column.replaceChildren(icon("view_column"), t("Column selection"));
   if (showText) {
     const sels = ed.getSelections() || [];
     const p = ed.getPosition() || { lineNumber: 1, column: 1 };
@@ -530,7 +533,10 @@ function menus() {
       item("editor.action.selectHighlights", "Select All Occurrences"),
       item("editor.action.insertCursorAtEndOfEachLineSelected", "Split into Lines"),
       item("editor.action.insertCursorAbove", "Add Cursor Above"), item("editor.action.insertCursorBelow", "Add Cursor Below"), "-",
-      { label: t("Column Selection Mode"), checked: !!settings.get("editor.columnSelection"), run: () => settings.update("editor.columnSelection", !settings.get("editor.columnSelection")) },
+      item("selection.toggleColumn", "Column Selection Mode", { checked: !!settings.get("editor.columnSelection") }),
+      item("selection.normal", "Back to Normal Selection"),
+      { label: t("Extend the column (mode on)"), keys: isMac ? "⇧↑↓←→" : "Shift+↑↓←→", hint: true },
+      { label: t("Column with the mouse"), keys: isMac ? t("⇧⌥ drag") : t("Shift+Alt+drag"), hint: true },
     ]],
     [t("Find"), () => [
       { label: t("Find…"), keys: isMac ? "⌘F" : "Ctrl+F", run: () => cmd.execute("actions.find") },
@@ -762,6 +768,14 @@ function registerCommands() {
   R("view.fullScreen", "Toggle Full Screen", () => call("app:toggle-fullscreen"), { category: V });
   R("view.distractionFree", "Toggle Distraction Free Mode", async () => { const on = !document.body.classList.contains("zen"); document.body.classList.toggle("zen", on); await call("app:set-fullscreen", on); }, { category: V });
   R("view.toggleWordWrap", "Toggle Word Wrap", () => settings.update("editor.wordWrap", settings.get("editor.wordWrap") === "off" ? "on" : "off"), { category: V });
+  const S = "Selection";
+  R("selection.toggleColumn", "Toggle Column Selection Mode", async () => { await settings.update("editor.columnSelection", !settings.get("editor.columnSelection")); editors.focusActive(); }, { category: S });
+  R("selection.normal", "Back to Normal Selection", async () => {
+    if (settings.get("editor.columnSelection")) await settings.update("editor.columnSelection", false);
+    const ed = editors.activeEditor();
+    if (ed && ed.getModel()) ed.setPosition(ed.getPosition());
+    editors.focusActive();
+  }, { category: S });
   R("view.toggleMinimap", "Toggle Minimap", () => settings.update("editor.minimap", !settings.get("editor.minimap")), { category: V });
   let zoom = 0;
   const setZoom = (z) => { zoom = Math.max(-5, Math.min(8, z)); document.body.style.zoom = String(1 + zoom * 0.1); for (const g of editors.getGroups()) g.editor.layout(); };

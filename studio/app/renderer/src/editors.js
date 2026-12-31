@@ -464,7 +464,10 @@ export function activateDoc(d, opts = {}) {
 
 export function newUntitled(opts = {}) {
   const n = ++untitledSeq;
-  const title = opts.title || (n === 1 ? "untitled.velo" : `untitled-${n}.velo`);
+  // a free name: files that came back from the last session may already use "untitled-2.velo"
+  const base = opts.title || "untitled.velo";
+  let title = base;
+  for (let i = 2; monaco.editor.getModel(monaco.Uri.from({ scheme: "untitled", path: title })); i++) title = base.replace(/(\.\w+)?$/, (ext) => `-${i}${ext}`);
   const d = makeTextDoc({ key: "untitled:" + n + ":" + Date.now(), text: opts.text || "", title, untitled: true, languageId: opts.languageId || LANG });
   if (opts.restoredDirty) d.restoredDirty = true;
   openDocIn(d, opts.group || activeGroup, opts);

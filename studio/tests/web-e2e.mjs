@@ -161,6 +161,58 @@ try {
     assert.ok(html.text.includes('type="text/velo"'));
   });
 
+  await test("F6 selects a column, Shift+F6 goes back to normal, and the menu shows the keys", async () => {
+    await evalIn(() => window.__veloStudio.editors.newUntitled({ text: "abcdef\nghijkl\nmnopqr\n" }));
+    await wait(300);
+    const cursorAt = (line, column) => evalIn(([l, c]) => { const e = window.__veloStudio.editors.activeEditor(); e.setPosition({ lineNumber: l, column: c }); e.focus(); }, [line, column]);
+    const sels = () => evalIn(() => window.__veloStudio.editors.activeEditor().getSelections().map((s) => [s.startLineNumber, s.startColumn, s.endLineNumber, s.endColumn].join(":")).join(" "));
+    const mode = () => evalIn(() => window.__veloStudio.settings.get("editor.columnSelection"));
+    const chip = () => evalIn(() => document.querySelector("#statusbar").innerText.includes("Column selection"));
+    const drag = async (from, to) => {
+      const at = (p) => evalIn(([l, c]) => { const e = window.__veloStudio.editors.activeEditor(); const r = e.getDomNode().getBoundingClientRect(); const v = e.getScrolledVisiblePosition({ lineNumber: l, column: c }); return [r.left + v.left + 1, r.top + v.top + v.height / 2]; }, p);
+      const a = await at(from), b = await at(to);
+      await win.mouse.move(...a);
+      await win.mouse.down();
+      await win.mouse.move(...b, { steps: 5 });
+      await win.mouse.up();
+    };
+    // the keyboard
+    await cursorAt(1, 2);
+    assert.equal(await chip(), false);
+    await win.keyboard.press("F6");
+    await until(async () => (await mode()) === true && (await chip()), "the mode in the status bar");
+    await win.keyboard.press("Shift+ArrowRight");
+    await win.keyboard.press("Shift+ArrowDown");
+    await win.keyboard.press("Shift+ArrowDown");
+    assert.equal(await sels(), "1:2:1:3 2:2:2:3 3:2:3:3");
+    // the menu
+    await win.locator("#menubar .menu-top", { hasText: "Selection" }).click();
+    const rows = await until(() => evalIn(() => { const r = [...document.querySelectorAll(".menu .menu-item")].map((e) => (e.querySelector(".mlabel")?.innerText || "") + " | " + (e.querySelector(".mkey")?.innerText || "")); return r.length ? r : null; }), "the Selection menu");
+    await shot("04-column");
+    const mac = process.platform === "darwin";
+    for (const want of ["Column Selection Mode | F6", "Back to Normal Selection | " + (mac ? "⇧F6" : "Shift+F6"), "Extend the column (mode on) | " + (mac ? "⇧↑↓←→" : "Shift+↑↓←→"), "Column with the mouse | " + (mac ? "⇧⌥ drag" : "Shift+Alt+drag")]) assert.ok(rows.includes(want), want + " in " + JSON.stringify(rows));
+    await win.keyboard.press("Escape");
+    // back to normal: one cursor, and Shift+arrows select as usual
+    await evalIn(() => window.__veloStudio.editors.activeEditor().focus());
+    await win.keyboard.press("Shift+F6");
+    await until(async () => (await mode()) === false && !(await chip()) && (await sels()).split(" ").length === 1, "one cursor and the mode off");
+    await cursorAt(1, 2);
+    await win.keyboard.press("Shift+ArrowDown");
+    assert.equal(await sels(), "1:2:2:2");
+    // the mouse, with the mode on and then off
+    await win.keyboard.press("F6");
+    await until(async () => (await mode()) === true, "the mode on");
+    await drag([1, 3], [3, 5]);
+    assert.equal(await sels(), "1:3:1:5 2:3:2:5 3:3:3:5");
+    await win.keyboard.press("F6");
+    await until(async () => (await mode()) === false, "the mode off");
+    assert.equal(await sels(), "1:3:1:5 2:3:2:5 3:3:3:5"); // F6 keeps what is selected
+    await cursorAt(1, 1);
+    await drag([1, 3], [3, 5]);
+    assert.equal(await sels(), "1:3:3:5");
+    await evalIn(async () => { const d = window.__veloStudio.editors.activeDoc(); d.model.setValue(""); await window.__veloStudio.commands.execute("view.closeTab"); });
+  });
+
   await test("everything is still there after the page is opened again", async () => {
     await evalIn(() => window.__veloStudio.editors.newUntitled({ text: "print(\"kept in the browser\")\n" }));
     await wait(2500);
