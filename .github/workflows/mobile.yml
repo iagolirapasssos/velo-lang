@@ -72,7 +72,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mac: [xcode-27, macos-26]
+        include:
+          - { mac: xcode-27, phone: 'iPhone \d+' }
+          - { mac: macos-26, phone: 'iPhone \d+' }
+          # the one that folds, on a machine of its own: its simulator is slow
+          - { mac: xcode-27, phone: 'iPhone (Duo|Fold).*' }
     runs-on: ${{ matrix.mac }}
     timeout-minutes: 40
     steps:
@@ -93,7 +97,8 @@ jobs:
           if velo mobile build ios; then echo "it made a file that nobody signed"; exit 1; fi
           ls -la out
       - name: Run it in the simulator
+        env: { PHONE: '${{ matrix.phone }}' }
         run: bash tests/mobile/ios.sh
       - uses: actions/upload-artifact@v7
         if: always()
-        with: { name: "ios-${{ matrix.mac }}", path: "tests/mobile/out/*" }
+        with: { name: "ios-${{ matrix.mac }}-${{ strategy.job-index }}", path: "tests/mobile/out/*" }
