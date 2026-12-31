@@ -43,6 +43,7 @@ Todas las funciones, clases y valores de las [bibliotecas escritas en VelloScrip
 | [`zip`](#zip) | Crear y abrir archivos `.zip` y `.gz`, y comprimir datos. |
 | [`png`](#png) | Abrir, dibujar y guardar imágenes PNG. |
 | [`latex`](#latex) | LaTeX en páginas y en aplicaciones, sin internet: fórmulas, química, unidades y documentos enteros. |
+| [`pdf`](#pdf) | Abrir, mostrar, editar y crear archivos PDF, sin internet y sin otros programas. |
 
 ## velloscience
 
@@ -1102,3 +1103,24 @@ use latex
 | `latex.css(font = nil)` | el estilo y la fuente, para escribir en un archivo |
 | `latex.font_bytes()` | la fuente de las fórmulas, como los bytes de un `.woff2` |
 | `latex.problems(source)` | lo que no se entendió, en una lista |
+
+## pdf
+
+Abrir, mostrar, editar y crear archivos PDF, sin internet y sin otros programas. Tiene [su propia página](pdf.html).
+
+```velo
+use pdf
+```
+
+| Cómo se usa | Qué hace |
+|---|---|
+| `pdf.open(data, password = "")` | abre los bytes de un archivo, con su contraseña si la tiene |
+| `pdf.load(path, password = "")` | abre un archivo del disco (terminal) |
+| `pdf.create(options = {})` | un documento nuevo; opciones: `size`, `landscape` |
+| `pdf.merge(docs)` | varios documentos en uno |
+| `pdf.show(target, doc, options = {})` | un lector en una página: zoom, búsqueda y herramientas para escribir, dibujar, marcar y rellenar formularios |
+| `pdf.Document` | un documento: `pages`, `add_page`, `remove_page`, `move_page`, `append`, `extract`, `info`, `set_info`, `outline`, `set_outline`, `text`, `find`, `fields`, `fill`, `flatten`, `font`, `measure`, `flow`, `save`, `write` |
+| `pdf.Page` | una página: `text`, `lines`, `find`, `svg`, `images`, `links`, `notes`, `width`, `height`, `rotate`, `crop`, `write`, `image`, `rect`, `line`, `circle`, `ellipse`, `path`, `draw`, `highlight`, `link`, `note` |
+| `pdf.SIZES` | los tamaños de papel, en puntos: `A3`, `A4`, `A5`, `A6`, `Letter`, `Legal`, `Tabloid` |
+| `pdf.cm(n)` | centímetros en puntos |
+| `pdf.mm(n)` | milímetros en puntos |

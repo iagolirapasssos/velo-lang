@@ -393,6 +393,9 @@ export function numArg(fname, x) {
   throw new TypeError(rt("numArg", fname, shown) + (hint ? " " + rt(hint) : ""));
 }
 export function bits(op, a, b) {
+  if (typeof a === "number" && typeof b === "number") {
+    switch (op) { case "&": return a & b; case "|": return a | b; case "^": return a ^ b; case "<<": return a << b; case ">>": return a >> b; case ">>>": return a >>> b; }
+  }
   const p = num2(op, a, b);
   const [x, y] = p === null ? [Number(a), Number(b)] : p;
   switch (op) { case "&": return x & y; case "|": return x | y; case "^": return x ^ y; case "<<": return x << y; case ">>": return x >> y; case ">>>": return Number(x) >>> Number(y); }

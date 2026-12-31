@@ -1,0 +1,603 @@
+# pdf_write.velo - part of pdf.velo: what goes to a page: texts, shapes, pictures, links, notes and pages that fill by themselves
+use "./pdf_objects" { PdfFile, Name, Ref, PdfText, Stream, latin, to_bytes, name, is_name, number }
+use "./pdf_draw" { times, inverse, at, text_of }
+use "./pdf_fonts" { TrueType, standard_widths, standard_table, char_of }
+use "./pdf_color" { picture, base64, hex }
+use "../advanced/png" as png
+
+# a text of the file: in plain letters, or in UTF-16
+pub fn text(s: str) {
+  if s.match(RegExp("^[\\n\\r\\t -~]*$")) != nil { return PdfText(s) }
+  var o = "\u{fe}\u{ff}"
+  for i in 0..s.length { let c = s.charCodeAt(i); o += String.fromCharCode(c >> 8, c & 255) }
+  return PdfText(o, true)
+}
+pub fn packed(b, dict = {}) = Stream({...dict, Filter: name("FlateDecode")}, png.zlib(b, 6))
+fn _hexed(s) { var o = ""; for i in 0..s.length { o += s.charCodeAt(i).toString(16).padStart(2, "0") } ; return "<" + o + ">" }
+
+let COLORS = {black: "#000000", white: "#ffffff", red: "#ff0000", green: "#008000", blue: "#0000ff", yellow: "#ffff00", orange: "#ffa500", gray: "#808080", grey: "#808080", purple: "#800080", pink: "#ffc0cb", brown: "#a52a2a", navy: "#000080", teal: "#008080", cyan: "#00ffff", magenta: "#ff00ff"}
+pub fn color(c) {
+  if c is list { return c.map(v => v / 255) }
+  var s = (COLORS[c.lower()] ?? c).replace("#", "")
+  if s.length == 3 { s = list(s).map(x => x + x).join("") }
+  if s.match(RegExp("^[0-9a-fA-F]\{6\}$")) == nil { throw Error("pdf: \"{c}\" is not a color. Use #rrggbb or a name such as red") }
+  return [0, 2, 4].map(i => parseInt(s[i:i + 2], 16) / 255)
+}
+let RGB = c => color(c).map(v => number(Math.round(v * 1000) / 1000)).join(" ")
+
+# puts something in the resources of the page and gives back its name there
+pub fn use_(page, kind: str, ref) -> str {
+  let r = page._resources(kind)
+  for k, v in r { if v is Ref and ref is Ref and v.num == ref.num { return k } }
+  var i = len(keys(r)) + 1
+  let letter = {Font: "VF", XObject: "VX", ExtGState: "VG"}[kind] ?? "V"
+  while r[letter + str(i)] != nil { i += 1 }
+  r[letter + str(i)] = ref
+  return letter + str(i)
+}
+fn _state(page, o) -> str {
+  let alpha = o.opacity ?? 1
+  if alpha >= 1 and o.blend == nil { return "" }
+  let doc = page.doc
+  let key = "gs{alpha}{o.blend ?? ""}"
+  if doc.marks[key] == nil { doc.marks[key] = doc.file.add({Type: name("ExtGState"), ca: alpha, CA: alpha, ...(o.blend == nil ? {} : {BM: name(o.blend)})}) }
+  return "/" + use_(page, "ExtGState", doc.marks[key]) + " gs "
+}
+
+# ---------- letters ----------
+let WIN = standard_table("WinAnsiEncoding")
+let CODES = Map()
+for c in 32..256 { let ch = char_of(WIN[c]); if ch != "" and not CODES.has(ch) { CODES.set(ch, c) } }
+CODES.set("\u{a0}", 160)
+CODES.set("\u{ad}", 173)
+CODES.set("\t", 32)
+pub class UsualFont {
+  title = ""
+  widths = nil
+  ref = nil
+  up = 0.75
+  fn init(title) { self.title = title; self.widths = standard_widths(title); self.up = title.starts_with("Helv") ? 0.76 : (title.starts_with("Cou") ? 0.68 : 0.72) }
+  fn can(ch) = CODES.has(ch)
+  fn width(s) { var w = 0; for ch in s { w += self.widths[CODES.get(ch) ?? 63] ?? 0 } ; return w / 1000 }
+  fn code(s) {
+    var o = ""
+    for ch in s {
+      let c = CODES.get(ch)
+      if c == nil { throw Error("pdf: the usual fonts do not have the letter \"{ch}\". Give one that has it: let f = doc.font(bytes of a .ttf), and then \{font: f\}") }
+      o += String.fromCharCode(c)
+    }
+    return _hexed(o)
+  }
+  fn finish() { }
+}
+# a font of the person: only the letters in use go to the file
+pub class OwnFont {
+  file = nil
+  t = nil
+  ref = nil
+  used = {}
+  map = nil
+  up = 0.75
+  fn init(file, bytes) {
+    self.file = file
+    self.t = TrueType(bytes.slice())
+    if self.t.units == 0 or self.t.hmtx_ok == false { throw Error("pdf: this font cannot be used") }
+    self.map = self.t.unicode_map() ?? self.t.map_of(3, 0)
+    if self.map == nil { throw Error("pdf: this font does not say which letters it has") }
+    self.ref = file.add({})
+    let h = self.t.t.hhea
+    if h != nil { self.up = self.t.view.getInt16(h[0] + 4) / self.t.units }
+  }
+  fn can(ch) = self.map.has(ch.codePointAt(0))
+  fn width(s) { var w = 0; for ch in s { w += self.t.width(self.map.get(ch.codePointAt(0)) ?? 0) } ; return w / 1000 }
+  fn code(s) {
+    var o = ""
+    for ch in s { let g = self.map.get(ch.codePointAt(0)) ?? 0; self.used[g] = ch; o += String.fromCharCode(g >> 8, g & 255) }
+    return _hexed(o)
+  }
+  fn finish() {
+    let f = self.file
+    let t = self.t
+    let v = t.view
+    let letters = keys(self.used).map(g => int(g)).sort((a, b) => a - b)
+    if len(letters) == 0 { return }
+    let title = "VELLOS+Font{self.ref.num}"
+    let k = 1000 / t.units
+    let head = t.t.head[0]
+    let box = [0, 1, 2, 3].map(i => Math.round(v.getInt16(head + 36 + i * 2) * k))
+    let h = t.t.hhea == nil ? [800, -200] : [v.getInt16(t.t.hhea[0] + 4) * k, v.getInt16(t.t.hhea[0] + 6) * k].map(x => Math.round(x))
+    let desc = {Type: name("FontDescriptor"), FontName: name(title), Flags: 4, FontBBox: box, ItalicAngle: 0, Ascent: h[0], Descent: h[1], CapHeight: h[0], StemV: 80}
+    if t.cff != nil { desc.FontFile3 = f.add(packed(t.b, {Subtype: name("OpenType")})) }
+    else { let s = _subset(t, letters); desc.FontFile2 = f.add(packed(s, {Length1: s.length})) }
+    let w = []
+    for g in letters { w.push(g, [Math.round(t.width(g))]) }
+    let kid = {Type: name("Font"), Subtype: name(t.cff == nil ? "CIDFontType2" : "CIDFontType0"), BaseFont: name(title), CIDSystemInfo: {Registry: PdfText("Adobe"), Ordering: PdfText("Identity"), Supplement: 0}, FontDescriptor: f.add(desc), DW: 1000, W: w}
+    if t.cff == nil { kid.CIDToGIDMap = name("Identity") }
+    let h4 = n => n.toString(16).padStart(4, "0")
+    let rows = letters.map(fn(g) { let c = self.used[g]; return "<{h4(g)}> <{list(range(c.length)).map(i => h4(c.charCodeAt(i))).join("")}>" })
+    var table = "/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CIDSystemInfo <</Registry(Adobe)/Ordering(UCS)/Supplement 0>> def /CMapName /Adobe-Identity-UCS def /CMapType 2 def\n1 begincodespacerange <0000> <ffff> endcodespacerange\n"
+    for i in range(0, len(rows), 100) { let part = rows.slice(i, i + 100); table += "{len(part)} beginbfchar\n{part.join("\n")}\nendbfchar\n" }
+    f.set(self.ref, {Type: name("Font"), Subtype: name("Type0"), BaseFont: name(title), Encoding: name("Identity-H"), DescendantFonts: [f.add(kid)], ToUnicode: f.add(packed(to_bytes(table + "endcmap CMapName currentdict /CMap defineresource pop end end")))})
+  }
+}
+# a TrueType font with only some of its letters, which keep their numbers
+fn _subset(t, letters) {
+  let v = t.view
+  let keep = Set([0, ...letters])
+  let queue = [...keep]
+  while len(queue) > 0 {
+    let p0 = t.place(queue.pop())
+    if p0 == nil or v.getInt16(p0[0]) >= 0 { continue }
+    var p = p0[0] + 10
+    loop {
+      let flags = v.getUint16(p)
+      let g = v.getUint16(p + 2)
+      if not keep.has(g) { keep.add(g); queue.push(g) }
+      p += 4 + ((flags & 1) != 0 ? 4 : 2) + ((flags & 8) != 0 ? 2 : ((flags & 0x40) != 0 ? 4 : ((flags & 0x80) != 0 ? 8 : 0)))
+      if (flags & 0x20) == 0 { break }
+    }
+  }
+  let n = t.count
+  let loca = DataView(ArrayBuffer((n + 1) * 4))
+  let parts = []
+  var size = 0
+  for g in 0..n {
+    loca.setUint32(g * 4, size)
+    if keep.has(g) { let p = t.place(g); if p != nil { let b = t.b.subarray(p[0], p[0] + p[1]); parts.push([b, size]); size += (b.length + 3) & ~3 } }
+  }
+  loca.setUint32(n * 4, size)
+  let glyf = Uint8Array(size)
+  for [b, at_] in parts { glyf.set(b, at_) }
+  let tables = {glyf: glyf, loca: Uint8Array(loca.buffer)}
+  for tag in ["head", "hhea", "hmtx", "maxp", "cvt ", "fpgm", "prep"] { if t.t[tag] != nil { tables[tag] = t.b.slice(t.t[tag][0], t.t[tag][0] + t.t[tag][1]) } }
+  let hv = DataView(tables.head.buffer)
+  hv.setInt16(50, 1)
+  hv.setUint32(8, 0)
+  let names = keys(tables).sort()
+  let m = len(names)
+  var at_ = 12 + m * 16
+  let total = at_ + names.reduce((a, k) => a + ((tables[k].length + 3) & ~3), 0)
+  let out = Uint8Array(total)
+  let o = DataView(out.buffer)
+  let sum = fn(from, to) { var s = 0; var i = from; while i < to { s = (s + (i + 3 < total ? o.getUint32(i) : 0)) >>> 0; i += 4 } ; return s }
+  o.setUint32(0, 0x10000)
+  o.setUint16(4, m)
+  let e = Math.floor(Math.log2(m))
+  o.setUint16(6, 16 << e)
+  o.setUint16(8, e)
+  o.setUint16(10, m * 16 - (16 << e))
+  var head_at = 0
+  for i, k in names {
+    let b = tables[k]
+    out.set(b, at_)
+    if k == "head" { head_at = at_ }
+    for j in 0..4 { out[12 + i * 16 + j] = k.charCodeAt(j) }
+    o.setUint32(12 + i * 16 + 4, sum(at_, at_ + ((b.length + 3) & ~3)))
+    o.setUint32(12 + i * 16 + 8, at_)
+    o.setUint32(12 + i * 16 + 12, b.length)
+    at_ += (b.length + 3) & ~3
+  }
+  o.setUint32(head_at + 8, (0xb1b0afba - sum(0, total)) >>> 0)
+  return out
+}
+fn _font(doc, o) {
+  let f = o.font ?? "Helvetica"
+  if f is OwnFont { return f }
+  if f is not str { throw Error("pdf: the font is Helvetica, Times, Courier, or one of doc.font()") }
+  let kind = f.lower().starts_with("t") ? "Times" : (f.lower().starts_with("c") ? "Courier" : "Helvetica")
+  let bold = o.bold == true
+  let slant = o.italic == true
+  let title = kind == "Times" ? "Times-" + (bold and slant ? "BoldItalic" : (bold ? "Bold" : (slant ? "Italic" : "Roman"))) : kind + (bold or slant ? "-" : "") + (bold ? "Bold" : "") + (slant ? "Oblique" : "")
+  if doc.marks[title] == nil {
+    let u = UsualFont(title.replace("Oblique", "").replace(RegExp("-$"), ""))
+    u.ref = doc.file.add({Type: name("Font"), Subtype: name("Type1"), BaseFont: name(title), Encoding: name("WinAnsiEncoding")})
+    doc.marks[title] = u
+  }
+  return doc.marks[title]
+}
+pub fn measure(doc, s, o) -> num { let f = _font(doc, o); return max([0, ...s.split("\n").map(l => f.width(l))]) * (o.size ?? 12) }
+# the text in lines that fit
+pub fn wrap(font, s: str, size, width) -> list {
+  let out = []
+  for para in s.replace_all("\r", "").replace_all("\t", "    ").split("\n") {
+    if width == nil { out.push(para); continue }
+    var now = ""
+    for w in para.split(" ") {
+      let t = now == "" ? w : now + " " + w
+      if font.width(t) * size <= width { now = t; continue }
+      if now != "" { out.push(now) }
+      now = w
+      # a word longer than the line is cut
+      while font.width(now) * size > width and now.length > 1 {
+        var k = 1
+        while k < now.length and font.width(now[0:k + 1]) * size <= width { k += 1 }
+        out.push(now[0:k])
+        now = now[k:]
+      }
+    }
+    out.push(now)
+  }
+  return out
+}
+pub fn write(page, s: str, x, y, o) -> num {
+  let size = o.size ?? 12
+  let font = _font(page.doc, o)
+  let step = size * (o.line ?? 1.3)
+  let rows = wrap(font, str(s), size, o.width)
+  let key = use_(page, "Font", font.ref)
+  let c = RGB(o.color ?? "#000000")
+  var t = "q " + _state(page, o)
+  if o.angle != nil { let a = o.angle * Math.PI / 180; t += [Math.cos(a), Math.sin(a), -Math.sin(a), Math.cos(a), x, y].map(v => number(Math.round(v * 100000) / 100000)).join(" ") + " cm "; x = 0; y = 0 }
+  t += "{c} rg BT /{key} {number(size)} Tf "
+  var under = ""
+  # y is the top of the first line
+  for i, r in rows {
+    if r == "" { continue }
+    let w = font.width(r) * size
+    let room = o.width ?? 0
+    let lx = o.align == "center" ? x + (room - w) / 2 : (o.align == "right" ? x + room - w : x)
+    let ly = y + i * step + (step - size) / 2 + size * Math.min(0.95, font.up)
+    t += "1 0 0 -1 {number(Math.round(lx * 1000) / 1000)} {number(Math.round(ly * 1000) / 1000)} Tm {font.code(r)} Tj "
+    if o.underline == true { under += "{number(lx)} {number(ly + size * 0.12)} {number(w)} {number(max(0.4, size * 0.06))} re " }
+  }
+  t += "ET " + (under == "" ? "" : under + "f ") + "Q"
+  page._add(t)
+  return len(rows) * step
+}
+
+# ---------- shapes ----------
+# a path of SVG in the commands of PDF
+fn _path(d: str) -> str {
+  let out = []
+  let n = v => number(Math.round(v * 1000) / 1000)
+  var x = 0
+  var y = 0
+  var sx = 0
+  var sy = 0
+  var px = 0
+  var py = 0
+  var last = ""
+  for m in d.matchAll(RegExp("([a-zA-Z])([^a-zA-Z]*(?:[eE][-+]?\\d+[^a-zA-Z]*)*)", "g")) {
+    var op = m[1]
+    let v = [...m[2].matchAll(RegExp("[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?", "g"))].map(q => parseFloat(q[0]))
+    let rel = op == op.lower()
+    let kind = op.upper()
+    let size = {M: 2, L: 2, H: 1, V: 1, C: 6, S: 4, Q: 4, T: 2, A: 7, Z: 0}[kind]
+    if size == nil { throw Error("pdf: \"{op}\" is not a command of a path") }
+    if size == 0 { out.push("h"); x = sx; y = sy; last = "Z"; continue }
+    for k in range(0, len(v) - size + 1, size) {
+      let a = v.slice(k, k + size)
+      let ox = rel ? x : 0
+      let oy = rel ? y : 0
+      let what = kind == "M" and k > 0 ? "L" : kind
+      let curve = fn(x1, y1, x2, y2, x3, y3) { out.push("{n(x1)} {n(y1)} {n(x2)} {n(y2)} {n(x3)} {n(y3)} c"); px = x2; py = y2; x = x3; y = y3 }
+      let quad = fn(qx, qy, ex, ey) { curve(x + (qx - x) * 2 / 3, y + (qy - y) * 2 / 3, ex + (qx - ex) * 2 / 3, ey + (qy - ey) * 2 / 3, ex, ey); px = qx; py = qy }
+      if what == "M" { x = ox + a[0]; y = oy + a[1]; sx = x; sy = y; out.push("{n(x)} {n(y)} m") }
+      else if what == "L" { x = ox + a[0]; y = oy + a[1]; out.push("{n(x)} {n(y)} l") }
+      else if what == "H" { x = ox + a[0]; out.push("{n(x)} {n(y)} l") }
+      else if what == "V" { y = oy + a[0]; out.push("{n(x)} {n(y)} l") }
+      else if what == "C" { curve(ox + a[0], oy + a[1], ox + a[2], oy + a[3], ox + a[4], oy + a[5]) }
+      else if what == "S" { let c = last in ["C", "S"]; curve(c ? 2 * x - px : x, c ? 2 * y - py : y, ox + a[0], oy + a[1], ox + a[2], oy + a[3]) }
+      else if what == "Q" { quad(ox + a[0], oy + a[1], ox + a[2], oy + a[3]) }
+      else if what == "T" { let c = last in ["Q", "T"]; quad(c ? 2 * x - px : x, c ? 2 * y - py : y, ox + a[0], oy + a[1]) }
+      else if what == "A" { for q in _arc(x, y, a[0], a[1], a[2], a[3] != 0, a[4] != 0, ox + a[5], oy + a[6]) { if len(q) == 2 { x = q[0]; y = q[1]; out.push("{n(x)} {n(y)} l") } else { curve(...q) } } }
+      last = what
+    }
+  }
+  return out.join(" ")
+}
+# an arc as curves
+fn _arc(x1, y1, rx0, ry0, turn, large, sweep, x2, y2) {
+  var rx = Math.abs(rx0)
+  var ry = Math.abs(ry0)
+  if rx == 0 or ry == 0 or (x1 == x2 and y1 == y2) { return [[x2, y2]] }
+  let f = turn * Math.PI / 180
+  let co = Math.cos(f)
+  let si = Math.sin(f)
+  let dx = (x1 - x2) / 2
+  let dy = (y1 - y2) / 2
+  let xp = co * dx + si * dy
+  let yp = -si * dx + co * dy
+  let l = xp * xp / (rx * rx) + yp * yp / (ry * ry)
+  if l > 1 { rx *= Math.sqrt(l); ry *= Math.sqrt(l) }
+  let up = rx * rx * ry * ry - rx * rx * yp * yp - ry * ry * xp * xp
+  let q = (large == sweep ? -1 : 1) * Math.sqrt(max(0, up / (rx * rx * yp * yp + ry * ry * xp * xp)))
+  let cxp = q * rx * yp / ry
+  let cyp = -q * ry * xp / rx
+  let cx = co * cxp - si * cyp + (x1 + x2) / 2
+  let cy = si * cxp + co * cyp + (y1 + y2) / 2
+  let t1 = Math.atan2((yp - cyp) / ry, (xp - cxp) / rx)
+  var d = Math.atan2((-yp - cyp) / ry, (-xp - cxp) / rx) - t1
+  if sweep and d < 0 { d += 2 * Math.PI }
+  if not sweep and d > 0 { d -= 2 * Math.PI }
+  let n = max(1, Math.ceil(Math.abs(d) / (Math.PI / 2) - 0.0001))
+  let s = d / n
+  let k = 4 / 3 * Math.tan(s / 4)
+  let p = (a, b) => [cx + co * rx * a - si * ry * b, cy + si * rx * a + co * ry * b]
+  let out = []
+  for i in 0..n {
+    let a = t1 + i * s
+    let b = a + s
+    out.push([...p(Math.cos(a) - k * Math.sin(a), Math.sin(a) + k * Math.cos(a)), ...p(Math.cos(b) + k * Math.sin(b), Math.sin(b) - k * Math.cos(b)), ...p(Math.cos(b), Math.sin(b))])
+  }
+  return out
+}
+pub fn shape(page, d: str, o) {
+  var fill = o.fill
+  if fill == nil and o.stroke == nil { fill = "#000000" }
+  var t = "q " + _state(page, o)
+  if fill != nil { t += RGB(fill) + " rg " }
+  if o.stroke != nil { t += RGB(o.stroke) + " RG {number(o.width ?? 1)} w 1 j " + (o.round == true ? "1 J " : "") + (o.dash == nil ? "" : "[{o.dash.map(number).join(" ")}] 0 d ") }
+  page._add(t + _path(d) + " " + (fill != nil and o.stroke != nil ? "B" : (fill != nil ? "f" : "S")) + (o.evenodd == true and fill != nil ? "*" : "") + " Q")
+}
+pub fn rect(page, x, y, w, h, o) {
+  let r = Math.min(o.radius ?? 0, w / 2, h / 2)
+  shape(page, r <= 0 ? "M{x} {y}h{w}v{h}h{-w}z" : "M{x + r} {y}h{w - 2 * r}a{r} {r} 0 0 1 {r} {r}v{h - 2 * r}a{r} {r} 0 0 1 {-r} {r}h{2 * r - w}a{r} {r} 0 0 1 {-r} {-r}v{2 * r - h}a{r} {r} 0 0 1 {r} {-r}z", o)
+}
+pub fn circle(page, x, y, rx, ry, o) = shape(page, "M{x - rx} {y}a{rx} {ry} 0 1 0 {2 * rx} 0a{rx} {ry} 0 1 0 {-2 * rx} 0z", o)
+pub fn draw(page, points, o) {
+  if len(points) == 0 { return }
+  # soft corners: curves that go through the middle of each step
+  var d = "M{points[0][0]} {points[0][1]}"
+  if len(points) < 3 { let p = points[-1]; d += "L{p[0] + 0.01} {p[1]}" }
+  else {
+    for i in 1..(len(points) - 1) { let a = points[i]; let b = points[i + 1]; d += "Q{a[0]} {a[1]} {(a[0] + b[0]) / 2} {(a[1] + b[1]) / 2}" }
+    d += "L{points[-1][0]} {points[-1][1]}"
+  }
+  shape(page, d, {stroke: o.color ?? "#1f3fbf", width: 2, round: true, ...o})
+}
+
+# ---------- pictures ----------
+fn _jpeg(b) {
+  var i = 2
+  while i + 9 < b.length {
+    if b[i] != 255 { i += 1; continue }
+    let m = b[i + 1]
+    if m == 255 or m == 0xd8 or m == 1 or (m >= 0xd0 and m <= 0xd7) { i += m == 255 ? 1 : 2; continue }
+    if m >= 0xc0 and m <= 0xcf and m not in [0xc4, 0xc8, 0xcc] { return {height: b[i + 5] * 256 + b[i + 6], width: b[i + 7] * 256 + b[i + 8], colors: b[i + 9], bits: b[i + 4]} }
+    i += 2 + b[i + 2] * 256 + b[i + 3]
+  }
+  throw Error("pdf: this .jpg is broken")
+}
+# the turn that the camera wrote in the picture
+fn _turn(b) -> int {
+  let head = latin(b, 0, min(b.length, 65536))
+  let e = head.indexOf("Exif\u{0}\u{0}")
+  if e < 0 { return 1 }
+  let v = DataView(b.buffer, b.byteOffset + e + 6, b.length - e - 6)
+  try {
+    let little = v.getUint16(0) == 0x4949
+    let p = v.getUint32(4, little)
+    for i in 0..v.getUint16(p, little) { if v.getUint16(p + 2 + i * 12, little) == 0x112 { return v.getUint16(p + 10 + i * 12, little) } }
+  } catch _e { }
+  return 1
+}
+fn _picture(doc, b) {
+  let f = doc.file
+  if b.length > 3 and b[0] == 255 and b[1] == 216 {
+    let j = _jpeg(b)
+    let d = {Type: name("XObject"), Subtype: name("Image"), Width: j.width, Height: j.height, BitsPerComponent: j.bits, ColorSpace: name(j.colors == 1 ? "DeviceGray" : (j.colors == 4 ? "DeviceCMYK" : "DeviceRGB")), Filter: name("DCTDecode")}
+    # pictures in CMYK made by Adobe programs are inverted
+    if j.colors == 4 and "Adobe" in latin(b, 0, min(b.length, 4096)) { d.Decode = [1, 0, 1, 0, 1, 0, 1, 0] }
+    let turn = _turn(b)
+    return {ref: f.add(Stream(d, b)), width: turn > 4 ? j.height : j.width, height: turn > 4 ? j.width : j.height, turn: turn}
+  }
+  if not png.is_png(b) { throw Error("pdf: a picture here is a .png or a .jpg") }
+  let p = png.decode(b)
+  let n = p.width * p.height
+  let rgb = Uint8Array(n * 3)
+  let soft = Uint8Array(n)
+  var clear = false
+  var gray = true
+  for i in 0..n {
+    let a = i * 4
+    let c = i * 3
+    let r = p.data[a]
+    let g = p.data[a + 1]
+    let u = p.data[a + 2]
+    rgb[c] = r
+    rgb[c + 1] = g
+    rgb[c + 2] = u
+    if r != g or g != u { gray = false }
+    soft[i] = p.data[a + 3]
+    if p.data[a + 3] != 255 { clear = true }
+  }
+  var body = rgb
+  if gray { body = Uint8Array(n); for i in 0..n { body[i] = rgb[i * 3] } }
+  let d = {Type: name("XObject"), Subtype: name("Image"), Width: p.width, Height: p.height, BitsPerComponent: 8, ColorSpace: name(gray ? "DeviceGray" : "DeviceRGB")}
+  if clear { d.SMask = f.add(packed(soft, {Type: name("XObject"), Subtype: name("Image"), Width: p.width, Height: p.height, BitsPerComponent: 8, ColorSpace: name("DeviceGray")})) }
+  return {ref: f.add(packed(body, d)), width: p.width, height: p.height, turn: 1}
+}
+pub fn image(page, data, x, y, o) {
+  let doc = page.doc
+  # the same picture in many pages goes once
+  let key = "img{data.length}-{data.reduce((a, c, i) => i % 7 == 0 ? (a * 31 + c) % 1000003 : a, 7)}"
+  if doc.marks[key] == nil { doc.marks[key] = _picture(doc, data) }
+  let p = doc.marks[key]
+  let w = o.width ?? (o.height == nil ? p.width * 0.75 : o.height * p.width / p.height)
+  let h = o.height ?? w * p.height / p.width
+  let m = {2: [-1, 0, 0, 1, 1, 0], 3: [-1, 0, 0, -1, 1, 1], 4: [1, 0, 0, -1, 0, 1], 5: [0, -1, -1, 0, 1, 1], 6: [0, -1, 1, 0, 0, 1], 7: [0, 1, 1, 0, 0, 0], 8: [0, 1, -1, 0, 1, 0]}[p.turn] ?? [1, 0, 0, 1, 0, 0]
+  let n = v => number(Math.round(v * 100000) / 100000)
+  page._add("q " + _state(page, o) + times(m, [w, 0, 0, -h, x, y + h]).map(n).join(" ") + " cm /{use_(page, "XObject", p.ref)} Do Q")
+  return {width: w, height: h}
+}
+# the pictures that a page holds
+pub fn pictures(f, resources) -> list {
+  let out = []
+  let seen = Set()
+  let look = fn(res, deep) {
+    for _k, r in f.get(f.get(res)?.XObject) ?? {} {
+      if r is not Ref or seen.has(r.num) or deep > 8 { continue }
+      seen.add(r.num)
+      let x = f.get(r)
+      if x is not Stream { continue }
+      if is_name(f.get(x.dict.Subtype), "Form") { look(x.dict.Resources, deep + 1); continue }
+      let p = picture(f, x, res)
+      if p.jpeg != nil { out.push({width: p.width, height: p.height, type: "jpg", data: p.jpeg.slice()}) }
+      else if p.dots != nil { out.push({width: p.width, height: p.height, type: "png", data: png.encode(p.dots, 6)}) }
+    }
+  }
+  look(resources, 0)
+  return out
+}
+
+# ---------- links and notes ----------
+fn _rect(page, x, y, w, h) { let a = page._back(x, y); let b = page._back(x + w, y + h); return [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])] }
+fn _annotate(page, d) { let f = page.doc.file; page.dict().Annots = [...page._notes(), f.add(d)] }
+pub fn link(page, x, y, w, h, to) {
+  let d = {Type: name("Annot"), Subtype: name("Link"), Rect: _rect(page, x, y, w, h), Border: [0, 0, 0], F: 4}
+  if to is num { d.Dest = [page.doc.pages[to].ref, name("Fit")] } else { d.A = {S: name("URI"), URI: PdfText(str(to).replace(RegExp("[^!-~]+", "g"), t => encodeURIComponent(t)))} }
+  _annotate(page, d)
+}
+pub fn note(page, x, y, s, o) {
+  let f = page.doc.file
+  let c = color(o.color ?? "#ffd54a")
+  let look = f.add(Stream({Type: name("XObject"), Subtype: name("Form"), BBox: [0, 0, 20, 20]}, to_bytes("{c.map(number).join(" ")} rg 0.3 G 1 w 1 4 18 15 re B 5 4 m 5 0 l 10 4 l f 0.3 G 4 14 m 16 14 l 4 10 m 13 10 l S")))
+  _annotate(page, {Type: name("Annot"), Subtype: name("Text"), Rect: _rect(page, x, y, 20, 20), Contents: text(s), T: text(o.author ?? ""), C: c, F: 28, Name: name("Note"), AP: {N: look}})
+}
+
+# ---------- the look of a field of a form ----------
+pub fn field_look(doc, d, s: str, have, many, comb) {
+  let f = doc.file
+  let r = f.get(d.Rect).map(v => f.get(v))
+  let w = Math.abs(r[2] - r[0])
+  let h = Math.abs(r[3] - r[1])
+  let turn = f.get(f.get(d.MK)?.R) ?? 0
+  let form = doc._form()
+  let da = text_of(d.DA == nil ? (have.DA ?? f.get(form?.DA)) : f.get(d.DA))
+  let tf = da.match(RegExp("/(\\S+)\\s+([\\d.]+)\\s+Tf"))
+  let ink = da.match(RegExp("((?:[\\d.]+\\s+)+(?:g|rg|k))(?:\\s|$)"))?.at(1) ?? "0 g"
+  let title = f.get(f.get((f.get(f.get(form?.DR)?.Font) ?? {})[tf?.at(1) ?? ""])?.BaseFont)?.name ?? ""
+  let look = {font: RegExp("times|serif", "i").test(title) ? "Times" : (RegExp("cour", "i").test(title) ? "Courier" : "Helvetica"), bold: RegExp("bold", "i").test(title)}
+  # letters that the usual fonts lack need one of the person
+  var font = _font(doc, look)
+  let missing = list(s).find(ch => ch != "\n" and ch != "\r" and not font.can(ch))
+  if missing != nil { let own = doc.extra.find(x => list(s).every(ch => ch in "\r\n" or x.can(ch))); if own != nil { font = own } }
+  let [W, H] = turn % 180 == 0 ? [w, h] : [h, w]
+  let gap = 2 + (f.get(f.get(d.BS)?.W) ?? 0)
+  var size = parseFloat(tf?.at(2) ?? "0")
+  if size == 0 {
+    size = many ? 12 : Math.min(12, Math.max(4, H * 0.7))
+    if not many and font.width(s) * size > W - 2 * gap and s != "" { size = Math.max(4, (W - 2 * gap) / font.width(s)) }
+    while many and size > 5 and len(wrap(font, s, size, W - 2 * gap)) * size * 1.15 > H - 2 * gap { size -= 0.5 }
+  }
+  let rows = many ? wrap(font, s, size, W - 2 * gap) : [s.replace_all("\n", " ")]
+  let q = have.Q ?? 0
+  let mk = f.get(d.MK)
+  let tint = c => { let v = f.get(c)?.map(x => f.get(x)); return v == nil or len(v) == 0 ? nil : v.map(number).join(" ") + ({1: " g", 3: " rg", 4: " k"})[len(v)] }
+  var t = ""
+  let back = tint(mk?.BG)
+  if back != nil { t += "q {back} 0 0 {number(W)} {number(H)} re f Q " }
+  let edge = tint(mk?.BC)
+  let bw = f.get(f.get(d.BS)?.W) ?? 1
+  if edge != nil and bw > 0 { t += "q {edge.replace(" g", " G").replace(" rg", " RG").replace(" k", " K").replace(" rG", " RG")} {number(bw)} w {number(bw / 2)} {number(bw / 2)} {number(W - bw)} {number(H - bw)} re S Q " }
+  t += "/Tx BMC q 1 1 {number(W - 2)} {number(H - 2)} re W n BT {ink} /F {number(size)} Tf "
+  if comb != nil and comb > 0 {
+    let cell = W / comb
+    let chars = list(s)
+    for i, ch in chars { t += "1 0 0 1 {number(cell * i + (cell - font.width(ch) * size) / 2)} {number((H - size * 0.72) / 2)} Tm {font.code(ch)} Tj " }
+  } else {
+    for i, row in rows {
+      let rw = font.width(row) * size
+      let x = q == 1 ? (W - rw) / 2 : (q == 2 ? W - gap - rw : gap)
+      let y = many ? H - gap - size - i * size * 1.15 + size * 0.15 : (H - size * 0.72) / 2
+      if row != "" { t += "1 0 0 1 {number(Math.round(x * 100) / 100)} {number(Math.round(y * 100) / 100)} Tm {font.code(row)} Tj " }
+    }
+  }
+  t += "ET Q EMC"
+  let m = {90: [0, 1, -1, 0, w, 0], 180: [-1, 0, 0, -1, w, h], 270: [0, -1, 1, 0, 0, h]}[turn]
+  d.AP = {N: f.add(packed(to_bytes(t), {Type: name("XObject"), Subtype: name("Form"), BBox: [0, 0, W, H], Resources: {Font: {F: font.ref}}, ...(m == nil ? {} : {Matrix: m})}))}
+}
+
+# ---------- pages that fill by themselves ----------
+pub class Flow {
+  doc = nil
+  o = {}
+  page = nil
+  y = 0
+  room = 0
+  fn init(doc, o) { self.doc = doc; self.o = {margin: 56, size: 11, line: 1.4, color: "#1c1c24", ...o}; self.new_page() }
+  # go to a new page
+  fn new_page() { self.page = self.doc.add_page({size: self.o.page ?? "A4", landscape: self.o.landscape}); self.y = self.o.margin; self.room = self.page.width() - 2 * self.o.margin; return self }
+  fn _fits(h) { if self.y + h > self.page.height() - self.o.margin and self.y > self.o.margin { self.new_page() } }
+  fn _font(o) = _font(self.doc, o)
+  fn heading(s: str, level: int = 1) {
+    let size = self.o.size * [2.1, 1.55, 1.25, 1.1][min(level, 4) - 1]
+    let o = {font: self.o.font, bold: true, size: size, color: self.o.heading_color ?? self.o.color, width: self.room, line: 1.2}
+    if self.y > self.o.margin { self.y += size * 0.7 }
+    # a heading does not stay alone at the end of a page
+    self._fits(len(wrap(self._font(o), s, size, self.room)) * size * 1.2 + self.o.size * 3)
+    self.y += self.page.write(s, self.o.margin, self.y, o) + size * 0.35
+    return self
+  }
+  fn text(s: str, options = {}) {
+    let o = {font: self.o.font, size: self.o.size, color: self.o.color, line: self.o.line, width: self.room, ...options}
+    let x = self.o.margin + (options.indent ?? 0)
+    if options.indent != nil { o.width = self.room - options.indent }
+    let font = self._font(o)
+    let step = o.size * o.line
+    for row in wrap(font, s, o.size, o.width) { self._fits(step); self.page.write(row, x, self.y, o); self.y += step }
+    self.y += options.after ?? o.size * 0.6
+    return self
+  }
+  fn list(items, options = {}) {
+    for i, it in items {
+      let mark = options.numbers == true ? "{i + 1}." : "•"
+      self._fits(self.o.size * self.o.line)
+      let from = self.y
+      let page = self.page
+      page.write(mark, self.o.margin + 4, from, {font: options.numbers == true ? self.o.font : "Helvetica", size: self.o.size, color: self.o.color, line: self.o.line})
+      self.text(str(it), {indent: options.numbers == true ? 22 : 16, after: self.o.size * 0.2})
+    }
+    self.y += self.o.size * 0.5
+    return self
+  }
+  # rows: a list of lists. options: {header: true, widths: [2, 1, 1], align: ["left", "right"], size, header_fill}
+  fn table(rows, options = {}) {
+    if len(rows) == 0 { return self }
+    let n = max(rows.map(r => len(r)))
+    let parts = options.widths ?? Array(n).fill(1)
+    let sum = parts.reduce((a, b) => a + b, 0)
+    let ws = parts.map(p => p / sum * self.room)
+    let size = options.size ?? self.o.size * 0.92
+    let pad = 6
+    let draw = fn(r, i) {
+      let head = options.header != false and i == 0
+      let o = {font: self.o.font, size: size, color: self.o.color, bold: head, line: 1.3}
+      let font = self._font(o)
+      let h = max(list(range(n)).map(k => len(wrap(font, str(r[k] ?? ""), size, ws[k] - 2 * pad)))) * size * 1.3 + pad * 1.4
+      if self.y + h > self.page.height() - self.o.margin and self.y > self.o.margin { self.new_page(); if options.header != false and i > 0 { draw(rows[0], 0) } }
+      if head { self.page.rect(self.o.margin, self.y, self.room, h, {fill: options.header_fill ?? "#eceaf6"}) }
+      var x = self.o.margin
+      for k in 0..n { self.page.write(str(r[k] ?? ""), x + pad, self.y + pad * 0.7, {...o, width: ws[k] - 2 * pad, align: k < len(options.align ?? []) ? options.align[k] : "left"}); x += ws[k] }
+      self.y += h
+      self.page.line(self.o.margin, self.y, self.o.margin + self.room, self.y, {stroke: "#c9c7d6", width: 0.6})
+    }
+    for i, r in rows { draw(r, i) }
+    self.y += self.o.size
+    return self
+  }
+  fn image(data, options = {}) {
+    let b = data is str ? to_bytes(data) : Uint8Array(data)
+    let p = b[0] == 255 ? _jpeg(b) : png.decode(b)
+    let turned = b[0] == 255 and _turn(b) > 4
+    let ratio = turned ? p.width / p.height : p.height / p.width
+    var w = min(options.width ?? min(self.room, (turned ? p.height : p.width) * 0.75), self.room)
+    var h = w * ratio
+    let top = self.page.height() - 2 * self.o.margin
+    if h > top { w = w * top / h; h = top }
+    self._fits(h)
+    let x = options.align == "left" ? self.o.margin : (options.align == "right" ? self.o.margin + self.room - w : self.o.margin + (self.room - w) / 2)
+    self.page.image(b, x, self.y, {width: w, height: h})
+    self.y += h + self.o.size
+    return self
+  }
+  fn space(points: num = 12) { self.y += points; return self }
+  fn rule() { self._fits(12); self.page.line(self.o.margin, self.y + 4, self.o.margin + self.room, self.y + 4, {stroke: "#c9c7d6", width: 0.8}); self.y += 14; return self }
+  # "Page 1 of 3" at the end of each page: pass a fn(number, total) -> text for other words
+  fn page_numbers(make = nil) {
+    let n = len(self.doc.pages)
+    for i, p in self.doc.pages { p.write(make == nil ? "{i + 1} / {n}" : make(i + 1, n), self.o.margin, p.height() - self.o.margin * 0.65, {font: self.o.font, size: self.o.size * 0.8, color: "#6b6b7b", width: p.width() - 2 * self.o.margin, align: "center"}) }
+    return self
+  }
+}

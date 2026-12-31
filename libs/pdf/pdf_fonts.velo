@@ -1,0 +1,665 @@
+# pdf_fonts.velo - part of pdf.velo: the letters. Reads the fonts that are inside a file (TrueType, CFF and Type 1),
+# gives the drawing of each letter as a path of SVG, and says which character each code of a text is.
+use "./pdf_objects" { PdfFile, Name, Ref, Cmd, PdfText, Stream, Lexer, latin, to_bytes, name, is_name }
+use "./pdf_tables" { AGL, WIN, MAC, STD, SYMBOL, ZAPF, CFF_NAMES, TT_NAMES, WIDTHS }
+
+fn _table(s) { let l = s.split(" ").map(x => x == "." ? "" : x); while len(l) < 256 { l.push("") } ; return l }
+let TABLES = {WinAnsiEncoding: _table(WIN), MacRomanEncoding: _table(MAC), StandardEncoding: _table(STD), Symbol: _table(SYMBOL), ZapfDingbats: _table(ZAPF)}
+let UNI = {}
+let _agl = AGL.split(" ")
+for i in range(0, len(_agl), 2) { UNI["/" + _agl[i]] = parseInt(_agl[i + 1], 16) }
+let NAMED = {}
+for k, u in UNI { if NAMED[u] == nil { NAMED[u] = k[1:] } }
+let CFF_LIST = CFF_NAMES.split(" ")
+let TT_LIST = TT_NAMES.split(" ")
+# the character of a name of a letter, or ""
+pub fn char_of(n: str) -> str {
+  if n == "" or n == nil { return "" }
+  let u = UNI["/" + n]
+  if u != nil { return String.fromCodePoint(u) }
+  let m = n.match(RegExp("^uni([0-9A-Fa-f]\{4\})+$"))
+  if m != nil { return list(range(3, n.length - 3, 4)).map(i => String.fromCharCode(parseInt(n[i:i + 4], 16))).join("") }
+  let m2 = n.match(RegExp("^u([0-9A-Fa-f]\{4,6\})$"))
+  if m2 != nil { let v = parseInt(m2[1], 16); return v < 0x110000 ? String.fromCodePoint(v) : "" }
+  let dot = n.indexOf(".")
+  if dot > 0 { return char_of(n[0:dot]) }
+  if "_" in n { return n.split("_").map(char_of).join("") }
+  return ""
+}
+pub fn name_of(c: str) -> str = NAMED[c.codePointAt(0)] ?? "uni" + c.codePointAt(0).toString(16).upper().padStart(4, "0")
+pub fn standard_table(n) = TABLES[n]
+# the widths of one of the 14 fonts, by code
+pub fn standard_widths(font: str) {
+  if font.starts_with("Courier") { return Array(256).fill(600) }
+  let w = WIDTHS[font].split(" ").map(x => int(x))
+  return Array(32).fill(0).concat(w)
+}
+
+let F = v => { let s = v.toFixed(2); if s.ends_with(".00") { return s[0:-3] } ; return s.ends_with("0") ? s[0:-1] : s }
+
+# ---------- TrueType ----------
+pub class TrueType {
+  b = nil
+  view = nil
+  t = {}
+  units = 1000
+  count = 0
+  long = false
+  maps = []
+  names = nil
+  cff = nil
+  wide = 0
+  fn init(bytes) {
+    self.b = bytes
+    let v = DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+    self.view = v
+    var at = 0
+    if latin(bytes, 0, 4) == "ttcf" { at = v.getUint32(12) }
+    let n = v.getUint16(at + 4)
+    for i in 0..n {
+      let p = at + 12 + i * 16
+      if p + 16 > bytes.length { break }
+      let tag = latin(bytes, p, p + 4)
+      let from = v.getUint32(p + 8)
+      let size = v.getUint32(p + 12)
+      if from < bytes.length { self.t[tag] = [from, min(size, bytes.length - from)] }
+    }
+    if self.t["CFF "] != nil { self.cff = Cff(bytes.subarray(self.t["CFF "][0], self.t["CFF "][0] + self.t["CFF "][1])) }
+    if self.t.head != nil { self.units = v.getUint16(self.t.head[0] + 18); self.long = v.getInt16(self.t.head[0] + 50) == 1 }
+    if self.units == 0 { self.units = 1000 }
+    if self.t.maxp != nil { self.count = v.getUint16(self.t.maxp[0] + 4) }
+    if self.t.hhea != nil { self.wide = v.getUint16(self.t.hhea[0] + 34) }
+    if self.cff == nil and (self.t.glyf == nil or self.t.loca == nil) { throw Error("pdf: a font without its letters") }
+    if self.t.cmap != nil { try { self._cmap() } catch _e { } }
+  }
+  fn _cmap() {
+    let v = self.view
+    let base = self.t.cmap[0]
+    for i in 0..v.getUint16(base + 2) {
+      let p = base + 4 + i * 8
+      let sub = base + v.getUint32(p + 4)
+      let m = Map()
+      try {
+        let kind = v.getUint16(sub)
+        if kind == 0 { for c in 0..256 { let g = self.b[sub + 6 + c]; if g != 0 { m.set(c, g) } } }
+        else if kind == 4 {
+          let n = v.getUint16(sub + 6) / 2
+          for s in 0..n {
+            let end = v.getUint16(sub + 14 + s * 2)
+            let start = v.getUint16(sub + 16 + n * 2 + s * 2)
+            let delta = v.getUint16(sub + 16 + n * 4 + s * 2)
+            let rp = sub + 16 + n * 6 + s * 2
+            let ro = v.getUint16(rp)
+            for c in start..(end + 1) {
+              if c == 0xffff { break }
+              var g = c
+              if ro != 0 { let q = rp + ro + (c - start) * 2; g = q + 2 <= self.b.length ? v.getUint16(q) : 0; if g == 0 { continue } }
+              g = (g + delta) & 0xffff
+              if g != 0 { m.set(c, g) }
+            }
+          }
+        }
+        else if kind == 6 { let first = v.getUint16(sub + 6); for k in 0..v.getUint16(sub + 8) { m.set(first + k, v.getUint16(sub + 10 + k * 2)) } }
+        else if kind == 12 {
+          for k in 0..min(v.getUint32(sub + 12), 100000) {
+            let q = sub + 16 + k * 12
+            let from = v.getUint32(q)
+            let to = min(v.getUint32(q + 4), from + 70000)
+            let g = v.getUint32(q + 8)
+            for c in from..(to + 1) { m.set(c, g + c - from) }
+          }
+        }
+      } catch _e { }
+      if m.size > 0 { self.maps.push([v.getUint16(p), v.getUint16(p + 2), m]) }
+    }
+  }
+  fn map_of(a, b) { for m in self.maps { if m[0] == a and m[1] == b { return m[2] } } ; return nil }
+  fn unicode_map() { for m in self.maps { if m[0] == 0 or (m[0] == 3 and m[1] in [1, 10]) { return m[2] } } ; return nil }
+  fn by_name(n: str) -> int {
+    if self.names == nil {
+      self.names = Map()
+      if self.t.post != nil {
+        let [p, size] = self.t.post
+        let v = self.view
+        let kind = v.getUint32(p)
+        if kind == 0x10000 { for i, x in TT_LIST { self.names.set(x, i) } }
+        if kind == 0x20000 {
+          let n = v.getUint16(p + 32)
+          let extra = []
+          var q = p + 34 + n * 2
+          while q < p + size { let l = self.b[q]; extra.push(latin(self.b, q + 1, min(q + 1 + l, p + size))); q += l + 1 }
+          for i in 0..n { let k = v.getUint16(p + 34 + i * 2); let x = k < 258 ? TT_LIST[k] : (k - 258 < len(extra) ? extra[k - 258] : ""); if x != "" and not self.names.has(x) { self.names.set(x, i) } }
+        }
+      }
+    }
+    return self.names.get(n) ?? 0
+  }
+  fn width(g) -> num {
+    if self.t.hmtx == nil or self.wide == 0 { return 0 }
+    let p = self.t.hmtx[0] + min(g, self.wide - 1) * 4
+    return p + 2 <= self.b.length ? self.view.getUint16(p) * 1000 / self.units : 0
+  }
+  fn place(g) {
+    let p = self.t.loca[0]
+    let v = self.view
+    let step = self.long ? 4 : 2
+    if g < 0 or (g + 2) * step > self.t.loca[1] + step or p + (g + 1) * step + step > self.b.length { return nil }
+    let a = self.long ? v.getUint32(p + g * 4) : v.getUint16(p + g * 2) * 2
+    let b = self.long ? v.getUint32(p + g * 4 + 4) : v.getUint16(p + g * 2 + 2) * 2
+    return b > a and a < self.t.glyf[1] ? [self.t.glyf[0] + a, b - a] : nil
+  }
+  # the drawing of a letter, in thousandths of the size
+  fn path(g) -> str {
+    if self.cff != nil { return self.cff.path(g) }
+    let out = []
+    let k = 1000 / self.units
+    try { self._glyph(g, [k, 0, 0, k, 0, 0], out, 0) } catch _e { }
+    return out.join("")
+  }
+  fn _glyph(g, m, out, deep) {
+    let at = self.place(g)
+    if at == nil or deep > 8 { return }
+    let v = self.view
+    var p = at[0]
+    let n = v.getInt16(p)
+    p += 10
+    if n < 0 {
+      loop {
+        let flags = v.getUint16(p)
+        let part = v.getUint16(p + 2)
+        p += 4
+        var dx = 0
+        var dy = 0
+        if (flags & 1) != 0 { if (flags & 2) != 0 { dx = v.getInt16(p); dy = v.getInt16(p + 2) } ; p += 4 }
+        else { if (flags & 2) != 0 { dx = v.getInt8(p); dy = v.getInt8(p + 1) } ; p += 2 }
+        var a = 1
+        var b = 0
+        var c = 0
+        var d = 1
+        if (flags & 8) != 0 { a = v.getInt16(p) / 16384; d = a; p += 2 }
+        else if (flags & 0x40) != 0 { a = v.getInt16(p) / 16384; d = v.getInt16(p + 2) / 16384; p += 4 }
+        else if (flags & 0x80) != 0 { a = v.getInt16(p) / 16384; b = v.getInt16(p + 2) / 16384; c = v.getInt16(p + 4) / 16384; d = v.getInt16(p + 6) / 16384; p += 8 }
+        self._glyph(part, [m[0] * a + m[2] * b, m[1] * a + m[3] * b, m[0] * c + m[2] * d, m[1] * c + m[3] * d, m[0] * dx + m[2] * dy + m[4], m[1] * dx + m[3] * dy + m[5]], out, deep + 1)
+        if (flags & 0x20) == 0 { break }
+      }
+      return
+    }
+    let ends = []
+    for i in 0..n { ends.push(v.getUint16(p + i * 2)) }
+    if n == 0 { return }
+    p += n * 2
+    p += 2 + v.getUint16(p)
+    let total = ends[n - 1] + 1
+    let flags = Uint8Array(total)
+    var i = 0
+    while i < total {
+      let f = self.b[p]
+      p += 1
+      flags[i] = f
+      i += 1
+      if (f & 8) != 0 { var r = self.b[p]; p += 1; while r > 0 and i < total { flags[i] = f; i += 1; r -= 1 } }
+    }
+    let axis = fn(short, same) {
+      let o = Array(total)
+      var x = 0
+      for j in 0..total {
+        let f = flags[j]
+        if (f & short) != 0 { x += (f & same) != 0 ? self.b[p] : -self.b[p]; p += 1 }
+        else if (f & same) == 0 { x += v.getInt16(p); p += 2 }
+        o[j] = x
+      }
+      return o
+    }
+    let xs = axis(2, 16)
+    let ys = axis(4, 32)
+    let X = (x, y) => F(m[0] * x + m[2] * y + m[4]) + " " + F(m[1] * x + m[3] * y + m[5])
+    var from = 0
+    for end in ends {
+      let c = end - from + 1
+      if c < 2 { from = end + 1; continue }
+      let on = j => (flags[from + j % c] & 1) != 0
+      let px = j => xs[from + j % c]
+      let py = j => ys[from + j % c]
+      var s = 0
+      while s < c and not on(s) { s += 1 }
+      var sx = 0
+      var sy = 0
+      if s == c { s = 0; sx = (px(0) + px(c - 1)) / 2; sy = (py(0) + py(c - 1)) / 2; s = -1 } else { sx = px(s); sy = py(s) }
+      out.push("M" + X(sx, sy))
+      var j = s + 1
+      let stop = s + c + (s == -1 ? 1 : 0)
+      while j <= stop {
+        if s == -1 and j == stop { break }
+        if j > s + c { break }
+        if on(j) { out.push("L" + X(px(j), py(j))); j += 1; continue }
+        # a control point: the end is the next point, or half way to the next control point
+        let last = s == -1 and j == stop - 1
+        var ex = 0
+        var ey = 0
+        if last { ex = sx; ey = sy } else if on(j + 1) { ex = px(j + 1); ey = py(j + 1) } else { ex = (px(j) + px(j + 1)) / 2; ey = (py(j) + py(j + 1)) / 2 }
+        out.push("Q" + X(px(j), py(j)) + " " + X(ex, ey))
+        j += not last and on(j + 1) ? 2 : 1
+      }
+      out.push("Z")
+      from = end + 1
+    }
+  }
+}
+
+# ---------- the pencil of CFF and Type 1 ----------
+class Pencil {
+  out = []
+  x = 0
+  y = 0
+  m = nil
+  open = false
+  fn init(m) { self.m = m }
+  fn p(x, y) = F(self.m[0] * x + self.m[2] * y + self.m[4]) + " " + F(self.m[1] * x + self.m[3] * y + self.m[5])
+  fn move(dx, dy) { if self.open { self.out.push("Z") } ; self.open = true; self.x += dx; self.y += dy; self.out.push("M" + self.p(self.x, self.y)) }
+  fn line(dx, dy) { self.x += dx; self.y += dy; self.out.push("L" + self.p(self.x, self.y)) }
+  fn curve(a, b, c, d, e, f) {
+    let x1 = self.x + a
+    let y1 = self.y + b
+    let x2 = x1 + c
+    let y2 = y1 + d
+    self.x = x2 + e
+    self.y = y2 + f
+    self.out.push("C" + self.p(x1, y1) + " " + self.p(x2, y2) + " " + self.p(self.x, self.y))
+  }
+  fn close() { if self.open { self.out.push("Z"); self.open = false } }
+}
+
+# ---------- CFF ----------
+pub class Cff {
+  b = nil
+  top = {}
+  letters = []
+  global = []
+  names = []        # the name (or the number, in fonts of CID) of each letter
+  cid = false
+  codes = nil       # code: letter, of its own encoding
+  privates = []
+  select = nil
+  strings = []
+  matrix = [1, 0, 0, 1, 0, 0]
+  places = nil
+  widths = {}
+  fn init(bytes) {
+    self.b = bytes
+    var at = bytes[2]
+    let [_n, a1] = self._index(at)
+    let [tops, a2] = self._index(a1)
+    let [strings, a3] = self._index(a2)
+    let [global, _a4] = self._index(a3)
+    self.global = global
+    self.strings = strings
+    self.top = self._dict(tops[0][0], tops[0][1])
+    if self.top["17"] == nil { throw Error("pdf: a font without its letters") }
+    self.letters = self._index(self.top["17"][0])[0]
+    self.cid = self.top["1230"] != nil
+    let fm = self.top["1207"]
+    if fm != nil and len(fm) == 6 { self.matrix = [fm[0] * 1000, fm[1] * 1000, fm[2] * 1000, fm[3] * 1000, fm[4] * 1000, fm[5] * 1000] }
+    if self.cid {
+      for d in self._index(self.top["1236"][0])[0] { let f = self._dict(d[0], d[1]); let p = self._private(f); let m = f["1207"]; if m != nil and len(m) == 6 and fm == nil { p.matrix = m.map(x => x * 1000) } else if m != nil and len(m) == 6 { p.scale = m } ; self.privates.push(p) }
+      self._select(self.top["1237"][0])
+    } else { self.privates = [self._private(self.top)] }
+    self._charset(self.top["15"]?.at(0) ?? 0)
+    if not self.cid { self._encoding(self.top["16"]?.at(0) ?? 0) }
+  }
+  fn _index(at) {
+    let b = self.b
+    let n = b[at] * 256 + b[at + 1]
+    if n == 0 { return [[], at + 2] }
+    let size = b[at + 2]
+    let off = fn(i) { var v = 0; for k in 0..size { v = v * 256 + b[at + 3 + i * size + k] } ; return v }
+    let base = at + 2 + (n + 1) * size
+    let out = []
+    var a = off(0)
+    for i in 1..(n + 1) { let z = off(i); out.push([base + a, base + z]); a = z }
+    return [out, base + a]
+  }
+  fn _dict(from, to) {
+    let b = self.b
+    let out = {}
+    var stack = []
+    var i = from
+    while i < to {
+      let c = b[i]
+      i += 1
+      if c <= 21 { var k = str(c); if c == 12 { k = "12" + str(b[i]).padStart(2, "0"); i += 1 } ; out[k] = stack; stack = [] }
+      else if c == 28 { stack.push(((b[i] << 24) >> 16) | b[i + 1]); i += 2 }
+      else if c == 29 { stack.push((b[i] << 24) | (b[i + 1] << 16) | (b[i + 2] << 8) | b[i + 3]); i += 4 }
+      else if c == 30 {
+        var s = ""
+        var go = true
+        while go and i < to { for n in [b[i] >> 4, b[i] & 15] { if n == 15 { go = false; break } ; s += "0123456789.EE -"[n]; if n == 12 { s += "-" } } ; i += 1 }
+        stack.push(parseFloat(s.replace(" ", "-")))
+      }
+      else if c >= 32 and c <= 246 { stack.push(c - 139) }
+      else if c >= 247 and c <= 250 { stack.push((c - 247) * 256 + b[i] + 108); i += 1 }
+      else if c >= 251 and c <= 254 { stack.push(-(c - 251) * 256 - b[i] - 108); i += 1 }
+    }
+    return out
+  }
+  fn _private(d) {
+    let p = {subrs: [], matrix: nil, scale: nil, base: 0, usual: 0}
+    if d["18"] == nil or len(d["18"]) < 2 { return p }
+    let [size, at] = d["18"]
+    let q = self._dict(at, at + size)
+    p.usual = q["20"]?.at(0) ?? 0
+    p.base = q["21"]?.at(0) ?? 0
+    if q["19"] != nil { p.subrs = self._index(at + q["19"][0])[0] }
+    return p
+  }
+  fn _select(at) {
+    let b = self.b
+    let n = len(self.letters)
+    self.select = Uint8Array(n)
+    if b[at] == 0 { for i in 0..n { self.select[i] = b[at + 1 + i] } ; return }
+    let k = b[at + 1] * 256 + b[at + 2]
+    for i in 0..k {
+      let p = at + 3 + i * 3
+      let from = b[p] * 256 + b[p + 1]
+      let to = b[p + 3] * 256 + b[p + 4]
+      for g in from..min(to, n) { self.select[g] = b[p + 2] }
+    }
+  }
+  fn _name(sid) = self.cid ? sid : (sid < 391 ? CFF_LIST[sid] : (sid - 391 < len(self.strings) ? latin(self.b, self.strings[sid - 391][0], self.strings[sid - 391][1]) : ""))
+  fn _charset(at) {
+    let b = self.b
+    let n = len(self.letters)
+    self.names = [self.cid ? 0 : ".notdef"]
+    if at <= 2 { for g in 1..n { self.names.push(self.cid ? g : (g < 229 ? CFF_LIST[g] : "")) } ; return }
+    var p = at + 1
+    if b[at] == 0 { while len(self.names) < n { self.names.push(self._name(b[p] * 256 + b[p + 1])); p += 2 } ; return }
+    while len(self.names) < n and p < b.length {
+      let first = b[p] * 256 + b[p + 1]
+      let more = b[at] == 1 ? b[p + 2] : b[p + 2] * 256 + b[p + 3]
+      p += b[at] == 1 ? 3 : 4
+      for k in 0..(more + 1) { if len(self.names) < n { self.names.push(self._name(first + k)) } }
+    }
+  }
+  fn _encoding(at) {
+    self.codes = Array(256).fill(nil)
+    if at <= 1 { for c in 0..256 { let x = TABLES.StandardEncoding[c]; if x != "" { let g = self.names.indexOf(x); if g > 0 { self.codes[c] = g } } } ; return }
+    let b = self.b
+    let kind = b[at] & 127
+    var p = at + 2
+    var g = 1
+    if kind == 0 { for k in 0..b[at + 1] { self.codes[b[p + k]] = k + 1 } ; p += b[at + 1] }
+    else { for _k in 0..b[at + 1] { for j in 0..(b[p + 1] + 1) { if b[p] + j < 256 { self.codes[b[p] + j] = g } ; g += 1 } ; p += 2 } }
+    if (b[at] & 128) != 0 { for k in 0..b[p] { let q = p + 1 + k * 3; let i = self.names.indexOf(self._name(b[q + 1] * 256 + b[q + 2])); if i > 0 { self.codes[b[q]] = i } } }
+  }
+  fn by_name(n) -> int { if self.places == nil { self.places = Map(); for i, x in self.names { if not self.places.has(x) { self.places.set(x, i) } } } ; return self.places.get(n) ?? 0 }
+  fn path(g) -> str {
+    if g < 0 or g >= len(self.letters) { return "" }
+    let pr = self.privates[self.select == nil ? 0 : self.select[g]] ?? self.privates[0]
+    var m = pr.matrix ?? self.matrix
+    if pr.scale != nil { let s = pr.scale; m = [s[0] * m[0], s[1] * m[0], s[2] * m[3], s[3] * m[3], s[4] * m[0] + m[4], s[5] * m[3] + m[5]] }
+    let pen = Pencil(m)
+    try { self._draw(g, pr, pen, 0, 0) } catch _e { }
+    pen.close()
+    return pen.out.join("")
+  }
+  fn _draw(g, pr, pen, ox, oy) {
+    let b = self.b
+    pen.x = ox
+    pen.y = oy
+    var s = []
+    var hints = 0
+    var first = true
+    let keep = Array(32).fill(0)
+    var steps = 0
+    let near = n => n < 1240 ? 107 : (n < 33900 ? 1131 : 32768)
+    # the width stands before the first command, when the count of numbers is odd
+    let odd = fn(want) { if first { first = false; if len(s) > want { s.shift() } } }
+    let run = fn(from, to, deep) {
+      var i = from
+      while i < to {
+        steps += 1
+        if steps > 200000 { return true }
+        let c = b[i]
+        i += 1
+        if c >= 32 {
+          if c <= 246 { s.push(c - 139) }
+          else if c <= 250 { s.push((c - 247) * 256 + b[i] + 108); i += 1 }
+          else if c <= 254 { s.push(-(c - 251) * 256 - b[i] - 108); i += 1 }
+          else { s.push(((b[i] << 24) | (b[i + 1] << 16) | (b[i + 2] << 8) | b[i + 3]) / 65536); i += 4 }
+          continue
+        }
+        if c == 28 { s.push(((b[i] << 24) >> 16) | b[i + 1]); i += 2; continue }
+        let n = len(s)
+        if c in [1, 3, 18, 23] { if first { first = false; if n % 2 == 1 { s.shift() } } ; hints += len(s) >> 1; s = [] }
+        else if c == 19 or c == 20 { if first { first = false; if n % 2 == 1 { s.shift() } } ; hints += len(s) >> 1; s = []; i += (hints + 7) >> 3 }
+        else if c == 21 { odd(2); pen.move(s[len(s) - 2], s[len(s) - 1]); s = [] }
+        else if c == 22 { odd(1); pen.move(s[len(s) - 1], 0); s = [] }
+        else if c == 4 { odd(1); pen.move(0, s[len(s) - 1]); s = [] }
+        else if c == 5 { var k = 0; while k + 1 < n { pen.line(s[k], s[k + 1]); k += 2 } ; s = [] }
+        else if c == 6 or c == 7 { var flat = c == 6; for v in s { if flat { pen.line(v, 0) } else { pen.line(0, v) } ; flat = not flat } ; s = [] }
+        else if c == 8 { var k = 0; while k + 5 < n { pen.curve(s[k], s[k + 1], s[k + 2], s[k + 3], s[k + 4], s[k + 5]); k += 6 } ; s = [] }
+        else if c == 24 { var k = 0; while k + 7 < n { pen.curve(s[k], s[k + 1], s[k + 2], s[k + 3], s[k + 4], s[k + 5]); k += 6 } ; pen.line(s[k], s[k + 1]); s = [] }
+        else if c == 25 { var k = 0; while k + 7 < n { pen.line(s[k], s[k + 1]); k += 2 } ; pen.curve(s[k], s[k + 1], s[k + 2], s[k + 3], s[k + 4], s[k + 5]); s = [] }
+        else if c == 26 { var k = 0; var dx = 0; if n % 4 == 1 { dx = s[0]; k = 1 } ; while k + 3 < n { pen.curve(dx, s[k], s[k + 1], s[k + 2], 0, s[k + 3]); dx = 0; k += 4 } ; s = [] }
+        else if c == 27 { var k = 0; var dy = 0; if n % 4 == 1 { dy = s[0]; k = 1 } ; while k + 3 < n { pen.curve(s[k], dy, s[k + 1], s[k + 2], s[k + 3], 0); dy = 0; k += 4 } ; s = [] }
+        else if c == 30 or c == 31 {
+          var flat = c == 31
+          var k = 0
+          while k + 3 < n {
+            let last = n - k == 5 ? s[k + 4] : 0
+            if flat { pen.curve(s[k], 0, s[k + 1], s[k + 2], last, s[k + 3]) } else { pen.curve(0, s[k], s[k + 1], s[k + 2], s[k + 3], last) }
+            flat = not flat
+            k += 4
+          }
+          s = []
+        }
+        else if c == 10 or c == 29 {
+          let table = c == 10 ? pr.subrs : self.global
+          let k = s.pop() + near(len(table))
+          if deep < 11 and k >= 0 and k < len(table) { if run(table[k][0], table[k][1], deep + 1) { return true } }
+        }
+        else if c == 11 { return false }
+        else if c == 14 {
+          if n >= 4 and deep >= 0 {
+            # a letter and its accent
+            let [ax, ay, base, top] = s[n - 4:]
+            pen.close()
+            let bg = self.by_name(TABLES.StandardEncoding[base])
+            let ag = self.by_name(TABLES.StandardEncoding[top])
+            if pen.accent != true { pen.accent = true; self._draw(bg, pr, pen, 0, 0); pen.close(); self._draw(ag, pr, pen, ax, ay) }
+          }
+          return true
+        }
+        else if c == 12 {
+          let d = b[i]
+          i += 1
+          if d == 35 { pen.curve(s[0], s[1], s[2], s[3], s[4], s[5]); pen.curve(s[6], s[7], s[8], s[9], s[10], s[11]); s = [] }
+          else if d == 34 { pen.curve(s[0], 0, s[1], s[2], s[3], 0); pen.curve(s[4], 0, s[5], -s[2], s[6], 0); s = [] }
+          else if d == 36 { pen.curve(s[0], s[1], s[2], s[3], s[4], 0); pen.curve(s[5], 0, s[6], s[7], s[8], -(s[1] + s[3] + s[7])); s = [] }
+          else if d == 37 {
+            let dx = s[0] + s[2] + s[4] + s[6] + s[8]
+            let dy = s[1] + s[3] + s[5] + s[7] + s[9]
+            pen.curve(s[0], s[1], s[2], s[3], s[4], s[5])
+            if Math.abs(dx) > Math.abs(dy) { pen.curve(s[6], s[7], s[8], s[9], s[10], -dy) } else { pen.curve(s[6], s[7], s[8], s[9], -dx, s[10]) }
+            s = []
+          } else { _sums(d, s, keep) }
+        }
+        else { s = [] }
+      }
+      return false
+    }
+    run(self.letters[g][0], self.letters[g][1], 0)
+  }
+}
+# the arithmetic of the letters, rare
+fn _sums(d, s, keep) {
+  let two = fn(f) { let b = s.pop(); let a = s.pop(); s.push(f(a, b)) }
+  match d {
+    3 => two((a, b) => a != 0 and b != 0 ? 1 : 0)
+    4 => two((a, b) => a != 0 or b != 0 ? 1 : 0)
+    5 => s.push(s.pop() == 0 ? 1 : 0)
+    9 => s.push(Math.abs(s.pop()))
+    10 => two((a, b) => a + b)
+    11 => two((a, b) => a - b)
+    12 => two((a, b) => b == 0 ? 0 : a / b)
+    14 => s.push(-s.pop())
+    15 => two((a, b) => a == b ? 1 : 0)
+    18 => { s.pop() }
+    20 => { let i = s.pop(); keep[i & 31] = s.pop() }
+    21 => s.push(keep[s.pop() & 31])
+    22 => { let v2 = s.pop(); let v1 = s.pop(); let s2 = s.pop(); let s1 = s.pop(); s.push(v1 <= v2 ? s1 : s2) }
+    23 => s.push(0.5)
+    24 => two((a, b) => a * b)
+    26 => s.push(Math.sqrt(s.pop()))
+    27 => { let a = s.pop(); s.push(a, a) }
+    28 => { let b = s.pop(); let a = s.pop(); s.push(b, a) }
+    29 => { let i = max(0, s.pop()); s.push(s[len(s) - 1 - i]) }
+    30 => { let j = s.pop(); let n = s.pop(); if n > 0 and n <= len(s) { let part = s.splice(len(s) - n, n); let k = ((j % n) + n) % n; s.push(...part[n - k:], ...part[0:n - k]) } }
+    _ => { s.splice(0, len(s)) }
+  }
+}
+
+# ---------- Type 1 ----------
+fn _open1(b, key, skip) {
+  var r = key
+  let out = Uint8Array(max(0, b.length - skip))
+  for i in 0..b.length {
+    let c = b[i]
+    let v = c ^ (r >> 8)
+    r = ((c + r) * 52845 + 22719) & 0xffff
+    if i >= skip { out[i - skip] = v }
+  }
+  return out
+}
+pub class Type1 {
+  letters = {}
+  subrs = []
+  codes = nil        # code: name
+  matrix = [1, 0, 0, 1, 0, 0]
+  widths = {}
+  fn init(bytes, clear) {
+    var b = bytes
+    # files .pfb have marks between the parts
+    if b[0] == 128 {
+      let parts = []
+      var i = 0
+      while i + 6 < b.length and b[i] == 128 and b[i + 1] != 3 { let n = b[i + 2] | (b[i + 3] << 8) | (b[i + 4] << 16) | (b[i + 5] << 24); parts.push(b.subarray(i + 6, i + 6 + n)); i += 6 + n }
+      let all_ = Uint8Array(parts.reduce((a, p) => a + p.length, 0))
+      var at = 0
+      for p in parts { all_.set(p, at); at += p.length }
+      b = all_
+    }
+    let head = latin(b, 0, min(b.length, 200000))
+    var from = head.indexOf("eexec")
+    if from < 0 { from = clear }
+    let open = head[0:from]
+    let m = open.match(RegExp("/FontMatrix\\s*\\[([^\\]]*)\\]"))
+    if m != nil { let v = m[1].strip().split(RegExp("\\s+")).map(x => parseFloat(x) * 1000); if len(v) == 6 and v.every(x => Number.isFinite(x)) and v[0] != 0 { self.matrix = v } }
+    if "/Encoding StandardEncoding" in open.replace(RegExp("\\s+", "g"), " ") { self.codes = TABLES.StandardEncoding }
+    else { self.codes = Array(256).fill(""); for x in open.matchAll(RegExp("dup\\s+(\\d+#)?(\\w+)\\s*/(\\S+)\\s+put", "g")) { let c = parseInt(x[2], x[1] == nil ? 10 : int(x[1][0:-1])); if c < 256 { self.codes[c] = x[3] } } }
+    from += 5
+    while from < b.length and b[from] in [32, 10, 13, 9] { from += 1 }
+    var body = b.subarray(from)
+    # the secret part can be written in letters and digits
+    let start = latin(body, 0, 8)
+    if start.match(RegExp("^[0-9a-fA-F\\s]\{8\}$")) != nil { let q = Lexer(body); let all_ = Uint8Array(body.length + 2); all_[0] = 60; all_.set(body, 1); all_[body.length + 1] = 62; q.b = all_; q.stop = all_.length; body = to_bytes(q.hex().s) }
+    self._private(_open1(body, 55665, 4))
+  }
+  fn _private(d) {
+    let s = latin(d)
+    let skip = int(s.match(RegExp("/lenIV\\s+(-?\\d+)"))?.at(1) ?? "4")
+    let piece = fn(at, n) { let p = d.subarray(at, at + n); return skip < 0 ? p : _open1(p, 4330, skip) }
+    let cs = s.indexOf("/CharStrings")
+    let sub = RegExp("dup\\s+(\\d+)\\s+(\\d+)\\s+(?:RD|-\\||\\S+) ", "g")
+    let sa = s.indexOf("/Subrs")
+    if sa >= 0 {
+      sub.lastIndex = sa
+      loop { let m = sub.exec(s); if m == nil or (cs > sa and m.index > cs) { break } ; let at = m.index + m[0].length; while len(self.subrs) <= int(m[1]) and len(self.subrs) < 70000 { self.subrs.push(nil) } ; self.subrs[int(m[1])] = piece(at, int(m[2])); sub.lastIndex = at + int(m[2]) }
+    }
+    let one = RegExp("/(\\S+)\\s+(\\d+)\\s+(?:RD|-\\||\\S+) ", "g")
+    one.lastIndex = max(0, cs + 12)
+    loop { let m = one.exec(s); if m == nil { break } ; let at = m.index + m[0].length; if self.letters["/" + m[1]] == nil { self.letters["/" + m[1]] = piece(at, int(m[2])) } ; one.lastIndex = at + int(m[2]) }
+  }
+  fn has(n) = self.letters["/" + n] != nil
+  fn path(n) -> str {
+    if not self.has(n) { return "" }
+    let pen = Pencil(self.matrix)
+    try { self._draw(n, pen, 0, 0, 0) } catch _e { }
+    pen.close()
+    return pen.out.join("")
+  }
+  fn _draw(n, pen, ox, oy, deep) {
+    var s = []
+    let ps = []
+    var flex = nil
+    var steps = 0
+    let run = fn(b, level) {
+      var i = 0
+      while i < b.length {
+        steps += 1
+        if steps > 200000 { return true }
+        let c = b[i]
+        i += 1
+        if c >= 32 {
+          if c <= 246 { s.push(c - 139) }
+          else if c <= 250 { s.push((c - 247) * 256 + b[i] + 108); i += 1 }
+          else if c <= 254 { s.push(-(c - 251) * 256 - b[i] - 108); i += 1 }
+          else { s.push((b[i] << 24) | (b[i + 1] << 16) | (b[i + 2] << 8) | b[i + 3]); i += 4 }
+          continue
+        }
+        let move = fn(dx, dy) { if flex != nil { pen.x += dx; pen.y += dy; flex.push([pen.x, pen.y]) } else { pen.move(dx, dy) } }
+        if c == 13 { if deep == 0 { self.widths[n] = s[1] * self.matrix[0] } ; pen.x = ox + s[0]; pen.y = oy; s = [] }
+        else if c == 21 { move(s[len(s) - 2], s[len(s) - 1]); s = [] }
+        else if c == 22 { move(s[len(s) - 1], 0); s = [] }
+        else if c == 4 { move(0, s[len(s) - 1]); s = [] }
+        else if c == 5 { pen.line(s[0], s[1]); s = [] }
+        else if c == 6 { pen.line(s[0], 0); s = [] }
+        else if c == 7 { pen.line(0, s[0]); s = [] }
+        else if c == 8 { pen.curve(s[0], s[1], s[2], s[3], s[4], s[5]); s = [] }
+        else if c == 30 { pen.curve(0, s[0], s[1], s[2], s[3], 0); s = [] }
+        else if c == 31 { pen.curve(s[0], 0, s[1], s[2], 0, s[3]); s = [] }
+        else if c == 9 { let [x, y] = [pen.x, pen.y]; pen.close(); pen.x = x; pen.y = y; s = [] }
+        else if c == 10 { let k = s.pop(); if level < 11 and k >= 0 and k < len(self.subrs) and self.subrs[k] != nil { if run(self.subrs[k], level + 1) { return true } } }
+        else if c == 11 { return false }
+        else if c == 14 { return true }
+        else if c == 12 {
+          let d = b[i]
+          i += 1
+          if d == 12 { let y = s.pop(); let x = s.pop(); s.push(x / y) }
+          else if d == 7 { if deep == 0 { self.widths[n] = s[2] * self.matrix[0] } ; pen.x = ox + s[0]; pen.y = oy + s[1]; s = [] }
+          else if d == 6 {
+            let [asb, ax, ay, base, top] = s
+            if deep < 2 { let sb = pen.x; self._draw(TABLES.StandardEncoding[base], pen, 0, 0, deep + 1); pen.close(); self._draw(TABLES.StandardEncoding[top], pen, sb - asb + ax, ay, deep + 1) }
+            return true
+          }
+          else if d == 16 {
+            let which = s.pop()
+            let count = s.pop()
+            let args = count > 0 ? s.splice(max(0, len(s) - count), count) : []
+            if which == 1 { flex = [] }
+            else if which == 2 { }
+            else if which == 0 {
+              if flex != nil and len(flex) >= 7 {
+                let f = flex
+                flex = nil
+                let q = (k) => pen.p(f[k][0], f[k][1])
+                pen.out.push("C" + q(1) + " " + q(2) + " " + q(3) + "C" + q(4) + " " + q(5) + " " + q(6))
+                pen.x = f[6][0]
+                pen.y = f[6][1]
+              }
+              flex = nil
+              ps.push(args[2], args[1])
+            }
+            else if which == 3 { ps.push(3) }
+            else { for a in args.reverse() { ps.push(a) } }
+          }
+          else if d == 17 { s.push(ps.pop() ?? 0) }
+          else if d == 33 { if flex == nil { pen.x = s[0]; pen.y = s[1] } ; s = [] }
+          else { s = [] }
+        }
+        else { s = [] }
+      }
+      return false
+    }
+    run(self.letters["/" + n], 0)
+  }
+}

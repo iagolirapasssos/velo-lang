@@ -1,0 +1,153 @@
+# pdf_test.velo - make, open, change and show PDF files, also protected, broken and made with bad intent
+use test
+use fs
+use "./pdf" as pdf
+use "./pdf_objects" { PdfFile, Stream, to_bytes, latin, Lexer, name }
+use "./pdf_color" { function_of, fax, cmyk }
+use "./pdf_crypt" as crypt
+use "../advanced/png" as png
+
+let load = n => pdf.load("pdf_test_files/{n}.pdf")
+let picture = png.encode({width: 40, height: 20, data: Uint8Array(3200).map((_v, i) => [200, (i >> 2) % 256, 30, i % 160 < 80 ? 255 : 90][i % 4])})
+# a small file written by hand, to test what comes from other programs
+let raw = fn(content, resources = "", more = "") {
+  let objects = ["<</Type/Catalog/Pages 2 0 R>>", "<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 200 100]>>", "<</Type/Page/Parent 2 0 R/Contents 4 0 R/Resources<<{resources}>>>>", "<</Length {content.length}>>\nstream\n{content}\nendstream"]
+  var s = "%PDF-1.4\n"
+  let at = []
+  for i, o in objects { at.push(s.length); s += "{i + 1} 0 obj\n{o}\nendobj\n" }
+  s += more
+  let x = s.length
+  return s + "xref\n0 5\n0000000000 65535 f \n" + at.map(a => str(a).padStart(10, "0") + " 00000 n \n").join("") + "trailer\n<</Size 5/Root 1 0 R>>\nstartxref\n{x}\n%%EOF"
+}
+let HELV = "/Font<</F1<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>>>"
+
+test.run("pdf: make, save and open again", fn() {
+  let d = pdf.create({size: "A5"})
+  d.set_info({title: "Relatório São João", author: "Ana"})
+  let p = d.add_page()
+  let h = p.write("Olá, ação!", 40, 40, {size: 20, bold: true})
+  test.equal(h, 26)
+  test.ok(p.write("um texto comprido que quebra em mais de uma linha", 40, 80, {width: 100, font: "Times"}) > 30)
+  p.rect(40, 200, 50, 20, {fill: "red", stroke: "#00f", radius: 4})
+  p.path("M10 10h20v20z m5 5 l3 3 q1 1 2 2 t3 3 a5 5 0 0 1 9 9", {stroke: "teal"})
+  let size = p.image(picture, 40, 300, {width: 100})
+  test.equal(size, {width: 100, height: 50})
+  p.link(40, 40, 100, 20, "https://example.com/a b")
+  p.note(200, 20, "Não esquecer")
+  d.add_page().write("Segunda", 40, 40)
+  d.set_outline([{title: "Início", page: 0, items: [{title: "Fim", page: 1}]}])
+  let e = pdf.open(d.save())
+  test.equal(len(e.pages), 2)
+  test.equal(e.info().title, "Relatório São João")
+  test.equal(e.outline(), [{title: "Início", page: 0, items: [{title: "Fim", page: 1, items: []}]}])
+  let q = e.pages[0]
+  test.equal(Math.round(q.width()), 420)
+  test.ok(q.text().starts_with("Olá, ação!\n\num texto comprido"), q.text())
+  test.equal(q.links()[0].url, "https://example.com/a%20b")
+  test.equal(q.notes()[0].text, "Não esquecer")
+  test.equal(e.find("ACAO")[0].page, 0)
+  let i = q.images()[0]
+  test.equal([i.width, i.height, i.type], [40, 20, "png"])
+  test.equal(png.dot(png.decode(i.data), 3, 0)[0], 200)
+  test.throws(() => p.write("Ж", 0, 0))
+  test.throws(() => pdf.create().save())
+  test.throws(() => p.rect(0, 0, 1, 1, {fill: "red; url(x)"}))
+})
+test.run("pdf: pages", fn() {
+  let d = pdf.create()
+  for i in 0..5 { d.add_page().write("Folha {i}", 50, 50) }
+  d.move_page(4, 0)
+  d.remove_page(1)
+  test.equal(pdf.open(d.save()).pages.map(p => p.text()), ["Folha 4", "Folha 1", "Folha 2", "Folha 3"])
+  let e = pdf.merge([d.extract([3, 0]), load("objects")])
+  e.pages[0].rotate(90)
+  e.pages[0].write("deitada", 10, 10)
+  let f = pdf.open(e.save())
+  test.equal(f.pages.map(p => p.text().split("\n")[0]), ["Folha 3", "Folha 4", "Segredo guardado"])
+  test.equal([Math.round(f.pages[0].width()), Math.round(f.pages[0].height())], [842, 595])
+  let b = f.pages[0].find("deitada")[0]
+  test.ok(b.x > 8 and b.x < 12 and b.y > 5 and b.y < 20, b)
+  f.pages[1].crop(40, 40, 200, 100)
+  test.equal([f.pages[1].width(), Math.round(f.pages[1].find("Folha")[0].x)], [200, 10])
+})
+test.run("pdf: pages that fill by themselves", fn() {
+  let d = pdf.create()
+  d.flow({margin: 60}).heading("Título").text("palavra " * 900).list(["um", "dois"]).table([["A", "B"]] + list(range(60)).map(i => [i, i * 2]), {align: ["left", "right"]}).image(picture).page_numbers()
+  test.ok(len(d.pages) >= 4, len(d.pages))
+  let e = pdf.open(d.save())
+  test.equal(e.text().split("palavra").length - 1, 900)
+  test.ok("1 / {len(e.pages)}" in e.pages[0].text())
+  # the head of the table comes back in each page
+  test.ok(e.pages.filter(p => RegExp("^A\\sB").test(p.text())).length >= 1)
+})
+test.run("pdf: files with a password", fn() {
+  for n in ["rc4_40", "rc4_128", "aes_128", "aes_256"] {
+    test.throws(() => load(n), "password")
+    test.throws(() => pdf.load("pdf_test_files/{n}.pdf", "errada"), "wrong")
+    let user = pdf.load("pdf_test_files/{n}.pdf", "abc")
+    test.equal(user.text(), "Segredo guardado", n)
+    test.throws(() => user.save(), "allow")
+    let owner = pdf.load("pdf_test_files/{n}.pdf", "dono")
+    test.equal(pdf.open(owner.save()).text(), "Segredo guardado", n)
+  }
+  let hexed = b => list(b).map(v => v.toString(16).padStart(2, "0")).join("")
+  test.equal(hexed(crypt.md5(to_bytes("abc"))), "900150983cd24fb0d6963f7d28e17f72")
+  test.equal(hexed(crypt.md5(to_bytes("a" * 64))), "014842d480b571495a4a0363793f7367")
+})
+test.run("pdf: forms", fn() {
+  let d = load("form")
+  test.equal(d.fields().map(f => [f.name, f.type, f.value]), [["nome", "text", ""], ["aceita", "checkbox", false]])
+  d.fill({nome: "Conceição", aceita: true})
+  test.throws(() => d.fill({outro: "x"}), "nome")
+  let e = pdf.open(d.save())
+  test.equal(e.fields().map(f => f.value), ["Conceição", true])
+  test.ok("<text" in e.pages[0].svg() or "Concei" in e.pages[0].svg())
+  e.flatten()
+  let f = pdf.open(e.save())
+  test.equal(len(f.fields()), 0)
+  test.ok("Conceição" in f.text())
+})
+test.run("pdf: broken files still open", fn() {
+  let b = pdf.create()
+  b.add_page().write("Ainda aqui", 50, 50)
+  let good = b.save()
+  test.equal(pdf.open(good.slice(0, good.length - 180)).text(), "Ainda aqui")
+  let noise = Uint8Array(good.length + 5)
+  noise.set(to_bytes("lixo\n"))
+  noise.set(good, 5)
+  test.equal(pdf.open(noise).text(), "Ainda aqui")
+  # a table that points to the wrong places
+  test.equal(pdf.open(raw("BT /F1 12 Tf 20 50 Td (Oi) Tj ET", HELV).replace(RegExp("00000000(\\d\\d) 00000 n", "g"), "0000000001 00000 n")).text(), "Oi")
+  test.throws(() => pdf.open("isto não é um pdf"), "not a PDF")
+  test.throws(() => pdf.open(""))
+})
+test.run("pdf: what other programs write", fn() {
+  let draw = (c, r = HELV) => pdf.open(raw(c, r)).pages[0]
+  test.equal(draw("BT /F1 10 Tf 10 50 Td [(Wo) 20 (rd) -600 (two)] TJ 0 -14 Td <6c696e65> Tj ET").text(), "Word two\nline")
+  test.equal(draw("BT /F1 10 Tf 10 50 Td (a\\(b\\)\\101\\\nc) Tj ET").text(), "a(b)Ac")
+  test.ok("#ff0000" in draw("1 0 0 rg 0 0 10 10 re f").svg())
+  test.ok("clip-path" in draw("0 0 10 10 re W n 0 0 50 50 re f").svg())
+  test.ok("image/png" in draw("q 10 0 0 10 0 0 cm BI /W 2 /H 2 /BPC 8 /CS /G ID \u{1}\u{2}\u{3}\u{4} EI Q").svg())
+  test.ok("linearGradient" in draw("/S1 sh", "/Shading<</S1<</ShadingType 2/ColorSpace/DeviceRGB/Coords[0 0 200 0]/Function<</FunctionType 2/Domain[0 1]/C0[1 0 0]/C1[0 0 1]/N 1>>/Extend[true true]>>>>").svg())
+  let f = PdfFile()
+  let calc = function_of(f, Stream({FunctionType: 4, Domain: [0, 1], Range: [0, 1, 0, 1]}, to_bytes("\{ dup 0.5 gt \{ 1 exch sub \} \{ 2 mul \} ifelse 0.25 \}")))
+  test.equal(calc([0.25]), [0.5, 0.25])
+  test.equal(calc([0.75]), [0.25, 0.25])
+  test.equal(cmyk(0, 0, 0, 1), [0, 0, 0])
+  # one line of fax: 4 white, 3 black, 1 white
+  test.equal(list(fax(Uint8Array.of(0b10111000, 0b01110000), 0, 8, 1, false, true)), [0b00001110])
+})
+test.run("pdf: a file made to do harm", fn() {
+  let bad = "\"><script>alert(1)</script>"
+  let s = pdf.open(raw("BT /F1 10 Tf 10 50 Td (<script>alert\\(1\\)</script> \"'&) Tj ET /Span<</ActualText({bad.replace("(", "\\(").replace(")", "\\)")})>>BDC BT /F1 9 Tf (x) Tj ET EMC", "/Font<</F1<</Type/Font/Subtype/Type1/BaseFont/{bad.replace_all("<", "#3c").replace_all(">", "#3e").replace_all("/", "#2f").replace_all("(", "#28").replace_all(")", "#29")}>>>>")).pages[0].svg({text: true, background: bad, id: "x-"})
+  test.ok("<script" not in s)
+  # drawings and pages inside themselves
+  let loop_ = "<</Type/XObject/Subtype/Form/BBox[0 0 9 9]/Resources<</XObject<</X 9 0 R>>>>/Length 5>>\nstream\n/X Do\nendstream"
+  let d = pdf.open(raw("/X Do", "/XObject<</X 9 0 R>>", "9 0 obj\n{loop_}\nendobj\n").replace("startxref", "startxref\n9"))
+  test.ok(d.pages[0].svg() is str)
+  test.throws(() => pdf.open(raw("").replace("/Kids[3 0 R]", "/Kids[2 0 R]")).save())
+  test.throws(() => Lexer(to_bytes("[" * 5000)).next())
+  # many states open, many numbers
+  test.ok(pdf.open(raw("q " * 5000 + "1 " * 5000 + "cm 0 0 1 1 re f")).pages[0].svg() is str)
+  test.ok(pdf.open(raw("BI /W 99999999 /H 99999999 ID x EI 1e999 0 0 1 0 0 cm 0 0 1 1 re S")).pages[0].svg() is str)
+})

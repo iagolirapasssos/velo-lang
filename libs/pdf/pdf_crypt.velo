@@ -1,0 +1,386 @@
+# pdf_crypt.velo - part of pdf.velo: opens PDF files that are protected with a password (RC4, AES-128 and AES-256).
+# These old methods are here only to read files. To protect something of yours, use the module `crypto`.
+
+fn _bytes(s) { let o = Uint8Array(s.length); for i in 0..s.length { o[i] = s.charCodeAt(i) } ; return o }
+fn _text(b) { var s = ""; for c in b { s += String.fromCharCode(c) } ; return s }
+fn _join(...parts) { let out = Uint8Array(parts.reduce((a, p) => a + p.length, 0)); var at = 0; for p in parts { out.set(p, at); at += p.length } ; return out }
+
+let SINES = list(range(64)).map(i => Math.floor(Math.abs(Math.sin(i + 1)) * 4294967296) | 0)
+let TURNS = [7, 12, 17, 22, 5, 9, 14, 20, 4, 11, 16, 23, 6, 10, 15, 21]
+pub fn md5(d) {
+  let n = ((d.length + 8) >> 6) + 1
+  let w = Int32Array(n * 16)
+  for i in 0..d.length { w[i >> 2] |= d[i] << ((i & 3) * 8) }
+  w[d.length >> 2] |= 128 << ((d.length & 3) * 8)
+  w[n * 16 - 2] = d.length * 8
+  var a = 0x67452301
+  var b = 0xefcdab89 | 0
+  var c = 0x98badcfe | 0
+  var e = 0x10325476
+  for k in 0..n {
+    let [a0, b0, c0, e0] = [a, b, c, e]
+    for i in 0..64 {
+      let r = i >> 4
+      let f = r == 0 ? (b & c) | (~b & e) : (r == 1 ? (e & b) | (~e & c) : (r == 2 ? b ^ c ^ e : c ^ (b | ~e)))
+      let g = r == 0 ? i : (r == 1 ? (5 * i + 1) & 15 : (r == 2 ? (3 * i + 5) & 15 : (7 * i) & 15))
+      let x = (a + f + SINES[i] + w[k * 16 + g]) | 0
+      let t = TURNS[r * 4 + (i & 3)]
+      a = e
+      e = c
+      c = b
+      b = (b + ((x << t) | (x >>> (32 - t)))) | 0
+    }
+    a = (a + a0) | 0
+    b = (b + b0) | 0
+    c = (c + c0) | 0
+    e = (e + e0) | 0
+  }
+  let out = Uint8Array(16)
+  for i, v in [a, b, c, e] { for k in 0..4 { out[i * 4 + k] = (v >>> (k * 8)) & 255 } }
+  return out
+}
+pub fn rc4(key, d) {
+  let s = Uint8Array(256)
+  for i in 0..256 { s[i] = i }
+  var j = 0
+  for i in 0..256 { j = (j + s[i] + key[i % key.length]) & 255; let t = s[i]; s[i] = s[j]; s[j] = t }
+  let out = Uint8Array(d.length)
+  var i = 0
+  j = 0
+  for k in 0..d.length { i = (i + 1) & 255; j = (j + s[i]) & 255; let t = s[i]; s[i] = s[j]; s[j] = t; out[k] = d[k] ^ s[(s[i] + s[j]) & 255] }
+  return out
+}
+
+# ---------- AES ----------
+let BOX = Uint8Array(256)
+let BACK = Uint8Array(256)
+fn _twice(x) = ((x << 1) ^ ((x >> 7) * 0x11b)) & 255
+fn _boxes() {
+  var p = 1
+  var q = 1
+  loop {
+    p = p ^ _twice(p)
+    q = q ^ (q << 1)
+    q = q ^ (q << 2)
+    q = (q ^ (q << 4)) & 255
+    if (q & 128) != 0 { q = q ^ 9 }
+    let x = q ^ ((q << 1) | (q >> 7)) ^ ((q << 2) | (q >> 6)) ^ ((q << 3) | (q >> 5)) ^ ((q << 4) | (q >> 4))
+    BOX[p] = (x ^ 0x63) & 255
+    if p == 1 { break }
+  }
+  BOX[0] = 0x63
+  for i in 0..256 { BACK[BOX[i]] = i }
+}
+_boxes()
+let M9 = Uint8Array(256)
+let M11 = Uint8Array(256)
+let M13 = Uint8Array(256)
+let M14 = Uint8Array(256)
+for i in 0..256 { let a = _twice(i); let b = _twice(a); let c = _twice(b); M9[i] = c ^ i; M11[i] = c ^ a ^ i; M13[i] = c ^ b ^ i; M14[i] = c ^ b ^ a }
+fn _schedule(key) {
+  let nk = key.length >> 2
+  let rounds = nk + 6
+  let w = Uint8Array(16 * (rounds + 1))
+  w.set(key)
+  var r = 1
+  var i = key.length
+  while i < w.length {
+    var t = [w[i - 4], w[i - 3], w[i - 2], w[i - 1]]
+    if i % key.length == 0 { t = [BOX[t[1]] ^ r, BOX[t[2]], BOX[t[3]], BOX[t[0]]]; r = _twice(r) }
+    else if nk > 6 and i % key.length == 16 { t = t.map(x => BOX[x]) }
+    for k in 0..4 { w[i + k] = w[i + k - key.length] ^ t[k] }
+    i += 4
+  }
+  return w
+}
+pub fn aes_open(key, iv, d, padded = true) {
+  let w = _schedule(key)
+  let rounds = (w.length >> 4) - 1
+  let n = d.length - d.length % 16
+  let out = Uint8Array(n)
+  var s = Uint8Array(16)
+  var t = Uint8Array(16)
+  var at = 0
+  while at < n {
+    for i in 0..16 { s[i] = d[at + i] ^ w[rounds * 16 + i] }
+    var r = rounds - 1
+    while r >= 0 {
+      for i in 0..16 { t[(i + 4 * (i & 3)) & 15] = BACK[s[i]] }
+      let base = r * 16
+      for i in 0..16 { t[i] = t[i] ^ w[base + i] }
+      if r > 0 {
+        var c = 0
+        while c < 16 {
+          let a = t[c]
+          let b = t[c + 1]
+          let e = t[c + 2]
+          let f = t[c + 3]
+          s[c] = M14[a] ^ M11[b] ^ M13[e] ^ M9[f]
+          s[c + 1] = M9[a] ^ M14[b] ^ M11[e] ^ M13[f]
+          s[c + 2] = M13[a] ^ M9[b] ^ M14[e] ^ M11[f]
+          s[c + 3] = M11[a] ^ M13[b] ^ M9[e] ^ M14[f]
+          c += 4
+        }
+      } else { s.set(t) }
+      r -= 1
+    }
+    for i in 0..16 { out[at + i] = s[i] ^ (at == 0 ? iv[i] : d[at - 16 + i]) }
+    at += 16
+  }
+  if not padded or n == 0 { return out }
+  let p = out[n - 1]
+  return p >= 1 and p <= 16 ? out.subarray(0, n - p) : out
+}
+fn _aes_close(key, iv, d) {
+  let w = _schedule(key)
+  let rounds = (w.length >> 4) - 1
+  let out = Uint8Array(d.length)
+  var last = iv
+  let s = Uint8Array(16)
+  let t = Uint8Array(16)
+  var at = 0
+  while at < d.length {
+    for i in 0..16 { s[i] = d[at + i] ^ last[i] ^ w[i] }
+    for r in 1..(rounds + 1) {
+      for i in 0..16 { t[i] = BOX[s[(i + 4 * (i & 3)) & 15]] }
+      if r < rounds {
+        var c = 0
+        while c < 16 {
+          let a = t[c]
+          let b = t[c + 1]
+          let e = t[c + 2]
+          let f = t[c + 3]
+          let x = a ^ b ^ e ^ f
+          t[c] = a ^ x ^ _twice(a ^ b)
+          t[c + 1] = b ^ x ^ _twice(b ^ e)
+          t[c + 2] = e ^ x ^ _twice(e ^ f)
+          t[c + 3] = f ^ x ^ _twice(f ^ a)
+          c += 4
+        }
+      }
+      for i in 0..16 { s[i] = t[i] ^ w[r * 16 + i] }
+    }
+    out.set(s, at)
+    last = s.slice()
+    at += 16
+  }
+  return out
+}
+
+# ---------- SHA-256, SHA-384 and SHA-512 ----------
+fn _primes(n) { let out = []; var k = 2; while len(out) < n { if out.every(p => k % p != 0) { out.push(k) } ; k += 1 } ; return out }
+# the first bits after the point of a root: how the numbers of SHA are made
+fn _root_bits(p, cube, bits) {
+  let one = BigInt(1)
+  let shift = BigInt(bits)
+  let k = cube ? BigInt(3) : BigInt(2)
+  let goal = BigInt(p) << (shift * k)
+  var low = BigInt(0)
+  var high = BigInt(p) << shift
+  while low < high { let mid = (low + high + one) >> one; if mid ** k <= goal { low = mid } else { high = mid - one } }
+  return low & ((one << shift) - one)
+}
+let KEYS = {}
+fn _halves(big) { let hi = Int32Array(len(big)); let lo = Int32Array(len(big)); for i, x in big { hi[i] = Number(x >> BigInt(32)) | 0; lo[i] = Number(x & BigInt(4294967295)) | 0 } ; return [hi, lo] }
+fn _padded(d, block) {
+  let n = Math.ceil((d.length + 1 + block / 8) / block) * block
+  let m = Uint8Array(n)
+  m.set(d)
+  m[d.length] = 128
+  DataView(m.buffer).setUint32(n - 4, d.length * 8)
+  return m
+}
+fn _sha(d, size) {
+  if size == 256 { return _sha256(d) }
+  if KEYS[size] == nil { let ps = _primes(80); KEYS[size] = [_halves(ps.map(p => _root_bits(p, true, 64))), _halves((size == 384 ? ps[8:16] : ps[0:8]).map(p => _root_bits(p, false, 64)))] }
+  let [[kh, kl], [ih, il]] = KEYS[size]
+  let m = _padded(d, 128)
+  let view = DataView(m.buffer)
+  let H = ih.slice()
+  let L = il.slice()
+  let wh = Int32Array(80)
+  let wl = Int32Array(80)
+  var at = 0
+  while at < m.length {
+    for i in 0..16 { wh[i] = view.getInt32(at + i * 8); wl[i] = view.getInt32(at + i * 8 + 4) }
+    for i in 16..80 {
+      let ah = wh[i - 15]
+      let al = wl[i - 15]
+      let bh = wh[i - 2]
+      let bl = wl[i - 2]
+      let s0h = ((ah >>> 1) | (al << 31)) ^ ((ah >>> 8) | (al << 24)) ^ (ah >>> 7)
+      let s0l = ((al >>> 1) | (ah << 31)) ^ ((al >>> 8) | (ah << 24)) ^ ((al >>> 7) | (ah << 25))
+      let s1h = ((bh >>> 19) | (bl << 13)) ^ ((bl >>> 29) | (bh << 3)) ^ (bh >>> 6)
+      let s1l = ((bl >>> 19) | (bh << 13)) ^ ((bh >>> 29) | (bl << 3)) ^ ((bl >>> 6) | (bh << 26))
+      let lo = (wl[i - 16] >>> 0) + (s0l >>> 0) + (wl[i - 7] >>> 0) + (s1l >>> 0)
+      wl[i] = lo | 0
+      wh[i] = (wh[i - 16] + s0h + wh[i - 7] + s1h + Math.floor(lo / 4294967296)) | 0
+    }
+    var ah = H[0]
+    var al = L[0]
+    var bh = H[1]
+    var bl = L[1]
+    var ch = H[2]
+    var cl = L[2]
+    var dh = H[3]
+    var dl = L[3]
+    var eh = H[4]
+    var el = L[4]
+    var fh = H[5]
+    var fl = L[5]
+    var gh = H[6]
+    var gl = L[6]
+    var hh = H[7]
+    var hl = L[7]
+    for i in 0..80 {
+      let s1h = ((eh >>> 14) | (el << 18)) ^ ((eh >>> 18) | (el << 14)) ^ ((el >>> 9) | (eh << 23))
+      let s1l = ((el >>> 14) | (eh << 18)) ^ ((el >>> 18) | (eh << 14)) ^ ((eh >>> 9) | (el << 23))
+      let lo = (hl >>> 0) + (s1l >>> 0) + (((el & fl) ^ (~el & gl)) >>> 0) + (kl[i] >>> 0) + (wl[i] >>> 0)
+      let t1l = lo | 0
+      let t1h = (hh + s1h + ((eh & fh) ^ (~eh & gh)) + kh[i] + wh[i] + Math.floor(lo / 4294967296)) | 0
+      let s0h = ((ah >>> 28) | (al << 4)) ^ ((al >>> 2) | (ah << 30)) ^ ((al >>> 7) | (ah << 25))
+      let s0l = ((al >>> 28) | (ah << 4)) ^ ((ah >>> 2) | (al << 30)) ^ ((ah >>> 7) | (al << 25))
+      let lo2 = (s0l >>> 0) + (((al & bl) ^ (al & cl) ^ (bl & cl)) >>> 0)
+      let t2h = (s0h + ((ah & bh) ^ (ah & ch) ^ (bh & ch)) + Math.floor(lo2 / 4294967296)) | 0
+      hh = gh
+      hl = gl
+      gh = fh
+      gl = fl
+      fh = eh
+      fl = el
+      let lo3 = (dl >>> 0) + (t1l >>> 0)
+      el = lo3 | 0
+      eh = (dh + t1h + (lo3 >= 4294967296 ? 1 : 0)) | 0
+      dh = ch
+      dl = cl
+      ch = bh
+      cl = bl
+      bh = ah
+      bl = al
+      let lo4 = (t1l >>> 0) + ((lo2 | 0) >>> 0)
+      al = lo4 | 0
+      ah = (t1h + t2h + (lo4 >= 4294967296 ? 1 : 0)) | 0
+    }
+    for i, v in [[ah, al], [bh, bl], [ch, cl], [dh, dl], [eh, el], [fh, fl], [gh, gl], [hh, hl]] {
+      let lo = (L[i] >>> 0) + (v[1] >>> 0)
+      L[i] = lo | 0
+      H[i] = (H[i] + v[0] + (lo >= 4294967296 ? 1 : 0)) | 0
+    }
+    at += 128
+  }
+  let out = DataView(ArrayBuffer(64))
+  for i in 0..8 { out.setInt32(i * 8, H[i]); out.setInt32(i * 8 + 4, L[i]) }
+  return Uint8Array(out.buffer).slice(0, size / 8)
+}
+fn _sha256(d) {
+  if KEYS[256] == nil { let ps = _primes(64); let half = l => Int32Array.from(l.map(x => Number(x) | 0)); KEYS[256] = [half(ps.map(p => _root_bits(p, true, 32))), half(ps[0:8].map(p => _root_bits(p, false, 32)))] }
+  let [k, h0] = KEYS[256]
+  let h = h0.slice()
+  let m = _padded(d, 64)
+  let view = DataView(m.buffer)
+  let w = Int32Array(64)
+  let turn = (x, n) => (x >>> n) | (x << (32 - n))
+  var at = 0
+  while at < m.length {
+    for i in 0..16 { w[i] = view.getInt32(at + i * 4) }
+    for i in 16..64 { let a = w[i - 15]; let b = w[i - 2]; w[i] = (w[i - 16] + (turn(a, 7) ^ turn(a, 18) ^ (a >>> 3)) + w[i - 7] + (turn(b, 17) ^ turn(b, 19) ^ (b >>> 10))) | 0 }
+    var v = list(h)
+    for i in 0..64 {
+      let [a, b, c, e0, e, f, g, last] = v
+      let t1 = (last + (turn(e, 6) ^ turn(e, 11) ^ turn(e, 25)) + ((e & f) ^ (~e & g)) + k[i] + w[i]) | 0
+      let t2 = ((turn(a, 2) ^ turn(a, 13) ^ turn(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) | 0
+      v = [(t1 + t2) | 0, a, b, c, (e0 + t1) | 0, e, f, g]
+    }
+    for i in 0..8 { h[i] = (h[i] + v[i]) | 0 }
+    at += 64
+  }
+  let out = DataView(ArrayBuffer(32))
+  for i in 0..8 { out.setInt32(i * 4, h[i]) }
+  return Uint8Array(out.buffer)
+}
+# the long fingerprint of revision 6
+fn _hash6(password, salt, extra, revision) {
+  var k = _sha(_join(password, salt, extra), 256)
+  if revision < 6 { return k }
+  var i = 0
+  loop {
+    let one = _join(password, k, extra)
+    let k1 = Uint8Array(one.length * 64)
+    for j in 0..64 { k1.set(one, j * one.length) }
+    let e = _aes_close(k.subarray(0, 16), k.subarray(16, 32), k1)
+    var r = 0
+    for j in 0..16 { r += e[j] }
+    k = _sha(e, [256, 384, 512][r % 3])
+    i += 1
+    if i >= 64 and e[e.length - 1] <= i - 32 { break }
+  }
+  return k.subarray(0, 32)
+}
+
+let PAD = Uint8Array.of(0x28, 0xBF, 0x4E, 0x5E, 0x4E, 0x75, 0x8A, 0x41, 0x64, 0x00, 0x4E, 0x56, 0xFF, 0xFA, 0x01, 0x08, 0x2E, 0x2E, 0x00, 0xB6, 0xD0, 0x68, 0x3E, 0x80, 0x2F, 0x0C, 0xA9, 0xFE, 0x64, 0x53, 0x69, 0x7A)
+fn _same(a, b, n) { if a.length < n or b.length < n { return false } ; for i in 0..n { if a[i] != b[i] { return false } } ; return true }
+
+pub class Opened {
+  key = nil
+  v = 0
+  owner = false
+  texts = "V2"
+  streams = "V2"
+  meta = true
+  fn one(d, n, g, kind) {
+    if kind == "None" { return d }
+    if kind == "AESV3" { return d.length < 32 ? Uint8Array(0) : aes_open(self.key, d.subarray(0, 16), d.subarray(16)) }
+    let extra = [n & 255, (n >> 8) & 255, (n >> 16) & 255, g & 255, (g >> 8) & 255]
+    if kind == "AESV2" { extra.push(0x73, 0x41, 0x6c, 0x54) }
+    let key = md5(_join(self.key, Uint8Array.from(extra))).subarray(0, min(16, self.key.length + 5))
+    if kind == "AESV2" { return d.length < 32 ? Uint8Array(0) : aes_open(key, d.subarray(0, 16), d.subarray(16)) }
+    return rc4(key, d)
+  }
+  fn text(s, n, g) = _text(self.one(_bytes(s), n, g, self.texts))
+  fn bytes(d, n, g, is_meta) = is_meta and not self.meta ? d : self.one(d, n, g, self.streams)
+}
+# e: what the file says of its protection. An error when the password is wrong
+pub fn open(e, password: str) {
+  let out = Opened()
+  out.v = e.V
+  out.meta = e.meta
+  if e.V >= 4 { out.texts = e.texts; out.streams = e.streams }
+  let bad = () => Error(password == "" ? "pdf: this file asks for a password" : "pdf: the password is wrong")
+  if e.V >= 5 {
+    let p = TextEncoder().encode(password.normalize("NFKC")).subarray(0, 127)
+    let u = _bytes(e.U)
+    let o = _bytes(e.O)
+    let none = Uint8Array(0)
+    if _same(_hash6(p, o.subarray(32, 40), u.subarray(0, 48), e.R), o, 32) {
+      out.owner = true
+      out.key = aes_open(_hash6(p, o.subarray(40, 48), u.subarray(0, 48), e.R), Uint8Array(16), _bytes(e.OE), false)
+    } else if _same(_hash6(p, u.subarray(32, 40), none, e.R), u, 32) {
+      out.key = aes_open(_hash6(p, u.subarray(40, 48), none, e.R), Uint8Array(16), _bytes(e.UE), false)
+    } else { throw bad() }
+    return out
+  }
+  let size = e.V == 1 ? 5 : max(5, min(16, (e.V >= 4 ? 128 : e.bits) / 8))
+  let user = fn(pw) {
+    let parts = [pw.subarray(0, 32), PAD]
+    var k = md5(_join(_join(...parts).subarray(0, 32), _bytes(e.O).subarray(0, 32), Uint8Array.of(e.P & 255, (e.P >> 8) & 255, (e.P >> 16) & 255, (e.P >>> 24) & 255), _bytes(e.id), e.R >= 4 and not e.meta ? Uint8Array.of(255, 255, 255, 255) : Uint8Array(0)))
+    if e.R >= 3 { for _i in 0..50 { k = md5(k.subarray(0, size)) } }
+    k = k.subarray(0, size)
+    if e.R == 2 { return _same(rc4(k, PAD), _bytes(e.U), 32) ? k : nil }
+    var h = rc4(k, md5(_join(PAD, _bytes(e.id))))
+    for i in 1..20 { h = rc4(k.map(x => x ^ i), h) }
+    return _same(h, _bytes(e.U), 16) ? k : nil
+  }
+  let given = _bytes(password)
+  # the owner's password opens the user's one
+  var ok = md5(_join(given.subarray(0, 32), PAD).subarray(0, 32))
+  if e.R >= 3 { for _i in 0..50 { ok = md5(ok) } }
+  ok = ok.subarray(0, size)
+  var inner = _bytes(e.O).subarray(0, 32)
+  if e.R == 2 { inner = rc4(ok, inner) } else { for i in range(19, -1, -1) { inner = rc4(ok.map(x => x ^ i), inner) } }
+  let as_owner = user(inner)
+  if as_owner != nil { out.owner = true; out.key = as_owner; return out }
+  let k = user(given)
+  if k == nil { throw bad() }
+  out.key = k
+  return out
+}

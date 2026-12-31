@@ -1,0 +1,711 @@
+# pdf_objects.velo - part of pdf.velo: what a PDF file is made of. Reads the objects, the tables that say where
+# they are (also in broken files), the compressed streams, and writes them back.
+use "../advanced/zip" as zip
+use "./pdf_crypt" as crypt
+
+pub class Name { name = "" ; fn init(n) { self.name = n } }
+pub class Ref { num = 0 ; gen = 0 ; fn init(n, g = 0) { self.num = n; self.gen = g } }
+pub class Cmd { name = "" ; fn init(n) { self.name = n } }
+# a text of the file, one character for each byte
+pub class PdfText { s = "" ; hex = false ; fn init(s, hex = false) { self.s = s; self.hex = hex } }
+pub class Stream {
+  dict = {}
+  raw = nil
+  key = nil       # [number, generation] while it is still in secret
+  fn init(dict, raw, key = nil) { self.dict = dict; self.raw = raw; self.key = key }
+}
+pub let END = Cmd("")
+let NAMES = {}
+pub fn name(n: str) { let k = "/" + n; if NAMES[k] == nil { NAMES[k] = Name(n) } ; return NAMES[k] }
+pub fn is_name(x, n) = x is Name and x.name == n
+let WHITE = Uint8Array(256)
+for c in [0, 9, 10, 12, 13, 32] { WHITE[c] = 1 }
+for c in "()<>[]\{\}/%" { WHITE[c.charCodeAt(0)] = 2 }
+
+pub fn latin(b, from = 0, to = nil) -> str {
+  let stop = to ?? b.length
+  let parts = []
+  var i = from
+  while i < stop { parts.push(String.fromCharCode.apply(nil, b.subarray(i, min(i + 8192, stop)))); i += 8192 }
+  return parts.join("")
+}
+pub fn to_bytes(s: str) {
+  let out = Uint8Array(s.length)
+  for i in 0..s.length { out[i] = s.charCodeAt(i) }
+  return out
+}
+
+# ---------- reading ----------
+pub class Lexer {
+  b = nil
+  i = 0
+  stop = 0
+  deep = 0
+  secret = nil     # opens the texts of a protected file
+  fn init(b, i = 0, stop = nil) { self.b = b; self.i = i; self.stop = min(stop ?? b.length, b.length) }
+  fn blank() {
+    let b = self.b
+    let stop = self.stop
+    var i = self.i
+    while i < stop {
+      let c = b[i]
+      if WHITE[c] == 1 { i += 1; continue }
+      if c == 37 { while i < stop and b[i] != 10 and b[i] != 13 { i += 1 } ; continue }
+      break
+    }
+    self.i = i
+  }
+  # a number, a name, a text, a list, a map, a command, or END
+  fn next() {
+    self.blank()
+    let b = self.b
+    let stop = self.stop
+    if self.i >= stop { return END }
+    var i = self.i
+    let c = b[i]
+    if (c >= 48 and c <= 57) or c == 45 or c == 43 or c == 46 {
+      var sign = 1
+      while i < stop and (b[i] == 45 or b[i] == 43) { if b[i] == 45 { sign = -1 } ; i += 1 }
+      var v = 0
+      var any = false
+      while i < stop and b[i] >= 48 and b[i] <= 57 { v = v * 10 + b[i] - 48; i += 1; any = true }
+      if i < stop and b[i] == 46 {
+        i += 1
+        var k = 0.1
+        while i < stop and ((b[i] >= 48 and b[i] <= 57) or b[i] == 45) { if b[i] != 45 { v += (b[i] - 48) * k; k = k / 10 } ; i += 1; any = true }
+      }
+      # 12-34 and 1.2.3, from programs with bugs
+      while i < stop and WHITE[b[i]] == 0 and (b[i] == 45 or b[i] == 46 or (b[i] >= 48 and b[i] <= 57)) { i += 1 }
+      if any or i > self.i { self.i = i; return sign * v }
+    }
+    if c == 47 {
+      i += 1
+      let from = i
+      var hard = false
+      while i < stop and WHITE[b[i]] == 0 { if b[i] == 35 { hard = true } ; i += 1 }
+      var s = latin(b, from, i)
+      if hard { s = s.replace(RegExp("#([0-9a-fA-F]\{2\})", "g"), (_m, h) => String.fromCharCode(parseInt(h, 16))) }
+      self.i = i
+      return name(s)
+    }
+    if c == 40 { return self.text() }
+    if c == 60 {
+      if i + 1 < stop and b[i + 1] == 60 { self.i = i + 2; return self.dict() }
+      return self.hex()
+    }
+    if c == 91 {
+      self.i = i + 1
+      let out = []
+      self.deep += 1
+      if self.deep > 200 { throw Error("pdf: lists inside lists without end") }
+      loop {
+        let v = self.object()
+        if v is Cmd {
+          if v.name == "" or v.name == "]" { break }
+          if v.name in ["endobj", "endstream", ">>"] { break }
+          if v.name == "null" { out.push(nil) }
+          continue
+        }
+        out.push(v)
+      }
+      self.deep -= 1
+      return out
+    }
+    if c == 93 { self.i = i + 1; return Cmd("]") }
+    if c == 62 { self.i = i + (i + 1 < stop and b[i + 1] == 62 ? 2 : 1); return Cmd(">>") }
+    if c == 123 or c == 125 or c == 41 { self.i = i + 1; return Cmd(String.fromCharCode(c)) }
+    let from = i
+    while i < stop and WHITE[b[i]] == 0 { i += 1 }
+    if i == from { i += 1 }
+    self.i = i
+    let w = latin(b, from, i)
+    if w == "true" { return true }
+    if w == "false" { return false }
+    return Cmd(w)
+  }
+  fn text() {
+    let b = self.b
+    var i = self.i + 1
+    var level = 1
+    let out = []
+    while i < self.stop {
+      var c = b[i]
+      i += 1
+      if c == 92 {
+        c = i < self.stop ? b[i] : 0
+        i += 1
+        if c >= 48 and c <= 55 {
+          var v = c - 48
+          var k = 0
+          while k < 2 and i < self.stop and b[i] >= 48 and b[i] <= 55 { v = v * 8 + b[i] - 48; i += 1; k += 1 }
+          out.push(v & 255)
+        }
+        else if c == 110 { out.push(10) } else if c == 114 { out.push(13) } else if c == 116 { out.push(9) } else if c == 98 { out.push(8) } else if c == 102 { out.push(12) }
+        else if c == 13 { if i < self.stop and b[i] == 10 { i += 1 } }
+        else if c != 10 { out.push(c) }
+        continue
+      }
+      if c == 40 { level += 1 }
+      if c == 41 { level -= 1; if level == 0 { break } }
+      out.push(c)
+    }
+    self.i = i
+    let s = latin(Uint8Array.from(out))
+    return PdfText(self.secret == nil ? s : self.secret(s))
+  }
+  fn hex() {
+    let b = self.b
+    var i = self.i + 1
+    let out = []
+    var half = -1
+    while i < self.stop and b[i] != 62 {
+      let c = b[i]
+      let v = c >= 48 and c <= 57 ? c - 48 : (c >= 65 and c <= 70 ? c - 55 : (c >= 97 and c <= 102 ? c - 87 : -1))
+      if v >= 0 { if half < 0 { half = v } else { out.push(half * 16 + v); half = -1 } }
+      i += 1
+    }
+    if half >= 0 { out.push(half * 16) }
+    self.i = i + 1
+    let s = latin(Uint8Array.from(out))
+    return PdfText(self.secret == nil ? s : self.secret(s), true)
+  }
+  fn dict() {
+    let out = {}
+    self.deep += 1
+    if self.deep > 200 { throw Error("pdf: maps inside maps without end") }
+    loop {
+      let k = self.next()
+      if k is Cmd { if k.name == "" or k.name in [">>", "endobj", "stream", "endstream"] { break } ; continue }
+      if k is not Name { continue }
+      let v = self.object()
+      if v is Cmd { if v.name == ">>" or v.name == "" { break } ; if v.name == "endobj" { break } ; continue }
+      out[k.name] = v
+    }
+    self.deep -= 1
+    return out
+  }
+  # like next(), and `12 0 R` becomes a Ref
+  fn object() {
+    let v = self.next()
+    if v is num and v >= 0 and v % 1 == 0 {
+      let back = self.i
+      self.blank()
+      let c = self.i < self.stop ? self.b[self.i] : 0
+      if c >= 48 and c <= 57 {
+        let g = self.next()
+        self.blank()
+        if self.i < self.stop and self.b[self.i] == 82 and (self.i + 1 >= self.stop or WHITE[self.b[self.i + 1]] != 0) { self.i += 1; return Ref(v, g) }
+      }
+      self.i = back
+    }
+    if v is Cmd and v.name == "null" { return nil }
+    return v
+  }
+}
+fn _find(b, what: str, from: int = 0, to = nil) -> int {
+  let w = to_bytes(what)
+  let stop = (to ?? b.length) - w.length
+  var i = from
+  while i <= stop {
+    i = b.indexOf(w[0], i)
+    if i < 0 or i > stop { return -1 }
+    var k = 1
+    while k < w.length and b[i + k] == w[k] { k += 1 }
+    if k == w.length { return i }
+    i += 1
+  }
+  return -1
+}
+fn _find_last(b, what: str) -> int {
+  let w = to_bytes(what)
+  var i = b.length - w.length
+  while i >= 0 {
+    var k = 0
+    while k < w.length and b[i + k] == w[k] { k += 1 }
+    if k == w.length { return i }
+    i -= 1
+  }
+  return -1
+}
+
+pub class PdfFile {
+  b = nil
+  where = {}       # number: [1, place, generation] or [2, stream, index]
+  trailer = {}
+  kept = {}        # the objects that were read
+  boxes = {}
+  top = 0
+  secret = nil
+  rebuilt = false
+  busy = {}
+  version = "1.7"
+  owner = true     # false: opened with the password that only reads
+
+  fn init(bytes = nil, password: str = "") {
+    if bytes == nil { return }
+    self.b = bytes
+    let start = _find(bytes, "%PDF-", 0, min(bytes.length, 4096))
+    if start < 0 and _find(bytes, " obj") < 0 { throw Error("pdf: this is not a PDF file") }
+    # some files have other bytes in front
+    if start > 0 { self.b = bytes.subarray(start) }
+    let v = start < 0 ? nil : latin(self.b, 0, min(self.b.length, 12)).match(RegExp("%PDF-(\\d\\.\\d)"))
+    if v != nil { self.version = v[1] }
+    try { self.tables() } catch _e { self.where = {}; self.trailer = {} }
+    if self.trailer.Root == nil or self.root() == nil { self.rebuild() }
+    if self.trailer.Encrypt != nil {
+      let e = self.get(self.trailer.Encrypt)
+      let id = self.get(self.trailer.ID)
+      for k in ["O", "U", "OE", "UE"] { e[k] = self.get(e[k])?.s }
+      let look = (m, k) => m == nil ? nil : self.get(m[k])
+      let filters = self.get(e.CF)
+      let method = fn(which) { let f = self.get(e[which]); if f == nil or f.name == "Identity" { return "None" } ; let c = look(filters, f.name); return look(c, "CFM")?.name ?? "None" }
+      self.kept = {}
+      self.boxes = {}
+      let opened = crypt.open({V: self.get(e.V) ?? 0, R: self.get(e.R) ?? 2, P: self.get(e.P) ?? 0, bits: self.get(e.Length) ?? 40, O: e.O ?? "", U: e.U ?? "", OE: e.OE, UE: e.UE, meta: self.get(e.EncryptMetadata) != false, id: id == nil or len(id) == 0 ? "" : (self.get(id[0])?.s ?? ""), texts: method("StrF"), streams: method("StmF")}, password)
+      self.secret = opened
+      self.owner = opened.owner or (((self.get(e.P) ?? 0) & 8) != 0)
+      self.secret_ref = self.trailer.Encrypt is Ref ? self.trailer.Encrypt.num : -1
+    }
+    if self.pages_ok() == false { self.rebuild() }
+  }
+  secret_ref = -1
+  fn root() { let r = self.get(self.trailer.Root); return is_map(r) and r.Pages != nil ? r : nil }
+  fn pages_ok() -> bool { let r = self.root(); return r != nil and is_map(self.get(r.Pages)) }
+
+  # the tables at the end of the file
+  fn tables() {
+    let at = _find_last(self.b, "startxref")
+    if at < 0 { throw Error("pdf: no table") }
+    var next_ = [Lexer(self.b, at + 9).next()]
+    let seen = Set()
+    while len(next_) > 0 {
+      let pos = next_.shift()
+      if pos is not num or seen.has(pos) or pos < 0 or pos >= self.b.length { continue }
+      seen.add(pos)
+      let lx = Lexer(self.b, pos)
+      let first = lx.next()
+      var t = nil
+      if first is Cmd and first.name == "xref" {
+        loop {
+          let from = lx.next()
+          if from is Cmd { if from.name == "trailer" { t = lx.next() } ; break }
+          let n = lx.next()
+          for k in 0..n {
+            let place = lx.next()
+            let gen = lx.next()
+            let kind = lx.next()
+            if place is not num or kind is not Cmd { throw Error("pdf: broken table") }
+            let num_ = from + k
+            if kind.name == "n" and self.where[num_] == nil and place > 0 { self.where[num_] = [1, place, gen] }
+            else if kind.name == "f" and self.where[num_] == nil { self.where[num_] = [0, 0, gen] }
+          }
+        }
+        if t is not map { throw Error("pdf: broken trailer") }
+        if t.XRefStm is num { next_.push(t.XRefStm) }
+      } else if first is num {
+        lx.next()
+        lx.next()
+        let s = self.body(lx, nil)
+        if s is not Stream { throw Error("pdf: broken table") }
+        t = s.dict
+        let d = self.data(s).data
+        let w = t.W
+        let size = w[0] + w[1] + w[2]
+        let index = t.Index ?? [0, t.Size]
+        var i = 0
+        let field = fn(k) { var v = 0; for _j in 0..w[k] { v = v * 256 + d[i]; i += 1 } ; return v }
+        for k in range(0, len(index) - 1, 2) {
+          for j in 0..index[k + 1] {
+            if i + size > d.length { break }
+            let kind = w[0] == 0 ? 1 : field(0)
+            let a = field(1)
+            let c = field(2)
+            let num_ = index[k] + j
+            if self.where[num_] == nil { self.where[num_] = [kind, a, c] }
+          }
+        }
+      } else { throw Error("pdf: broken table") }
+      for k, v in t { if self.trailer[k] == nil { self.trailer[k] = v } }
+      if t.Prev is num { next_.push(t.Prev) }
+    }
+  }
+  # looks for the objects one by one: for files that were cut or badly changed
+  fn rebuild() {
+    if self.rebuilt { return }
+    self.rebuilt = true
+    self.where = {}
+    self.kept = {}
+    self.boxes = {}
+    let b = self.b
+    var i = 0
+    let streams = []
+    let old = self.trailer
+    self.trailer = {}
+    loop {
+      i = _find(b, "obj", i)
+      if i < 0 { break }
+      let here = i
+      i += 3
+      if here > 2 and b[here - 1] == 100 { continue }      # endobj
+      var k = here - 1
+      while k >= 0 and WHITE[b[k]] == 1 { k -= 1 }
+      let ge = k
+      while k >= 0 and b[k] >= 48 and b[k] <= 57 { k -= 1 }
+      if k == ge or k < 0 or WHITE[b[k]] != 1 { continue }
+      let gen = int(latin(b, k + 1, ge + 1))
+      while k >= 0 and WHITE[b[k]] == 1 { k -= 1 }
+      let ne = k
+      while k >= 0 and b[k] >= 48 and b[k] <= 57 { k -= 1 }
+      if k == ne { continue }
+      let n = int(latin(b, k + 1, ne + 1))
+      self.where[n] = [1, k + 1, gen]
+      # tables and boxes of objects
+      let near = latin(b, here, min(b.length, here + 300))
+      if "/ObjStm" in near { streams.push(n) }
+      if "/XRef" in near { try { let d = Lexer(b, here + 3).next(); if is_map(d) { for a, v in d { if a in ["Root", "Info", "Encrypt", "ID"] { self.trailer[a] = v } } } } catch _e { } }
+    }
+    i = 0
+    loop {
+      i = _find(b, "trailer", i)
+      if i < 0 { break }
+      i += 7
+      try { let d = Lexer(b, i).next(); if is_map(d) { for a, v in d { self.trailer[a] = v } } } catch _e { }
+    }
+    if self.trailer.Encrypt == nil and old.Encrypt != nil { self.trailer.Encrypt = old.Encrypt; self.trailer.ID = old.ID }
+    for n in streams {
+      try {
+        let s = self.get(Ref(n))
+        let lx = Lexer(self.data(s).data)
+        for k in 0..self.get(s.dict.N) { let num_ = lx.next(); lx.next(); if num_ is num and self.where[num_] == nil { self.where[num_] = [2, n, k] } }
+      } catch _e { }
+    }
+    if self.trailer.Root == nil or not is_map(self.get(self.trailer.Root)) {
+      for n in keys(self.where) { let o = self.get(Ref(int(n))); if is_map(o) and is_name(o.Type, "Catalog") { self.trailer.Root = Ref(int(n)) } }
+    }
+    if self.trailer.Root == nil {
+      # no catalog: the pages themselves
+      let pages = keys(self.where).map(n => Ref(int(n))).filter(fn(r) { let o = self.get(r); return is_map(o) and is_name(o.Type, "Page") })
+      if len(pages) == 0 { throw Error("pdf: the file is broken and no page was found") }
+      let all_ = self.add({Type: name("Pages"), Kids: pages, Count: len(pages)})
+      self.trailer.Root = self.add({Type: name("Catalog"), Pages: all_})
+    }
+  }
+  # what stands after `12 0 obj`
+  fn body(lx, key) {
+    let v = lx.object()
+    if not is_map(v) or v is Name or v is Ref or v is PdfText { return v is Cmd ? nil : v }
+    let back = lx.i
+    let w = lx.next()
+    if w is not Cmd or w.name != "stream" { lx.i = back; return v }
+    let b = self.b
+    var from = lx.i
+    if b[from] == 32 { while b[from] == 32 { from += 1 } }
+    if b[from] == 13 { from += 1 }
+    if b[from] == 10 { from += 1 }
+    let size = v.Length is Ref ? (key != nil and v.Length.num == key[0] ? nil : self.get(v.Length)) : v.Length
+    var to = size is num ? from + size : -1
+    # is the size true?
+    var good = false
+    if to >= from and to <= b.length { var k = to; while k < b.length and WHITE[b[k]] == 1 { k += 1 } ; good = latin(b, k, min(k + 9, b.length)) == "endstream" }
+    if not good {
+      to = _find(b, "endstream", from)
+      if to < 0 { to = _find(b, "endobj", from) }
+      if to < 0 { to = b.length }
+      if to > from and b[to - 1] == 10 { to -= 1 }
+      if to > from and b[to - 1] == 13 { to -= 1 }
+    }
+    lx.i = to
+    return Stream(v, b.subarray(from, to), self.secret == nil ? nil : key)
+  }
+  # the object itself, wherever it is
+  fn get(x) {
+    var v = x
+    var hops = 0
+    while v is Ref {
+      hops += 1
+      if hops > 20 { return nil }
+      v = self.fetch(v.num)
+    }
+    return v
+  }
+  fn fetch(n) {
+    let had = self.kept[n]
+    if had != nil { return had }
+    let w = self.where[n]
+    if w == nil or w[0] == 0 or self.busy[n] == true { return nil }
+    self.busy[n] = true
+    var v = nil
+    try {
+      if w[0] == 1 {
+        let lx = Lexer(self.b, w[1])
+        let a = lx.next()
+        let g = lx.next()
+        let o = lx.next()
+        if a != n or o is not Cmd or not o.name.starts_with("obj") {
+          if not self.rebuilt and n != self.secret_ref { self.busy[n] = false; self.rebuild(); return self.fetch(n) }
+          self.busy[n] = false
+          return nil
+        }
+        if o.name.length > 3 { lx.i -= o.name.length - 3 }
+        if self.secret != nil and n != self.secret_ref { lx.secret = s => self.secret.text(s, n, g) }
+        v = self.body(lx, [n, g])
+      } else if w[0] == 2 {
+        if self.boxes[w[1]] == nil {
+          let s = self.fetch(w[1])
+          if s is not Stream { self.busy[n] = false; return nil }
+          let d = self.data(s).data
+          let lx = Lexer(d)
+          let where = {}
+          for _k in 0..self.get(s.dict.N) { let a = lx.next(); where[a] = lx.next() }
+          self.boxes[w[1]] = {data: d, first: self.get(s.dict.First), where: where}
+        }
+        let box = self.boxes[w[1]]
+        if box.where[n] != nil { v = Lexer(box.data, box.first + box.where[n]).object() }
+        if v is Cmd { v = nil }
+      }
+    } catch e { self.busy[n] = false; if e is RangeError { throw e } ; return nil }
+    self.busy[n] = false
+    if v != nil { self.kept[n] = v }
+    return v
+  }
+  fn add(object) {
+    if self.top == 0 { for k in keys(self.where) { self.top = max(self.top, int(k)) } ; for k in keys(self.kept) { self.top = max(self.top, int(k)) } }
+    self.top += 1
+    self.kept[self.top] = object
+    return Ref(self.top)
+  }
+  fn set(ref, object) { self.kept[ref.num] = object }
+
+  # the bytes of a stream after its filters: {data, filter, options}. `filter` is what is left, for pictures (DCTDecode...)
+  fn data(s, limit: int = 268435456) {
+    if s.ready != nil { return s.ready }
+    var d = s.raw
+    let one = x => x == nil ? [] : (x is list ? x.map(y => self.get(y)) : [x])
+    let filters = one(self.get(s.dict.Filter ?? s.dict.F)).filter(f => f is Name).map(f => f.name)
+    let options = one(self.get(s.dict.DecodeParms ?? s.dict.DP))
+    if s.key != nil and self.secret != nil and not is_name(s.dict.Type, "XRef") and "Crypt" not in filters { d = self.secret.bytes(d, s.key[0], s.key[1], is_name(s.dict.Type, "Metadata")) }
+    var left = nil
+    var left_options = {}
+    for i, f in filters {
+      let o = i < len(options) and is_map(options[i]) ? options[i] : {}
+      if f in ["DCTDecode", "DCT", "JPXDecode", "CCITTFaxDecode", "CCF", "JBIG2Decode"] { left = f; left_options = o; break }
+      d = match f {
+        "FlateDecode" | "Fl" => self.predict(_flate(d, limit), o)
+        "LZWDecode" | "LZW" => self.predict(_lzw(d, self.get(o.EarlyChange) ?? 1, limit), o)
+        "ASCIIHexDecode" | "AHx" => _ascii_hex(d)
+        "ASCII85Decode" | "A85" => _ascii_85(d)
+        "RunLengthDecode" | "RL" => _run_length(d, limit)
+        _ => d
+      }
+    }
+    let r = {data: d, filter: left, options: left_options}
+    if d.length < 4_000_000 { s.ready = r }
+    return r
+  }
+  fn predict(d, o) {
+    let p = self.get(o.Predictor) ?? 1
+    if p < 2 { return d }
+    let colors = self.get(o.Colors) ?? 1
+    let bits = self.get(o.BitsPerComponent) ?? 8
+    let columns = self.get(o.Columns) ?? 1
+    let step = max(1, (colors * bits + 7) >> 3)
+    let line = (colors * bits * columns + 7) >> 3
+    if p == 2 {
+      if bits != 8 { return d }
+      let out = d.slice()
+      var y = 0
+      while y < out.length { for x in (y + step)..min(y + line, out.length) { out[x] = out[x] + out[x - step] } ; y += line }
+      return out
+    }
+    let rows = Math.ceil(d.length / (line + 1))
+    let out = Uint8Array(rows * line)
+    var at = 0
+    for y in 0..rows {
+      let kind = d[at]
+      at += 1
+      let base = y * line
+      let n = min(line, d.length - at)
+      for x in 0..n {
+        let a = x >= step ? out[base + x - step] : 0
+        let up = y > 0 ? out[base + x - line] : 0
+        let c = x >= step and y > 0 ? out[base + x - line - step] : 0
+        var add = 0
+        if kind == 1 { add = a } else if kind == 2 { add = up } else if kind == 3 { add = (a + up) >> 1 }
+        else if kind == 4 {
+          let q = a + up - c
+          let pa = q > a ? q - a : a - q
+          let pb = q > up ? q - up : up - q
+          let pc = q > c ? q - c : c - q
+          add = pa <= pb and pa <= pc ? a : (pb <= pc ? up : c)
+        }
+        out[base + x] = d[at + x] + add
+      }
+      at += line
+    }
+    return out
+  }
+
+  # ---------- writing ----------
+  # the whole file again, with only what is still in use
+  fn save() {
+    let order = []
+    let numbers = {}
+    let take = fn(r) {
+      if numbers[r.num] != nil { return numbers[r.num] }
+      let v = self.fetch(r.num)
+      if v == nil { return nil }
+      order.push(v)
+      numbers[r.num] = len(order)
+      return len(order)
+    }
+    let parts = [to_bytes("%PDF-{self.version < "1.7" ? "1.7" : self.version}\n%\u{e2}\u{e3}\u{cf}\u{d3}\n")]
+    var size = parts[0].length
+    let put = fn(b) { parts.push(b); size += b.length }
+    let write = v => _write(v, take)
+    let root = write(self.trailer.Root)
+    let info = self.trailer.Info is Ref ? write(self.trailer.Info) : nil
+    let places = []
+    var i = 0
+    while i < len(order) {
+      let v = order[i]
+      i += 1
+      places.push(size)
+      if v is Stream {
+        var raw = v.raw
+        let d = {...v.dict}
+        if v.key != nil and self.secret != nil { raw = "Crypt" in _filters(self, v) ? raw : self.secret.bytes(raw, v.key[0], v.key[1], is_name(d.Type, "Metadata")) }
+        d.Length = raw.length
+        put(to_bytes("{i} 0 obj\n{write(d)}\nstream\n"))
+        put(raw)
+        put(to_bytes("\nendstream\nendobj\n"))
+      } else { put(to_bytes("{i} 0 obj\n{write(v)}\nendobj\n")) }
+    }
+    let at = size
+    let id = _write(PdfText(latin(Uint8Array.from(list(range(16)).map(_k => Math.floor(Math.random() * 256)))), true), take)
+    put(to_bytes("xref\n0 {len(order) + 1}\n0000000000 65535 f \n" + places.map(p => str(p).padStart(10, "0") + " 00000 n \n").join("") + "trailer\n<</Size {len(order) + 1}/Root {root}{info == nil or info == "null" ? "" : "/Info " + info}/ID[{id}{id}]>>\nstartxref\n{at}\n%%EOF\n"))
+    let out = Uint8Array(size)
+    var k = 0
+    for p in parts { out.set(p, k); k += p.length }
+    return out
+  }
+  # an object of another file, with everything that it uses. `known` keeps what was copied
+  fn copy_from(other, x, known) {
+    if x is Ref {
+      if known[x.num] != nil { return known[x.num] }
+      let v = other.fetch(x.num)
+      if v == nil { return nil }
+      let r = self.add({})
+      known[x.num] = r
+      self.set(r, self.copy_from(other, v, known))
+      return r
+    }
+    if x is Stream {
+      let s = Stream(self.copy_from(other, x.dict, known), x.raw)
+      if x.key != nil and other.secret != nil { s.raw = other.secret.bytes(x.raw, x.key[0], x.key[1], false) }
+      return s
+    }
+    if x is list { return x.map(y => self.copy_from(other, y, known)) }
+    if x is Name or x is PdfText or not is_map(x) { return x }
+    let out = {}
+    for k, v in x { out[k] = self.copy_from(other, v, known) }
+    return out
+  }
+}
+fn _filters(f, s) { let x = f.get(s.dict.Filter); return (x is list ? x.map(y => f.get(y)) : [x]).filter(y => y is Name).map(y => y.name) }
+pub fn number(v) -> str {
+  if v % 1 == 0 { return str(v) }
+  let s = v.toFixed(5).replace(RegExp("0+$"), "")
+  return s.ends_with(".") ? s[0:-1] : (s == "-0" ? "0" : s)
+}
+fn _write(v, take) -> str {
+  if v == nil { return "null" }
+  if v is bool { return v ? "true" : "false" }
+  if v is num { return Number.isFinite(v) ? number(v) : "0" }
+  if v is Name { return "/" + v.name.replace(RegExp("[^!-~]|[()<>\\[\\]\\\{\\\}/%#]", "g"), c => "#" + c.charCodeAt(0).toString(16).padStart(2, "0")) }
+  if v is Ref { let n = take(v); return n == nil ? "null" : "{n} 0 R" }
+  if v is PdfText {
+    if v.hex or v.s.match(RegExp("[\\u0000-\\u0008\\u000e-\\u001f\\u0080-\\uffff]")) != nil { return "<" + to_bytes(v.s).reduce((a, c) => a + c.toString(16).padStart(2, "0"), "") + ">" }
+    return "(" + v.s.replace(RegExp("[()\\\\]", "g"), c => "\\" + c).replace(RegExp("\\r", "g"), "\\r").replace(RegExp("\\n", "g"), "\\n") + ")"
+  }
+  if v is list { return "[" + v.map(x => _write(x, take)).join(" ") + "]" }
+  if v is Stream { return "null" }
+  let out = []
+  for k, x in v { if x != nil { let t = _write(x, take); if t != "null" { out.push(_write(name(k), take) + " " + t) } } }
+  return "<<" + out.join("") + ">>"
+}
+
+# ---------- filters ----------
+fn _flate(d, limit) {
+  if d.length < 2 { return Uint8Array(0) }
+  # with the two bytes of zlib in front, or without them
+  let head = (d[0] & 15) == 8 and (d[0] * 256 + d[1]) % 31 == 0 ? 2 : 0
+  let out = zip.inflate(d.subarray(head), limit, true)
+  return out.length == 0 and head == 0 and d.length > 8 ? zip.inflate(d.subarray(2), limit, true) : out
+}
+fn _lzw(d, early, limit) {
+  let out = []
+  var total = 0
+  var hold = 0
+  var have = 0
+  var wide = 9
+  var table = []
+  let fresh = fn() { table = list(range(256)).map(i => Uint8Array.of(i)); table.push(nil); table.push(nil); wide = 9 }
+  fresh()
+  var last = nil
+  var i = 0
+  loop {
+    while have < wide and i < d.length { hold = ((hold << 8) | d[i]) & 0xffffff; have += 8; i += 1 }
+    if have < wide { break }
+    let code = (hold >>> (have - wide)) & ((1 << wide) - 1)
+    have -= wide
+    if code == 257 { break }
+    if code == 256 { fresh(); last = nil; continue }
+    var now = nil
+    if code < len(table) { now = table[code] }
+    else if last != nil { now = Uint8Array(last.length + 1); now.set(last); now[last.length] = last[0] }
+    if now == nil { break }
+    out.push(now)
+    total += now.length
+    if total > limit { throw Error("pdf: the content is too large") }
+    if last != nil and len(table) < 4096 { let e = Uint8Array(last.length + 1); e.set(last); e[last.length] = now[0]; table.push(e) }
+    last = now
+    let n = len(table) + early
+    wide = n >= 2048 ? 12 : (n >= 1024 ? 11 : (n >= 512 ? 10 : 9))
+  }
+  let all_ = Uint8Array(total)
+  var at = 0
+  for p in out { all_.set(p, at); at += p.length }
+  return all_
+}
+fn _ascii_hex(d) = to_bytes(Lexer(_joined([Uint8Array.of(60), d, Uint8Array.of(62)])).hex().s)
+fn _joined(parts) { let out = Uint8Array(parts.reduce((a, p) => a + p.length, 0)); var at = 0; for p in parts { out.set(p, at); at += p.length } ; return out }
+fn _ascii_85(d) {
+  let out = []
+  var v = 0
+  var n = 0
+  for c in d {
+    if c == 126 { break }
+    if WHITE[c] == 1 { continue }
+    if c == 122 and n == 0 { out.push(0, 0, 0, 0); continue }
+    if c < 33 or c > 117 { continue }
+    v = v * 85 + c - 33
+    n += 1
+    if n == 5 { out.push((v >>> 24) & 255, (v >>> 16) & 255, (v >>> 8) & 255, v & 255); v = 0; n = 0 }
+  }
+  if n > 1 {
+    for _k in n..5 { v = v * 85 + 84 }
+    let b = [(v / 16777216) & 255, (v >>> 16) & 255, (v >>> 8) & 255]
+    for k in 0..(n - 1) { out.push(b[k]) }
+  }
+  return Uint8Array.from(out)
+}
+fn _run_length(d, limit) {
+  let out = []
+  var i = 0
+  while i < d.length and d[i] != 128 and len(out) < limit {
+    let n = d[i]
+    if n < 128 { for k in 0..(n + 1) { if i + 1 + k < d.length { out.push(d[i + 1 + k]) } } ; i += n + 2 }
+    else { if i + 1 < d.length { for _k in 0..(257 - n) { out.push(d[i + 1]) } } ; i += 2 }
+  }
+  return Uint8Array.from(out)
+}

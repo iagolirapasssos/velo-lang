@@ -2,6 +2,7 @@
 # happened in Documents/result.txt. See .github/workflows/mobile.yml
 use vellomobile
 use latex
+use pdf
 
 let p = vellomobile.register_default_plugins()
 let lines = []
@@ -96,6 +97,18 @@ await check("latex: a formula with its font", async fn() {
   await document.fonts.load("16px 'Vello Math'")
   let f = box.querySelector("mfrac").getBoundingClientRect()
   return n == 2 and f.height > 25 and document.fonts.check("16px 'Vello Math'") ? true : "{n} {f.height}"
+})
+await check("pdf: make, keep, open and show", async fn() {
+  let d = pdf.create({size: "A6"})
+  d.add_page().write("Olá, celular", 20, 20, {bold: true, color: "#4f46e5"})
+  await p.Filesystem.write_file({path: "a.pdf", data: d.save(), directory: "Documents"})
+  let b = (await p.Filesystem.read_file({path: "a.pdf", directory: "Documents", bytes: true})).data
+  let box = document.createElement("div")
+  box.style.height = "20rem"
+  document.getElementById("log").append(box)
+  let r = pdf.show(box, b, {edit: true})
+  await sleep(0.6)
+  return pdf.open(b).text() == "Olá, celular" and box.querySelector(".pdf-page > svg") != nil and len(r.sheets) == 1
 })
 await check("a frame of another site has no bridge", async fn() {
   let f = document.createElement("iframe")

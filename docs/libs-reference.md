@@ -43,6 +43,7 @@ Every function, class and value of the [libraries written in VelloScript](velo-l
 | [`zip`](#zip) | Make and open `.zip` and `.gz` files, and compress data. |
 | [`png`](#png) | Open, draw and save PNG pictures. |
 | [`latex`](#latex) | LaTeX in pages and in apps, without internet: formulas, chemistry, units and whole documents. |
+| [`pdf`](#pdf) | Open, show, edit and make PDF files, without internet and without other programs. |
 
 ## velloscience
 
@@ -1102,3 +1103,24 @@ use latex
 | `latex.css(font = nil)` | the style and the font, to write in a file |
 | `latex.font_bytes()` | the font of the formulas, as the bytes of a `.woff2` |
 | `latex.problems(source)` | what could not be understood, in a list |
+
+## pdf
+
+Open, show, edit and make PDF files, without internet and without other programs. It has [its own page](pdf.html).
+
+```velo
+use pdf
+```
+
+| How to use it | What it does |
+|---|---|
+| `pdf.open(data, password = "")` | open the bytes of a file, with its password if it has one |
+| `pdf.load(path, password = "")` | open a file of the disk (terminal) |
+| `pdf.create(options = {})` | a new document; options: `size`, `landscape` |
+| `pdf.merge(docs)` | several documents in one |
+| `pdf.show(target, doc, options = {})` | a reader in a page: zoom, search, and tools to write, draw, mark and fill in forms |
+| `pdf.Document` | a document: `pages`, `add_page`, `remove_page`, `move_page`, `append`, `extract`, `info`, `set_info`, `outline`, `set_outline`, `text`, `find`, `fields`, `fill`, `flatten`, `font`, `measure`, `flow`, `save`, `write` |
+| `pdf.Page` | a page: `text`, `lines`, `find`, `svg`, `images`, `links`, `notes`, `width`, `height`, `rotate`, `crop`, `write`, `image`, `rect`, `line`, `circle`, `ellipse`, `path`, `draw`, `highlight`, `link`, `note` |
+| `pdf.SIZES` | the sizes of paper, in points: `A3`, `A4`, `A5`, `A6`, `Letter`, `Legal`, `Tabloid` |
+| `pdf.cm(n)` | centimeters in points |
+| `pdf.mm(n)` | millimeters in points |
