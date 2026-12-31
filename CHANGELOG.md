@@ -1,5 +1,9 @@
 # Changes
 
+## 1.10.1
+
+- **Files that use each other are an error with a clear message.** When `a.velo` uses `b.velo` and `b.velo` uses `a.velo`, directly or through more files, each waited for the other and the program ended without printing anything. Now `velo run` and `velo build` stop before the program starts, with the whole circle and the line that closes it. New guide, with four ways to undo a circle: [docs/circular-modules.md](docs/circular-modules.md).
+
 ## 1.10.0
 
 - **Apps for Android and iPhone that really build**: `velo mobile` makes a new app, the APK, the AAB for the Play Store and the iOS project, or writes a GitHub workflow that builds them for you. The projects are small and use no other package. Twelve plugins work in the phone and in the browser: `App`, `Device`, `Preferences`, `Filesystem`, `Files`, `Share`, `Network`, `Haptics`, `Clipboard`, `Toast`, `StatusBar` and `LocalNotifications`, and one line adds a plugin of your own. Each change is tested on GitHub inside Android 13, 15 and 17 and the iPhone simulator. Guide in [docs/mobile.md](docs/mobile.md). Before this version, the projects written by `vellomobile` did not build.

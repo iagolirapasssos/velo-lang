@@ -1,4 +1,4 @@
-<!-- translated from docs/css.md, sha256 2464abdf239d6036 -->
+<!-- translated from docs/css.md, sha256 9ad75d7cc9ac8a17 -->
 
 # VelloCSS: uma folha de estilos moderna
 
@@ -14,7 +14,7 @@ Cole isto em um arquivo chamado `index.html` e abra:
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/velo-lang@1.10.0/web/vello.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/velo-lang@1.10.1/web/vello.css">
 </head>
 <body>
   <main class="vl-wrap vl-stack">

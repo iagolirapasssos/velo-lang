@@ -43,6 +43,10 @@ async fn open_editor(text) {
 
 It works with JavaScript packages too (`await use js "three"`). In a page joined by [Vite](web.html), each file loaded this way becomes a download of its own.
 
+### Files that use each other
+
+Two files that use each other wait for each other. See [Circular modules](circular-modules.html) for the message and four ways to undo it.
+
 ## JavaScript, Python and C++ modules
 
 ```velo

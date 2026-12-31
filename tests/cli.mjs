@@ -65,6 +65,26 @@ fs.writeFileSync(path.join(tmp, "tools.velo"), "pub fn twice(x) = x * 2\npub cla
   let stopped = ""; try { type("ab\x03"); } catch (e) { stopped = e.message; }
   check("input() in the editor: Ctrl+C stops the program", /Ctrl\+C/.test(stopped));
 }
+// files that use each other: an error with the whole circle, not a program that ends without a word
+{
+  const dir = path.join(tmp, "circles");
+  const prog = (files, ...args) => {
+    fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(dir, { recursive: true });
+    for (const [f, text] of Object.entries(files)) fs.writeFileSync(path.join(dir, f), text);
+    return spawnSync(process.execPath, [cli, ...(args.length ? args : ["run", "main.velo"])], { cwd: dir, encoding: "utf8", env });
+  };
+  const three = { "main.velo": 'use "./a" as a\nprint(a.x())\n', "a.velo": 'use "./b" as b\npub fn x() = b.x()\n', "b.velo": 'use math\nuse "./c.velo" { x as y }\npub fn x() = y()\n', "c.velo": 'use math\nuse "./a" as a\npub fn x() = 1\n' };
+  for (const args of [[], ["build", "main.velo", "-o", "out"]]) {
+    const r = prog(three, ...args);
+    check(`a circle of files is an error (${args[0] || "run"})`, r.status === 1 && /a\.velo -> b\.velo -> c\.velo -> a\.velo\./.test(r.stderr) && /c\.velo:2:1/.test(r.stderr), r.stdout + r.stderr);
+  }
+  const own = prog({ "main.velo": 'use "./main" as m\npub fn f() = 1\n' });
+  check("a file that uses itself is an error", own.status === 1 && /main\.velo uses itself/.test(own.stderr), own.stderr);
+  const shared = prog({ "main.velo": 'use "./a" as a\nuse "./b" as b\nprint(a.x() + b.x())\n', "a.velo": 'use "./c" as c\npub fn x() = c.x()\n', "b.velo": 'use "./a" as a\nuse "./c" as c\npub fn x() = c.x() + a.x()\n', "c.velo": 'print("once")\npub fn x() = 1\n' });
+  check("files that share another file are not a circle", shared.status === 0 && shared.stdout === "once\n3\n", shared.stdout + shared.stderr);
+  const late = prog({ "main.velo": 'use "./app" as app\nprint(await app.edit("hi"))\n', "app.velo": 'pub fn title() = "Notes"\npub async fn edit(t) {\n  let e = await use "./editor"\n  return e.open(t)\n}\n', "editor.velo": 'use "./app" as app\npub fn open(t) = app.title() + ": " + t\n' });
+  check("await use inside a function undoes a circle", late.status === 0 && late.stdout === "Notes: hi\n", late.stdout + late.stderr);
+}
 // 5. in a real terminal: arrows, Tab, input(), Ctrl+C and Ctrl+D (Linux and macOS)
 if (process.platform !== "win32") {
   const term = (steps) => { const r = spawnSync("python3", [path.join(root, "tests/terminal.py")], { encoding: "utf8", env, cwd: tmp, input: JSON.stringify({ cmd: [process.execPath, cli], steps }), timeout: 90000 }); try { return JSON.parse(r.stdout); } catch { return { out: r.stdout + r.stderr, missing: "?" }; } };
