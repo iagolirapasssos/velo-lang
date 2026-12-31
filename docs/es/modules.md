@@ -1,4 +1,4 @@
-<!-- translated from docs/modules.md, sha256 61d3d5fbcc7e575d -->
+<!-- translated from docs/modules.md, sha256 901e49abf062e59c -->
 
 # Módulos
 
@@ -44,6 +44,10 @@ async fn open_editor(text) {
 ```
 
 También funciona con paquetes de JavaScript (`await use js "three"`). En una página hecha con [Vite](web.html#bigger-projects-vite), cada archivo cargado así se vuelve una descarga separada.
+
+### Archivos que se usan el uno al otro
+
+Dos archivos que se usan el uno al otro se quedan esperando. Mira en [Módulos circulares](circular-modules.html) el mensaje y cuatro maneras de deshacerlo.
 
 ## Módulos de JavaScript, Python y C++
 

@@ -120,12 +120,37 @@ function sourceFiles(given = {}) {
   };
   return get;
 }
+// a.velo uses b.velo and b.velo uses a.velo: each waits for the other to finish, and the program would end without
+// a word. Walks the `use` lines depth first; a file found again while it is still open closes a circle.
+// graph: file -> { shown, src, uses: [{ to, line, col }] }. `await use` inside a function is not here: it runs later.
+function checkCircles(graph) {
+  const state = new Map(); // 1: open (on the path), 2: finished
+  for (const start of graph.keys()) {
+    if (state.has(start)) continue;
+    const path = [{ file: start, i: 0 }];
+    state.set(start, 1);
+    while (path.length) {
+      const top = path[path.length - 1], node = graph.get(top.file), u = node.uses[top.i++];
+      if (!u) { state.set(top.file, 2); path.pop(); continue; }
+      if (!graph.has(u.to) || state.get(u.to) === 2) continue;
+      if (state.get(u.to) === 1) {
+        const circle = path.slice(path.findIndex((p) => p.file === u.to)).map((p) => graph.get(p.file).shown);
+        const e = new VeloError(circle.length === 1 ? t("selfUse", circle[0]) : t("circularUse", [...circle, circle[0]].join(" -> ")), u.line, u.col, node.shown);
+        e.src = node.src;
+        throw e;
+      }
+      state.set(u.to, 1);
+      path.push({ file: u.to, i: 0 });
+    }
+  }
+}
 function compileProject(entry, outDir, opts = {}) {
   const root = path.dirname(path.resolve(entry));
   const queue = opts.start ? [...opts.start] : [path.resolve(entry)]; // start: only these files (what a line of the interactive editor uses)
   const done = new Set();
   const outputs = [];
   const read = sourceFiles(opts.src !== undefined ? { [path.resolve(entry)]: opts.src } : {});
+  const graph = new Map(); // for checkCircles
   const exportsOf = new Map(), typeUses = []; // t.Box checks: the pub names of each file, and the uses to check
   while (queue.length) {
     const item = queue.shift();
@@ -161,8 +186,12 @@ function compileProject(entry, outDir, opts = {}) {
     fs.writeFileSync(outFile, res.code + inlineSourceMap(res.map, url.pathToFileURL(file).href) + "\n");
     sourceMaps.set(outFile, { src, map: res.map, file: relCwd(file) });
     outputs.push(outFile);
-    for (const d of res.deps) queue.push(d.startsWith("velo-lib:") ? d : path.resolve(path.dirname(file), d));
+    const target = (d) => (d.startsWith("velo-lib:") ? d : path.resolve(path.dirname(file), d));
+    for (const d of res.deps) queue.push(target(d));
+    const real = (d) => (d.startsWith("velo-lib:") ? path.join(opts.libRoot, d.slice(9)) : velloFile(target(d)));
+    graph.set(file, { shown: lib ? "libs/" + lib : relCwd(file), src, uses: res.uses.map((u) => ({ ...u, to: real(u.dep) })) });
   }
+  checkCircles(graph);
   // fn f(b: t.Nada) where the file of t has no pub Nada: an error now, not when the program runs
   for (const u of typeUses) {
     const ex = exportsOf.get(u.target);

@@ -69,6 +69,8 @@ const M = {
   // CLI
   usage: ["Usage", "Uso", "Uso"],
   compiled: ["Compiled {0} file(s) to {1}", "{0} arquivo(s) compilado(s) em {1}", "{0} archivo(s) compilado(s) en {1}"],
+  circularUse: ["Circular use: {0}. Each file waits for the other one, so none of them can start. Put what they share in a third file, or load one of them inside a function with 'await use'", "use circular: {0}. Cada arquivo espera o outro, então nenhum consegue começar. Ponha o que eles dividem em um terceiro arquivo, ou carregue um deles dentro de uma função com 'await use'", "use circular: {0}. Cada archivo espera al otro, así que ninguno puede empezar. Pon lo que comparten en un tercer archivo, o carga uno de ellos dentro de una función con 'await use'"],
+  selfUse: ["The file {0} uses itself: remove this line, its names are already here", "O arquivo {0} usa ele mesmo: tire esta linha, os nomes dele já estão aqui", "El archivo {0} se usa a sí mismo: quita esta línea, sus nombres ya están aquí"],
   noFile: ["File not found: {0}", "Arquivo não encontrado: {0}", "Archivo no encontrado: {0}"],
   checkOk: ["No problems found in {0}", "Nenhum problema encontrado em {0}", "No se encontraron problemas en {0}"],
   needTool: ["This needs '{0}' installed and on your PATH", "Isto precisa do '{0}' instalado e no PATH", "Esto necesita '{0}' instalado y en el PATH"],

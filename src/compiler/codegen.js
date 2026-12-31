@@ -159,6 +159,7 @@ export class CodeGen {
     this.tmp = 0;
     this.curLine = 1;
     this.deps = [];
+    this.uses = []; // the `use` lines that load a file before this one starts: {dep, line, col}
   }
   err(msg, node) { throw new VeloError(msg, node?.line ?? 0, node?.col ?? 0, this.opts.file); }
   emit(s) { this.lines.push("  ".repeat(this.ind) + s); this.map.push(this.curLine); }
@@ -219,7 +220,7 @@ export class CodeGen {
       this.declareTemps();
       this.lines.splice(1, 0, ...this.typeRefLines);
       this.map.splice(1, 0, ...this.typeRefLines.map(() => this.map[0] || 1));
-      return { code: this.lines.join("\n") + "\n", map: this.map, deps: this.deps, declared: Object.fromEntries(declared) };
+      return { code: this.lines.join("\n") + "\n", map: this.map, deps: this.deps, uses: this.uses, declared: Object.fromEntries(declared) };
     }
     this.stmts(program.body);
     this.declareTemps();
@@ -230,7 +231,7 @@ export class CodeGen {
       if (s.type === "VarDecl") exports.push(...this.patternNames(s.target));
       else if (s.name) exports.push(s.name);
     }
-    return { code: this.lines.join("\n") + "\n", map: this.map, deps: this.deps, exports, typeUses: this.typeUses };
+    return { code: this.lines.join("\n") + "\n", map: this.map, deps: this.deps, uses: this.uses, exports, typeUses: this.typeUses };
   }
 
   declare(scope, name, kind, node, extra = {}) {
@@ -936,6 +937,7 @@ export class CodeGen {
       // a library written in VelloScript that comes with VelloScript (libs/)
       const dep = "velo-lib:" + VELO_LIBS[s.source];
       this.deps.push(dep);
+      this.uses.push({ dep, line: s.line, col: s.col });
       bind(`await __v.importVelo(${JSON.stringify(dep)}, null)`);
       if (!s.names) this.emit(`__v.useMod(${JSON.stringify(this.id(defName))}, ${JSON.stringify(dep)}, null);`);
     } else if (s.lang === "std") {
@@ -965,11 +967,13 @@ export class CodeGen {
         for (const seg of src.split("/")) { if (seg === "..") parts.pop(); else if (seg !== ".") parts.push(seg); }
         src = "velo-lib:" + parts.join("/");
         this.deps.push(src);
+        this.uses.push({ dep: src, line: s.line, col: s.col });
         bind(`await __v.importVelo(${JSON.stringify(src)}, null)`);
         if (!s.names) this.emit(`__v.useMod(${JSON.stringify(this.id(defName))}, ${JSON.stringify(src)}, null);`);
         return;
       }
       this.deps.push(src);
+      this.uses.push({ dep: src, line: s.line, col: s.col });
       if (s.alias) this.fileAliases.set(s.alias, src);
       bind(`await __v.importVelo(${JSON.stringify(src)}, ${this.opts.target === "web" ? "null" : "import.meta.url"})`);
       if (!s.names) this.emit(`__v.useMod(${JSON.stringify(this.id(defName))}, ${JSON.stringify(src)}, ${this.opts.target === "web" ? "null" : "import.meta.url"});`);

@@ -10,7 +10,7 @@ import path from "node:path";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const TRANSLATIONS = ["pt", "es"];
 // the pages, in the order of the menu
-export const ORDER = ["index", "getting-started", "features", "basics", "control-flow", "functions", "collections", "classes", "pattern-matching", "errors", "async", "parallel", "memory", "modules", "interop", "libraries", "ai", "ui", "3d", "web", "css", "mobile", "latex", "pdf", "server", "stdlib", "post-quantum", "velo-libs", "libs-reference", "executables", "optimizing", "cli", "compiler", "spec", "cheatsheet"];
+export const ORDER = ["index", "getting-started", "features", "basics", "control-flow", "functions", "collections", "classes", "pattern-matching", "errors", "async", "parallel", "memory", "modules", "circular-modules", "interop", "libraries", "ai", "ui", "3d", "web", "css", "mobile", "latex", "pdf", "server", "stdlib", "post-quantum", "velo-libs", "libs-reference", "executables", "optimizing", "cli", "compiler", "spec", "cheatsheet"];
 export const GENERATED_PAGES = ["stdlib", "libs-reference"]; // made by scripts/docs-reference.mjs in every language
 const MARK = /^<!-- translated from docs\/([\w-]+)\.md, sha256 (\w+) -->\n+/;
 
