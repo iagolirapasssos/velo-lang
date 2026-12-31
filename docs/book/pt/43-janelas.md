@@ -146,7 +146,7 @@ Um programa pode estar certo e ainda assim ser ruim de usar. Alguns hábitos sim
 - **Diga o que o botão faz.** "Apagar conta" é melhor que "OK".
 - **Responda na hora.** Se algo demora, mostre que está trabalhando.
 - **Permita desfazer.** É melhor que perguntar "tem certeza?" a cada passo.
-- **Não dependa só da cor.** Uma em cada doze pessoas confunde algumas delas.
+- **Não dependa só da cor.** Cerca de um em cada doze homens confunde algumas delas.
 - **Lembre de quem usa só o teclado ou um leitor de tela.** Ícones sozinhos precisam de um texto.
 - **Assista alguém usando**, sem ajudar. Cinco minutos ensinam mais que um mês de suposições.
 

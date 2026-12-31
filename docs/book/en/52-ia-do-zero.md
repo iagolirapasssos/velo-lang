@@ -213,7 +213,7 @@ And the programs that write? The seed of the idea is old: given what came before
 
 ```velo
 use random
-random.seed(12)
+random.seed(5)
 let text = "the cat saw the rat and the rat saw the cheese and the cat ran and the rat ran to the hole"
 var followers = {}
 let ws = text.words()
@@ -232,7 +232,7 @@ print(result.join(" "))
 ```
 
 ```out
-the rat and the hole
+the cat ran and the cat ran to the hole
 ```
 
 Sentences that almost make sense, from a single line of text. The large language models look back thousands of words, and not one, with networks of billions of weights. But the question they answer is still the same: what comes next?
