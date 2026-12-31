@@ -58,7 +58,8 @@ renderer.heading = function ({ tokens, depth }) {
     for (let n = 2; now.ids.includes(id); n++) id = slug(text) + "-" + n;
   } else id = ids[now.page][now.ids.length] ?? slug(text);
   now.ids.push(id);
-  return `<h${depth} id="${id}">${text}</h${depth}>\n`;
+  const link = depth > 1 ? `<a class="anchor" href="#${id}" data-i18n-title="shareSection" aria-label="${I18N[now.lang].shareSection}"><span class="material-symbols-rounded" aria-hidden="true">link</span></a>` : "";
+  return `<h${depth} id="${id}">${text}${link}</h${depth}>\n`;
 };
 renderer.link = function ({ href, title, tokens }) {
   let to = href.replace(/^([\w-]+)\.md(?=#|$)/, "$1.html");
@@ -73,6 +74,32 @@ renderer.code = function ({ text, lang }) {
   return `<pre class="${lang === "velo" ? "hl-src velo" : ""}">${tryBtn}<code>${esc}</code></pre>\n`;
 };
 marked.use({ renderer });
+
+// sharing: a menu of plain links, and what the other sites show when somebody pastes the address
+const attr = (s) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+const BLOCKS = /^ *```[\s\S]*?^ *```$/gm;
+const plain = (md) => md.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[`*]/g, "").replace(/\s+/g, " ").trim();
+/** The introduction of a page as one short text or, in a page without one, what its sections are about. */
+function summary(md) {
+  const intro = md.replace(/^#\s.*\n/m, "").split(/^## /m)[0].replace(BLOCKS, "").split(/\n{2,}/).map((p) => p.trim()).find((p) => /^[\p{L}\d`*[¿¡"]/u.test(p) && !/^(\d+\.|\* )/.test(p) && !/:$/.test(p));
+  const text = plain(intro ?? md.replace(BLOCKS, "").split("\n").filter((l) => /^## /.test(l)).map((l) => l.slice(3)).join(", ")).replace(/[^.!?)]$/, "$&.");
+  return text.length <= 200 ? text : text.slice(0, 200).replace(/\s+\S*$/, "") + "...";
+}
+function shareMenu(url, title) {
+  const u = encodeURIComponent(url), n = encodeURIComponent(title), both = encodeURIComponent(`${title}\n${url}`);
+  const items = [["WhatsApp", `https://wa.me/?text=${both}`], ["Telegram", `https://t.me/share/url?url=${u}&text=${n}`], ["X", `https://x.com/intent/post?text=${n}&url=${u}`],
+    ["Facebook", `https://www.facebook.com/sharer/sharer.php?u=${u}`], ["LinkedIn", `https://www.linkedin.com/sharing/share-offsite/?url=${u}`], ["Reddit", `https://www.reddit.com/submit?url=${u}&title=${n}`]];
+  return `<details class="share" data-url="${attr(url)}" data-title="${attr(title)}"><summary class="btn"><span class="material-symbols-rounded" aria-hidden="true">share</span><span data-i18n="share">Share</span></summary><div class="share-menu">
+<button type="button" class="share-copy"><span class="material-symbols-rounded" aria-hidden="true">content_copy</span><span data-i18n="shareCopy" aria-live="polite">Copy link</span></button>
+${items.map(([name, to]) => `<a href="${attr(to)}" target="_blank" rel="noopener noreferrer"><span class="material-symbols-rounded" aria-hidden="true">open_in_new</span>${name}</a>`).join("\n")}
+<a href="mailto:?subject=${n}&amp;body=${both}"><span class="material-symbols-rounded" aria-hidden="true">mail</span><span data-i18n="shareEmail">E-mail</span></a>
+</div></details>`;
+}
+const LOCALE = { en: "en_US", pt: "pt_BR", es: "es_ES" };
+const preview = (l, url, title, about) => `<meta name="description" content="${attr(about)}">` + Object.entries({
+  "og:type": "article", "og:site_name": "VelloScript", "og:title": title, "og:description": about, "og:url": url, "og:locale": LOCALE[l],
+  "og:image": SITE + "assets/share.png", "og:image:width": "1200", "og:image:height": "630", "og:image:alt": "VelloScript",
+}).map(([k, v]) => `<meta property="${k}" content="${attr(v)}">`).join("") + `<meta name="twitter:card" content="summary_large_image">`;
 
 const written = {}; // "pt/basics.html" -> { ids, links }
 for (const lang of DOC_LANGS) {
@@ -92,19 +119,21 @@ for (const lang of DOC_LANGS) {
     const alternates = DOC_LANGS.map((l) => `<link rel="alternate" hreflang="${l}" href="${SITE}docs/${l === "en" ? "" : l + "/"}${d}.html">`).join("");
     // someone who reads the site in Portuguese or Spanish goes from an English address to the same page in that language
     const go = lang === "en" ? `<script>try{var l=localStorage.getItem("velo-lang")||(navigator.language||"").slice(0,2);if((l==="pt"||l==="es")&&!/[?&]lang=en\b/.test(location.search))location.replace(l+"/${d}.html"+location.hash)}catch(e){}</script>` : "";
+    const address = `${SITE}docs/${dir}${d}.html`, name = `${plain(titles[d])} - ${T.suffix}`;
     const headerHere = fill(header, { root: up, a_docs: "active" }).replace(`${up}docs/index.html`, `${up}docs/${dir}index.html`);
-    const doc = `<!doctype html><html lang="${lang}" data-doc-lang="${lang}" data-doc-page="${d}" data-doc-root="${lang === "en" ? "" : "../"}"><head>${go}${fill(head, { root: up })}<title>${titles[d].replace(/`/g, "")} - ${T.suffix}</title><link rel="canonical" href="${SITE}docs/${dir}${d}.html">${alternates}</head><body>
+    const doc = `<!doctype html><html lang="${lang}" data-doc-lang="${lang}" data-doc-page="${d}" data-doc-root="${lang === "en" ? "" : "../"}"><head>${go}${fill(head, { root: up })}<title>${attr(name)}</title>${preview(lang, address, plain(titles[d]), summary(src[d].md) || name)}<link rel="canonical" href="${address}">${alternates}</head><body>
 ${headerHere}
-<div class="docs"><nav class="side">${side}</nav><article>${notice}${html}<div class="pager">${prev}${next}</div></article></div>
+<div class="docs"><nav class="side">${side}</nav><article>${shareMenu(address, name)}${notice}${html}<div class="pager">${prev}${next}</div></article></div>
 <footer><span data-i18n="footer"></span></footer>
 <script type="module">
-import { setupChrome, highlight } from "${up}assets/app.js";
+import { setupChrome, setupShare, highlight } from "${up}assets/app.js";
 document.querySelectorAll("pre.velo code").forEach((el) => { el.innerHTML = highlight(el.textContent); });
 document.querySelectorAll(".try").forEach((b) => b.addEventListener("click", () => {
   const code = b.parentElement.querySelector("code").textContent;
   location.href = "${up}playground.html#code=" + encodeURIComponent(btoa(unescape(encodeURIComponent(code))));
 }));
 setupChrome();
+setupShare();
 </script></body></html>`;
     fs.writeFileSync(path.join(out, "docs", dir, d + ".html"), inLang(doc, lang));
   });
