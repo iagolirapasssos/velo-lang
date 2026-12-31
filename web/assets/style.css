@@ -115,6 +115,20 @@ footer { border-top: 1px solid var(--line); margin-top: 40px; padding: 28px 24px
 .docs article th { background: var(--panel2); }
 .docs article .notice { display: flex; gap: 10px; align-items: center; background: var(--panel2); border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px; margin: 0 0 24px; }
 .try { position: absolute; top: 8px; right: 8px; font-size: 12px; padding: 4px 10px; }
+.share { position: relative; float: right; margin: 4px 0 8px 16px; z-index: 5; }
+.share summary { list-style: none; }
+.share summary::-webkit-details-marker { display: none; }
+.share-menu { position: absolute; right: 0; top: calc(100% + 6px); min-width: 210px; padding: 6px; background: var(--bg2); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 32px rgb(0 0 0 / 0.25); }
+.share-menu a, .share-menu button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 8px 10px; border: 0; border-radius: 8px; background: none; color: var(--text); font: inherit; font-size: 15px; text-align: left; cursor: pointer; }
+.share-menu a:hover, .share-menu button:hover { background: var(--panel2); text-decoration: none; }
+.share-menu .material-symbols-rounded { color: var(--muted); }
+.docs article h2 { clear: both; }
+.docs article :is(h2, h3, h4) { scroll-margin-top: 72px; }
+.anchor { margin-left: 8px; color: var(--muted); opacity: 0; }
+.anchor .material-symbols-rounded { font-size: 0.8em; }
+.anchor:hover { color: var(--accent2); text-decoration: none; }
+:is(h2, h3, h4):hover > .anchor, .anchor:focus-visible, .anchor.done { opacity: 1; }
+@media (hover: none) { .anchor { opacity: 0.6; } }
 .pager { display: flex; justify-content: space-between; margin-top: 48px; gap: 12px; }
 
 @media (max-width: 960px) {
@@ -122,8 +136,8 @@ footer { border-top: 1px solid var(--line); margin-top: 40px; padding: 28px 24px
   .pg { grid-template-columns: 1fr; grid-template-rows: auto 55vh 40vh; height: auto; }
   .pg aside { border-right: 0; border-bottom: 1px solid var(--line); max-height: 180px; }
   .pane + .pane { border-left: 0; border-top: 1px solid var(--line); }
-  .docs { grid-template-columns: 1fr; }
-  .docs nav.side { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; padding: 12px; }
+  .docs { grid-template-columns: minmax(0, 1fr); }
+  .docs nav.side { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; padding: 12px; max-height: 148px; } /* the page itself shows at once; the menu scrolls */
   .docs article { padding: 24px 18px 60px; }
   .nav a span.lbl { display: none; }
 }

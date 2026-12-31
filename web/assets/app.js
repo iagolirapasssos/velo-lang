@@ -16,7 +16,7 @@ export const I18N = {
     f8t: "Your language", f8d: "Compiler messages in English, Portuguese and Spanish.",
     installTitle: "Install", installSub: "Download the executable for your system, or install with Node.js.", cliInstallTitle: "Install from the terminal", cliInstallSub: "One command finds your system, downloads VelloScript and puts it on your PATH. Then type velo version.", cliManual: "By hand", cliUnixHint: "Open the Terminal app and paste the line. You can read the script first: install.sh in the repository.", cliWinHint: "Open PowerShell (Start menu, type PowerShell) and paste the line. No administrator needed.", copy: "Copy",
     studioTitle: "VelloScript Studio, the editor for VelloScript", studioSub: "A code editor made only for VelloScript, like Sublime Text, with extensions like VS Code. Colors, completion, live errors and Run with Ctrl+B. The VelloScript compiler comes inside.", studioWin: "Installer, 64-bit", studioExt: "Write extensions", studioExtSub: "The extension API", studioWeb: "Open in the browser", studioWebSub: "Nothing to install",
-    run: "Run", running: "Running...", output: "Output", examples: "Examples", share: "Share", copied: "Link copied",
+    run: "Run", running: "Running...", output: "Output", examples: "Examples", share: "Share", copied: "Link copied", shareCopy: "Copy link", shareSection: "Copy the link to this section", shareEmail: "E-mail", shareFail: "Copy it from the address bar",
     showJs: "JS", clear: "Clear", theme: "Theme", ready: "Ready", compiledIn: "Finished in {0} ms", failed: "Failed",
     shortcut: "Ctrl+Enter runs the code", footer: "VelloScript is free and open source under the Apache 2.0 license. Made by Prof. Iago Lira.",
     next: "Next", prev: "Previous", tryIt: "Try it", interopTitle: "Works with the languages you already use",
@@ -39,7 +39,7 @@ export const I18N = {
     f8t: "No seu idioma", f8d: "Mensagens do compilador em inglês, português e espanhol.",
     installTitle: "Instalação", installSub: "Baixe o executável do seu sistema ou instale com Node.js.", cliInstallTitle: "Instalar pelo terminal", cliInstallSub: "Um comando descobre o seu sistema, baixa a VelloScript e coloca no PATH. Depois digite velo version.", cliManual: "Manualmente", cliUnixHint: "Abra o Terminal e cole a linha. Você pode ler o script antes: install.sh no repositório.", cliWinHint: "Abra o PowerShell (menu Iniciar, digite PowerShell) e cole a linha. Não precisa ser administrador.", copy: "Copiar",
     studioTitle: "VelloScript Studio, o editor da VelloScript", studioSub: "Um editor de código feito só para a VelloScript, como o Sublime Text, com extensões como o VS Code. Cores, completação, erros ao vivo e Rodar com Ctrl+B. O compilador da VelloScript já vem dentro.", studioWin: "Instalador, 64 bits", studioExt: "Criar extensões", studioExtSub: "A API de extensões", studioWeb: "Abrir no navegador", studioWebSub: "Sem instalar nada",
-    run: "Rodar", running: "Rodando...", output: "Saída", examples: "Exemplos", share: "Compartilhar", copied: "Link copiado",
+    run: "Rodar", running: "Rodando...", output: "Saída", examples: "Exemplos", share: "Compartilhar", copied: "Link copiado", shareCopy: "Copiar link", shareSection: "Copiar o link desta parte", shareEmail: "E-mail", shareFail: "Copie da barra de endereço",
     showJs: "JS", clear: "Limpar", theme: "Tema", ready: "Pronto", compiledIn: "Concluído em {0} ms", failed: "Falhou",
     shortcut: "Ctrl+Enter roda o código", footer: "A VelloScript é livre e de código aberto, com a licença Apache 2.0. Feita pelo Prof. Iago Lira.",
     next: "Próximo", prev: "Anterior", tryIt: "Testar", interopTitle: "Funciona com as linguagens que você já usa",
@@ -62,7 +62,7 @@ export const I18N = {
     f8t: "En tu idioma", f8d: "Mensajes del compilador en inglés, portugués y español.",
     installTitle: "Instalación", installSub: "Descarga el ejecutable de tu sistema o instala con Node.js.", cliInstallTitle: "Instalar desde la terminal", cliInstallSub: "Un comando detecta tu sistema, descarga VelloScript y lo pone en el PATH. Luego escribe velo version.", cliManual: "A mano", cliUnixHint: "Abre la Terminal y pega la línea. Puedes leer el script antes: install.sh en el repositorio.", cliWinHint: "Abre PowerShell (menú Inicio, escribe PowerShell) y pega la línea. No hace falta ser administrador.", copy: "Copiar",
     studioTitle: "VelloScript Studio, el editor de VelloScript", studioSub: "Un editor de código hecho solo para VelloScript, como Sublime Text, con extensiones como VS Code. Colores, autocompletado, errores en vivo y Ejecutar con Ctrl+B. El compilador de VelloScript viene incluido.", studioWin: "Instalador, 64 bits", studioExt: "Crear extensiones", studioExtSub: "La API de extensiones", studioWeb: "Abrir en el navegador", studioWebSub: "Sin instalar nada",
-    run: "Ejecutar", running: "Ejecutando...", output: "Salida", examples: "Ejemplos", share: "Compartir", copied: "Enlace copiado",
+    run: "Ejecutar", running: "Ejecutando...", output: "Salida", examples: "Ejemplos", share: "Compartir", copied: "Enlace copiado", shareCopy: "Copiar enlace", shareSection: "Copiar el enlace de esta parte", shareEmail: "Correo", shareFail: "Cópialo de la barra de direcciones",
     showJs: "JS", clear: "Limpiar", theme: "Tema", ready: "Listo", compiledIn: "Terminado en {0} ms", failed: "Falló",
     shortcut: "Ctrl+Enter ejecuta el código", footer: "VelloScript es libre y de código abierto, con la licencia Apache 2.0. Creado por el Prof. Iago Lira.",
     next: "Siguiente", prev: "Anterior", tryIt: "Probar", interopTitle: "Funciona con los lenguajes que ya usas",
@@ -107,6 +107,35 @@ export function setupChrome(onLang) {
     localStorage.setItem("velo-theme", next);
   });
   applyI18n();
+}
+
+// ---------- share a page of the docs ----------
+// The menu is made of plain links, so it also works without this code. Here: the share window of the phone,
+// the copy button, and the button beside each heading, which copies the address of that part.
+export function setupShare(root = document) {
+  const box = root.querySelector(".share");
+  if (!box) return;
+  const { url, title } = box.dataset, copyBtn = box.querySelector(".share-copy"), label = copyBtn.querySelector("[data-i18n]");
+  const copy = async (text) => { try { await navigator.clipboard.writeText(text); return true; } catch { return false; } };
+  const phone = () => typeof navigator.share === "function" && matchMedia("(pointer: coarse)").matches;
+  box.querySelector("summary").addEventListener("click", (e) => {
+    if (box.open || !phone()) return;
+    e.preventDefault();
+    navigator.share({ title, url }).catch((err) => { if (err.name !== "AbortError") box.open = true; });
+  });
+  copyBtn.addEventListener("click", async () => {
+    label.textContent = tr((await copy(url)) ? "copied" : "shareFail");
+    setTimeout(() => { label.textContent = tr("shareCopy"); }, 1800);
+  });
+  root.addEventListener("click", (e) => { if (box.open && (!box.contains(e.target) || e.target.closest(".share-menu a"))) box.open = false; });
+  root.addEventListener("keydown", (e) => { if (e.key === "Escape" && box.open) { box.open = false; box.querySelector("summary").focus(); } });
+  root.querySelectorAll(".anchor").forEach((a) => a.addEventListener("click", async () => {
+    // the click itself goes to the part, so the address bar has the link too
+    const icon = a.firstElementChild;
+    if (!(await copy(url + a.getAttribute("href")))) return;
+    icon.textContent = "check"; a.classList.add("done"); a.title = tr("copied");
+    setTimeout(() => { icon.textContent = "link"; a.classList.remove("done"); a.title = tr("shareSection"); }, 1800);
+  }));
 }
 
 // ---------- highlighting ----------
