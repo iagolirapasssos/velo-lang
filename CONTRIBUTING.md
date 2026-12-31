@@ -55,3 +55,7 @@ Before a pull request:
 ## License
 
 By sending a contribution you agree that it is shared under the project's license, the [Apache License 2.0](LICENSE).
+
+## The book
+
+`docs/book/pt/` is a course that teaches programming with VelloScript, one file for each chapter. The site publishes it in the Book tab of the documentation. The programs are real: what each one shows is written below it by `node scripts/book.mjs write`, and `npm test` fails when a result changes. The comment at the top of `scripts/book.mjs` lists the words that can follow ```` ```velo ````. A translation goes in `docs/book/en/` or `docs/book/es/`, with the same file name; the chapters without one open in Portuguese.
