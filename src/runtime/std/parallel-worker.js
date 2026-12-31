@@ -38,7 +38,10 @@ parentPort.on("message", async (m) => {
     const f = await make(m.src, m.mods);
     if (m.wire && v.fromWire) m = v.fromWire(m);
     let value;
-    if (m.kind === "map") { value = []; for (const x of m.items) value.push(await f(x)); }
+    // each task starts its own random numbers: they depend on the seed of the program and on the place of the task
+    const seeds = m.rng || { base: null, first: 0 };
+    rt.rngTask(seeds.base, seeds.first);
+    if (m.kind === "map") { value = []; for (const x of m.items) { rt.rngTask(seeds.base, seeds.first + value.length); value.push(await f(x)); } }
     else value = await f(m.start, m.end, ...m.args);
     const w = v.toWire ? v.toWire(value, true) : value;
     parentPort.postMessage({ id: m.id, ok: true, value: w, wire: w !== value });

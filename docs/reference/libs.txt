@@ -73,6 +73,30 @@ fisher_exact|exact test for a 2x2 table: `{statistic, pvalue}`|teste exato para 
 linregress|the line closest to the points, with its correlation and p-value|a reta mais próxima dos pontos, com a correlação e o valor-p|la recta más cercana a los puntos, con su correlación y su valor p
 pearsonr|correlation, and its p-value|correlação, e o valor-p dela|correlación, y su valor p
 spearmanr|correlation of the ranks, and its p-value|correlação das posições, e o valor-p dela|correlación de las posiciones, y su valor p
+bootstrap|the interval of any statistic, by drawing samples out of the data: `{value, low, high, stderr}`|o intervalo de qualquer estatística, sorteando amostras dos próprios dados: `{value, low, high, stderr}`|el intervalo de cualquier estadística, sorteando muestras de los propios datos: `{value, low, high, stderr}`
+permutation_test|how often chance alone gives a difference this large between two groups: `{statistic, pvalue}`|com que frequência só o acaso dá uma diferença deste tamanho entre dois grupos: `{statistic, pvalue}`|con qué frecuencia el azar solo da una diferencia de este tamaño entre dos grupos: `{statistic, pvalue}`
+
+@linalg|Linear algebra on lists of rows: systems, decompositions, eigenvalues, the exponential of a matrix.|Álgebra linear com listas de linhas: sistemas, decomposições, autovalores, a exponencial de uma matriz.|Álgebra lineal con listas de filas: sistemas, descomposiciones, valores propios, la exponencial de una matriz.
+use_simd|turn the SIMD loops on or off; the results agree to the last few digits|liga ou desliga os laços SIMD; os resultados são iguais até os últimos dígitos|activa o desactiva los bucles SIMD; los resultados coinciden hasta los últimos dígitos
+matmul|matrix multiplication|multiplicação de matrizes|multiplicación de matrices
+matvec|a matrix times a list of numbers|uma matriz vezes uma lista de números|una matriz por una lista de números
+transpose|the rows as columns|as linhas como colunas|las filas como columnas
+identity|the identity matrix|a matriz identidade|la matriz identidad
+solve|the `x` of `a x = b`; `b` can be a matrix with one column for each system|o `x` de `a x = b`; `b` pode ser uma matriz com uma coluna para cada sistema|la `x` de `a x = b`; `b` puede ser una matriz con una columna para cada sistema
+inv|inverse of a matrix|inversa de uma matriz|inversa de una matriz
+det|determinant|determinante|determinante
+lu|two triangles and the order of the rows: `{l, u, perm}`|dois triângulos e a ordem das linhas: `{l, u, perm}`|dos triángulos y el orden de las filas: `{l, u, perm}`
+cholesky|the triangle `l` with `l l^T = a`, for a positive definite matrix|o triângulo `l` com `l l^T = a`, para uma matriz definida positiva|el triángulo `l` con `l l^T = a`, para una matriz definida positiva
+qr|perpendicular columns and a triangle: `{q, r}`|colunas perpendiculares e um triângulo: `{q, r}`|columnas perpendiculares y un triángulo: `{q, r}`
+lstsq|the least squares solution; the shortest one when there are many|a solução de mínimos quadrados; a mais curta quando há muitas|la solución de mínimos cuadrados; la más corta cuando hay muchas
+svd|singular values, from the largest: `{u, s, vt}`|valores singulares, a partir do maior: `{u, s, vt}`|valores singulares, desde el mayor: `{u, s, vt}`
+pinv|the inverse in the sense of least squares, for any matrix|a inversa no sentido dos mínimos quadrados, para qualquer matriz|la inversa en el sentido de los mínimos cuadrados, para cualquier matriz
+rank|how many rows are independent|quantas linhas são independentes|cuántas filas son independientes
+cond|how much an error in the data can grow in `solve`|quanto um erro nos dados pode crescer em `solve`|cuánto puede crecer un error de los datos en `solve`
+norm|the size of a matrix or vector: `"fro"`, 1, 2 or `inf`|o tamanho de uma matriz ou vetor: `"fro"`, 1, 2 ou `inf`|el tamaño de una matriz o vector: `"fro"`, 1, 2 o `inf`
+eigh|eigenvalues and eigenvectors of a symmetric matrix: `{values, vectors}`|autovalores e autovetores de uma matriz simétrica: `{values, vectors}`|valores y vectores propios de una matriz simétrica: `{values, vectors}`
+eig|the same for any square matrix, with complex results: `{values, imag, vectors, vectors_imag}`|o mesmo para qualquer matriz quadrada, com resultados complexos: `{values, imag, vectors, vectors_imag}`|lo mismo para cualquier matriz cuadrada, con resultados complejos: `{values, imag, vectors, vectors_imag}`
+expm|the exponential of a matrix|a exponencial de uma matriz|la exponencial de una matriz
 
 @physics|Physics: constants, mechanics, orbits, relativity, quantum and statistical mechanics, electromagnetism, waves. SI units.|Física: constantes, mecânica, órbitas, relatividade, mecânica quântica e estatística, eletromagnetismo, ondas. Unidades do SI.|Física: constantes, mecánica, órbitas, relatividad, mecánica cuántica y estadística, electromagnetismo, ondas. Unidades del SI.
 G|constant of gravitation|constante da gravitação|constante de gravitación

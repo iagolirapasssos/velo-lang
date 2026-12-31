@@ -1,0 +1,778 @@
+# linalg.velo - linear algebra on lists of rows: products, systems, decompositions, functions of a matrix.
+#
+#   use linalg
+#   let x = linalg.solve(a, b)
+#   let s = linalg.svd(a)            # {u, s, vt}
+#   let e = linalg.eig(a)            # {values, imag, vectors, vectors_imag}
+#
+# Every function takes and gives plain lists ([[1.0, 2.0], [3.0, 4.0]]). Inside, a matrix is one block of numbers, and the
+# loops that take the time use the SIMD module of tb_fast.velo where WebAssembly is available; where it is not, ordinary
+# loops give the same numbers to the last few digits.
+#
+# References
+#   Golub and Van Loan, Matrix Computations, 4th edition: blocked LU (3.2), Householder QR (5.2), one-sided Jacobi (8.6)
+#   JAMA (NIST and MathWorks, public domain): the reduction to Hessenberg form and the QR iteration of eig, from EISPACK
+#   Higham, SIAM J. Matrix Anal. Appl. 26, 1179 (2005): the exponential by scaling, squaring and a Pade approximant
+use "../tightbinding/tb_fast" { routine, module_with, no_fast, fast, both, I, at }
+use "../tightbinding/tb_linalg" as tb
+
+let EPS = 2.220446049250313e-16
+fn need(ok, message: str) { if not ok { throw Error("linalg: " + message) } }
+
+# ---------- one block of numbers ----------
+fn shape(a, who: str) {
+  need(a is list and len(a) > 0 and len(a[0]) > 0, who + " needs a matrix: a list of rows")
+  let n = len(a[0])
+  for r in a { need(len(r) == n, who + ": every row must have the same size") }
+  return [len(a), n]
+}
+fn square(a, who: str) -> int {
+  let [m, n] = shape(a, who)
+  need(m == n, who + " needs a square matrix")
+  return n
+}
+fn fill(out, a, n: int) {
+  for i, r in a { out.set(r, i * n) }
+  return out
+}
+fn flat(a, m: int, n: int) = fill(Float64Array(m * n), a, n)
+fn rows_of(x, m: int, n: int) = [Array.from(x.subarray(i * n, (i + 1) * n)) for i in 0..m]
+fn finite(x: [float], who: str) {
+  for i in 0..x.length { if not Number.isFinite(x[i]) { throw Error("linalg: {who}: the matrix has a value that is not a finite number") } }
+}
+
+# ---------- the inner loop: c += w0 b0 + w1 b1 + w2 b2 + w3 b3, over whole rows ----------
+fn four_rows() = routine("four", [I("c"), I("b"), I("row"), I("from"), I("n"), ["w0", "s"], ["w1", "s"], ["w2", "s"], ["w3", "s"]], f => {
+  for q in 0..4 { both(f, "w" + str(q)) }
+  f.set("b1", ["+", "b", "row"])
+  f.set("b2", ["+", "b1", "row"])
+  f.set("b3", ["+", "b2", "row"])
+  f.scan("o", "from", "n", (k, _, u) => {
+    let w = q => k == "v" ? "w" + str(q) + "v" : "w" + str(q)
+    f.store(k, "c", "o", ["+", at(k, "c", "o", u), ["+", ["+", ["*", w(0), at(k, "b", "o", u)], ["*", w(1), at(k, "b1", "o", u)]],
+      ["+", ["*", w(2), at(k, "b2", "o", u)], ["*", w(3), at(k, "b3", "o", u)]]]], u)
+  })
+})
+var ready = nil
+fn simd() {
+  if fast() == nil { return nil }     # no WebAssembly here, or no_fast(true)
+  if ready == nil {
+    try { ready = module_with([four_rows()]) ?? false } catch e { ready = false }
+  }
+  return ready == false ? nil : ready
+}
+pub fn use_simd(on: bool = true) { no_fast(not on) }
+fn four(x: [float], c: int, b: int, row: int, from: int, n: int, w0: float, w1: float, w2: float, w3: float) {
+  let b1 = b + row
+  let b2 = b1 + row
+  let b3 = b2 + row
+  for j in from..n { x[c + j] += w0 * x[b + j] + w1 * x[b1 + j] + (w2 * x[b2 + j] + w3 * x[b3 + j]) }
+}
+fn one(x: [float], c: int, b: int, from: int, n: int, w: float) { for j in from..n { x[c + j] += w * x[b + j] } }
+
+# x[to] -= / += (weights at rows) (rows of numbers): the update shared by the product and by LU
+#   C (m rows from c0, stride n) += sign * W (m x k, at w0, stride ws) * B (k rows from b0, stride n), columns from..n
+fn update(run, x: [float], c0: int, b0: int, n: int, from: int, w: [float], w0: int, ws: int, m: int, k: int, sign: float) {
+  let row = n * 8
+  let whole = k - k % 4
+  for i in 0..m {
+    let c = c0 + i * n
+    let q = w0 + i * ws
+    var p = 0
+    while p < whole {
+      let u0 = sign * w[q + p]
+      let u1 = sign * w[q + p + 1]
+      let u2 = sign * w[q + p + 2]
+      let u3 = sign * w[q + p + 3]
+      let b = b0 + p * n
+      if run != nil { run.four(c * 8, b * 8, row, from * 8, row, u0, u1, u2, u3) } else { four(x, c, b, n, from, n, u0, u1, u2, u3) }
+      p += 4
+    }
+    while p < k {
+      one(x, c, b0 + p * n, from, n, sign * w[q + p])
+      p += 1
+    }
+  }
+}
+
+# ---------- products ----------
+fn times(a: [float], m: int, k: int, b: [float], n: int) {
+  # b first and then the answer, in the memory of the module
+  let run = m * n >= 256 ? simd() : nil
+  let x = run == nil ? Float64Array(k * n + m * n) : Float64Array(run.room((k * n + m * n) * 8), 0, k * n + m * n)
+  x.set(b)
+  x.fill(0.0, k * n)
+  # a few rows of b at a time stay near the processor
+  let step = Math.max(4, Math.min(128, Math.floor(16384 / n) * 4))
+  var from = 0
+  while from < k {
+    let many = Math.min(step, k - from)
+    update(run, x, k * n, from * n, n, 0, a, from, k, m, many, 1.0)
+    from += many
+  }
+  return x.slice(k * n, k * n + m * n)
+}
+pub fn matmul(a, b) {
+  let [m, k] = shape(a, "matmul")
+  let [k2, n] = shape(b, "matmul")
+  need(k == k2, "matmul: the columns of a must be as many as the rows of b")
+  return rows_of(times(flat(a, m, k), m, k, flat(b, k, n), n), m, n)
+}
+pub fn matvec(a, v) {
+  let [m, n] = shape(a, "matvec")
+  need(len(v) == n, "matvec: the vector must have one value for each column of a")
+  return a.map(fn(r) { var s = 0.0
+    for j in 0..n { s += r[j] * v[j] }
+    return s })
+}
+pub fn transpose(a) {
+  let [m, n] = shape(a, "transpose")
+  return [[a[i][j] for i in 0..m] for j in 0..n]
+}
+pub fn identity(n: int) = [[i == j ? 1.0 : 0.0 for j in 0..n] for i in 0..n]
+
+# ---------- LU with row pivots, a block of columns at a time ----------
+fn swap(x: [float], p: int, q: int, n: int) { for j in 0..n { let t = x[p + j]
+  x[p + j] = x[q + j]
+  x[q + j] = t } }
+fn factor(a, n: int) {
+  let run = n >= 32 ? simd() : nil
+  let x: [float] = run == nil ? Float64Array(n * n) : Float64Array(run.room(n * n * 8), 0, n * n)
+  fill(x, a, n)
+  let perm = Int32Array(n)
+  for i in 0..n { perm[i] = i }
+  var sign = 1.0
+  var singular = false
+  let wide = 32
+  var k0 = 0
+  while k0 < n {
+    let k1 = Math.min(n, k0 + wide)
+    # the block of columns
+    for j in k0..k1 {
+      var p = j
+      var most = Math.abs(x[j * n + j])
+      for i in j + 1..n { let v = Math.abs(x[i * n + j])
+        if v > most { most = v
+          p = i } }
+      if not (most > 0) { singular = true
+        continue }
+      if p != j { swap(x, p * n, j * n, n)
+        let t = perm[p]
+        perm[p] = perm[j]
+        perm[j] = t
+        sign = -sign }
+      let rj = j * n
+      let d = x[rj + j]
+      for i in j + 1..n {
+        let ri = i * n
+        let f = x[ri + j] / d
+        x[ri + j] = f
+        if f != 0 { for c in j + 1..k1 { x[ri + c] -= f * x[rj + c] } }
+      }
+    }
+    if k1 < n {
+      # the rows beside the block, and then everything below them
+      for i in k0 + 1..k1 { for q in k0..i { let f = x[i * n + q]
+        if f != 0 { one(x, i * n, q * n, k1, n, -f) } } }
+      update(run, x, k1 * n, k0 * n, n, k1, x, k1 * n + k0, n, n - k1, k1 - k0, -1.0)
+    }
+    k0 = k1
+  }
+  return {x: run == nil ? x : x.slice(), perm: perm, sign: sign, singular: singular, n: n}
+}
+# many right sides at once: b holds one ROW for each unknown
+fn put_back(f, b: [float], many: int) {
+  let n: int = f.n
+  let x: [float] = f.x
+  let y: [float] = Float64Array(n * many)
+  let perm = f.perm
+  for i in 0..n { y.set(b.subarray(perm[i] * many, (perm[i] + 1) * many), i * many) }
+  if many == 1 {
+    for i in 0..n { var s: float = y[i]
+      let r = i * n
+      for k in 0..i { s -= x[r + k] * y[k] }
+      y[i] = s }
+    for i in n - 1..=0 step -1 { var s: float = y[i]
+      let r = i * n
+      for k in i + 1..n { s -= x[r + k] * y[k] }
+      y[i] = s / x[r + i] }
+    return y
+  }
+  for i in 0..n { let r = i * n
+    for k in 0..i { let w = x[r + k]
+      if w != 0 { one(y, i * many, k * many, 0, many, -w) } } }
+  for i in n - 1..=0 step -1 { let r = i * n
+    for k in i + 1..n { let w = x[r + k]
+      if w != 0 { one(y, i * many, k * many, 0, many, -w) } }
+    let d = x[r + i]
+    let at_ = i * many
+    for j in 0..many { y[at_ + j] /= d } }
+  return y
+}
+# x with a x = b. b is a list of numbers, or a matrix with one column for each system
+pub fn solve(a, b) {
+  let n = square(a, "solve")
+  need(len(b) == n, "solve needs one value in b for each row of a")
+  let f = factor(a, n)
+  need(not f.singular, "solve: the matrix is singular")
+  if b[0] is list { let [m, k] = shape(b, "solve")
+    return rows_of(put_back(f, flat(b, m, k), k), n, k) }
+  return Array.from(put_back(f, Float64Array.from(b), 1))
+}
+pub fn inv(a) {
+  let n = square(a, "inv")
+  let f = factor(a, n)
+  need(not f.singular, "inv: the matrix is singular")
+  let e = Float64Array(n * n)
+  for i in 0..n { e[i * n + i] = 1.0 }
+  return rows_of(put_back(f, e, n), n, n)
+}
+pub fn det(a) -> float {
+  let n = square(a, "det")
+  let f = factor(a, n)
+  var d: float = f.sign
+  for i in 0..n { d *= f.x[i * n + i] }
+  return d
+}
+# {l, u, perm}: row i of l u is row perm[i] of a
+pub fn lu(a) {
+  let n = square(a, "lu")
+  let f = factor(a, n)
+  let x = f.x
+  return {l: [[j < i ? x[i * n + j] : (i == j ? 1.0 : 0.0) for j in 0..n] for i in 0..n], u: [[j >= i ? x[i * n + j] : 0.0 for j in 0..n] for i in 0..n], perm: Array.from(f.perm)}
+}
+# the triangle l with l l^T = a, for a symmetric matrix whose eigenvalues are all above zero
+pub fn cholesky(a) {
+  let n = square(a, "cholesky")
+  let x: [float] = flat(a, n, n)
+  for i in 0..n {
+    let ri = i * n
+    for j in 0..=i {
+      let rj = j * n
+      var s: float = x[ri + j]
+      for k in 0..j { s -= x[ri + k] * x[rj + k] }
+      if i == j { need(s > 0, "cholesky: the matrix is not positive definite")
+        x[ri + i] = Math.sqrt(s) } else { x[ri + j] = s / x[rj + j] }
+    }
+    for j in i + 1..n { x[ri + j] = 0.0 }
+  }
+  return rows_of(x, n, n)
+}
+
+# ---------- QR by Householder reflections ----------
+# x holds a^T: one row for each column of a
+fn house(x: [float], m: int, n: int) {
+  let k = Math.min(m, n)
+  let tau: [float] = Float64Array(k)
+  for j in 0..k {
+    let r = j * m
+    var most = 0.0
+    for i in j..m { most = Math.max(most, Math.abs(x[r + i])) }
+    if most == 0 { continue }
+    var s = 0.0
+    for i in j..m { let v = x[r + i] / most
+      s += v * v }
+    let norm = most * Math.sqrt(s)
+    let head = x[r + j]
+    let beta = head > 0 ? -norm : norm
+    tau[j] = (beta - head) / beta
+    let d = head - beta
+    for i in j + 1..m { x[r + i] /= d }
+    x[r + j] = beta
+    for c in j + 1..n { reflect(x, r, x, c * m, j, m, tau[j]) }
+  }
+  return tau
+}
+# y -= tau v (v^T y), with v = (1, x[j+1..m])
+fn reflect(x: [float], r: int, y: [float], c: int, j: int, m: int, tau: float) {
+  if tau == 0 { return nil }
+  var s: float = y[c + j]
+  for i in j + 1..m { s += x[r + i] * y[c + i] }
+  s *= tau
+  y[c + j] -= s
+  for i in j + 1..m { y[c + i] -= s * x[r + i] }
+}
+fn turned(a, m: int, n: int) {
+  let x: [float] = Float64Array(m * n)
+  for i in 0..m { let r = a[i]
+    for j in 0..n { x[j * m + i] = r[j] } }
+  return x
+}
+# {q, r}: q has perpendicular columns of length 1, r is a triangle, and q r = a
+pub fn qr(a) {
+  let [m, n] = shape(a, "qr")
+  let x = turned(a, m, n)
+  let tau = house(x, m, n)
+  let k = Math.min(m, n)
+  let q: [float] = Float64Array(k * m)
+  for c in 0..k { q[c * m + c] = 1.0
+    for j in k - 1..=0 step -1 { reflect(x, j * m, q, c * m, j, m, tau[j]) } }
+  return {q: [[q[c * m + i] for c in 0..k] for i in 0..m], r: [[j >= i ? x[j * m + i] : 0.0 for j in 0..n] for i in 0..k]}
+}
+# x that makes the sum of squares of a x - b smallest; when many do, the shortest one
+pub fn lstsq(a, b) {
+  let [m, n] = shape(a, "lstsq")
+  need(len(b) == m, "lstsq needs one value in b for each row of a")
+  if m >= n {
+    let x = turned(a, m, n)
+    let tau = house(x, m, n)
+    var most = 0.0
+    for j in 0..n { most = Math.max(most, Math.abs(x[j * m + j])) }
+    if [j for j in 0..n].every(j => Math.abs(x[j * m + j]) > 1e-13 * most * m) {
+      let y: [float] = Float64Array.from(b)
+      for j in 0..n { reflect(x, j * m, y, 0, j, m, tau[j]) }
+      for j in n - 1..=0 step -1 { y[j] /= x[j * m + j]
+        for i in 0..j { y[i] -= y[j] * x[j * m + i] } }
+      return Array.from(y.subarray(0, n))
+    }
+  }
+  return matvec(pinv(a), b)
+}
+
+# ---------- singular values: rotations that make the columns perpendicular (one-sided Jacobi) ----------
+fn dot(x: [float], p: int, q: int, m: int) -> float { var s = 0.0
+  for i in 0..m { s += x[p + i] * x[q + i] }
+  return s }
+fn rotate(x: [float], p: int, q: int, m: int, c: float, s: float) { for i in 0..m { let u = x[p + i]
+  let v = x[q + i]
+  x[p + i] = c * u - s * v
+  x[q + i] = s * u + c * v } }
+# {u, s, vt}: a = u diag(s) vt, with s from the largest to the smallest
+pub fn svd(a) {
+  let [m, n] = shape(a, "svd")
+  if m < n { let r = svd(transpose(a))
+    return {u: transpose(r.vt), s: r.s, vt: transpose(r.u)} }
+  let given = turned(a, m, n)
+  finite(given, "svd")
+  # a long matrix is made short first: a = q r, and the singular values of r are the ones of a
+  let tall = m > n
+  let tau = tall ? house(given, m, n) : nil
+  let w: [float] = tall ? Float64Array(n * n) : given
+  if tall { for j in 0..n { for i in 0..=j { w[j * n + i] = given[j * m + i] } } }
+  let v: [float] = Float64Array(n * n)
+  for i in 0..n { v[i * n + i] = 1.0 }
+  # numbers near 1, so that no square is too large or too small
+  var scale = 0.0
+  for i in 0..w.length { scale = Math.max(scale, Math.abs(w[i])) }
+  if scale > 0 { for i in 0..w.length { w[i] /= scale } }
+  var moved = true
+  var rounds = 0
+  while moved {
+    moved = false
+    rounds += 1
+    need(rounds < 60, "svd did not converge")
+    for p in 0..n - 1 { for q in p + 1..n {
+      let x = dot(w, p * n, p * n, n)
+      let y = dot(w, q * n, q * n, n)
+      let g = dot(w, p * n, q * n, n)
+      if Math.abs(g) <= 1e-15 * Math.sqrt(x * y) or g == 0 or x + y < 1e-300 { continue }
+      moved = true
+      let z = (y - x) / (2 * g)
+      let t = (z >= 0 ? 1.0 : -1.0) / (Math.abs(z) + Math.sqrt(1 + z * z))
+      let c = 1 / Math.sqrt(1 + t * t)
+      rotate(w, p * n, q * n, n, c, c * t)
+      rotate(v, p * n, q * n, n, c, c * t)
+    } }
+  }
+  let size = [Math.sqrt(dot(w, j * n, j * n, n)) for j in 0..n]
+  let ord = sorted([j for j in 0..n], j => -size[j])
+  let top = size[ord[0]]
+  let u: [float] = Float64Array(n * m)
+  for k, j in ord {
+    # a column with nothing in it gets any direction that is perpendicular to the others
+    if size[j] > 1e-300 and size[j] > EPS * top * 1e-3 { for i in 0..n { u[k * m + i] = w[j * n + i] / size[j] } }
+    else {
+      for e in 0..n {
+        for i in 0..n { u[k * m + i] = i == e ? 1.0 : 0.0 }
+        for _ in 0..2 { for h in 0..k { one(u, k * m, h * m, 0, n, -dot(u, k * m, h * m, n)) } }
+        let len_ = Math.sqrt(dot(u, k * m, k * m, n))
+        if len_ > 0.1 / Math.sqrt(n) { for i in 0..n { u[k * m + i] /= len_ }
+          break }
+      }
+    }
+  }
+  if tall { for k in 0..n { for j in n - 1..=0 step -1 { reflect(given, j * m, u, k * m, j, m, tau[j]) } } }
+  return {u: [[u[k * m + i] for k in 0..n] for i in 0..m], s: ord.map(j => size[j] * scale), vt: ord.map(j => Array.from(v.subarray(j * n, (j + 1) * n)))}
+}
+# the inverse in the sense of least squares (Moore and Penrose), for any matrix
+pub fn pinv(a, rtol = nil) {
+  let [m, n] = shape(a, "pinv")
+  let r = svd(a)
+  let limit = (rtol ?? Math.max(m, n) * EPS) * r.s[0]
+  let keep = [k for k in 0..len(r.s) if r.s[k] > limit]
+  if len(keep) == 0 { return [[0.0 for _ in 0..m] for _ in 0..n] }
+  return matmul([[r.vt[k][j] / r.s[k] for k in keep] for j in 0..n], [[r.u[i][k] for i in 0..m] for k in keep])
+}
+pub fn rank(a, rtol = nil) -> int {
+  let [m, n] = shape(a, "rank")
+  let s = svd(a).s
+  return len(s.filter(v => v > (rtol ?? Math.max(m, n) * EPS) * s[0]))
+}
+# how much solve can enlarge an error in the data: with 1e10, about 10 digits are lost
+pub fn cond(a) -> float { let s = svd(a).s
+  return s[-1] == 0 ? inf : s[0] / s[-1] }
+# "fro": the square root of the sum of squares, 1: the largest column, inf: the largest row, 2: the largest singular value
+pub fn norm(a, kind = "fro") -> float {
+  if not (a[0] is list) { return kind == inf ? max(a.map(v => Math.abs(v))) : (kind == 1 ? sum(a.map(v => Math.abs(v))) : Math.hypot(...a)) }
+  if kind == 2 { return svd(a).s[0] }
+  if kind == 1 { return norm(transpose(a), inf) }
+  if kind == inf { return max(a.map(r => sum(r.map(v => Math.abs(v))))) }
+  need(kind == "fro", "norm knows \"fro\", 1, 2 and inf")
+  let most = max(a.map(r => max(r.map(v => Math.abs(v)))))
+  return most == 0 ? 0.0 : most * Math.sqrt(sum(a.map(r => sum(r.map(v => (v / most) * (v / most))))))
+}
+
+# ---------- eigenvalues ----------
+# symmetric matrices: {values, vectors}, from the smallest; vector k is COLUMN k of vectors
+pub fn eigh(a) {
+  let n = square(a, "eigh")
+  let H = tb.dense(n)
+  fill(H.re, a, n)
+  finite(H.re, "eigh")
+  # only the lower triangle counts, as in LAPACK
+  for i in 0..n { for j in 0..i { H.re[j * n + i] = H.re[i * n + j] } }
+  let r = tb.eigh(H)
+  return {values: Array.from(r.values), vectors: [[r.re[k * n + i] for k in 0..n] for i in 0..n]}
+}
+# any square matrix: value k is values[k] + i imag[k], and column k of vectors + i vectors_imag is its vector, of length 1
+pub fn eig(a) {
+  let n = square(a, "eig")
+  finite(flat(a, n, n), "eig")
+  let H = a.map(r => Float64Array.from(r))
+  let V = [Float64Array(n) for _ in 0..n]
+  for i in 0..n { V[i][i] = 1.0 }
+  hessenberg(H, V, n)
+  let d: [float] = Float64Array(n)
+  let e: [float] = Float64Array(n)
+  schur(H, V, n, d, e)
+  vectors_back(H, V, n, d, e)
+  let re = [[0.0 for _ in 0..n] for _ in 0..n]
+  let im = [[0.0 for _ in 0..n] for _ in 0..n]
+  var k = 0
+  while k < n {
+    let pair = e[k] > 0 and k + 1 < n
+    var s = 0.0
+    for i in 0..n { s = Math.hypot(s, V[i][k], pair ? V[i][k + 1] : 0.0) }
+    for i in 0..n { re[i][k] = V[i][k] / s
+      if pair { im[i][k] = V[i][k + 1] / s
+        re[i][k + 1] = re[i][k]
+        im[i][k + 1] = -im[i][k] } }
+    k += pair ? 2 : 1
+  }
+  return {values: Array.from(d), imag: Array.from(e), vectors: re, vectors_imag: im}
+}
+fn hessenberg(H, V, n: int) {
+  let ort: [float] = Float64Array(n)
+  let high = n - 1
+  for m in 1..high {
+    var scale = 0.0
+    for i in m..=high { scale += Math.abs(H[i][m - 1]) }
+    if scale == 0 { continue }
+    var h = 0.0
+    for i in high..=m step -1 { ort[i] = H[i][m - 1] / scale
+      h += ort[i] * ort[i] }
+    var g = Math.sqrt(h)
+    if ort[m] > 0 { g = -g }
+    h -= ort[m] * g
+    ort[m] -= g
+    # rows of H: f holds the sum of each column
+    let f: [float] = Float64Array(n)
+    for i in m..=high { let r: [float] = H[i]
+      let w = ort[i]
+      for j in m..n { f[j] += w * r[j] } }
+    for i in m..=high { let r: [float] = H[i]
+      let w = ort[i] / h
+      for j in m..n { r[j] -= w * f[j] } }
+    for i in 0..=high { let r: [float] = H[i]
+      var s = 0.0
+      for j in m..=high { s += ort[j] * r[j] }
+      s /= h
+      for j in m..=high { r[j] -= s * ort[j] } }
+    for i in 0..n { let r: [float] = V[i]
+      var s = 0.0
+      for j in m..=high { s += ort[j] * r[j] }
+      s /= h
+      for j in m..=high { r[j] -= s * ort[j] } }
+    H[m][m - 1] = scale * g
+    for i in m + 1..=high { H[i][m - 1] = 0.0 }
+  }
+}
+fn schur(H, V, nn: int, d: [float], e: [float]) {
+  var n = nn - 1
+  var exshift = 0.0
+  var p = 0.0
+  var q = 0.0
+  var r = 0.0
+  var s = 0.0
+  var z = 0.0
+  var norm_ = 0.0
+  for i in 0..nn { for j in max(i - 1, 0)..nn { norm_ += Math.abs(H[i][j]) } }
+  var iter = 0
+  while n >= 0 {
+    var l = n
+    while l > 0 {
+      s = Math.abs(H[l - 1][l - 1]) + Math.abs(H[l][l])
+      if s == 0 { s = norm_ }
+      if Math.abs(H[l][l - 1]) <= EPS * s { break }
+      l -= 1
+    }
+    if l == n {
+      H[n][n] += exshift
+      d[n] = H[n][n]
+      e[n] = 0.0
+      n -= 1
+      iter = 0
+      continue
+    }
+    if l == n - 1 {
+      let w = H[n][n - 1] * H[n - 1][n]
+      p = (H[n - 1][n - 1] - H[n][n]) / 2
+      q = p * p + w
+      z = Math.sqrt(Math.abs(q))
+      H[n][n] += exshift
+      H[n - 1][n - 1] += exshift
+      let x = H[n][n]
+      if q >= 0 {
+        z = p >= 0 ? p + z : p - z
+        d[n - 1] = x + z
+        d[n] = z != 0 ? x - w / z : d[n - 1]
+        e[n - 1] = 0.0
+        e[n] = 0.0
+        let u = H[n][n - 1]
+        s = Math.abs(u) + Math.abs(z)
+        p = u / s
+        q = z / s
+        r = Math.sqrt(p * p + q * q)
+        p /= r
+        q /= r
+        let a: [float] = H[n - 1]
+        let b: [float] = H[n]
+        for j in n - 1..nn { z = a[j]
+          a[j] = q * z + p * b[j]
+          b[j] = q * b[j] - p * z }
+        for i in 0..=n { let t: [float] = H[i]
+          z = t[n - 1]
+          t[n - 1] = q * z + p * t[n]
+          t[n] = q * t[n] - p * z }
+        for i in 0..nn { let t: [float] = V[i]
+          z = t[n - 1]
+          t[n - 1] = q * z + p * t[n]
+          t[n] = q * t[n] - p * z }
+      } else {
+        d[n - 1] = x + p
+        d[n] = x + p
+        e[n - 1] = z
+        e[n] = -z
+      }
+      n -= 2
+      iter = 0
+      continue
+    }
+    var x: float = H[n][n]
+    var y: float = H[n - 1][n - 1]
+    var w: float = H[n][n - 1] * H[n - 1][n]
+    # shifts that break a cycle
+    if iter == 10 {
+      exshift += x
+      for i in 0..=n { H[i][i] -= x }
+      s = Math.abs(H[n][n - 1]) + Math.abs(H[n - 1][n - 2])
+      x = 0.75 * s
+      y = x
+      w = -0.4375 * s * s
+    }
+    if iter == 30 {
+      s = (y - x) / 2
+      s = s * s + w
+      if s > 0 {
+        s = Math.sqrt(s)
+        if y < x { s = -s }
+        s = x - w / ((y - x) / 2 + s)
+        for i in 0..=n { H[i][i] -= s }
+        exshift += s
+        x = 0.964
+        y = x
+        w = x
+      }
+    }
+    iter += 1
+    need(iter < 300, "eig did not converge")
+    var m = n - 2
+    while m >= l {
+      z = H[m][m]
+      r = x - z
+      s = y - z
+      p = (r * s - w) / H[m + 1][m] + H[m][m + 1]
+      q = H[m + 1][m + 1] - z - r - s
+      r = H[m + 2][m + 1]
+      s = Math.abs(p) + Math.abs(q) + Math.abs(r)
+      p /= s
+      q /= s
+      r /= s
+      if m == l { break }
+      if Math.abs(H[m][m - 1]) * (Math.abs(q) + Math.abs(r)) < EPS * (Math.abs(p) * (Math.abs(H[m - 1][m - 1]) + Math.abs(z) + Math.abs(H[m + 1][m + 1]))) { break }
+      m -= 1
+    }
+    for i in m + 2..=n { H[i][i - 2] = 0.0
+      if i > m + 2 { H[i][i - 3] = 0.0 } }
+    for k in m..n {
+      let last = k == n - 1
+      if k != m {
+        p = H[k][k - 1]
+        q = H[k + 1][k - 1]
+        r = last ? 0.0 : H[k + 2][k - 1]
+        x = Math.abs(p) + Math.abs(q) + Math.abs(r)
+        if x == 0 { continue }
+        p /= x
+        q /= x
+        r /= x
+      }
+      s = Math.sqrt(p * p + q * q + r * r)
+      if p < 0 { s = -s }
+      if s == 0 { continue }
+      if k != m { H[k][k - 1] = -s * x } else if l != m { H[k][k - 1] = -H[k][k - 1] }
+      p += s
+      x = p / s
+      y = q / s
+      z = r / s
+      q /= p
+      r /= p
+      bulge_rows(H[k], H[k + 1], last ? nil : H[k + 2], k, nn, q, r, x, y, z)
+      let end = Math.min(n, k + 3)
+      for i in 0..=end { bulge_columns(H[i], k, last, q, r, x, y, z) }
+      for i in 0..nn { bulge_columns(V[i], k, last, q, r, x, y, z) }
+    }
+  }
+}
+fn bulge_rows(a: [float], b: [float], c, k: int, nn: int, q: float, r: float, x: float, y: float, z: float) {
+  if c == nil { for j in k..nn { let p = a[j] + q * b[j]
+    a[j] -= p * x
+    b[j] -= p * y }
+    return nil }
+  let c3: [float] = c
+  for j in k..nn { let p = a[j] + q * b[j] + r * c3[j]
+    a[j] -= p * x
+    b[j] -= p * y
+    c3[j] -= p * z }
+}
+fn bulge_columns(t: [float], k: int, last: bool, q: float, r: float, x: float, y: float, z: float) {
+  var p: float = x * t[k] + y * t[k + 1]
+  if not last { p += z * t[k + 2]
+    t[k + 2] -= p * r }
+  t[k] -= p
+  t[k + 1] -= p * q
+}
+fn over(xr: float, xi: float, yr: float, yi: float) {
+  if Math.abs(yr) > Math.abs(yi) { let r = yi / yr
+    let d = yr + r * yi
+    return [(xr + r * xi) / d, (xi - r * xr) / d] }
+  let r = yr / yi
+  let d = yi + r * yr
+  return [(r * xr + xi) / d, (r * xi - xr) / d]
+}
+fn vectors_back(H, V, nn: int, d: [float], e: [float]) {
+  var norm_ = 0.0
+  for i in 0..nn { for j in max(i - 1, 0)..nn { norm_ += Math.abs(H[i][j]) } }
+  if norm_ == 0 { return nil }
+  var z = 0.0
+  var s = 0.0
+  var r = 0.0
+  for n in nn - 1..=0 step -1 {
+    let p = d[n]
+    let q = e[n]
+    if q == 0 {
+      var l = n
+      H[n][n] = 1.0
+      for i in n - 1..=0 step -1 {
+        let w = H[i][i] - p
+        r = 0.0
+        for j in l..=n { r += H[i][j] * H[j][n] }
+        if e[i] < 0 { z = w
+          s = r
+          continue }
+        l = i
+        if e[i] == 0 { H[i][n] = w != 0 ? -r / w : -r / (EPS * norm_) }
+        else {
+          let x = H[i][i + 1]
+          let y = H[i + 1][i]
+          let g = (d[i] - p) * (d[i] - p) + e[i] * e[i]
+          let t = (x * s - z * r) / g
+          H[i][n] = t
+          H[i + 1][n] = Math.abs(x) > Math.abs(z) ? (-r - w * t) / x : (-s - y * t) / z
+        }
+        let t = Math.abs(H[i][n])
+        if EPS * t * t > 1 { for j in i..=n { H[j][n] /= t } }
+      }
+    } else if q < 0 {
+      var l = n - 1
+      var ra = 0.0
+      var sa = 0.0
+      if Math.abs(H[n][n - 1]) > Math.abs(H[n - 1][n]) {
+        H[n - 1][n - 1] = q / H[n][n - 1]
+        H[n - 1][n] = -(H[n][n] - p) / H[n][n - 1]
+      } else { let c = over(0.0, -H[n - 1][n], H[n - 1][n - 1] - p, q)
+        H[n - 1][n - 1] = c[0]
+        H[n - 1][n] = c[1] }
+      H[n][n - 1] = 0.0
+      H[n][n] = 1.0
+      for i in n - 2..=0 step -1 {
+        ra = 0.0
+        sa = 0.0
+        for j in l..=n { ra += H[i][j] * H[j][n - 1]
+          sa += H[i][j] * H[j][n] }
+        let w = H[i][i] - p
+        if e[i] < 0 { z = w
+          r = ra
+          s = sa
+          continue }
+        l = i
+        if e[i] == 0 { let c = over(-ra, -sa, w, q)
+          H[i][n - 1] = c[0]
+          H[i][n] = c[1] }
+        else {
+          let x = H[i][i + 1]
+          let y = H[i + 1][i]
+          var vr = (d[i] - p) * (d[i] - p) + e[i] * e[i] - q * q
+          let vi = (d[i] - p) * 2.0 * q
+          if vr == 0 and vi == 0 { vr = EPS * norm_ * (Math.abs(w) + Math.abs(q) + Math.abs(x) + Math.abs(y) + Math.abs(z)) }
+          let c = over(x * r - z * ra + q * sa, x * s - z * sa - q * ra, vr, vi)
+          H[i][n - 1] = c[0]
+          H[i][n] = c[1]
+          if Math.abs(x) > Math.abs(z) + Math.abs(q) {
+            H[i + 1][n - 1] = (-ra - w * H[i][n - 1] + q * H[i][n]) / x
+            H[i + 1][n] = (-sa - w * H[i][n] - q * H[i][n - 1]) / x
+          } else { let g = over(-r - y * H[i][n - 1], -s - y * H[i][n], z, q)
+            H[i + 1][n - 1] = g[0]
+            H[i + 1][n] = g[1] }
+        }
+        let t = Math.max(Math.abs(H[i][n - 1]), Math.abs(H[i][n]))
+        if EPS * t * t > 1 { for j in i..=n { H[j][n - 1] /= t
+          H[j][n] /= t } }
+      }
+    }
+  }
+  let back = times(flat(V, nn, nn), nn, nn, flat([[j >= i ? H[i][j] : 0.0 for j in 0..nn] for i in 0..nn], nn, nn), nn)
+  for i in 0..nn { V[i].set(back.subarray(i * nn, (i + 1) * nn)) }
+}
+
+# ---------- the exponential of a matrix ----------
+let PADE = [64764752532480000.0, 32382376266240000.0, 7771770303897600.0, 1187353796428800.0, 129060195264000.0, 10559470521600.0,
+  670442572800.0, 33522128640.0, 1323241920.0, 40840800.0, 960960.0, 16380.0, 182.0, 1.0]
+pub fn expm(a) {
+  let n = square(a, "expm")
+  let size = norm(a, 1)
+  need(Number.isFinite(size), "expm: the matrix has a value that is not a finite number")
+  let halves = size > 5.371920351148152 ? Math.max(0, Math.ceil(Math.log2(size / 5.371920351148152))) : 0
+  let shrink = 2.0 ** -halves
+  let A = a.map(r => r.map(v => v * shrink))
+  let A2 = matmul(A, A)
+  let A4 = matmul(A2, A2)
+  let A6 = matmul(A4, A2)
+  fn mixed(c6, c4, c2, c0) = [[c6 * A6[i][j] + c4 * A4[i][j] + c2 * A2[i][j] + (i == j ? c0 : 0.0) for j in 0..n] for i in 0..n]
+  fn plus(x, y) = [[x[i][j] + y[i][j] for j in 0..n] for i in 0..n]
+  let b = PADE
+  let U = matmul(A, plus(matmul(A6, mixed(b[13], b[11], b[9], 0.0)), mixed(b[7], b[5], b[3], b[1])))
+  let W = plus(matmul(A6, mixed(b[12], b[10], b[8], 0.0)), mixed(b[6], b[4], b[2], b[0]))
+  var F = solve([[W[i][j] - U[i][j] for j in 0..n] for i in 0..n], plus(W, U))
+  for _ in 0..halves { F = matmul(F, F) }
+  return F
+}

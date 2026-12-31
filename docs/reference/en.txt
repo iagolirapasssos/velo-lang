@@ -8,7 +8,7 @@ println|println(...values)|the same as `print`
 input|input(prompt)|show the prompt and read a line that the person types, as text
 len|len(x)|how many items, letters or keys a value has
 str|str(x)|the value as text
-repr|repr(x)|the value as you would write it in code: text comes with quotes
+repr|repr(x)|the value as you would write it in code: text comes with quotes, and numbers with all their digits (`print` shows 15)
 int|int(x, base = 10)|a whole number from text or a decimal number, which loses its decimals; other bases too: `int("ff", 16)`
 bigint|bigint(x)|an exact whole number of any size
 float|float(x)|a number from text
@@ -60,7 +60,7 @@ hex|hex(n)|the number in base 16: `"0xff"`
 bin|bin(n)|the number in base 2: `"0b101"`
 exit|exit(code = 0)|end the program
 now|now()|the time now, in milliseconds since 1970
-rand|rand()|a random number from 0 up to 1
+rand|rand()|a random number from 0 up to 1; it follows `random.seed` too
 isnil|isnil(x)|whether the value is `nil`
 is_int|is_int(x)|whether it is a whole number
 is_float|is_float(x)|whether it is a number with decimals
@@ -333,7 +333,7 @@ is_leap|date.is_leap(year)|whether the year has 366 days
 days_in_month|date.days_in_month(year, month)|how many days the month has
 
 @random Random numbers, choices, shuffling, seeds.
-seed|random.seed(n)|start from a fixed number, to get the same results in every run
+seed|random.seed(n)|start from a fixed number or text, to get the same results in every run, also inside `parallel`
 float|random.float(a = 0, b = 1)|a decimal number from `a` up to `b`
 int|random.int(a, b)|a whole number from `a` to `b`, both included
 choice|random.choice(xs)|one item of the list
@@ -342,6 +342,7 @@ sample|random.sample(xs, k)|`k` different items
 bool|random.bool(chance = 0.5)|`true` with that chance
 gauss|random.gauss(mean = 0, deviation = 1)|a number of the normal distribution (bell curve)
 string|random.string(length = 8, chars)|random letters and digits; for passwords and secrets use `crypto.token`
+generator|random.generator(seed = nil, stream = 0)|numbers of its own, that nothing else in the program changes: `float`, `int`, `bool`, `gauss`, `exponential`, `gamma`, `beta`, `poisson`, `binomial`, `choice`, `shuffle`, `sample`, `floats(n)`, `gausses(n)`, and `state()` and `restore(state)` to stop and go on
 
 @regex Regular expressions.
 compile|regex.compile(pattern, flags)|prepare a pattern to use many times
@@ -488,6 +489,8 @@ sum|stats.sum(xs)|add up the numbers
 min|stats.min(xs)|the smallest
 max|stats.max(xs)|the largest
 range|stats.range(xs)|the largest minus the smallest
+clean|stats.clean(xs, ys)|the values without `nil` and `nan`; with two lists, `[xs, ys]` with the pairs in which both are there
+summary|stats.summary(xs)|`{count, missing, mean, stdev, min, q1, median, q3, max}` of the values that are there; `stdev` is the one of a sample
 
 @test Unit tests. A program with a failed test ends with exit code 1, so `velo test` and CI tools see the failure.
 run|test.run(name, f)|run a test: it passes when `f` ends without an error

@@ -68,7 +68,7 @@ Functions and values that work everywhere, without `use`.
 | `input(prompt)` | show the prompt and read a line that the person types, as text |
 | `len(x)` | how many items, letters or keys a value has |
 | `str(x)` | the value as text |
-| `repr(x)` | the value as you would write it in code: text comes with quotes |
+| `repr(x)` | the value as you would write it in code: text comes with quotes, and numbers with all their digits (`print` shows 15) |
 | `int(x, base = 10)` | a whole number from text or a decimal number, which loses its decimals; other bases too: `int("ff", 16)` |
 | `bigint(x)` | an exact whole number of any size |
 | `float(x)` | a number from text |
@@ -120,7 +120,7 @@ Functions and values that work everywhere, without `use`.
 | `bin(n)` | the number in base 2: `"0b101"` |
 | `exit(code = 0)` | end the program |
 | `now()` | the time now, in milliseconds since 1970 |
-| `rand()` | a random number from 0 up to 1 |
+| `rand()` | a random number from 0 up to 1; it follows `random.seed` too |
 | `isnil(x)` | whether the value is `nil` |
 | `is_int(x)` | whether it is a whole number |
 | `is_float(x)` | whether it is a number with decimals |
@@ -495,7 +495,7 @@ use random
 
 | How to use it | What it does |
 |---|---|
-| `random.seed(n)` | start from a fixed number, to get the same results in every run |
+| `random.seed(n)` | start from a fixed number or text, to get the same results in every run, also inside `parallel` |
 | `random.float(a = 0, b = 1)` | a decimal number from `a` up to `b` |
 | `random.int(a, b)` | a whole number from `a` to `b`, both included |
 | `random.choice(xs)` | one item of the list |
@@ -504,6 +504,7 @@ use random
 | `random.bool(chance = 0.5)` | `true` with that chance |
 | `random.gauss(mean = 0, deviation = 1)` | a number of the normal distribution (bell curve) |
 | `random.string(length = 8, chars)` | random letters and digits; for passwords and secrets use `crypto.token` |
+| `random.generator(seed = nil, stream = 0)` | numbers of its own, that nothing else in the program changes: `float`, `int`, `bool`, `gauss`, `exponential`, `gamma`, `beta`, `poisson`, `binomial`, `choice`, `shuffle`, `sample`, `floats(n)`, `gausses(n)`, and `state()` and `restore(state)` to stop and go on |
 
 ## regex
 
@@ -794,6 +795,8 @@ use stats
 | `stats.min(xs)` | the smallest |
 | `stats.max(xs)` | the largest |
 | `stats.range(xs)` | the largest minus the smallest |
+| `stats.clean(xs, ys)` | the values without `nil` and `nan`; with two lists, `[xs, ys]` with the pairs in which both are there |
+| `stats.summary(xs)` | `{count, missing, mean, stdev, min, q1, median, q3, max}` of the values that are there; `stdev` is the one of a sample |
 
 ## test
 

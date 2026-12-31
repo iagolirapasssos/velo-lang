@@ -68,7 +68,7 @@ Funciones y valores que funcionan en cualquier lugar, sin `use`.
 | `input(prompt)` | muestra la pregunta y lee una línea que la persona escribe, como texto |
 | `len(x)` | cuántos elementos, letras o claves tiene un valor |
 | `str(x)` | el valor como texto |
-| `repr(x)` | el valor tal como lo escribirías en el código: los textos llevan comillas |
+| `repr(x)` | el valor tal como lo escribirías en el código: los textos llevan comillas, y los números todos sus dígitos (`print` muestra 15) |
 | `int(x, base = 10)` | un número entero a partir de un texto o de un número decimal, que pierde los decimales; también en otras bases: `int("ff", 16)` |
 | `bigint(x)` | un número entero exacto de cualquier tamaño |
 | `float(x)` | un número a partir de un texto |
@@ -120,7 +120,7 @@ Funciones y valores que funcionan en cualquier lugar, sin `use`.
 | `bin(n)` | el número en base 2: `"0b101"` |
 | `exit(code = 0)` | termina el programa |
 | `now()` | la hora actual, en milisegundos desde 1970 |
-| `rand()` | un número aleatorio desde 0 hasta antes de 1 |
+| `rand()` | un número aleatorio desde 0 hasta antes de 1; también sigue `random.seed` |
 | `isnil(x)` | si el valor es `nil` |
 | `is_int(x)` | si es un número entero |
 | `is_float(x)` | si es un número con decimales |
@@ -495,7 +495,7 @@ use random
 
 | Cómo se usa | Qué hace |
 |---|---|
-| `random.seed(n)` | empieza desde un número fijo, para tener los mismos resultados en cada ejecución |
+| `random.seed(n)` | empieza desde un número o texto fijo, para tener los mismos resultados en cada ejecución, también dentro de `parallel` |
 | `random.float(a = 0, b = 1)` | un número decimal desde `a` hasta antes de `b` |
 | `random.int(a, b)` | un número entero de `a` a `b`, con los dos incluidos |
 | `random.choice(xs)` | un elemento de la lista |
@@ -504,6 +504,7 @@ use random
 | `random.bool(chance = 0.5)` | `true` con esa probabilidad |
 | `random.gauss(mean = 0, deviation = 1)` | un número de la distribución normal (campana de Gauss) |
 | `random.string(length = 8, chars)` | letras y dígitos aleatorios; para contraseñas y secretos usa `crypto.token` |
+| `random.generator(seed = nil, stream = 0)` | números propios, que nada más en el programa cambia: `float`, `int`, `bool`, `gauss`, `exponential`, `gamma`, `beta`, `poisson`, `binomial`, `choice`, `shuffle`, `sample`, `floats(n)`, `gausses(n)`, y `state()` y `restore(state)` para parar y seguir |
 
 ## regex
 
@@ -794,6 +795,8 @@ use stats
 | `stats.min(xs)` | el menor |
 | `stats.max(xs)` | el mayor |
 | `stats.range(xs)` | el mayor menos el menor |
+| `stats.clean(xs, ys)` | los valores sin `nil` ni `nan`; con dos listas, `[xs, ys]` con los pares en que existen los dos |
+| `stats.summary(xs)` | `{count, missing, mean, stdev, min, q1, median, q3, max}` de los valores que existen; `stdev` es la de una muestra |
 
 ## test
 

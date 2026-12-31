@@ -7,7 +7,7 @@ println|o mesmo que `print`
 input|mostra a pergunta e lê uma linha que a pessoa digita, como texto
 len|quantos itens, letras ou chaves um valor tem
 str|o valor como texto
-repr|o valor como você o escreveria no código: textos vêm com aspas
+repr|o valor como você o escreveria no código: textos vêm com aspas, e números com todos os dígitos (`print` mostra 15)
 int|um número inteiro a partir de um texto ou de um número com casas decimais, que perde as casas; também em outras bases: `int("ff", 16)`
 bigint|um número inteiro exato de qualquer tamanho
 float|um número a partir de um texto
@@ -59,7 +59,7 @@ hex|o número na base 16: `"0xff"`
 bin|o número na base 2: `"0b101"`
 exit|termina o programa
 now|o horário atual, em milissegundos desde 1970
-rand|um número aleatório de 0 até antes de 1
+rand|um número aleatório de 0 até antes de 1; também segue `random.seed`
 isnil|se o valor é `nil`
 is_int|se é um número inteiro
 is_float|se é um número com casas decimais
@@ -332,7 +332,7 @@ is_leap|se o ano tem 366 dias
 days_in_month|quantos dias o mês tem
 
 @random Números aleatórios, sorteios, embaralhar, sementes.
-seed|começa de um número fixo, para ter os mesmos resultados em toda execução
+seed|começa de um número ou texto fixo, para ter os mesmos resultados em toda execução, também dentro de `parallel`
 float|um número com casas decimais, de `a` até antes de `b`
 int|um número inteiro de `a` a `b`, com os dois incluídos
 choice|um item da lista
@@ -341,6 +341,7 @@ sample|`k` itens diferentes
 bool|`true` com essa chance
 gauss|um número da distribuição normal (curva de sino)
 string|letras e dígitos aleatórios; para senhas e segredos use `crypto.token`
+generator|números próprios, que nada mais no programa altera: `float`, `int`, `bool`, `gauss`, `exponential`, `gamma`, `beta`, `poisson`, `binomial`, `choice`, `shuffle`, `sample`, `floats(n)`, `gausses(n)`, e `state()` e `restore(state)` para parar e continuar
 
 @regex Expressões regulares.
 compile|prepara um padrão para usar muitas vezes
@@ -487,6 +488,8 @@ sum|soma os números
 min|o menor
 max|o maior
 range|o maior menos o menor
+clean|os valores sem `nil` e `nan`; com duas listas, `[xs, ys]` com os pares em que os dois existem
+summary|`{count, missing, mean, stdev, min, q1, median, q3, max}` dos valores que existem; `stdev` é o de uma amostra
 
 @test Testes de unidade. Um programa com um teste que falhou termina com o código de saída 1, então `velo test` e as ferramentas de CI percebem a falha.
 run|roda um teste: ele passa quando `f` termina sem erro

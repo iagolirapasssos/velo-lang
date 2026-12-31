@@ -1,4 +1,4 @@
-<!-- translated from docs/parallel.md, sha256 c7d398b29a1f0666 -->
+<!-- translated from docs/parallel.md, sha256 eb820e03162c5deb -->
 
 # Programas paralelos
 
@@ -62,6 +62,8 @@ let curve = await parallel.map(fn(T) = ph.ising_2d(32, T, 400).magnetization,
 ```
 
 Tus archivos funcionan igual en esta computadora. En un clúster solo funcionan las bibliotecas de la propia VelloScript, porque las otras computadoras no tienen los archivos de tu programa. Una función que usa uno de tus archivos en un clúster lo dice, en lugar de fallar en otro lugar.
+
+Los números aleatorios no piden nada especial: después de `random.seed(n)` en el programa, cada elemento de `parallel.map` recibe números propios, iguales en cada ejecución y con cualquier cantidad de núcleos. Mira [Investigación confiable](research.html).
 
 ## Repartir un rango de números: `parallel.ranges`
 

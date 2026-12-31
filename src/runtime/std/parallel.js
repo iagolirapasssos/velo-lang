@@ -10,6 +10,7 @@
 import { R, rt, Named, veloMaps, toWire, fromWire, modsOf } from "../core.js";
 // only data with an enum in it is converted, and the worker only undoes what was converted
 function wireMsg(msg, id) { const w = toWire(msg); return w === msg ? { ...msg, id } : { ...w, id, wire: true }; }
+import * as rng from "./rng.js";
 import { privateDir, writeAtomic } from "../tmpdir.js";
 
 // Node.js modules: process.getBuiltinModule (Node 20.16+, Bun), or the ones the velo command passes in (R.node)
@@ -67,6 +68,8 @@ const sourceOf = (f) => {
   return src;
 };
 
+// the place of the first item of each part in the whole list
+const firsts = (parts, from) => { let at = from; return parts.map((p) => { const x = at; at += p.length; return x; }); };
 // split start..end into n nearly equal parts
 function splitRange(start, end, n) {
   const total = Math.max(0, end - start), parts = [];
@@ -81,6 +84,16 @@ function splitList(items, n) {
   const k = Math.max(1, Math.min(n, items.length)), parts = [];
   for (let i = 0; i < k; i++) parts.push(items.slice(Math.floor((items.length * i) / k), Math.floor((items.length * (i + 1)) / k)));
   return parts.filter((p) => p.length);
+}
+
+// velo worker: the random numbers of the job it was sent, {base, first}, while that job starts
+let jobRng = null;
+const rngFor = () => { const j = jobRng; if (j) { jobRng = null; return j; } return { base: rng.fork(), first: 0 }; };
+// in the page itself: the task gets the numbers a worker would give it, and the program goes on with its own afterwards
+async function inTask(r, i, run) {
+  const mine = rng.state();
+  rng.task(r.base, r.first + i);
+  try { return await run(); } finally { rng.restore(mine); }
 }
 
 class Pool {
@@ -136,36 +149,39 @@ class Pool {
   }
   async runLocal(src, msg) {
     const f = typeof src === "function" ? src : null;
-    if (msg.kind === "map") { const out = []; for (const x of msg.items) out.push(await f(x)); return out; }
+    if (msg.kind === "map") { const out = []; for (const x of msg.items) out.push(await inTask(msg.rng, out.length, () => f(x))); return out; }
     return f(msg.start, msg.end, ...msg.args);
   }
   // run f(item) for every item; the result list keeps the order of the items
   async map(f, items) {
     const list = Array.from(items);
-    if (this.local) return this.runLocal(f, { kind: "map", items: list });
-    const src = sourceOf(f);
+    if (this.local) return this.runLocal(f, { kind: "map", items: list, rng: rngFor() });
+    const src = sourceOf(f), r = rngFor();
     await this.start();
     const parts = splitList(list, this.size);
+    const first = firsts(parts, r.first);
     const mods = modsFor(src);
-    const results = await Promise.all(parts.map((p, i) => this.send(i, { kind: "map", src, items: p, mods })));
+    const results = await Promise.all(parts.map((p, i) => this.send(i, { kind: "map", src, items: p, mods, rng: { base: r.base, first: first[i] } })));
     return results.flat();
   }
   // split start..end among the workers: each one runs f(part_start, part_end, ...args) and gives one result
   async ranges(start, end, f, ...args) {
     const parts = splitRange(start, end, this.size);
-    if (this.local) { const out = []; for (const [a, b] of parts) out.push(await f(a, b, ...args)); return out; }
+    const r = rngFor();
+    if (this.local) { const out = []; for (const [a, b] of parts) out.push(await inTask(r, a, () => f(a, b, ...args))); return out; }
     const src = sourceOf(f);
     await this.start();
     const mods = modsFor(src);
-    return Promise.all(parts.map(([a, b], i) => this.send(i, { kind: "ranges", src, start: a, end: b, args, mods })));
+    return Promise.all(parts.map(([a, b], i) => this.send(i, { kind: "ranges", src, start: a, end: b, args, mods, rng: { base: r.base, first: r.first + a } })));
   }
   // run f(worker_number, workers, ...args) once on every worker
   async each(f, ...args) {
-    if (this.local) return [await f(0, 1, ...args)];
+    const r = rngFor();
+    if (this.local) return [await inTask(r, 0, () => f(0, 1, ...args))];
     const src = sourceOf(f);
     await this.start();
     const mods = modsFor(src);
-    return Promise.all(this.workers.map((_, i) => this.send(i, { kind: "ranges", src, start: i, end: this.size, args, mods })));
+    return Promise.all(this.workers.map((_, i) => this.send(i, { kind: "ranges", src, start: i, end: this.size, args, mods, rng: { base: r.base, first: r.first + i } })));
   }
   failAll(e) {
     const waiting = [...this.pending.values()];
@@ -209,16 +225,16 @@ class Cluster {
   async map(f, items) {
     const src = sourceOf(f);
     const mods = clusterMods(src);
-    const parts = splitList(Array.from(items), this.hosts.length);
-    const results = await Promise.all(parts.map((p, i) => this.call(this.hosts[i], { kind: "map", src, items: p, mods })));
+    const parts = splitList(Array.from(items), this.hosts.length), r = rngFor(), first = firsts(parts, r.first);
+    const results = await Promise.all(parts.map((p, i) => this.call(this.hosts[i], { kind: "map", src, items: p, mods, rng: { base: r.base, first: first[i] } })));
     return results.flat();
   }
   async ranges(start, end, f, ...args) {
     const src = sourceOf(f);
     const mods = clusterMods(src);
     const plain = args.map((a) => (ArrayBuffer.isView(a) ? Array.from(a) : a)); // memory is not shared between computers
-    const parts = splitRange(start, end, this.hosts.length);
-    const results = await Promise.all(parts.map(([a, b], i) => this.call(this.hosts[i], { kind: "ranges", src, start: a, end: b, args: plain, mods })));
+    const parts = splitRange(start, end, this.hosts.length), r = rngFor();
+    const results = await Promise.all(parts.map(([a, b], i) => this.call(this.hosts[i], { kind: "ranges", src, start: a, end: b, args: plain, mods, rng: r })));
     return results.flat();
   }
   to_str() { return `Cluster(${this.hosts.join(", ")})`; }
@@ -239,6 +255,7 @@ export const parallel = {
   cpus,
   // used by `velo worker`: the modules the job it was sent names, while that job runs
   __mods: (list) => { jobMods = Array.isArray(list) && list.length ? list : null; return null; },
+  __rng: (r) => { jobRng = r && (r.base === null || Array.isArray(r.base)) && Number.isInteger(r.first) ? { base: r.base, first: r.first } : null; return null; },
   pool: (n = null) => { if (n instanceof Named) n = n.o.workers ?? n.o.n ?? null; return new Pool(n || cpus()); },
   map: (f, items) => pool0().map(f, items),
   ranges: (start, end, f, ...args) => pool0().ranges(start, end, f, ...args),
