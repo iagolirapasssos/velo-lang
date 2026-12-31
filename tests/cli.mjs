@@ -128,6 +128,7 @@ if (process.argv.includes("--exe")) {
   check("and then it is the newest", f.code === 0 && /newest version/.test(f.out), f.out);
   server.close();
 }
-fs.rmSync(tmp, { recursive: true, force: true });
+// Windows lets go of an executable a moment after it ends
+fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
 console.log(bad ? `${bad} failed` : "all ok");
 process.exit(bad ? 1 : 0);
