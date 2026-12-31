@@ -539,7 +539,7 @@ let JOB_ANDROID = r"""  android:
         with: { name: android, path: "__FOLDER__/out/*" }
 """
 let JOB_IOS = r"""  ios:
-    # the machine with the Xcode that the App Store asks for from April 2027
+    # the machine with the Xcode that the App Store asks for from April 2027. When GitHub has none free, macos-26 (Xcode 26) also does until then
     runs-on: xcode-27
     defaults:
       run:
