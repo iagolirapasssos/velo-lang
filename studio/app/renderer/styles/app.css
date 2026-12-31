@@ -299,6 +299,7 @@ kbd { font: 11px var(--mono); padding: 1px 5px; border: 1px solid var(--border);
 .menu-item.active, .menu-item:hover { background: var(--accent); color: var(--accent-fg); }
 .menu-item.active .icon, .menu-item:hover .icon, .menu-item.active .mkey, .menu-item:hover .mkey { color: var(--accent-fg); }
 .menu-item.disabled { opacity: .45; pointer-events: none; }
+.menu-item.hint { opacity: .8; }
 .menu-item .check { width: 18px; }
 .menu-sep { height: 1px; background: var(--border); margin: 5px 6px; }
 

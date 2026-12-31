@@ -50,7 +50,7 @@ All versions are on the [releases page](https://github.com/iagolirapasssos/velo-
 
 - **Go to Anything** (`Ctrl+P`): files by fuzzy name, `file:42` for a line, `@name` for a function, `#text` for text. `Ctrl+R` symbols, `Ctrl+Shift+R` symbols in the folder, `Ctrl+G` line.
 - **Command Palette** (`Ctrl+Shift+P`) with every command and its shortcut.
-- Many cursors: `Ctrl+D` next match, `Alt+F3` all matches, `Ctrl+Shift+L` split selection into lines, `Ctrl+Alt+Up/Down`, `Alt+click`, column selection with `Shift+Alt+drag`.
+- Many cursors: `Ctrl+D` next match, `Alt+F3` all matches, `Ctrl+Shift+L` split selection into lines, `Ctrl+Alt+Up/Down`, `Alt+click`, column selection with `F6` and then drag or `Shift+arrows` (`Shift+F6` goes back to normal), or with `Shift+Alt+drag`.
 - Line tools: `Ctrl+Shift+D` duplicate, `Ctrl+Shift+K` delete, `Ctrl+Shift+Up/Down` move, `Ctrl+J` join, `Ctrl+L` select, `Ctrl+M` matching bracket, `Ctrl+K Ctrl+U/L` upper/lower case, `F9` sort.
 - Layouts: `Alt+Shift+1/2/3/5/8` for one, two or three columns, a grid of four or two rows. Drag tabs between groups. The X at the top right of a group closes it (its files move to the next one), and closing its last file closes it too.
 - Minimap, Find in Files (`Ctrl+Shift+F`) with replace, regular expressions and include/exclude patterns, distraction free mode (`Shift+F11`), full screen (`F11`).

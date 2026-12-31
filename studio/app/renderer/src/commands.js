@@ -99,6 +99,8 @@ export const DEFAULT_KEYS = [
   ["f9", "editor.action.sortLinesAscending", "editorTextFocus"], ["primary+f9", "editor.action.sortLinesDescending", "editorTextFocus"],
   ["primary+alt+f", "editor.action.formatDocument", "editorTextFocus"],
   ["primary+k primary+z", "edit.zenWrap", "editorTextFocus"],
+  // F6 is free in browsers and in the window managers of Linux, unlike Shift+Alt+drag and Ctrl+Shift+Alt+arrows
+  ["f6", "selection.toggleColumn"], ["shift+f6", "selection.normal"],
   ["primary+alt+w", "view.toggleWordWrap"], ["alt+z", "view.toggleWordWrap"],
 ];
 
