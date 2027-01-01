@@ -121,3 +121,5 @@ Header-only libraries such as [nlohmann/json](https://github.com/nlohmann/json) 
 | Data science, machine learning, spreadsheets | VelloScript's `ai`, `stats` and `csv`, then Python (numpy, pandas, scikit-learn) |
 | Heavy math, games, hardware, the fastest speed | C++ |
 | A program that runs anywhere from one file | VelloScript and npm (both go inside the executable) |
+
+Complete programs that use the two together: [Python and C++ in the same program](python-and-cpp.html).

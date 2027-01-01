@@ -1,5 +1,9 @@
 # Changes
 
+## Next version
+
+- [Python and C++ in the same program](docs/python-and-cpp.md): a guide in three languages, with four complete programs (`examples/27_python_and_cpp.velo` and `examples/python-cpp`).
+
 ## 1.11.1
 
 - [How to cite VelloScript](docs/citing.md): ready citations in ABNT, APA, IEEE and BibTeX, in three languages, and the ORCID of the author.
