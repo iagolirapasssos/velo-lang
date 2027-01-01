@@ -122,7 +122,13 @@ If you use VelloScript in an article or any other publication, please cite it, w
 
 > Passos, F. I. L. (2027). *VelloScript* (Version 1.11.0) [Programming language]. https://github.com/iagolirapasssos/velo-lang
 
-ABNT, IEEE and BibTeX: [How to cite VelloScript](docs/citing.md).
+The author is Francisco Iago Lira Passos ([ORCID 0009-0005-8585-4375](https://orcid.org/0009-0005-8585-4375)).
+
+ABNT, APA, IEEE and BibTeX, ready to copy:
+
+- Português: [Como citar a VelloScript](https://iagolirapasssos.github.io/velo-lang/docs/pt/citing.html)
+- English: [How to cite VelloScript](https://iagolirapasssos.github.io/velo-lang/docs/citing.html)
+- Español: [Cómo citar VelloScript](https://iagolirapasssos.github.io/velo-lang/docs/es/citing.html)
 
 ## Support the project
 
