@@ -1,6 +1,6 @@
 # vellogame — 2D games in VelloScript
 
-`use vellogame` gives VelloScript the API of [pygame](https://www.pygame.org), rewritten in VelloScript. It draws on an HTML5 canvas in a VelloScript window, a web page or the playground, and runs without a screen in the terminal (for tests and tools).
+`use vellogame` gives VelloScript the API of [pygame](https://www.pygame.org), rewritten in VelloScript. It draws on an HTML5 canvas in a VelloScript window, a web page, the playground or an app for Android and iPhone made with [vellomobile](../vellomobile/), and runs without a screen in the terminal (for tests and tools).
 
 ## Credits
 
@@ -17,11 +17,14 @@ The code here is a new implementation written in VelloScript; it contains no cod
 - `Surface` (`fill`, `blit`, `copy`, alpha, drawing on a canvas)
 - `draw` (`rect`, `circle`, `ellipse`, `line`, `aaline`, `lines`, `polygon`), `transform` (`scale`, `scale_by`, `rotate`, `flip`), `font` (`SysFont`, `Font`, `render`, `size`)
 - `sprite` (`Sprite`, `Group`, `collide_rect`, `collide_circle`, `spritecollide`, `spritecollideany`, `groupcollide`) and `Mask` (pixel-perfect collision)
+- `image` (`load` for PNG, JPEG, WebP, GIF and SVG) and `touch` (`get_fingers`, and `pad` for buttons on the screen)
 - `event`, `key`, `mouse`, `time` (`Clock`), `mixer` (`Sound` with Web Audio) and `display` (`set_mode`, `flip`, `update`), plus `run_loop` for the game loop
 
 ## Use
 
 See [examples/22_vellogame.velo](../../examples/22_vellogame.velo). A program that calls `vellogame.run_loop` opens a window with `velo run`; set `VELO_HEADLESS=1` to run it in the terminal instead.
+
+The guide, with the sizes of the screen, fingers and pictures, is [docs/games.md](../../docs/games.md).
 
 Tests: `velo run libs/vellogame/vellogame_test.velo`
 

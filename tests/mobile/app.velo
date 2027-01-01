@@ -3,6 +3,7 @@
 use vellomobile
 use latex
 use pdf
+use vellogame
 
 let p = vellomobile.register_default_plugins()
 let lines = []
@@ -112,6 +113,32 @@ await check("pdf: make, keep, open and show", async fn() {
   while box.querySelector(".pdf-page > svg") == nil and turns < 100 { await sleep(0.1); turns += 1 }
   let words = pdf.open(b).text()
   return words == "Olá, celular" and turns < 100 and len(r.sheets) == 1 ? true : "text {words}, {turns} turns, {len(r.sheets)} sheets"
+})
+await check("vellogame: the screen, a picture, a finger and a game in motion", async fn() {
+  let sheet = await vellogame.image.load("dots.png")
+  let screen = vellogame.display.set_mode([200, 300], vellogame.SCALED)
+  let c = document.querySelector("canvas[role=img]")
+  let b = c.getBoundingClientRect()
+  let fits = b.width <= window.innerWidth + 1 and b.height <= window.innerHeight + 1 and abs(b.width / b.height - 2 / 3) < 0.02 and (b.width > window.innerWidth * 0.9 or b.height > window.innerHeight * 0.8)
+  let sharp = c.width > b.width * min(window.devicePixelRatio, 2) * 0.95
+  let finger = fn(name, x, y) { c.dispatchEvent(Reflect.construct(window.PointerEvent, [name, {pointerId: 9, pointerType: "touch", isPrimary: true, bubbles: true, cancelable: true, clientX: b.left + b.width * x, clientY: b.top + b.height * y}])) }
+  var steps = 0
+  var got = []
+  let phone = vellogame.touch.is_touch()
+  await vellogame.run_loop(fn(dt) {
+    for e in vellogame.event.get() { if e.pos != nil and e.touch { got.append("{e.type}:{round(e.pos[0])},{round(e.pos[1])}") } }
+    screen.fill([10, 20, 30])
+    screen.blit(vellogame.transform.scale_by(sheet.subsurface([1, 0, 1, 1]), 50.0), [100, 100])
+    steps += 1
+    if steps == 3 { finger("pointerdown", 0.5, 0.5); finger("pointermove", 0.75, 0.5); finger("pointerup", 0.75, 0.5) }
+    vellogame.mixer.Sound(880, 0.01).set_volume(0).play()
+    return steps < 30
+  })
+  let k = c.width / 200
+  let px = list(c.getContext("2d").getImageData(int(125 * k), int(125 * k), 1, 1).data)
+  let moves = got.join(" ")
+  vellogame.display._close()
+  return phone and fits and sharp and px[1] > 200 and px[0] < 80 and "1025:100,150" in moves and "1024:150,150" in moves and "1026:150,150" in moves ? true : "{phone} {b.width}x{b.height} in {window.innerWidth}x{window.innerHeight} {c.width} {px} {moves}"
 })
 await check("a frame of another site has no bridge", async fn() {
   let f = document.createElement("iframe")
