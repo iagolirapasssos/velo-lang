@@ -1,0 +1,671 @@
+# cv_filter.velo - blur, edges, thresholds, shapes that grow and shrink, distances and pyramids.
+use "./cv_core" { Mat, fail, like, whole, need_gray, copyMakeBorder, calcHist, resize }
+
+# ---------- filters ----------
+# `mid` has the picture with a border of r rows and q columns on each side, so no dot needs to be checked
+@native(reorder: true)
+fn rows_by(a: [float], o: [float], w: int, h: int, c: int, aw: int, k: [float]) {
+  let n = len(k)
+  for y in 0..h {
+    let from = y * aw * c
+    let to = y * w * c
+    for j in 0..n {
+      let v = k[j]
+      if v == 0.0 { continue }
+      let at = from + j * c
+      for x in 0..w * c { o[to + x] += a[at + x] * v }
+    }
+  }
+}
+@native(reorder: true)
+fn cols_by(a: [float], o: [float], w: int, h: int, k: [float]) {
+  let n = len(k)
+  for y in 0..h {
+    let to = y * w
+    for j in 0..n {
+      let v = k[j]
+      if v == 0.0 { continue }
+      let at = (y + j) * w
+      for x in 0..w { o[to + x] += a[at + x] * v }
+    }
+  }
+}
+# ddepth: nil or -1 keeps the kind of the picture, CV_64F gives fractions and negative numbers
+pub let CV_8U = "uint8"
+pub let CV_16S = "float"
+pub let CV_32F = "float"
+pub let CV_64F = "float"
+fn finish(src, o, ddepth) {
+  let kind = ddepth == nil or ddepth == -1 ? src.kind : ddepth
+  if kind == "uint8" { whole(o) }
+  return Mat(src.rows, src.cols, src.channels, o, kind)
+}
+pub fn sepFilter2D(src, ddepth, kx, ky, delta: float = 0, border: int = 4) {
+  let a = Float64Array.from(kx)
+  let b = Float64Array.from(ky)
+  let q = Math.floor(a.length / 2)
+  let r = Math.floor(b.length / 2)
+  let big = copyMakeBorder(src, r, b.length - 1 - r, q, a.length - 1 - q, border)
+  let mid = Float64Array(src.cols * src.channels * big.rows)
+  rows_by(big.data, mid, src.cols, big.rows, src.channels, big.cols, a)
+  let o = Float64Array(src.data.length)
+  if delta != 0 { o.fill(delta) }
+  cols_by(mid, o, src.cols * src.channels, src.rows, b)
+  return finish(src, o, ddepth)
+}
+@native(reorder: true)
+fn by_kernel(a: [float], o: [float], w: int, h: int, c: int, aw: int, k: [float], kw: int, kh: int) {
+  for y in 0..h {
+    let to = y * w * c
+    for i in 0..kh { for j in 0..kw {
+      let v = k[i * kw + j]
+      if v == 0.0 { continue }
+      let at = ((y + i) * aw + j) * c
+      for x in 0..w * c { o[to + x] += a[at + x] * v }
+    } }
+  }
+}
+# kernel: rows of numbers
+pub fn filter2D(src, ddepth, kernel, delta: float = 0, border: int = 4) {
+  let rows = kernel is Mat ? kernel.tolist() : kernel
+  let kh = len(rows)
+  let kw = len(rows[0])
+  let r = Math.floor(kh / 2)
+  let q = Math.floor(kw / 2)
+  let big = copyMakeBorder(src, r, kh - 1 - r, q, kw - 1 - q, border)
+  let o = Float64Array(src.data.length)
+  if delta != 0 { o.fill(delta) }
+  by_kernel(big.data, o, src.cols, src.rows, src.channels, big.cols, Float64Array.from(rows.flat()), kw, kh)
+  return finish(src, o, ddepth)
+}
+fn two_of(v) = v is list ? v : [v, v]
+# the average of the dots around, with a sum that walks: a large blur costs the same as a small one
+pub fn blur(src, ksize, border: int = 4) = boxFilter(src, -1, ksize, true, border)
+pub fn boxFilter(src, ddepth, ksize, normalize: bool = true, border: int = 4) {
+  let [kw, kh] = two_of(ksize)
+  let q = Math.floor(kw / 2)
+  let r = Math.floor(kh / 2)
+  let big = copyMakeBorder(src, r, kh - 1 - r, q, kw - 1 - q, border)
+  let o = Float64Array(src.data.length)
+  box_(big.data, o, src.cols, src.rows, src.channels, big.cols, kw, kh, normalize ? 1 / (kw * kh) : 1)
+  return finish(src, o, ddepth)
+}
+@native
+fn box_(a: [float], o: [float], w: int, h: int, c: int, aw: int, kw: int, kh: int, k: float) {
+  let n = aw * c
+  let col = Float64Array(n)
+  for y in 0..kh - 1 { for x in 0..n { col[x] += a[y * n + x] } }
+  for y in 0..h {
+    let down = (y + kh - 1) * n
+    for x in 0..n { col[x] += a[down + x] }
+    for q in 0..c {
+      var s = 0.0
+      for j in 0..kw - 1 { s += col[j * c + q] }
+      for x in 0..w {
+        s += col[(x + kw - 1) * c + q]
+        o[(y * w + x) * c + q] = s * k
+        s -= col[x * c + q]
+      }
+    }
+    let up = y * n
+    for x in 0..n { col[x] -= a[up + x] }
+  }
+}
+pub fn getGaussianKernel(size: int, sigma: float = 0) {
+  # the small ones of OpenCV, when sigma is not given
+  if sigma <= 0 and size % 2 == 1 and size <= 9 { return [[1], [0.25, 0.5, 0.25], [0.0625, 0.25, 0.375, 0.25, 0.0625], [0.03125, 0.109375, 0.21875, 0.28125, 0.21875, 0.109375, 0.03125], [4 / 256, 13 / 256, 30 / 256, 51 / 256, 60 / 256, 51 / 256, 30 / 256, 13 / 256, 4 / 256]][(size - 1) / 2] }
+  let s = sigma > 0 ? sigma : 0.3 * ((size - 1) * 0.5 - 1) + 0.8
+  let k = [Math.exp(-((i - (size - 1) / 2) ** 2) / (2 * s * s)) for i in 0..size]
+  let t = k.reduce((a, b) => a + b, 0)
+  return [v / t for v in k]
+}
+pub fn GaussianBlur(src, ksize, sigmaX: float = 0, sigmaY: float = 0, border: int = 4) {
+  var [kw, kh] = two_of(ksize)
+  let sy = sigmaY > 0 ? sigmaY : sigmaX
+  let wide = s => (round(s * (src.kind == "uint8" ? 3 : 4) * 2 + 1) | 1)
+  if kw == 0 { kw = wide(sigmaX) }
+  if kh == 0 { kh = wide(sy) }
+  if kw % 2 == 0 or kh % 2 == 0 { fail("GaussianBlur: the size must be odd, as [5, 5]") }
+  return sepFilter2D(src, -1, getGaussianKernel(kw, sigmaX), getGaussianKernel(kh, sy), 0, border)
+}
+# the middle value of the square around each dot: takes isolated dots away and keeps the edges
+pub fn medianBlur(src, size: int) {
+  if size % 2 == 0 { fail("medianBlur: the size must be odd") }
+  if src.kind != "uint8" { fail("medianBlur needs a picture of whole numbers from 0 to 255") }
+  let r = Math.floor(size / 2)
+  let big = copyMakeBorder(src, r, r, r, r, 1)
+  let o = Float64Array(src.data.length)
+  if size == 3 { median3(big.data, o, src.cols, src.rows, src.channels, big.cols) } else { median_(big.data, o, src.cols, src.rows, src.channels, big.cols, size) }
+  return Mat(src.rows, src.cols, src.channels, o)
+}
+@native
+fn median3(a: [float], o: [float], w: int, h: int, c: int, aw: int) {
+  let n = aw * c
+  for y in 0..h { for x in 0..w * c {
+    let i = y * n + x
+    var p0 = a[i]
+    var p1 = a[i + c]
+    var p2 = a[i + 2 * c]
+    var p3 = a[i + n]
+    var p4 = a[i + n + c]
+    var p5 = a[i + n + 2 * c]
+    var p6 = a[i + 2 * n]
+    var p7 = a[i + 2 * n + c]
+    var p8 = a[i + 2 * n + 2 * c]
+    # the least exchanges that leave the middle one in p4
+    var t = min(p1, p2)
+    p2 = max(p1, p2)
+    p1 = t
+    t = min(p4, p5)
+    p5 = max(p4, p5)
+    p4 = t
+    t = min(p7, p8)
+    p8 = max(p7, p8)
+    p7 = t
+    t = min(p0, p1)
+    p1 = max(p0, p1)
+    p0 = t
+    t = min(p3, p4)
+    p4 = max(p3, p4)
+    p3 = t
+    t = min(p6, p7)
+    p7 = max(p6, p7)
+    p6 = t
+    t = min(p1, p2)
+    p2 = max(p1, p2)
+    p1 = t
+    t = min(p4, p5)
+    p5 = max(p4, p5)
+    p4 = t
+    t = min(p7, p8)
+    p8 = max(p7, p8)
+    p7 = t
+    p3 = max(p0, p3)
+    p5 = min(p5, p8)
+    t = min(p4, p7)
+    p7 = max(p4, p7)
+    p4 = t
+    p6 = max(p3, p6)
+    p4 = max(p1, p4)
+    p2 = min(p2, p5)
+    p4 = min(p4, p7)
+    t = min(p4, p2)
+    p2 = max(p4, p2)
+    p4 = t
+    p4 = max(p6, p4)
+    p4 = min(p4, p2)
+    o[y * w * c + x] = p4
+  } }
+}
+# a histogram that walks: from one dot to the next, only one column goes out and one comes in
+@native
+fn median_(a: [float], o: [float], w: int, h: int, c: int, aw: int, k: int) {
+  let half = int(Math.floor(k * k / 2))
+  for q in 0..c { for y in 0..h {
+    let count = Float64Array(256)
+    var mid = 0
+    var below = 0
+    for i in 0..k { for j in 0..k { count[int(a[((y + i) * aw + j) * c + q])] += 1.0 } }
+    while below + int(count[mid]) <= half {
+      below += int(count[mid])
+      mid += 1
+    }
+    o[y * w * c + q] = float(mid)
+    for x in 1..w {
+      for i in 0..k {
+        let out = int(a[((y + i) * aw + x - 1) * c + q])
+        let in_ = int(a[((y + i) * aw + x - 1 + k) * c + q])
+        count[out] -= 1.0
+        count[in_] += 1.0
+        if out < mid { below -= 1 }
+        if in_ < mid { below += 1 }
+      }
+      while below > half {
+        mid -= 1
+        below -= int(count[mid])
+      }
+      while below + int(count[mid]) <= half {
+        below += int(count[mid])
+        mid += 1
+      }
+      o[(y * w + x) * c + q] = float(mid)
+    }
+  } }
+}
+# smooth, but without mixing the two sides of an edge
+pub fn bilateralFilter(src, d: int, sigmaColor: float, sigmaSpace: float, border: int = 4) {
+  let r = Math.max(1, d <= 0 ? round(sigmaSpace * 1.5) : Math.floor(d / 2))
+  let big = copyMakeBorder(src, r, r, r, r, border)
+  let o = Float64Array(src.data.length)
+  let near = []
+  let much = []
+  for i in -r..r + 1 { for j in -r..r + 1 { if Math.sqrt(i * i + j * j) <= r {
+    near.push(i, j)
+    much.push(Math.exp(-(i * i + j * j) / (2 * sigmaSpace * sigmaSpace)))
+  } } }
+  let light = Float64Array.from([Math.exp(-(i * i) / (2 * sigmaColor * sigmaColor)) for i in 0..256 * src.channels])
+  bilateral_(big.data, o, src.cols, src.rows, src.channels, big.cols, r, Float64Array.from(near), Float64Array.from(much), light)
+  return finish(src, o, nil)
+}
+@native
+fn bilateral_(a: [float], o: [float], w: int, h: int, c: int, aw: int, r: int, near: [float], much: [float], light: [float]) {
+  let n = len(much)
+  let at = Float64Array(n)
+  for i in 0..n { at[i] = (near[i * 2] * aw + near[i * 2 + 1]) * c }
+  for y in 0..h { for x in 0..w {
+    let p = ((y + r) * aw + x + r) * c
+    var s0 = 0.0
+    var s1 = 0.0
+    var s2 = 0.0
+    var t = 0.0
+    for i in 0..n {
+      let q = p + int(at[i])
+      if c == 1 {
+        let v = a[q]
+        let k = much[i] * light[int(Math.floor(abs(v - a[p])))]
+        s0 += v * k
+        t += k
+      } else {
+        let k = much[i] * light[int(Math.floor(abs(a[q] - a[p]) + abs(a[q + 1] - a[p + 1]) + abs(a[q + 2] - a[p + 2])))]
+        s0 += a[q] * k
+        s1 += a[q + 1] * k
+        s2 += a[q + 2] * k
+        t += k
+      }
+    }
+    let to = (y * w + x) * c
+    o[to] = s0 / t
+    if c > 1 {
+      o[to + 1] = s1 / t
+      o[to + 2] = s2 / t
+    }
+  } }
+}
+
+# ---------- edges ----------
+let SMOOTH = {"1": [1, 2, 1], "3": [1, 2, 1], "5": [1, 4, 6, 4, 1], "7": [1, 6, 15, 20, 15, 6, 1]}
+let CHANGE = {"1": [-1, 0, 1], "3": [-1, 0, 1], "5": [-1, -2, 0, 2, 1], "7": [-1, -4, -5, 0, 5, 4, 1]}
+let CHANGE2 = {"1": [1, -2, 1], "3": [1, -2, 1], "5": [1, 0, -2, 0, 1], "7": [1, 2, -1, -4, -1, 2, 1]}
+fn deriv(order: int, k: int, alone: bool) {
+  let t = [SMOOTH, CHANGE, CHANGE2][order][str(k)]
+  if t == nil { fail("the size of the kernel must be 1, 3, 5 or 7") }
+  return order == 0 and k == 1 ? [1] : t
+}
+pub fn Sobel(src, ddepth, dx: int, dy: int, ksize: int = 3, scale: float = 1, delta: float = 0, border: int = 4) {
+  return sepFilter2D(src, ddepth, deriv(dx, ksize, false), [v * scale for v in deriv(dy, ksize, false)], delta, border)
+}
+pub fn Scharr(src, ddepth, dx: int, dy: int, scale: float = 1, delta: float = 0, border: int = 4) {
+  let a = [-1, 0, 1]
+  let b = [3, 10, 3]
+  return sepFilter2D(src, ddepth, dx == 1 ? a : b, [v * scale for v in (dy == 1 ? a : b)], delta, border)
+}
+pub fn Laplacian(src, ddepth, ksize: int = 1, scale: float = 1, delta: float = 0, border: int = 4) {
+  let k = ksize == 1 ? [[0, 1, 0], [1, -4, 1], [0, 1, 0]] : (ksize == 3 ? [[2, 0, 2], [0, -8, 0], [2, 0, 2]] : nil)
+  if k != nil { return filter2D(src, ddepth, [r.map(v => v * scale) for r in k], delta, border) }
+  let a = Sobel(src, CV_64F, 2, 0, ksize, scale, 0, border)
+  let b = Sobel(src, CV_64F, 0, 2, ksize, scale, 0, border)
+  for i in 0..a.data.length { a.data[i] += b.data[i] + delta }
+  return finish(src, a.data, ddepth)
+}
+# Thin edges, 255 on black. Edges stronger than high stay; the ones between low and high only when they touch a strong one.
+pub fn Canny(src, low: float, high: float, apertureSize: int = 3, L2gradient: bool = false) {
+  need_gray(src, "Canny")
+  let dx = Sobel(src, CV_64F, 1, 0, apertureSize, 1, 0, 1)
+  let dy = Sobel(src, CV_64F, 0, 1, apertureSize, 1, 0, 1)
+  let o = Float64Array(src.data.length)
+  let [a, b] = low > high ? [high, low] : [low, high]
+  canny_(dx.data, dy.data, o, src.cols, src.rows, L2gradient ? a * a : Math.floor(a), L2gradient ? b * b : Math.floor(b), L2gradient)
+  return Mat(src.rows, src.cols, 1, o)
+}
+@native
+fn canny_(dx: [float], dy: [float], o: [float], w: int, h: int, low: float, high: float, square: bool) {
+  let W = w + 2
+  let m = Float64Array(W * (h + 2))
+  for y in 0..h { for x in 0..w {
+    let a = dx[y * w + x]
+    let b = dy[y * w + x]
+    m[(y + 1) * W + x + 1] = square ? a * a + b * b : abs(a) + abs(b)
+  } }
+  let stack = Float64Array(w * h + 1)
+  var top = 0
+  for y in 0..h { for x in 0..w {
+    let i = y * w + x
+    let p = (y + 1) * W + x + 1
+    let v = m[p]
+    if v <= low { continue }
+    let a = abs(dx[i])
+    let b = abs(dy[i])
+    var peak = false
+    if b < a * 0.41421356237309503 { peak = v > m[p - 1] and v >= m[p + 1] }
+    else if b > a * 2.414213562373095 { peak = v > m[p - W] and v >= m[p + W] }
+    else {
+      let s = (dx[i] < 0.0) != (dy[i] < 0.0) ? 0 - 1 : 1
+      peak = v > m[p - W - s] and v > m[p + W + s]
+    }
+    if not peak { continue }
+    if v > high {
+      o[i] = 255.0
+      stack[top] = float(i)
+      top += 1
+    } else { o[i] = 1.0 }
+  } }
+  while top > 0 {
+    top -= 1
+    let i = int(stack[top])
+    let x = i % w
+    let y = int((i - x) / w)
+    for r in max(0, y - 1)..min(h, y + 2) { for q in max(0, x - 1)..min(w, x + 2) {
+      let j = r * w + q
+      if o[j] == 1.0 {
+        o[j] = 255.0
+        stack[top] = float(j)
+        top += 1
+      }
+    } }
+  }
+  for i in 0..w * h { if o[i] == 1.0 { o[i] = 0.0 } }
+}
+
+# ---------- thresholds ----------
+pub let THRESH_BINARY = 0
+pub let THRESH_BINARY_INV = 1
+pub let THRESH_TRUNC = 2
+pub let THRESH_TOZERO = 3
+pub let THRESH_TOZERO_INV = 4
+pub let THRESH_OTSU = 8
+pub let THRESH_TRIANGLE = 16
+# [the limit, the picture]. With THRESH_OTSU it finds the best limit by itself
+pub fn threshold(src, thresh: float, maxval: float = 255, kind: int = 0) {
+  var t = thresh
+  if kind % 16 >= 8 { t = otsu(calcHist(src), src.data.length) } else if kind >= 16 { t = triangle(calcHist(src)) }
+  if src.kind == "uint8" { t = Math.floor(t) }
+  let o = Float64Array(src.data.length)
+  limit_(src.data, o, t, maxval, kind % 8)
+  return [t, Mat(src.rows, src.cols, src.channels, o, src.kind)]
+}
+@native
+fn limit_(a: [float], o: [float], t: float, top: float, kind: int) {
+  for i in 0..len(a) {
+    let v = a[i]
+    let on = v > t
+    o[i] = kind == 0 ? (on ? top : 0.0) : (kind == 1 ? (on ? 0.0 : top) : (kind == 2 ? (on ? t : v) : (kind == 3 ? (on ? v : 0.0) : (on ? 0.0 : v))))
+  }
+}
+fn otsu(h, n) {
+  var all = 0
+  for i, v in h { all += i * v }
+  let mu = all / n
+  var q1 = 0
+  var m1 = 0
+  var best = 0
+  var at = 0
+  for i in 0..256 {
+    let p = h[i] / n
+    m1 *= q1
+    q1 += p
+    let q2 = 1 - q1
+    if Math.min(q1, q2) < 1.1920929e-7 or Math.max(q1, q2) > 1 - 1.1920929e-7 { continue }
+    m1 = (m1 + i * p) / q1
+    let m2 = (mu - q1 * m1) / q2
+    let s = q1 * q2 * (m1 - m2) * (m1 - m2)
+    if s > best {
+      best = s
+      at = i
+    }
+  }
+  return at
+}
+fn triangle(h0) {
+  var h = h0.slice()
+  var left = Math.max(0, h.findIndex(v => v > 0) - 1)
+  var right = Math.min(255, h.findLastIndex(v => v > 0) + 1)
+  var top = h.indexOf(Math.max(...h))
+  let turned = top - left < right - top
+  if turned {
+    h = h.reverse()
+    left = 255 - right
+    top = 255 - top
+  }
+  var at = left
+  var best = 0
+  for i in left + 1..top + 1 {
+    let d = h[top] * i + (left - top) * h[i]
+    if d > best {
+      best = d
+      at = i
+    }
+  }
+  at -= 1
+  return turned ? 255 - at : at
+}
+pub let ADAPTIVE_THRESH_MEAN_C = 0
+pub let ADAPTIVE_THRESH_GAUSSIAN_C = 1
+# each dot against the dots around it: for pages with shadows
+pub fn adaptiveThreshold(src, maxval: float, method: int, kind: int, blockSize: int, C: float) {
+  need_gray(src, "adaptiveThreshold")
+  if blockSize % 2 == 0 or blockSize < 3 { fail("adaptiveThreshold: blockSize must be odd, 3 or more") }
+  let m = method == 0 ? boxFilter(src, -1, blockSize, true, 1) : GaussianBlur(src.astype("float"), blockSize, 0, 0, 1)
+  if method == 1 { whole(m.data) }
+  let o = Float64Array(src.data.length)
+  around_(src.data, m.data, o, maxval, kind == 1 ? Math.floor(C) : Math.ceil(C), kind == 1)
+  return Mat(src.rows, src.cols, 1, o)
+}
+@native
+fn around_(a: [float], m: [float], o: [float], top: float, c: float, turned: bool) {
+  for i in 0..len(a) { o[i] = (a[i] > m[i] - c) != turned ? top : 0.0 }
+}
+
+# ---------- shapes that grow and shrink ----------
+pub let MORPH_RECT = 0
+pub let MORPH_CROSS = 1
+pub let MORPH_ELLIPSE = 2
+pub let MORPH_ERODE = 0
+pub let MORPH_DILATE = 1
+pub let MORPH_OPEN = 2
+pub let MORPH_CLOSE = 3
+pub let MORPH_GRADIENT = 4
+pub let MORPH_TOPHAT = 5
+pub let MORPH_BLACKHAT = 6
+# rows of 0 and 1
+pub fn getStructuringElement(shape: int, ksize) {
+  let [w, h] = two_of(ksize)
+  let cx = Math.floor(w / 2)
+  let cy = Math.floor(h / 2)
+  return [for_row(shape, w, h, cx, cy, y) for y in 0..h]
+}
+fn for_row(shape, w, h, cx, cy, y) {
+  if shape == 0 or (shape == 1 and y == cy) { return [1 for _ in 0..w] }
+  if shape == 1 { return [x == cx ? 1 : 0 for x in 0..w] }
+  let d = y - cy
+  if abs(d) > cy { return [0 for _ in 0..w] }
+  let half = half_even(cx * Math.sqrt(cy == 0 ? 1 : (cy * cy - d * d) / (cy * cy)))
+  return [x >= cx - half and x < Math.min(cx + half + 1, w) ? 1 : 0 for x in 0..w]
+}
+pub fn half_even(v: float) -> int {
+  let f = Math.floor(v)
+  return v - f == 0.5 ? (f % 2 == 0 ? f : f + 1) : Math.round(v)
+}
+fn morph(src, kernel, big_wins: bool, times: int) {
+  var k = kernel == nil ? getStructuringElement(0, 3) : (kernel is Mat ? kernel.tolist() : kernel)
+  let box = k.every(r => r.every(v => v != 0))
+  var o = src
+  for _ in 0..times {
+    o = box ? morph_box(o, len(k[0]), len(k), big_wins) : morph_any(o, k, big_wins)
+  }
+  return times == 0 ? src.copy() : o
+}
+fn morph_box(src, kw: int, kh: int, big_wins: bool) {
+  let c = src.channels
+  let mid = Float64Array(src.data.length)
+  let o = Float64Array(src.data.length)
+  line_(src.data, mid, src.rows, src.cols, c, src.cols * c, kw, big_wins)
+  # the columns are lines too, with the numbers a row apart
+  line_(mid, o, src.cols * c, src.rows, src.cols * c, 1, kh, big_wins)
+  return Mat(src.rows, src.cols, c, o, src.kind)
+}
+# the most (or the least) of k numbers in a line, always with 3 comparisons for each dot (van Herk)
+@native
+fn line_(a: [float], o: [float], lines: int, n: int, step: int, next: int, k: int, big: bool) {
+  let empty = big ? 0.0 - 1e300 : 1e300
+  let each = next == 1 ? 1 : step
+  let left = int(Math.floor(k / 2))
+  let total = n + k - 1
+  let size = int(Math.ceil(total / k)) * k
+  let v = Float64Array(size)
+  let f = Float64Array(size)
+  let g = Float64Array(size)
+  for l in 0..lines { for q in 0..each {
+    let at = l * next + q
+    for i in 0..size { v[i] = i >= left and i - left < n ? a[at + (i - left) * step] : empty }
+    for i in 0..size { f[i] = i % k == 0 ? v[i] : (big ? max(f[i - 1], v[i]) : min(f[i - 1], v[i])) }
+    for r in 0..size {
+      let i = size - 1 - r
+      g[i] = (i + 1) % k == 0 ? v[i] : (big ? max(g[i + 1], v[i]) : min(g[i + 1], v[i]))
+    }
+    for i in 0..n { o[at + i * step] = big ? max(g[i], f[i + k - 1]) : min(g[i], f[i + k - 1]) }
+  } }
+}
+fn morph_any(src, k, big_wins: bool) {
+  let kh = len(k)
+  let kw = len(k[0])
+  let r = Math.floor(kh / 2)
+  let q = Math.floor(kw / 2)
+  let big = copyMakeBorder(src, r, kh - 1 - r, q, kw - 1 - q, 0, big_wins ? -1e300 : 1e300)
+  let o = Float64Array(src.data.length).fill(big_wins ? -1e300 : 1e300)
+  shape_(big.data, o, src.cols, src.rows, src.channels, big.cols, Float64Array.from(k.flat()), kw, kh, big_wins)
+  return Mat(src.rows, src.cols, src.channels, o, src.kind)
+}
+@native
+fn shape_(a: [float], o: [float], w: int, h: int, c: int, aw: int, k: [float], kw: int, kh: int, big: bool) {
+  for y in 0..h {
+    let to = y * w * c
+    for i in 0..kh { for j in 0..kw {
+      if k[i * kw + j] == 0.0 { continue }
+      let at = ((y + i) * aw + j) * c
+      if big { for x in 0..w * c { o[to + x] = max(o[to + x], a[at + x]) } } else { for x in 0..w * c { o[to + x] = min(o[to + x], a[at + x]) } }
+    } }
+  }
+}
+pub fn erode(src, kernel = nil, iterations: int = 1) = morph(src, kernel, false, iterations)
+pub fn dilate(src, kernel = nil, iterations: int = 1) = morph(src, kernel, true, iterations)
+pub fn morphologyEx(src, op: int, kernel = nil, iterations: int = 1) {
+  let less = (a, b) => {
+    let o = a.copy()
+    for i in 0..o.data.length { o.data[i] = Math.max(0, o.data[i] - b.data[i]) }
+    return o
+  }
+  return match op {
+    0 => erode(src, kernel, iterations)
+    1 => dilate(src, kernel, iterations)
+    2 => dilate(erode(src, kernel, iterations), kernel, iterations)
+    3 => erode(dilate(src, kernel, iterations), kernel, iterations)
+    4 => less(dilate(src, kernel, iterations), erode(src, kernel, iterations))
+    5 => less(src, morphologyEx(src, 2, kernel, iterations))
+    6 => less(morphologyEx(src, 3, kernel, iterations), src)
+    _ => fail("morphologyEx: unknown operation")
+  }
+}
+
+# ---------- distances ----------
+pub let DIST_L1 = 1
+pub let DIST_L2 = 2
+# how far each dot is from the closest black dot. The exact distance (Felzenszwalb and Huttenlocher)
+pub fn distanceTransform(src, kind: int = 2, maskSize: int = 0) {
+  need_gray(src, "distanceTransform")
+  let o = Float64Array(src.data.length)
+  far_(src.data, o, src.cols, src.rows, kind == 1)
+  return Mat(src.rows, src.cols, 1, o, "float")
+}
+@native
+fn far_(a: [float], o: [float], w: int, h: int, l1: bool) {
+  let none = 1e12
+  for x in 0..w {
+    var d = none
+    for y in 0..h {
+      d = a[y * w + x] == 0.0 ? 0.0 : d + 1
+      o[y * w + x] = d
+    }
+    d = none
+    for r in 0..h {
+      let y = h - 1 - r
+      d = a[y * w + x] == 0.0 ? 0.0 : d + 1
+      if d < o[y * w + x] { o[y * w + x] = d }
+    }
+  }
+  if l1 {
+    for y in 0..h {
+      for x in 1..w { o[y * w + x] = min(o[y * w + x], o[y * w + x - 1] + 1) }
+      for r in 1..w { o[y * w + w - 1 - r] = min(o[y * w + w - 1 - r], o[y * w + w - r] + 1) }
+    }
+    return
+  }
+  let f = Float64Array(w)
+  let v = Float64Array(w)
+  let z = Float64Array(w + 1)
+  for y in 0..h {
+    for x in 0..w { f[x] = min(o[y * w + x], 1e6) * min(o[y * w + x], 1e6) }
+    var k = 0
+    v[0] = 0.0
+    z[0] = -1e300
+    z[1] = 1e300
+    for q in 1..w {
+      var s = 0.0
+      loop {
+        let p = v[k]
+        s = ((f[q] + float(q) * q) - (f[int(p)] + p * p)) / (2.0 * q - 2 * p)
+        if s > z[k] or k == 0 { break }
+        k -= 1
+      }
+      if s <= z[k] { s = z[k] }
+      k += 1
+      v[k] = float(q)
+      z[k] = s
+      z[k + 1] = 1e300
+    }
+    k = 0
+    for q in 0..w {
+      while z[k + 1] < q { k += 1 }
+      let d = q - v[k]
+      o[y * w + q] = Math.sqrt(d * d + f[int(v[k])])
+    }
+  }
+}
+
+# ---------- pyramids ----------
+pub fn pyrDown(src) {
+  let k = [0.0625, 0.25, 0.375, 0.25, 0.0625]
+  let b = sepFilter2D(src.astype("float"), nil, k, k)
+  let h = Math.floor((src.rows + 1) / 2)
+  let w = Math.floor((src.cols + 1) / 2)
+  let o = Float64Array(w * h * src.channels)
+  half_(b.data, o, src.cols, w, h, src.channels)
+  return like(src, o, h, w)
+}
+@native
+fn half_(a: [float], o: [float], sw: int, w: int, h: int, c: int) { for y in 0..h { for x in 0..w { for q in 0..c { o[(y * w + x) * c + q] = a[(y * 2 * sw + x * 2) * c + q] } } } }
+pub fn pyrUp(src) {
+  let w = src.cols * 2
+  let h = src.rows * 2
+  let big = Mat(h, w, src.channels, nil, "float")
+  double_(src.data, big.data, src.cols, src.rows, src.channels)
+  let k = [0.125, 0.5, 0.75, 0.5, 0.125]
+  return like(src, sepFilter2D(big, nil, k, k).data, h, w)
+}
+@native
+fn double_(a: [float], o: [float], w: int, h: int, c: int) { for y in 0..h { for x in 0..w { for q in 0..c { o[(y * 2 * w * 2 + x * 2) * c + q] = a[(y * w + x) * c + q] } } } }
+pub fn integral(src) {
+  need_gray(src, "integral")
+  let o = Float64Array((src.rows + 1) * (src.cols + 1))
+  sums_(src.data, o, src.cols, src.rows)
+  return Mat(src.rows + 1, src.cols + 1, 1, o, "float")
+}
+@native
+fn sums_(a: [float], o: [float], w: int, h: int) {
+  for y in 0..h {
+    var s = 0.0
+    for x in 0..w {
+      s += a[y * w + x]
+      o[(y + 1) * (w + 1) + x + 1] = o[y * (w + 1) + x + 1] + s
+    }
+  }
+}

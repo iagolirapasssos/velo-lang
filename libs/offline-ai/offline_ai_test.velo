@@ -25,6 +25,85 @@ test.run("every classic model learns, and is the same after saving", fn() {
     test.close(values(m.chances(rows[0])).reduce((a, b) => a + b, 0), 1, 1e-6)
   }
 })
+test.run("trees that correct each other: labels, two labels, numbers and missing cells", fn() {
+  test.ok(learn.trial(() => learn.boost({rounds: 30}), rows, tags) > 0.95)
+  let two = tags.map(t => t == "a" ? "a" : "other")
+  test.ok(learn.trial(() => learn.boost({rounds: 30}), rows, two) > 0.95)
+  let r = learn.dice(3)
+  let x = [[r() * 10, r() * 10, r()] for i in 0..400]
+  let y = x.map(v => Math.sin(v[0]) * 5 + v[1] * v[1] / 10 + v[2])
+  test.ok(learn.trial_numbers(() => learn.boost_numbers(), x, y).fits > 0.95)
+  test.ok(learn.trial_numbers(() => learn.line(), x, y).fits < 0.7)
+  let m = learn.boost_numbers({hold: 0.2, rounds: 400}).fit(x, y)
+  let again = learn.open(JSON.parse(JSON.stringify(m.to_data())))
+  test.ok(x.every(v => again.predict(v) == m.predict(v)))
+  test.ok(m.matters()[0] > m.matters()[2])
+  # a missing cell is information too
+  let holes = x.map((v, i) => [i % 2 == 0 ? nil : v[0], v[1], v[2]])
+  test.equal(learn.trial(() => learn.boost({rounds: 20, some: 1}), holes, holes.map(v => v[0] == nil ? "none" : "some")), 1)
+  let one = learn.boost({rounds: 3}).fit([[1], [2], [3]], ["a", "a", "a"])
+  test.equal(one.predict([2]), "a")
+  let many = learn.boost({rounds: 20}).fit(rows, tags)
+  test.close(values(many.chances(rows[3])).reduce((a, b) => a + b, 0), 1, 1e-9)
+})
+test.run("a straight line finds the weights", fn() {
+  let r = learn.dice(9)
+  let x = [[r() * 100, r() - 5] for i in 0..50]
+  let m = learn.line().fit(x, x.map(v => 3 + 2 * v[0] - 7 * v[1]))
+  test.close(m.start, 3, 1e-6)
+  test.close(m.weights[0], 2, 1e-8)
+  test.close(m.weights[1], -7, 1e-6)
+  test.close(learn.report_numbers([1, 2, 3], [1, 2, 3]).fits, 1, 1e-12)
+})
+test.run("gradients are right in every layer", fn() {
+  for act in ["relu", "tanh", "sigmoid"] {
+    let n = neural.net([6, 6, 2], [neural.conv(3, 3, act), neural.norm(), neural.pool(), neural.dense(5, act), neural.norm()], ["a", "b", "c"], {seed: 4})
+    let r = learn.dice(8)
+    let xs = [[r() * 2 - 1 for i in 0..72] for k in 0..5]
+    let want = ["a", "b", "c", "a", "b"]
+    n.lessons(xs, want)
+    let gs = n.params.map(p => p.g.slice())
+    for at, p in n.params {
+      for k in [0, p.w.length - 1] {
+        let old = p.w[k]
+        let g = gs[at][k]
+        p.w[k] = old + 1e-5
+        let up = n.lessons(xs, want).loss
+        p.w[k] = old - 1e-5
+        let down = n.lessons(xs, want).loss
+        p.w[k] = old
+        test.close(g, (up - down) / 2e-5, 1e-5)
+      }
+    }
+  }
+})
+test.run("many answers at once are the same as one at a time, and norm is saved", fn() {
+  let n = neural.net(4, [neural.dense(8), neural.norm(), neural.drop()], ["x", "y"])
+  let r = learn.dice(8)
+  let xs = [[r(), r(), r(), r()] for k in 0..100]
+  for _ in 0..5 {
+    n.lessons(xs, xs.map(v => v[0] > v[1] ? "x" : "y"))
+    n.step(0.01, 100)
+  }
+  let all = n.predict_all(xs)
+  test.ok(xs.every((x, i) => n.predict(x) == all[i]))
+  let again = neural.open(JSON.parse(JSON.stringify(n.to_data())))
+  test.close(again.run(xs[0])[0], n.run(xs[0])[0], 0.05)
+  test.throws(() => n.lesson(xs[0], "z"))
+})
+test.run("documents answer questions, and nothing is invented", fn() {
+  let b = language.notes()
+  b.add("Coração", "O coração é um músculo que bombeia o sangue. Ele tem quatro câmaras. Um adulto em repouso tem de 60 a 100 batimentos por minuto.")
+  b.add("Teresina", "Teresina é a capital do Piauí. A cidade foi fundada em 1852. Ela fica entre os rios Parnaíba e Poti.")
+  b.add("Bees", "Bees live in colonies. They make honey from the nectar of flowers. A bee has five eyes.")
+  test.equal(b.ask("quando Teresina foi fundada?").text, "A cidade foi fundada em 1852.")
+  test.equal(b.ask("quantas camaras tem o corasao?").text, "Ele tem quatro câmaras.")
+  test.equal(b.ask("how many eyes does a bee have?").title, "Bees")
+  test.equal(b.ask("quem ganhou a copa do mundo?").text, "")
+  test.equal(b.search("rios")[0].title, "Teresina")
+  test.equal(language.notes(JSON.parse(JSON.stringify(b.to_data()))).ask("what do bees make?").title, "Bees")
+  test.equal(language.notes().ask("hi?").text, "")
+})
 test.run("a tree explains itself, and a forest knows which columns matter", fn() {
   test.ok(learn.tree(3).fit(rows, tags).rules(["size", "height", "luck"]).includes("size <"))
   test.ok(learn.forest(20).fit(rows, tags).matters(rows, tags)[2] < 0.2)

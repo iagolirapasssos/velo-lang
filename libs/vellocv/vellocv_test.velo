@@ -1,0 +1,107 @@
+# Tests of vellocv: velo run vellocv_test.velo. The expected numbers came from OpenCV itself (Python, 5.0.0)
+use test
+use qrcode
+use "./vellocv" as cv
+
+let g = cv.zeros([60, 80])
+for y in 0..60 { for x in 0..80 { g.set(y, x, ((x * 3 + y * 5) + ((Math.floor(x / 9) + Math.floor(y / 7)) % 3) * 70) % 256) } }
+let c = cv.merge([g, cv.flip(g, 0), cv.flip(g, 1)])
+let bw = cv.zeros([60, 80])
+cv.rectangle(bw, [5, 5], [30, 25], 255, -1)
+cv.rectangle(bw, [12, 10], [20, 18], 0, -1)
+cv.rectangle(bw, [45, 30], [70, 50], 255, -1)
+# the sum of everything, and a sum where the place matters
+fn sums(m) {
+  let d = Array.from(m is cv.Mat ? m.data : m).flat(9)
+  return [d.reduce((a, v) => a + v, 0), d.reduce((a, v, i) => a + v * (i % 97), 0)]
+}
+# [what, how, the sums of OpenCV, how much they may differ (share)]
+let CASES = [
+  ["cv.GaussianBlur(g, [5, 5], 0)", () => cv.GaussianBlur(g, [5, 5], 0), [643663.0, 30825995.0], 0.002],
+  ["cv.GaussianBlur(c, [0, 0], 1.7)", () => cv.GaussianBlur(c, [0, 0], 1.7), [1931487.0, 92738453.0], 0.002],
+  ["cv.blur(g, [3, 7])", () => cv.blur(g, [3, 7]), [643955.0, 30760584.0], 0.002],
+  ["cv.medianBlur(g, 5)", () => cv.medianBlur(g, 5), [644920.0, 30863278.0], 0],
+  ["cv.bilateralFilter(g, 7, 40, 5)", () => cv.bilateralFilter(g, 7, 40, 5), [643339.0, 30802697.0], 0.003],
+  ["cv.Sobel(g, cv.CV_64F, 1, 0)", () => cv.Sobel(g, cv.CV_64F, 1, 0), [2384.0, -85640.0], 0],
+  ["cv.Laplacian(g, cv.CV_64F)", () => cv.Laplacian(g, cv.CV_64F), [1536.0, 188906.0], 0],
+  ["cv.filter2D(g, cv.CV_64F, [[0, 1, 0], [1, -4, 1], [0, 1, 0]])", () => cv.filter2D(g, cv.CV_64F, [[0, 1, 0], [1, -4, 1], [0, 1, 0]]), [1536.0, 188906.0], 0],
+  ["cv.Canny(g, 60, 150)", () => cv.Canny(g, 60, 150), [253725.0, 12100005.0], 0],
+  ["cv.threshold(g, 0, 255, cv.THRESH_BINARY + cv.THRESH_OTSU)[1]", () => cv.threshold(g, 0, 255, cv.THRESH_BINARY + cv.THRESH_OTSU)[1], [645150.0, 30806295.0], 0],
+  ["cv.adaptiveThreshold(g, 255, cv.ADAPTIVE_THRESH_MEAN_C, cv.THRESH_BINARY, 11, 2)", () => cv.adaptiveThreshold(g, 255, cv.ADAPTIVE_THRESH_MEAN_C, cv.THRESH_BINARY, 11, 2), [616080.0, 29485395.0], 0],
+  ["cv.erode(g, cv.getStructuringElement(cv.MORPH_ELLIPSE, 5))", () => cv.erode(g, cv.getStructuringElement(cv.MORPH_ELLIPSE, 5)), [354700.0, 16924797.0], 0],
+  ["cv.morphologyEx(g, cv.MORPH_GRADIENT, cv.getStructuringElement(cv.MORPH_RECT, 3))", () => cv.morphologyEx(g, cv.MORPH_GRADIENT, cv.getStructuringElement(cv.MORPH_RECT, 3)), [349259.0, 16714745.0], 0],
+  ["cv.equalizeHist(g)", () => cv.equalizeHist(g), [612206.0, 29301472.0], 0],
+  ["cv.cvtColor(c, cv.COLOR_BGR2GRAY)", () => cv.cvtColor(c, cv.COLOR_BGR2GRAY), [643073.0, 30729392.0], 0.0005],
+  ["cv.cvtColor(c, cv.COLOR_BGR2HSV)", () => cv.cvtColor(c, cv.COLOR_BGR2HSV), [2176653.0, 104197795.0], 0.003],
+  ["cv.resize(c, [57, 91])", () => cv.resize(c, [57, 91]), [2082147.0, 99788615.0], 0.002],
+  ["cv.resize(g, [33, 21], 0, 0, cv.INTER_AREA)", () => cv.resize(g, [33, 21], 0, 0, cv.INTER_AREA), [92855.0, 4285247.0], 0.002],
+  ["cv.resize(g, [133, 99], 0, 0, cv.INTER_CUBIC)", () => cv.resize(g, [133, 99], 0, 0, cv.INTER_CUBIC), [1763065.0, 84411318.0], 0.002],
+  ["cv.warpAffine(g, cv.getRotationMatrix2D([40, 30], 25, 1.1), [80, 60])", () => cv.warpAffine(g, cv.getRotationMatrix2D([40, 30], 25, 1.1), [80, 60]), [607328.0, 29194594.0], 0.006],
+  ["cv.pyrDown(g)", () => cv.pyrDown(g), [160628.0, 7601610.0], 0.002],
+  ["cv.integral(g)", () => cv.integral(g), [815196372.0, 39293273666.0], 0],
+  ["cv.calcHist([g], [0], nil, [16], [0, 256])", () => cv.calcHist([g], [0], nil, [16], [0, 256]), [4800.0, 37949.0], 0],
+  ["cv.distanceTransform(bw, cv.DIST_L1, 3)", () => cv.distanceTransform(bw, cv.DIST_L1, 3), [3544.0, 170560.0], 0],
+]
+test.run("filters, colors and sizes give what OpenCV gives", fn() {
+  for [name, make, want, share] in CASES {
+    let got = sums(make())
+    for i in 0..2 { if abs(got[i] - want[i]) > abs(want[i]) * share + 0.01 { throw Error("{name}: {got} and not {want}") } }
+  }
+})
+test.run("contours, with holes inside", fn() {
+  let [list, tree] = cv.findContours(bw, cv.RETR_TREE, cv.CHAIN_APPROX_SIMPLE)
+  test.equal(len(list), 3)
+  test.equal(list.map(k => cv.contourArea(k)).sort((a, b) => a - b), [98, 500, 500])
+  test.equal(list.map(k => JSON.stringify(cv.boundingRect(k))).sort(), ["[11,9,11,11]", "[45,30,26,21]", "[5,5,26,21]"])
+  test.equal(cv.connectedComponents(bw)[0], 3)
+  let m = cv.moments(list.find(k => cv.boundingRect(k)[0] == 45))
+  test.close(m.m10 / m.m00, 57.5, 1e-9)
+})
+test.run("finds a piece of a picture, and where the picture was turned", fn() {
+  let piece = g.roi(31, 17, 16, 14)
+  let r = cv.matchTemplate(g, piece, cv.TM_CCOEFF_NORMED)
+  test.equal(cv.minMaxLoc(r)[3], [31, 17])
+  let h = cv.getPerspectiveTransform([[0, 0], [79, 0], [79, 59], [0, 59]], [[5, 3], [70, 8], [75, 55], [2, 50]])
+  let p = cv.perspectiveTransform([[79, 59]], h)[0]
+  test.close(p[0], 75, 1e-6)
+  test.close(p[1], 55, 1e-6)
+})
+test.run("drawing", fn() {
+  let a = cv.zeros([60, 80])
+  test.equal(cv.countNonZero(cv.line(a, [3, 3], [70, 40], 255)), 68)
+  test.equal(cv.countNonZero(cv.rectangle(cv.zeros([60, 80]), [10, 10, 20, 5], 255, -1)), 100)
+  test.ok(abs(cv.countNonZero(cv.circle(cv.zeros([60, 80]), [40, 30], 20, 255, -1)) - Math.PI * 400) < 12)
+  test.ok(cv.countNonZero(cv.putText(cv.zeros([60, 200]), "ação", [5, 40], 0, 1, 255)) > cv.countNonZero(cv.putText(cv.zeros([60, 200]), "acao", [5, 40], 0, 1, 255)))
+  # out of the picture: nothing breaks
+  cv.circle(a, [-30, 500], 100, 255, 3, cv.LINE_AA)
+  cv.line(a, [-1000, -1000], [5000, 3000], 255, 5)
+  test.throws(() => cv.line(a, [nil, 1], [2, 3], 255))
+})
+test.run("files: png gives back the same, jpg something very close", fn() {
+  let p = cv.imdecode(cv.imencode(".png", c))
+  test.equal(cv.norm(p, c), 0)
+  let soft = cv.GaussianBlur(c, [9, 9], 3)
+  test.ok(cv.PSNR(cv.imdecode(cv.imencode(".jpg", soft, 95)), soft) > 32)
+  test.equal(cv.imdecode(cv.imencode(".png", g), cv.IMREAD_GRAYSCALE).channels, 1)
+  test.throws(() => cv.imdecode([1, 2, 3]))
+})
+test.run("reads a QR code in a photo that is turned, dark and noisy", fn() {
+  let rows = qrcode.create("VelloScript: ação 123").rows
+  let n = len(rows)
+  let code = cv.full([n + 8, n + 8], 255)
+  for y in 0..n { for x in 0..n { if rows[y][x] { code.set(y + 4, x + 4, 0) } } }
+  let big = cv.resize(code, [300, 300], 0, 0, cv.INTER_NEAREST)
+  let to = [[120, 60], [390, 110], [350, 380], [70, 330]]
+  let photo = cv.warpPerspective(big, cv.getPerspectiveTransform([[0, 0], [299, 0], [299, 299], [0, 299]], to), [480, 440], cv.INTER_LINEAR, cv.BORDER_CONSTANT, 120)
+  var s = 7
+  for i in 0..photo.data.length {
+    s = (s * 1103515245 + 12345) % 2147483648
+    photo.data[i] = clamp(photo.data[i] * (0.4 + 0.5 * (i % 480) / 480) + s / 2147483648 * 20, 0, 255)
+  }
+  let [text, corners] = cv.QRCodeDetector().detectAndDecode(photo)
+  test.equal(text, "VelloScript: ação 123")
+  let page = cv.find_page(photo)
+  for i in 0..4 { test.ok(Math.hypot(page[i][0] - to[i][0], page[i][1] - to[i][1]) < 5) }
+  test.equal(cv.QRCodeDetector().detectAndDecode(cv.straighten(photo))[0], text)
+  test.equal(cv.QRCodeDetector().detectAndDecode(g)[0], "")
+})

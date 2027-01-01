@@ -330,3 +330,175 @@ pub fn pix(key: str, name: str, city: str, amount = nil, id: str = "***", note: 
   }
   return body + crc.toString(16).upper().padStart(4, "0")
 }
+
+# ---------- reading ----------
+# The content of a code that is already in squares: rows of 0 and 1, without the white border.
+# {text, bytes, version, level, mask, fixed: how many bytes were wrong and were corrected}, or nil when it cannot be read.
+# To find the code in a photo: `vellocv`, with QRCodeDetector
+pub fn read(rows) {
+  let n = len(rows)
+  if n < 21 or n > 177 or (n - 17) % 4 != 0 { return nil }
+  let version = (n - 17) // 4
+  # the format is written twice; the one closest to a real format wins
+  let ways = [
+    [[8, 0], [8, 1], [8, 2], [8, 3], [8, 4], [8, 5], [8, 7], [8, 8], [7, 8], [5, 8], [4, 8], [3, 8], [2, 8], [1, 8], [0, 8]],
+    [...[[n - 1 - i, 8] for i in 0..8], ...[[8, n - 15 + i] for i in 8..15]],
+  ]
+  var format = nil
+  for w in ways {
+    let seen = w.reduce((s, p, i) => s | (rows[p[1]][p[0]] << i), 0)
+    for d in 0..32 {
+      var rem = d
+      for _i in 0..10 { rem = (rem << 1) ^ ((rem >> 9) * 0x537) }
+      let far = _ones((((d << 10) | rem) ^ 0x5412) ^ seen)
+      if far <= 3 and (format == nil or far < format.far) { format = {d: d, far: far} }
+    }
+  }
+  if format == nil { return nil }
+  let mask = format.d & 7
+  let l = LEVEL_BITS.findIndex(b => b == format.d >> 3)
+  # the squares that are not data
+  let fixed = (x, y) => (x < 9 and y < 9) or (x >= n - 8 and y < 9) or (x < 9 and y >= n - 8) or x == 6 or y == 6 or (version >= 7 and ((y < 6 and x >= n - 11 and x < n - 8) or (x < 6 and y >= n - 11 and y < n - 8)))
+  let spots = _align_spots(version)
+  let last = len(spots) - 1
+  let marks = []
+  for i in 0..len(spots) { for j in 0..len(spots) { if not ((i == 0 and j == 0) or (i == 0 and j == last) or (i == last and j == 0)) { marks.append([spots[i], spots[j]]) } } }
+  let bytes = []
+  var byte = 0
+  var many = 0
+  var right = n - 1
+  while right >= 1 {
+    if right == 6 { right = 5 }
+    for v in 0..n { for j in 0..2 {
+      let x = right - j
+      let y = (right + 1) & 2 == 0 ? n - 1 - v : v
+      if fixed(x, y) or marks.some(m => abs(m[0] - x) <= 2 and abs(m[1] - y) <= 2) { continue }
+      byte = byte * 2 + (_masked(mask, x, y) ? 1 - rows[y][x] : rows[y][x])
+      many += 1
+      if many == 8 { bytes.append(byte); byte = 0; many = 0 }
+    } }
+    right -= 2
+  }
+  # the blocks come mixed, one byte of each
+  let blocks = BLOCKS[l][version - 1]
+  let ec = EC_PER_BLOCK[l][version - 1]
+  let raw = _raw_bits(version) // 8
+  let short_blocks = blocks - raw % blocks
+  let short_data = raw // blocks - ec
+  let parts = [[] for _ in 0..blocks]
+  var k = 0
+  for i in 0..short_data + 1 { for b in 0..blocks { if i < short_data or b >= short_blocks { parts[b].append(bytes[k]); k += 1 } } }
+  for _i in 0..ec { for b in 0..blocks { parts[b].append(bytes[k]); k += 1 } }
+  var corrected = 0
+  let data = []
+  for p in parts {
+    let c = _correct(p, ec)
+    if c == nil { return nil }
+    corrected += c
+    data.push(...p.slice(0, len(p) - ec))
+  }
+  let content = _decode(data, version)
+  return content == nil ? nil : {...content, version: version, level: ["L", "M", "Q", "H"][l], mask: mask, fixed: corrected}
+}
+fn _ones(v) {
+  var n = 0
+  var x = v
+  while x > 0 { n += x & 1; x = x >> 1 }
+  return n
+}
+var _powers = nil
+# repairs the bytes in place: how many were wrong, or nil when there are too many
+fn _correct(p, ec) {
+  if _powers == nil {
+    let exp = [1]
+    for i in 1..510 { exp.append(i < 255 ? _times(exp[i - 1], 2) : exp[i - 255]) }
+    let log = [0] * 256
+    for i in 0..255 { log[exp[i]] = i }
+    _powers = {exp: exp, log: log}
+  }
+  let {exp, log} = _powers
+  let mul = (a, b) => a == 0 or b == 0 ? 0 : exp[log[a] + log[b]]
+  let n = len(p)
+  let s = [p.reduce((v, b) => mul(v, exp[i]) ^ b, 0) for i in 0..ec]
+  if s.every(v => v == 0) { return 0 }
+  # Berlekamp and Massey: the polynomial that says where the mistakes are
+  var c = [1]
+  var b = [1]
+  var size = 0
+  var m = 1
+  var old = 1
+  for i in 0..ec {
+    var d = s[i]
+    for j in 1..size + 1 { d ^= mul(c.at(j) ?? 0, s[i - j]) }
+    if d == 0 { m += 1; continue }
+    let k = exp[(log[d] - log[old] + 255) % 255]
+    let before = c.slice()
+    while len(c) < len(b) + m { c.append(0) }
+    for j in 0..len(b) { c[j + m] ^= mul(k, b[j]) }
+    if 2 * size <= i { size = i + 1 - size; b = before; old = d; m = 1 } else { m += 1 }
+  }
+  if size * 2 > ec { return nil }
+  let value = (f, x) => f.reduceRight((v, a) => mul(v, x) ^ a, 0)
+  let at = [i for i in 0..n if value(c, exp[(255 - i) % 255]) == 0]
+  if len(at) != size { return nil }
+  # Forney: how much each one is wrong
+  let w = [0] * ec
+  for i in 0..ec { for j in 0..min(i, len(c) - 1) + 1 { w[i] ^= mul(c[j], s[i - j]) } }
+  for i in at {
+    let x = exp[(255 - i) % 255]
+    var slope = 0
+    for j in range(1, len(c), 2) { slope ^= mul(c[j], exp[log[x] * (j - 1) % 255]) }
+    if slope == 0 { return nil }
+    p[n - 1 - i] ^= mul(exp[i % 255], exp[(log[value(w, x)] - log[slope] + 255) % 255]) * (value(w, x) == 0 ? 0 : 1)
+  }
+  return [p.reduce((v, q) => mul(v, exp[i]) ^ q, 0) for i in 0..ec].every(v => v == 0) ? size : nil
+}
+fn _decode(data, version) {
+  var at = 0
+  let total = len(data) * 8
+  let take = many => {
+    var v = 0
+    for _i in 0..many {
+      v = v * 2 + (at < total ? (data[at >> 3] >> (7 - (at & 7))) & 1 : 0)
+      at += 1
+    }
+    return v
+  }
+  let kind = version < 10 ? 0 : (version < 27 ? 1 : 2)
+  let out = []
+  let add = s => { out.push(...TextEncoder().encode(s)) }
+  while total - at >= 4 {
+    let mode = take(4)
+    if mode == 0 { break }
+    if mode == 1 {
+      var left = take([10, 12, 14][kind])
+      while left > 0 {
+        let g = min(3, left)
+        add(str(take(g * 3 + 1)).padStart(g, "0"))
+        left -= g
+      }
+    } else if mode == 2 {
+      var left = take([9, 11, 13][kind])
+      while left > 0 {
+        if left == 1 { let v = take(6); if v > 44 { return nil }; add(ALNUM[v]); left = 0 } else {
+          let v = take(11)
+          if v >= 2025 { return nil }
+          add(ALNUM[v // 45] + ALNUM[v % 45])
+          left -= 2
+        }
+      }
+    } else if mode == 4 {
+      let n = take([8, 16, 16][kind])
+      if at + n * 8 > total { return nil }
+      for _i in 0..n { out.append(take(8)) }
+    } else if mode == 7 {
+      # the alphabet in use. The text below finds it by itself
+      let a = take(8)
+      if a >= 192 { take(16) } else if a >= 128 { take(8) }
+    } else if mode == 3 { take(16) } else if mode == 5 or mode == 9 { continue } else { return nil }
+  }
+  let bytes = Uint8Array.from(out)
+  var words = ""
+  try { words = TextDecoder("utf-8", {fatal: true}).decode(bytes) } catch e { words = TextDecoder("latin1").decode(bytes) }
+  return {text: words, bytes: Array.from(bytes)}
+}
