@@ -98,6 +98,8 @@ fn logged(f) = fn(...args) {
 fn add(a, b) = a + b
 ```
 
+A decorator of the language, `@native`, compiles a function on numbers to WebAssembly: see [Native functions](native.html).
+
 ## Type checks
 
 When a parameter has a type, VelloScript checks it when the function is called and shows a clear error:

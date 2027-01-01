@@ -1,6 +1,7 @@
 // VelloScript code generator: checks the AST and compiles it to fast, modern JavaScript.
 import { VeloError } from "./lexer.js";
 import { t } from "./i18n.js";
+import { compileNative } from "./native.js";
 import { BUILTINS, STD_MODULES, JS_GLOBALS, TYPE_NAMES, JS_RESERVED, VELO_LIBS } from "./names.js";
 
 // JavaScript classes that can be a type: fn f(d: Date)
@@ -222,8 +223,10 @@ export class CodeGen {
       this.map.splice(1, 0, ...this.typeRefLines.map(() => this.map[0] || 1));
       return { code: this.lines.join("\n") + "\n", map: this.map, deps: this.deps, uses: this.uses, declared: Object.fromEntries(declared) };
     }
+    this.prepareNative(program);
     this.stmts(program.body);
     this.declareTemps();
+    if (this.nativeLines) { this.lines.splice(1, 0, ...this.nativeLines.map((x) => x[0])); this.map.splice(1, 0, ...this.nativeLines.map((x) => x[1])); }
     if (this.typeRefLines.length) { this.lines.splice(1, 0, ...this.typeRefLines); this.map.splice(1, 0, ...this.typeRefLines.map(() => this.map[0] || 1)); }
     // the names other files can use from this one (pub), so t.Nada can be an error when the program is compiled
     const exports = [];
@@ -231,7 +234,7 @@ export class CodeGen {
       if (s.type === "VarDecl") exports.push(...this.patternNames(s.target));
       else if (s.name) exports.push(s.name);
     }
-    return { code: this.lines.join("\n") + "\n", map: this.map, deps: this.deps, uses: this.uses, exports, typeUses: this.typeUses };
+    return { code: this.lines.join("\n") + "\n", map: this.map, deps: this.deps, uses: this.uses, exports, typeUses: this.typeUses, native: this.native || [] };
   }
 
   declare(scope, name, kind, node, extra = {}) {
@@ -801,7 +804,63 @@ export class CodeGen {
   pushBody(body, bmap) {
     for (let i = 0; i < body.length; i++) { this.lines.push("  ".repeat(this.ind) + body[i]); this.map.push(bmap[i]); }
   }
+  // @native and @native(reorder: true), unless the program has something of its own called native
+  nativeMark(d) {
+    const name = d.type === "Call" ? d.callee : d;
+    if (name.type !== "Name" || name.name !== "native" || this.ctx.scope.lookup("native")) return null;
+    if (d.type !== "Call") return { reorder: false };
+    const bad = d.args.find((a) => a.type !== "NamedArg" || a.name !== "reorder" || a.value.type !== "Bool");
+    if (bad) this.err(t("nativeOption"), bad);
+    return { reorder: d.args.some((a) => a.value.value) };
+  }
+  // the functions marked @native are compiled together, into one WebAssembly module for the file
+  prepareNative(program) {
+    const marked = new Map();
+    for (const s of program.body) if (s.type === "FnDecl" && s.decorators) for (const d of s.decorators) {
+      const m = this.nativeMark(d);
+      if (!m) continue;
+      if (s.decorators.length > 1) this.err(t("nativeAlone"), d);
+      marked.set(s, m);
+    }
+    if (!marked.size) return;
+    const res = compileNative(program, [...marked.keys()], { file: this.opts.file, reorder: (d) => marked.get(d).reorder, useNames: (u) => this.useNames(u) });
+    let text = "";
+    for (let i = 0; i < res.bytes.length; i += 4096) text += String.fromCharCode(...res.bytes.slice(i, i + 4096));
+    this.nativeFns = new Map(res.fns.map((f, i) => [f.decl, { ...f, i }]));
+    this.native = res.fns.map((f) => ({ name: f.name, params: f.params, ret: f.ret, simd: f.simd }));
+    this.nativeLines = [[`const __nat0 = __v.native(${JSON.stringify(btoa(text))}, ${JSON.stringify(res.imports)}, ${JSON.stringify(res.fns.map((f) => [f.name, f.params, f.ret, f.rand]))});`, 1]];
+  }
+  nativeFn(s, f, { head, body, bmap }, exp) {
+    // the JavaScript version, at the top of the file so that it is there for calls above the function
+    const js = `__js${f.i}`, at = s.line || 1, name = this.id(s.name);
+    this.nativeLines.push([`const ${js} = function ${name}${head} {`, at], ...body.map((l, i) => [l, bmap[i]]), ["};", at], [`__nat0.named(${name}, ${js});`, at]);
+    const checks = this.opts.checks;
+    this.opts.checks = false;
+    const empty = this.fnBodyLines({ ...s, ret: null, body: { type: "Block", body: [] } }, { isAsync: false });
+    this.opts.checks = checks;
+    const args = s.params.map((p) => this.id(p.name)).join(", ");
+    this.emit(`${exp}function ${name}${empty.head} {`);
+    this.ind++;
+    for (const l of empty.body) this.emit(l.trim());
+    if (f.rand || !f.params.every((p) => "ifb".includes(p)) || "AL".includes(f.ret || "x")) this.emit(`return __nat0.call(${f.i}, ${js}, [${args}]);`);
+    else {
+      // only numbers: nothing to copy, so the call is made here
+      const tests = f.params.map((p, i) => { const v = this.id(s.params[i].name); return p === "i" ? `Number.isSafeInteger(${v})` : `typeof ${v} === "${p === "f" ? "number" : "boolean"}"`; });
+      this.emit(`const __r = __nat0.on(${f.i});`);
+      this.emit(`if (${["__r !== null", ...tests].join(" && ")}) try { return __r(${args})${f.ret === "b" ? " !== 0" : ""}; } catch (__e) { return __nat0.stopped(${f.i}, __e, ${js}, [${args}]); }`);
+      this.emit(`return ${js}(${args});`);
+    }
+    this.ind--;
+    this.emit("}");
+  }
   fnDecl(s) {
+    if (s.decorators && s.decorators.some((d) => this.nativeMark(d))) {
+      const d = s.decorators.find((x) => this.nativeMark(x));
+      s.decorators = null; // the type checker sees an ordinary function
+      const f = this.nativeFns && this.nativeFns.get(s);
+      if (f) return this.nativeFn(s, f, this.fnBodyLines(s, { isAsync: false }), s.isPub && this.opts.target !== "web" ? "export " : "");
+      if (!this.opts.repl) this.err(t("nativeTop"), d);
+    }
     const { head, body, bmap } = this.fnBodyLines(s, { isAsync: s.isAsync, gen: s.gen });
     const exp = s.isPub && this.ctx.scope.kind === "top" && this.opts.target !== "web" ? "export " : "";
     const asyncKw = s.isAsync ? "async " : "";

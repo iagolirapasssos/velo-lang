@@ -1,0 +1,14 @@
+9 75025 6402373705728000 8.40929742682568 1.5 1 true 168
+117 3
+49 1
+9 1 8
+12 [-4, 0, 1, 3, 5, 9]
+[[1, 2], [3, 4]]
+3 1 [0, 1, 4, 9, 16, 25] list 2.4320987654321
+true
+true
+Index 2 is out of range (size 2) / 'return' should be an exact int, but 121645100408832000 is past 9007199254740991, where numbers lose digits. Use bigint() for exact big numbers, or float if an approximate value is fine / no negatives: -2
+'xs' should be list but got str "ab" / 'n' should be int but got float 2.5 / 'x' should be float but got str "x"
+[1, 2] 0 [] []
+Index 7 is out of range (size 2) [99, 2]
+[55, 610, 6765]
