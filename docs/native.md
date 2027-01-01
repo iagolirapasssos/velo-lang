@@ -53,21 +53,21 @@ The last digits of `dot` can then differ from the ones of the ordinary function.
 
 ## How fast
 
-Milliseconds, the best of 3 runs, Node.js 22 and g++ 13 `-O2` on a Linux x64 computer. Other computers give other numbers; measure your own program.
+Milliseconds, Node.js 22 and g++ 13 on a Linux x64 computer. Other computers give other numbers; measure your own program.
 
-| Program | C++ | JavaScript | VelloScript | with `@native` |
-|---|---|---|---|---|
-| Mandelbrot set | 217 | 225 | 226 | 234 |
-| recursive `fib(38)` | 89 | 397 | 472 | 295 |
-| 5 bodies and gravity | 107 | 200 | 233 | 212 |
-| 500 x 500 matrices, in blocks | 60 | 192 | 358 | 48 |
-| heat on a grid, lists of lists | 102 | 502 | 5768 | 97 |
-| Ising model | 241 | 513 | 1473 | 737 |
-| integral of sin and exp | 374 | 227 | 252 | 279 |
-| dot product with `reorder: true` | 248 | 369 | 2281 | 88 |
-| Collatz, whole numbers | 210 | 1432 | 1757 | 216 |
+| Program | C++ `-O2` | C++ fast | JavaScript | VelloScript | with `@native` |
+|---|---|---|---|---|---|
+| Mandelbrot set | 210 | 219 | 222 | 212 | 228 |
+| recursive `fib(38)` | 92 | 87 | 392 | 456 | 294 |
+| 5 bodies and gravity | 102 | 107 | 186 | 234 | 211 |
+| 500 x 500 matrices | 55 | 26 | 183 | 346 | 40 |
+| heat on a grid, lists of lists | 96 | 63 | 495 | 5381 | 96 |
+| Ising model | 229 | 203 | 479 | 1344 | 681 |
+| integral of sin and exp | 199 | 43 | 249 | 238 | 269 |
+| dot product, `reorder: true` | 236 | 61 | 365 | 2164 | 88 |
+| Collatz, whole numbers | 216 | 220 | 1455 | 1719 | 207 |
 
-On average `@native` took 1.2 times the time of C++, and the ordinary function 4.8 times. It helps most with lists and whole numbers, and little where the program already was simple math on a few variables.
+On average `@native` took 1.25 times the time of C++ `-O2`, and the ordinary function 5 times. It helps most with lists and whole numbers, and little where the program already was simple math on a few variables. How each number was measured, more about each program, and the programs themselves: [Optimizations and benchmarks](benchmarks.html).
 
 ## When it does not help
 

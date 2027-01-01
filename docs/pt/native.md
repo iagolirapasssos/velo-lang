@@ -1,4 +1,4 @@
-<!-- translated from docs/native.md, sha256 c37404f0c2ad7730 -->
+<!-- translated from docs/native.md, sha256 e0e3356cd2e15de8 -->
 
 # Funções nativas: `@native`
 
@@ -55,21 +55,21 @@ Os últimos dígitos de `dot` podem então ser diferentes dos da função comum.
 
 ## Quanto mais rápido
 
-Milissegundos, o melhor de 3 execuções, Node.js 22 e g++ 13 `-O2` num computador Linux x64. Outros computadores dão outros números; meça o seu próprio programa.
+Milissegundos, Node.js 22 e g++ 13 num computador Linux x64. Outros computadores dão outros números; meça o seu próprio programa.
 
-| Programa | C++ | JavaScript | VelloScript | com `@native` |
-|---|---|---|---|---|
-| conjunto de Mandelbrot | 217 | 225 | 226 | 234 |
-| `fib(38)` recursivo | 89 | 397 | 472 | 295 |
-| 5 corpos e gravidade | 107 | 200 | 233 | 212 |
-| matrizes 500 x 500, em blocos | 60 | 192 | 358 | 48 |
-| calor numa grade, listas de listas | 102 | 502 | 5768 | 97 |
-| modelo de Ising | 241 | 513 | 1473 | 737 |
-| integral de sin e exp | 374 | 227 | 252 | 279 |
-| produto escalar com `reorder: true` | 248 | 369 | 2281 | 88 |
-| Collatz, números inteiros | 210 | 1432 | 1757 | 216 |
+| Programa | C++ `-O2` | C++ rápido | JavaScript | VelloScript | com `@native` |
+|---|---|---|---|---|---|
+| conjunto de Mandelbrot | 210 | 219 | 222 | 212 | 228 |
+| `fib(38)` recursivo | 92 | 87 | 392 | 456 | 294 |
+| 5 corpos e gravidade | 102 | 107 | 186 | 234 | 211 |
+| matrizes 500 x 500 | 55 | 26 | 183 | 346 | 40 |
+| calor numa grade, listas de listas | 96 | 63 | 495 | 5381 | 96 |
+| modelo de Ising | 229 | 203 | 479 | 1344 | 681 |
+| integral de sin e exp | 199 | 43 | 249 | 238 | 269 |
+| produto escalar, `reorder: true` | 236 | 61 | 365 | 2164 | 88 |
+| Collatz, números inteiros | 216 | 220 | 1455 | 1719 | 207 |
 
-Em média, `@native` levou 1,2 vez o tempo do C++, e a função comum, 4,8 vezes. Ajuda mais com listas e números inteiros, e pouco onde o programa já era conta simples com poucas variáveis.
+Em média, `@native` levou 1,25 vez o tempo do C++ `-O2`, e a função comum, 5 vezes. Ajuda mais com listas e números inteiros, e pouco onde o programa já era conta simples com poucas variáveis. Como cada número foi medido, mais sobre cada programa e os próprios programas: [Otimizações e medições de velocidade](benchmarks.html).
 
 ## Quando não ajuda
 

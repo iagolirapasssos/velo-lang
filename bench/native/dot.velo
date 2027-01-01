@@ -1,0 +1,17 @@
+@native(reorder: true)
+fn run(x: [float], y: [float], r: int) -> float { var t = 0.0
+  for k in 0..r { for i in 0..len(x) { t += x[i] * y[i] } }
+  return t }
+
+let A = Float64Array([Math.sin(i * 1.3) for i in 0..4000])
+let B = Float64Array([Math.cos(i * 0.7) for i in 0..4000])
+
+# the best of 3 runs in milliseconds, and the result
+var best = inf
+var out = nil
+for _ in 0..3 {
+  let t = performance.now()
+  out = run(A, B, 100000)
+  best = min(best, performance.now() - t)
+}
+print(best, repr(out))

@@ -1,4 +1,4 @@
-<!-- translated from docs/index.md, sha256 ded1a6a62c0fb5f8 -->
+<!-- translated from docs/index.md, sha256 883618fb51b82083 -->
 
 # Documentación de VelloScript
 
@@ -56,9 +56,10 @@ print(greet("world"))
 29. [Referencia de las bibliotecas de VelloScript](libs-reference.html)
 30. [Investigación confiable](research.html)
 31. [Funciones nativas](native.html)
-32. [Crear ejecutables](executables.html)
-33. [Hacer más rápidos los programas](optimizing.html)
-34. [Línea de comandos (CLI)](cli.html)
-35. [Cómo funciona el compilador](compiler.html)
-36. [Especificación del lenguaje](spec.html)
-37. [Resumen del lenguaje](cheatsheet.html)
+32. [Optimizaciones y mediciones de velocidad](benchmarks.html)
+33. [Crear ejecutables](executables.html)
+34. [Hacer más rápidos los programas](optimizing.html)
+35. [Línea de comandos (CLI)](cli.html)
+36. [Cómo funciona el compilador](compiler.html)
+37. [Especificación del lenguaje](spec.html)
+38. [Resumen del lenguaje](cheatsheet.html)

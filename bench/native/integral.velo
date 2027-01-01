@@ -1,0 +1,17 @@
+@native
+fn run(n: int) -> float {
+  let h = 3.0 / n
+  var s = 0.0
+  for i in 0..n { s += Math.sin(h * (i + 0.5)) * Math.exp(-h * i) }
+  return s * h }
+
+
+# the best of 3 runs in milliseconds, and the result
+var best = inf
+var out = nil
+for _ in 0..3 {
+  let t = performance.now()
+  out = run(20000000)
+  best = min(best, performance.now() - t)
+}
+print(best, repr(out))

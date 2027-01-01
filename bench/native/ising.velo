@@ -1,0 +1,24 @@
+@native
+fn run(s: [int], n: int, steps: int, t: float) -> int {
+  var r = 12345
+  for _ in 0..steps { for i in 0..n { for j in 0..n {
+    let c = s[i * n + j]
+    let h = s[(i + 1) % n * n + j] + s[(i + n - 1) % n * n + j] + s[i * n + (j + 1) % n] + s[i * n + (j + n - 1) % n]
+    let d = 2 * c * h
+    r = (r * 16807) % 2147483647
+    if d <= 0 or r / 2147483647 < Math.exp(-d / t) { s[i * n + j] = -c } } } }
+  var m = 0
+  for x in s { m += x }
+  return m }
+
+fn spins() = [1 for _ in 0..10000]
+
+# the best of 3 runs in milliseconds, and the result
+var best = inf
+var out = nil
+for _ in 0..3 {
+  let t = performance.now()
+  out = run(spins(), 100, 2000, 2.1)
+  best = min(best, performance.now() - t)
+}
+print(best, repr(out))
