@@ -1,0 +1,19 @@
+@native
+fn run(n: int) -> int { var best = 0
+  for i in 1..n { var x = i
+    var k = 0
+    while x != 1 { x = x % 2 == 0 ? x // 2 : 3 * x + 1
+      k += 1 }
+    if k > best { best = k } }
+  return best }
+
+
+# the best of 3 runs in milliseconds, and the result
+var best = inf
+var out = nil
+for _ in 0..3 {
+  let t = performance.now()
+  out = run(1000000)
+  best = min(best, performance.now() - t)
+}
+print(best, repr(out))

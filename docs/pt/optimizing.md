@@ -1,4 +1,4 @@
-<!-- translated from docs/optimizing.md, sha256 71ae972bb8bccbe5 -->
+<!-- translated from docs/optimizing.md, sha256 b472db2110ebbefe -->
 
 # Deixar os programas mais rápidos
 
@@ -83,6 +83,8 @@ velo build app.velo --exe --release
 
 ## 5. Passe a parte pesada para C++
 
+Antes, experimente [`@native`](native.html) em cima da função: com números e listas de números, ela muitas vezes chega perto do C++ sem sair da VelloScript.
+
 Para contas pesadas com muitos dados, escreva só aquela parte em C++. C++ compila para código de máquina e é a mais rápida das linguagens com que a VelloScript trabalha. O C++ compilado fica em cache, então só compila uma vez:
 
 ```velo
@@ -103,4 +105,4 @@ Veja [Usar bibliotecas de outras linguagens](libraries.html#c) para arquivos C++
 
 ## Quão rápida é a VelloScript?
 
-A VelloScript compila para JavaScript que roda no motor V8, que transforma o código mais usado em código de máquina. Com tipos, a VelloScript roda tão rápido quanto JavaScript escrito à mão. Veja a tabela em [Como o compilador funciona](compiler.html#speed).
+A VelloScript compila para JavaScript que roda no motor V8, que transforma o código mais usado em código de máquina. Com tipos, a maioria dos programas leva mais ou menos o mesmo tempo que o JavaScript escrito à mão. Laços com listas podem levar de 2 a 11 vezes esse tempo, por causa da conferência de cada índice; [`@native`](native.html) tira a maior parte desse custo. As medições estão em [Otimizações e medições de velocidade](benchmarks.html). Veja a tabela em [Como o compilador funciona](compiler.html#speed).

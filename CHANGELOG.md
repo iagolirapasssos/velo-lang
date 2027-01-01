@@ -22,12 +22,13 @@
 
 **New**
 
-- **`@native fn`** compiles a function on numbers and lists of numbers to WebAssembly, with SIMD where it cannot change the result. In 9 programs it took on average 1.2 times the time of C++ `-O2`; the ordinary function took 4.8 times. The results and the errors are the same as without it. See [Native functions](docs/native.md).
-- **`linalg`**: LU, QR, Cholesky, SVD, eigenvalues of any matrix, pseudo-inverse, rank, condition number and matrix exponential. `matmul`, `solve`, `inv`, `det` and `eigh` of `velloscience` use its blocked SIMD loops for matrices of 24 rows or more. With 800 rows, `eigh` went from 27 s to 0.7 s, and `matmul` from 1.6 s to 0.1 s.
+- **`@native fn`** compiles a function on numbers and lists of numbers to WebAssembly, with SIMD where it cannot change the result. In 9 programs it took on average 1.25 times the time of C++ `-O2`; the ordinary function took 5 times. The results and the errors are the same as without it. See [Native functions](docs/native.md).
+- **`linalg`**: LU, QR, Cholesky, SVD, eigenvalues of any matrix, pseudo-inverse, rank, condition number and matrix exponential. `matmul`, `solve`, `inv`, `det` and `eigh` of `velloscience` use its blocked SIMD loops for matrices of 24 rows or more. With 800 rows, `eigh` went from 39 s to 0.7 s, and `matmul` from 1.7 s to 0.1 s.
 - **`random.generator(seed, stream)`**: independent sequences with 128 bits of state, seven distributions, and a state that can be saved.
 - `velloscience.bootstrap` and `permutation_test`, `stats.clean` and `stats.summary`.
 - Programs that use the larger libraries start faster: `velo run` keeps the compiled libraries in a private temporary folder (`use velloscience` goes from about 0.22 s to 0.08 s after the first run). `VELO_NO_CACHE=1` turns it off.
 - [Reliable research](docs/research.md): missing data, seeds, digits and versions, what was checked and what was not. `CITATION.cff` says how to cite VelloScript.
+- [Optimizations and benchmarks](docs/benchmarks.md): what was done for speed, the times next to C++, JavaScript and NumPy, and the programs to repeat them (`bench/native`, `bench/linalg`).
 
 ## 1.10.1
 

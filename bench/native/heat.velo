@@ -1,0 +1,19 @@
+@native
+fn run(u: [[float]], w: [[float]], steps: int) -> float {
+  let n = len(u)
+  for _ in 0..steps {
+    for i in 1..n - 1 { for j in 1..n - 1 { w[i][j] = u[i][j] + 0.2 * (u[i - 1][j] + u[i + 1][j] + u[i][j - 1] + u[i][j + 1] - 4.0 * u[i][j]) } }
+    for i in 1..n - 1 { for j in 1..n - 1 { u[i][j] = w[i][j] } } }
+  return u[n // 2][n // 2] }
+
+fn grid() = [[i == 100 ? 1000.0 : 0.0 for j in 0..300] for i in 0..300]
+
+# the best of 3 runs in milliseconds, and the result
+var best = inf
+var out = nil
+for _ in 0..3 {
+  let t = performance.now()
+  out = run(grid(), grid(), 1000)
+  best = min(best, performance.now() - t)
+}
+print(best, repr(out))

@@ -1,0 +1,16 @@
+# Products, systems and eigenvalues of random matrices, in milliseconds: the middle of 5 runs.
+#   velo run bench/linalg/linalg.velo
+use velloscience as sp
+use random
+random.seed(3)
+fn middle(f) { let ts = []
+  for _ in 0..5 { let t = performance.now()
+    f()
+    ts.append(performance.now() - t) }
+  return sorted(ts)[2] }
+for n in [100, 200, 400, 800] {
+  let a = [[random.gauss() for _ in 0..n] for _ in 0..n]
+  let s = [[(a[i][j] + a[j][i]) / 2 for j in 0..n] for i in 0..n]
+  let b = [random.gauss() for _ in 0..n]
+  print(n, "matmul {middle(() => sp.matmul(a, a)):.1f}", "solve {middle(() => sp.solve(a, b)):.1f}", "eigh {middle(() => sp.eigh(s)):.1f}")
+}

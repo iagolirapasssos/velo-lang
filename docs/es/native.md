@@ -1,4 +1,4 @@
-<!-- translated from docs/native.md, sha256 c37404f0c2ad7730 -->
+<!-- translated from docs/native.md, sha256 e0e3356cd2e15de8 -->
 
 # Funciones nativas: `@native`
 
@@ -55,21 +55,21 @@ Los últimos dígitos de `dot` pueden entonces ser distintos de los de la funci�
 
 ## Cuánto más rápido
 
-Milisegundos, la mejor de 3 ejecuciones, Node.js 22 y g++ 13 `-O2` en un ordenador Linux x64. Otros ordenadores dan otros números; mide tu propio programa.
+Milisegundos, Node.js 22 y g++ 13 en un ordenador Linux x64. Otros ordenadores dan otros números; mide tu propio programa.
 
-| Programa | C++ | JavaScript | VelloScript | con `@native` |
-|---|---|---|---|---|
-| conjunto de Mandelbrot | 217 | 225 | 226 | 234 |
-| `fib(38)` recursivo | 89 | 397 | 472 | 295 |
-| 5 cuerpos y gravedad | 107 | 200 | 233 | 212 |
-| matrices 500 x 500, en bloques | 60 | 192 | 358 | 48 |
-| calor en una cuadrícula, listas de listas | 102 | 502 | 5768 | 97 |
-| modelo de Ising | 241 | 513 | 1473 | 737 |
-| integral de sin y exp | 374 | 227 | 252 | 279 |
-| producto escalar con `reorder: true` | 248 | 369 | 2281 | 88 |
-| Collatz, números enteros | 210 | 1432 | 1757 | 216 |
+| Programa | C++ `-O2` | C++ rápido | JavaScript | VelloScript | con `@native` |
+|---|---|---|---|---|---|
+| conjunto de Mandelbrot | 210 | 219 | 222 | 212 | 228 |
+| `fib(38)` recursivo | 92 | 87 | 392 | 456 | 294 |
+| 5 cuerpos y gravedad | 102 | 107 | 186 | 234 | 211 |
+| matrices 500 x 500 | 55 | 26 | 183 | 346 | 40 |
+| calor en una cuadrícula, listas de listas | 96 | 63 | 495 | 5381 | 96 |
+| modelo de Ising | 229 | 203 | 479 | 1344 | 681 |
+| integral de sin y exp | 199 | 43 | 249 | 238 | 269 |
+| producto escalar, `reorder: true` | 236 | 61 | 365 | 2164 | 88 |
+| Collatz, números enteros | 216 | 220 | 1455 | 1719 | 207 |
 
-De media, `@native` tardó 1,2 veces el tiempo de C++, y la función común, 4,8 veces. Ayuda más con listas y números enteros, y poco donde el programa ya eran cuentas simples con pocas variables.
+De media, `@native` tardó 1,25 veces el tiempo de C++ `-O2`, y la función común, 5 veces. Ayuda más con listas y números enteros, y poco donde el programa ya eran cuentas simples con pocas variables. Cómo se midió cada número, más sobre cada programa y los propios programas: [Optimizaciones y mediciones de velocidad](benchmarks.html).
 
 ## Cuándo no ayuda
 

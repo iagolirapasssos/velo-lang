@@ -93,6 +93,8 @@ velo bench --example # write one program in VelloScript, JavaScript, Python and 
 velo bench app.velo app.js app.py app.cpp   # compare your own files
 ```
 
+Measured times next to C++, JavaScript and NumPy, and what was done for speed: [Optimizations and benchmarks](docs/benchmarks.md).
+
 ## Learn more
 
 - [Documentation](https://iagolirapasssos.github.io/velo-lang/docs/index.html), from the first program to the compiler, also in [Portuguese](https://iagolirapasssos.github.io/velo-lang/docs/pt/index.html) and [Spanish](https://iagolirapasssos.github.io/velo-lang/docs/es/index.html)
