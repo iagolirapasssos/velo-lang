@@ -101,7 +101,7 @@ test.run("Mask, event, key, mouse and mixer", fn() {
   test.ok(not pg.get_init())
 })
 
-test.run("Events as in pygame, fingers and pictures", async fn() {
+await test.run("Events as in pygame, fingers and pictures", async fn() {
   let e = pg.Event(pg.MOUSEBUTTONDOWN, {button: 0, pos: [3, 4]})
   test.equal([e.type, e.kind, e.button, e.pos, e.key], [pg.MOUSEBUTTONDOWN, pg.MOUSEBUTTONDOWN, 0, [3, 4], nil])
 
