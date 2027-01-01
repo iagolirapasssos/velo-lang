@@ -1,6 +1,6 @@
 # Changes
 
-## Next version
+## 1.12.0
 
 - In the interactive editor (`velo`), Ctrl+C typed just as `input()` showed its question closed the editor. Now it only stops the program, as it should.
 - **`@native` in pages**: a function that calls another `@native` one could be thousands of times slower in the browser in its first calls, because the lists were copied in each inner call. Fixed; and heavy functions now go to WebAssembly after the first slow call, and not after ten.
