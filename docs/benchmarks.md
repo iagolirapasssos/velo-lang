@@ -38,7 +38,7 @@ How to read it:
 
 Milliseconds for the functions of `velloscience`, with random matrices. NumPy 2.5 uses OpenBLAS, written by hand for each processor.
 
-| Rows | Operation | VelloScript 1.10.1 | VelloScript now | NumPy, 1 thread |
+| Rows | Operation | VelloScript 1.10.1 | VelloScript 1.11.0 | NumPy, 1 thread |
 |---|---|---|---|---|
 | 100 | `matmul` | 2.8 | 1.5 | 0.1 |
 | 100 | `solve` | 8.0 | 3.8 | 0.1 |
@@ -74,7 +74,7 @@ In the libraries:
 
 ## How it was measured
 
-- A virtual machine with 2 cores of an Intel Xeon at 2.1 GHz, Linux x64, Node.js 22.24, g++ 13.3, on January 1, 2027, with the code that comes after version 1.10.1.
+- A virtual machine with 2 cores of an Intel Xeon at 2.1 GHz, Linux x64, Node.js 22.24, g++ 13.3, on January 1, 2027, with the code of version 1.11.0.
 - Nine programs: each process runs the work 3 times and keeps the best. The table has the middle of 7 processes, with the versions taking turns. Between the fastest and the slowest of the 7 there was usually less than 15%, and up to 28%.
 - Matrices: the middle of 5 runs. Start: the middle of 11.
 - The averages are geometric means of the time divided by the one of C++ `-O2`.

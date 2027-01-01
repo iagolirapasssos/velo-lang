@@ -101,4 +101,38 @@ test.run("Mask, event, key, mouse and mixer", fn() {
   test.ok(not pg.get_init())
 })
 
+await test.run("Events as in pygame, fingers and pictures", async fn() {
+  let e = pg.Event(pg.MOUSEBUTTONDOWN, {button: 0, pos: [3, 4]})
+  test.equal([e.type, e.kind, e.button, e.pos, e.key], [pg.MOUSEBUTTONDOWN, pg.MOUSEBUTTONDOWN, 0, [3, 4], nil])
+
+  pg.touch._set(5, 10, 20)
+  test.equal(pg.touch.get_fingers(), [{id: 5, x: 10, y: 20}])
+  pg.touch._lift(5)
+  test.equal(pg.touch.get_fingers(), [])
+  test.ok(not pg.touch.pad([pg.K_LEFT]))
+
+  # the smallest PNG: 1 by 1
+  let dot = Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0])
+  test.equal((await pg.image.load(dot)).get_size(), [1, 1])
+  var problem = ""
+  try { await pg.image.load("there-is-none.png") } catch e { problem = e.message }
+  test.ok("there-is-none.png" in problem)
+})
+
+test.run("Surface: a picture keeps what it had", fn() {
+  let a = pg.Surface([10, 10])
+  let b = pg.Surface([30, 30])
+  let r = pg.Rect(1, 1, 2, 2)
+  pg.draw.rect(a, pg.RED, r)
+  r.x = 7
+  test.equal(a.commands[0].rect.x, 1)
+  b.blit(a, [0, 0])
+  let c = a.copy()
+  pg.draw.rect(a, pg.BLUE, [5, 5, 2, 2])
+  test.equal([len(a.commands), len(c.commands), len(b.commands[0].source.commands)], [2, 1, 1])
+  c.fill(pg.GREEN)
+  test.equal([len(a.commands), len(c.commands)], [2, 1])
+  test.equal(a.subsurface([5, 5, 3, 4]).get_size(), [3, 4])
+})
+
 test.summary()

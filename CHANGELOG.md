@@ -1,6 +1,6 @@
 # Changes
 
-## Next version
+## 1.11.0
 
 **Changes that can alter the results of old programs**
 
@@ -8,6 +8,7 @@
 - **CSV files keep every digit of a number**: `csv.stringify`, `csv.write` and `frame.save` cut them at 15. `repr(x)` shows them all too; `print` and `str` still show 15. `nan`, `inf` and `-inf` in a CSV are read back as numbers.
 - **`random.seed` reaches the tasks of `parallel`**: each item gets its own numbers, the same in every run and with any number of cores. A seed set inside a task no longer passes to the tasks that run after it on the same worker, so set it in the program, not with `pool.each`. `rand()` and `list.shuffled()` follow the seed as well. Seeds that are text, have decimals or do not fit in 32 bits used to be cut (every text was seed 0); each one now has its own sequence.
 - `stats.correlation` and `stats.linear_regression` refuse lists of different sizes, `stats.percentile` a `p` outside 0 to 100, and `stats.histogram` a `nan`.
+- **`vellogame` follows pygame more closely.** A `Surface` no longer shows what was drawn outside of its borders, `border_radius` is used, a rectangle that moves after it was drawn no longer drags the drawing along, a key held down gives one `KEYDOWN`, `event.key` is the same with Caps Lock (the letter typed is in `event.unicode`), and `run_loop` makes up to 60 steps in a second on faster screens (`fps: 0` uses them all).
 
 **Fixed**
 
@@ -19,11 +20,13 @@
 - `curve_fit` goes on for up to 5000 steps and explains how it ended in `message`: 50 of the 52 nonlinear tests of NIST reach the certified values, before it was 46.
 - `solve_ivp` gives the same steps in Node.js 20, 22 and 24.
 - `biology.fdr_bh` and `bonferroni` do not count a p-value that is `nan` as a test.
+- New installers of VelloScript Studio are only made for a new version: each change of the compiler was replacing the ones of the version already released.
 
 **New**
 
 - **`@native fn`** compiles a function on numbers and lists of numbers to WebAssembly, with SIMD where it cannot change the result. In 9 programs it took on average 1.25 times the time of C++ `-O2`; the ordinary function took 5 times. The results and the errors are the same as without it. See [Native functions](docs/native.md).
 - **`linalg`**: LU, QR, Cholesky, SVD, eigenvalues of any matrix, pseudo-inverse, rank, condition number and matrix exponential. `matmul`, `solve`, `inv`, `det` and `eigh` of `velloscience` use its blocked SIMD loops for matrices of 24 rows or more. With 800 rows, `eigh` went from 39 s to 0.7 s, and `matmul` from 1.7 s to 0.1 s.
+- **`vellogame` for computers and phones**: the game fills the screen of a phone and is sharp on any screen, a finger works as the mouse, `touch.pad` puts buttons on the screen, `image.load` opens pictures, and a figure drawn many times is kept ready: in our test with 500 figures, each step went from 4.5 ms to 0.9 ms on a computer and from 18.5 ms to 4.4 ms in a slow phone simulated by the browser. It is tested in each change inside Android and the iPhone simulator, with `vellomobile`. `velo run` also shows the pictures next to the program. New guide: [docs/games.md](docs/games.md).
 - **`random.generator(seed, stream)`**: independent sequences with 128 bits of state, seven distributions, and a state that can be saved.
 - `velloscience.bootstrap` and `permutation_test`, `stats.clean` and `stats.summary`.
 - Programs that use the larger libraries start faster: `velo run` keeps the compiled libraries in a private temporary folder (`use velloscience` goes from about 0.22 s to 0.08 s after the first run). `VELO_NO_CACHE=1` turns it off.

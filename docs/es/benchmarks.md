@@ -1,4 +1,4 @@
-<!-- translated from docs/benchmarks.md, sha256 1ecefaca59a14617 -->
+<!-- translated from docs/benchmarks.md, sha256 a18312891c84ab03 -->
 
 # Optimizaciones y mediciones de velocidad
 
@@ -40,7 +40,7 @@ Cómo leer la tabla:
 
 Milisegundos de las funciones de `velloscience`, con matrices al azar. NumPy 2.5 usa OpenBLAS, escrita a mano para cada procesador.
 
-| Filas | Operación | VelloScript 1.10.1 | VelloScript ahora | NumPy, 1 hilo |
+| Filas | Operación | VelloScript 1.10.1 | VelloScript 1.11.0 | NumPy, 1 hilo |
 |---|---|---|---|---|
 | 100 | `matmul` | 2,8 | 1,5 | 0,1 |
 | 100 | `solve` | 8,0 | 3,8 | 0,1 |
@@ -76,7 +76,7 @@ En las bibliotecas:
 
 ## Cómo se midió
 
-- Una máquina virtual con 2 núcleos de un Intel Xeon de 2,1 GHz, Linux x64, Node.js 22.24, g++ 13.3, el 1 de enero de 2027, con el código posterior a la versión 1.10.1.
+- Una máquina virtual con 2 núcleos de un Intel Xeon de 2,1 GHz, Linux x64, Node.js 22.24, g++ 13.3, el 1 de enero de 2027, con el código de la versión 1.11.0.
 - Nueve programas: cada proceso hace el trabajo 3 veces y se queda con la mejor. La tabla tiene el valor central de 7 procesos, con las versiones por turnos. Entre el más rápido y el más lento de los 7 hubo por lo general menos de un 15% de diferencia, y como mucho un 28%.
 - Matrices: el valor central de 5 ejecuciones. Arranque: el central de 11.
 - Las medias son geométricas, del tiempo dividido por el de C++ `-O2`.

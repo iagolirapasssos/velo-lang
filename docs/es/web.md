@@ -1,4 +1,4 @@
-<!-- translated from docs/web.md, sha256 cca684e2f19a4634 -->
+<!-- translated from docs/web.md, sha256 7e24f684557fae9b -->
 
 # Páginas web en VelloScript (velo.js)
 
@@ -35,7 +35,7 @@ No hace falta instalar VelloScript ni guardar ningún archivo suyo. La página t
      <meta charset="utf-8">
      <meta name="viewport" content="width=device-width, initial-scale=1">
      <title>My page</title>
-     <script src="https://cdn.jsdelivr.net/npm/velo-lang@1.10.1/web/velo.js"></script>
+     <script src="https://cdn.jsdelivr.net/npm/velo-lang@1.11.0/web/velo.js"></script>
    </head>
    <body>
      <h1>Shopping list</h1>
@@ -74,7 +74,7 @@ Para cambiar la página, edita el archivo y recárgala. Para ponerla en internet
 
 - **Ejemplo listo:** descarga [velo-web-example.zip](../downloads/velo-web-example.zip), descomprímelo y haz doble clic en `index.html`. Tiene un reloj y una calculadora de ahorros escritos en VelloScript.
 - **El archivo:** [velo.js](../velo.js) (también en cada [release](https://github.com/iagolirapasssos/velo-lang/releases/latest)).
-- **Desde una CDN, sin descargar nada:** `https://cdn.jsdelivr.net/npm/velo-lang@1.10.1/web/velo.js`, como en la página de arriba. Es el `velo.js` del paquete npm `velo-lang`.
+- **Desde una CDN, sin descargar nada:** `https://cdn.jsdelivr.net/npm/velo-lang@1.11.0/web/velo.js`, como en la página de arriba. Es el `velo.js` del paquete npm `velo-lang`.
 - **Desde tu programa VelloScript:** `velo build app.velo --web` escribe `index.html` y `velo.js`.
 - **Precompilada:** `velo build app.velo --web --precompile` escribe una página cuyo programa ya es JavaScript (mira más abajo).
 
