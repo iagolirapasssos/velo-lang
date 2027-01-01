@@ -1,0 +1,412 @@
+# cv_read.velo - files of pictures, QR codes, and pages that are straightened.
+use fs
+use qrcode
+use png
+use jpeg
+use "./cv_core" { Mat, fail, from_rgba, to_rgba, cvtColor, getPerspectiveTransform, warpPerspective, perspectiveTransform, resize, INTER_AREA }
+use "./cv_filter" { threshold, adaptiveThreshold, Canny, GaussianBlur, dilate, getStructuringElement, boxFilter }
+use "./cv_shape" { findContours, contourArea, approxPolyDP, arcLength, convexHull }
+
+pub let IMREAD_UNCHANGED = -1
+pub let IMREAD_GRAYSCALE = 0
+pub let IMREAD_COLOR = 1
+# from the bytes of a PNG or JPEG file
+pub fn imdecode(bytes, flags: int = 1) {
+  let d = bytes is Uint8Array ? bytes : Uint8Array.from(bytes)
+  let pic = png.is_png(d) ? png.decode(d) : (jpeg.is_jpeg(d) ? jpeg.decode(d, flags != -1) : fail("only PNG and JPEG pictures can be opened"))
+  if flags == -1 and png.is_png(d) {
+    var clear = false
+    for i in range(3, pic.data.length, 4) { if pic.data[i] != 255 {
+      clear = true
+      break
+    } }
+    return from_rgba(pic, clear)
+  }
+  let m = from_rgba(pic)
+  return flags == 0 ? cvtColor(m, "BGR2GRAY") : m
+}
+# In the terminal. In a page, use from_rgba with the ImageData of a canvas
+pub fn imread(path: str, flags: int = 1) = imdecode(fs.read_bytes(path), flags)
+# ext: ".png" or ".jpg"
+pub fn imencode(ext: str, img, quality: int = 95) {
+  let e = ext.toLowerCase().replace(".", "")
+  if e == "png" { return png.encode(to_rgba(img)) }
+  if e in ["jpg", "jpeg"] { return jpeg.encode(to_rgba(img), quality) }
+  fail("save the picture as .png or .jpg")
+}
+pub fn imwrite(path: str, img, quality: int = 95) -> bool {
+  fs.write_bytes(path, imencode(path.slice(path.lastIndexOf(".")), img, quality))
+  return true
+}
+
+# ---------- QR codes ----------
+# the marks in the corners: dark, light, dark, light, dark, with 1, 1, 3, 1 and 1 of width
+@native
+fn marks_(b: [float], out: [float], w: int, h: int) -> int {
+  var n = 0
+  let most = int(len(out) / 4)
+  for y in 0..h {
+    var c0 = 0
+    var c1 = 0
+    var c2 = 0
+    var c3 = 0
+    var c4 = 0
+    var dark = false
+    for x in 0..w + 1 {
+      let now = x < w ? b[y * w + x] == 1.0 : not dark
+      if now == dark and x < w {
+        c4 += 1
+        continue
+      }
+      # a run ended at x - 1. Only when it was dark there can be a mark
+      if dark and like(c0, c1, c2, c3, c4) {
+        let size = (c0 + c1 + c2 + c3 + c4) / 7
+        let cx = x - c4 - c3 - c2 / 2
+        # the same in the column
+        let cy = column(b, w, h, int(Math.floor(cx)), y, size)
+        if cy >= 0.0 {
+          let rx = row(b, w, int(Math.floor(cy)), int(Math.floor(cx)), size)
+          if rx >= 0.0 {
+            var old = false
+            for i in 0..n {
+              let k = out[i * 4 + 2]
+              if abs(out[i * 4] - rx) < k * 2.5 and abs(out[i * 4 + 1] - cy) < k * 2.5 {
+                out[i * 4 + 3] += 1
+                old = true
+                break
+              }
+            }
+            if not old and n < most {
+              out[n * 4] = rx
+              out[n * 4 + 1] = cy
+              out[n * 4 + 2] = size
+              out[n * 4 + 3] = 1
+              n += 1
+            }
+          }
+        }
+      }
+      c0 = c1
+      c1 = c2
+      c2 = c3
+      c3 = c4
+      c4 = 1
+      dark = now
+    }
+  }
+  return n
+}
+@native
+fn like(a: int, b: int, c: int, d: int, e: int) -> bool {
+  if a == 0 or b == 0 or c == 0 or d == 0 or e == 0 { return false }
+  let s = (a + b + c + d + e) / 7
+  if s < 0.9 { return false }
+  let t = max(s * 0.6, 0.8)
+  return abs(a - s) <= t and abs(b - s) <= t and abs(c - 3 * s) <= 3 * s * 0.45 and abs(d - s) <= t and abs(e - s) <= t
+}
+@native
+fn walk(b: [float], i: int, step: int, many: int, size: float) -> float {
+  # from the middle to one side: the middle of the mark, light, dark. How far the dark middle goes, or -1
+  let most = int(Math.ceil(size * 3.4)) + 1
+  var k = 0
+  while k < many and k <= most { 
+    if b[i + k * step] != 1.0 { break }
+    k += 1
+  }
+  let mid = k
+  if k >= many or k > most { return 0.0 - 1 }
+  while k < many and k - mid <= most {
+    if b[i + k * step] == 1.0 { break }
+    k += 1
+  }
+  let light = k - mid
+  if k >= many or light > size * 2.2 or light < size * 0.3 { return 0.0 - 1 }
+  let from = k
+  while k < many and k - from <= most {
+    if b[i + k * step] != 1.0 { break }
+    k += 1
+  }
+  let dark = k - from
+  if dark > size * 2.2 or dark < size * 0.3 { return 0.0 - 1 }
+  return float(mid)
+}
+@native
+fn column(b: [float], w: int, h: int, x: int, y: int, size: float) -> float {
+  if b[y * w + x] != 1.0 { return 0.0 - 1 }
+  let up = walk(b, y * w + x, 0 - w, y + 1, size)
+  let down = walk(b, y * w + x, w, h - y, size)
+  if up < 0.0 or down < 0.0 { return 0.0 - 1 }
+  let tall = up + down - 1
+  if tall < size * 1.6 or tall > size * 4.6 { return 0.0 - 1 }
+  return y + (down - up) / 2 + 0.5
+}
+@native
+fn row(b: [float], w: int, y: int, x: int, size: float) -> float {
+  if b[y * w + x] != 1.0 { return 0.0 - 1 }
+  let left = walk(b, y * w + x, 0 - 1, x + 1, size)
+  let right = walk(b, y * w + x, 1, w - x, size)
+  if left < 0.0 or right < 0.0 { return 0.0 - 1 }
+  return x + (right - left) / 2 + 0.5
+}
+# the light in the middle of each square
+@native
+fn squares_(g: [float], o: [float], w: int, h: int, n: int, m: [float], all: bool) {
+  for y in 0..n { for x in 0..n {
+    # only what the cheap test looks at
+    if not all and x != 6 and y != 6 and not (y < 7 and (x < 7 or x >= n - 7)) and not (x < 7 and y >= n - 7) { continue }
+    var s = 0.0
+    for v in 0 - 1..2 { for u in 0 - 1..2 {
+      let a = x + 0.5 + u * 0.22
+      let b = y + 0.5 + v * 0.22
+      let d = m[6] * a + m[7] * b + m[8]
+      let px = int(Math.floor(max(0.0, min(w - 1.0, (m[0] * a + m[1] * b + m[2]) / d))))
+      let py = int(Math.floor(max(0.0, min(h - 1.0, (m[3] * a + m[4] * b + m[5]) / d))))
+      s += g[py * w + px]
+    } }
+    o[y * n + x] = s / 9
+  } }
+}
+# The three marks and the dotted lines between them never change: a cheap test before reading.
+# t: what is between dark and light, by these marks. Gives how many squares are wrong; 1e9 when there is no contrast
+@native
+fn fixed_(o: [float], n: int, light: bool, t: [float]) -> float {
+  var dark = 0.0
+  var pale = 0.0
+  for y in 0..7 { for x in 0..7 {
+    let r = max(abs(x - 3), abs(y - 3))
+    let s = o[y * n + x] + o[y * n + n - 7 + x] + o[(n - 7 + y) * n + x]
+    if r == 2 { pale += s } else { dark += s }
+  } }
+  dark /= 99
+  pale /= 48
+  t[0] = (dark + pale) / 2
+  if (light ? dark - pale : pale - dark) < 12 { return 1e9 }
+  var bad = 0
+  for y in 0..7 { for x in 0..7 {
+    let want = max(abs(x - 3), abs(y - 3)) != 2
+    for k in 0..3 {
+      let i = k == 0 ? y * n + x : (k == 1 ? y * n + n - 7 + x : (n - 7 + y) * n + x)
+      if ((o[i] < t[0]) != light) != want { bad += 1 }
+    }
+  } }
+  for i in 8..n - 8 {
+    let want = i % 2 == 0
+    if ((o[6 * n + i] < t[0]) != light) != want { bad += 1 }
+    if ((o[i * n + 6] < t[0]) != light) != want { bad += 1 }
+  }
+  return float(bad)
+}
+pub class QRCodeDetector {
+  fn init() { nil }
+  # [text, the 4 corners, the squares (rows of 0 and 1)]. Without a code: ["", nil, nil]
+  fn detectAndDecode(img) {
+    let all = self.find(img, 1)
+    return len(all) == 0 ? ["", nil, nil] : [all[0].text, all[0].points, all[0].grid]
+  }
+  # every code of the picture: [found, texts, corners of each one, squares of each one]
+  fn detectAndDecodeMulti(img) {
+    let all = self.find(img, 50)
+    return [len(all) > 0, all.map(a => a.text), all.map(a => a.points), all.map(a => a.grid)]
+  }
+  fn find(img, most: int) {
+    let gray = img.channels == 1 ? img : cvtColor(img, img.channels == 4 ? "BGRA2GRAY" : "BGR2GRAY")
+    let side = Math.max(gray.cols, gray.rows)
+    let sizes = side > 1600 ? [1000 / side, 1, 2000 / side] : (side < 500 ? [1, 2] : [1, 0.5])
+    let out = []
+    for k in sizes {
+      let g = k == 1 ? gray : resize(gray, nil, k, k, k < 1 ? INTER_AREA : 1)
+      for way in 0..4 {
+        # with shadows, each part of the picture has its own limit; light codes over dark are tried too
+        let b = way % 2 == 0 ? adaptiveThreshold(g, 1, 0, way < 2 ? 1 : 0, clamp(Math.floor(Math.min(g.cols, g.rows) / 8) * 2 + 1, 11, 151), way < 2 ? 5 : -5) : threshold(g, 0, 1, 8 + (way < 2 ? 1 : 0))[1]
+        for f in self.codes(g, b, way > 1) {
+          let pts = f.points.map(p => [p[0] / k, p[1] / k])
+          let mid = [(pts[0][0] + pts[2][0]) / 2, (pts[0][1] + pts[2][1]) / 2]
+          if out.some(o => o.text == f.text and Math.hypot(o.mid[0] - mid[0], o.mid[1] - mid[1]) < Math.hypot(pts[0][0] - pts[2][0], pts[0][1] - pts[2][1]) / 2) { continue }
+          out.push({...f, points: pts, mid: mid})
+        }
+        if len(out) >= most { return out.slice(0, most) }
+      }
+      if len(out) > 0 { return out }
+    }
+    return out
+  }
+  fn codes(g, b, light: bool) {
+    let found = Float64Array(4 * 2000)
+    let many = marks_(b.data, found, g.cols, g.rows)
+    # noise gives marks seen by one or two rows; a real one is seen by every row of its middle
+    let p = [[found[i * 4], found[i * 4 + 1], found[i * 4 + 2], found[i * 4 + 3] / (found[i * 4 + 2] * 3)] for i in 0..many].filter(m => m[3] > 0.3).sort((a, c) => c[3] * c[2] - a[3] * a[2]).slice(0, 40)
+    let n = len(p)
+    let trios = []
+    for i in 0..n { for j in i + 1..n { for k in j + 1..n {
+      let t = [p[i], p[j], p[k]]
+      let s = t.map(v => v[2])
+      if Math.max(...s) > Math.min(...s) * 2.2 { continue }
+      let far = (a, c) => Math.hypot(a[0] - c[0], a[1] - c[1])
+      let d = [far(t[1], t[2]), far(t[0], t[2]), far(t[0], t[1])]
+      let long = Math.max(...d)
+      let c = d.indexOf(long)
+      let [u, v] = d.filter((x, q) => q != c)
+      if Math.min(u, v) < Math.max(...s) * 9 { continue }
+      # two sides alike and a right angle; some perspective is accepted
+      let bad = abs(u - v) / Math.max(u, v) + abs(long * long - u * u - v * v) / (long * long)
+      if bad > 0.9 { continue }
+      let [a, e] = t.filter((x, q) => q != c)
+      let o = t[c]
+      let turn = (a[0] - o[0]) * (e[1] - o[1]) - (a[1] - o[1]) * (e[0] - o[0])
+      trios.push({bad: bad, o: o, right: turn > 0 ? a : e, below: turn > 0 ? e : a, size: (s[0] + s[1] + s[2]) / 3})
+    } } }
+    let out = []
+    let used = []
+    for t in trios.sort((a, c) => a.bad - c.bad).slice(0, 60) {
+      if [t.o, t.right, t.below].some(v => used.includes(v)) { continue }
+      let r = self.open(g, b, t, light)
+      if r != nil {
+        out.push(r)
+        used.push(t.o, t.right, t.below)
+      }
+    }
+    return out
+  }
+  fn open(g, b, t, light: bool) {
+    let far = (a, c) => Math.hypot(a[0] - c[0], a[1] - c[1])
+    # how many squares: the width of the marks is measured along the lines between them
+    let unit = (a, c) => {
+      let d = far(a, c)
+      let [ux, uy] = [(c[0] - a[0]) / d, (c[1] - a[1]) / d]
+      let run = (q, s) => {
+        # from the middle of the mark to the end of its dark border
+        var k = 0
+        var changes = 0
+        var was = 1
+        while changes < 3 and k < d {
+          k += 0.5
+          let x = Math.floor(q[0] + ux * k * s)
+          let y = Math.floor(q[1] + uy * k * s)
+          if x < 0 or y < 0 or x >= g.cols or y >= g.rows { break }
+          let v = b.data[y * g.cols + x]
+          if v != was {
+            changes += 1
+            was = v
+          }
+        }
+        return k
+      }
+      return (run(a, 1) + run(a, -1) + run(c, 1) + run(c, -1)) / 4 / 3.5
+    }
+    let u = unit(t.o, t.right)
+    let v = unit(t.o, t.below)
+    let guess = ((far(t.o, t.right) / u + far(t.o, t.below) / v) / 2 + 7 - 17) / 4
+    let base = Math.round(guess)
+    for version in [base, base + (guess > base ? 1 : -1), base + (guess > base ? -1 : 1), base + 2, base - 2] {
+      if version < 1 or version > 40 { continue }
+      let n = version * 4 + 17
+      let fourth = [t.right[0] + t.below[0] - t.o[0], t.right[1] + t.below[1] - t.o[1]]
+      let src = [[3.5, 3.5], [n - 3.5, 3.5], [3.5, n - 3.5]]
+      let dst = [t.o, t.right, t.below].map(q => [q[0], q[1]])
+      var plans = [getPerspectiveTransform([...src, [n - 3.5, n - 3.5]], [...dst, fourth])]
+      let o = Float64Array(n * n)
+      let limit = Float64Array(1)
+      let look = (m, all = false) => {
+        squares_(g.data, o, g.cols, g.rows, n, Float64Array.from(m.flat()), all)
+        return fixed_(o, n, light, limit)
+      }
+      if look(plans[0]) > 45 + (n - 16) * 0.9 { continue }
+      if version > 1 {
+        # the small mark near the fourth corner says how much perspective there is
+        let at = self.small_mark(g, plans[0], n, t.size, light)
+        if at != nil { plans = [getPerspectiveTransform([...src, [n - 6.5, n - 6.5]], [...dst, at]), plans[0]] }
+      } else {
+        # without it: tries some places for the fourth corner
+        for s in [0.04, -0.04, 0.08, -0.08] { plans.push(getPerspectiveTransform([...src, [n - 3.5, n - 3.5]], [...dst, [fourth[0] + (fourth[0] - t.o[0]) * s, fourth[1] + (fourth[1] - t.o[1]) * s]])) }
+      }
+      for m in plans {
+        if look(m) > 12 + (n - 16) * 0.6 { continue }
+        look(m, true)
+        # dark or light: against the average of the squares around
+        let soft = boxFilter(Mat(n, n, 1, o.slice(), "float"), -1, Math.min(n, 15) | 1, true, 4).data
+        let middle = limit[0]
+        for local in [false, true] {
+          let grid = [[(o[y * n + x] < (local ? (soft[y * n + x] + middle) / 2 : middle)) != light ? 1 : 0 for x in 0..n] for y in 0..n]
+          let r = qrcode.read(grid)
+          if r != nil { return {text: r.text, bytes: r.bytes, grid: grid, points: perspectiveTransform([[0, 0], [n, 0], [n, n], [0, n]], m), version: r.version, level: r.level} }
+        }
+      }
+    }
+    return nil
+  }
+  fn small_mark(g, m, n: int, size: float, light: bool) {
+    let p = (x, y) => perspectiveTransform([[x, y]], m)[0]
+    let c = p(n - 6.5, n - 6.5)
+    let ux = p(n - 5.5, n - 6.5).map((v, i) => v - c[i])
+    let uy = p(n - 6.5, n - 5.5).map((v, i) => v - c[i])
+    let out = Float64Array(3)
+    small_(g.data, g.cols, g.rows, c[0], c[1], Float64Array.from([...ux, ...uy]), Math.ceil(size * Math.max(4, n * 0.12)), light ? -1 : 1, out)
+    return out[2] > 0 ? [out[0], out[1]] : nil
+  }
+}
+# the place that looks most like dark, light, dark
+@native
+fn small_(g: [float], w: int, h: int, cx: float, cy: float, u: [float], r: int, sign: int, out: [float]) {
+  for dy in 0 - r..r + 1 { for dx in 0 - r..r + 1 {
+    var s = 0.0
+    var ok = true
+    for j in 0 - 2..3 { for i in 0 - 2..3 {
+      let x = int(Math.floor(cx + dx + i * u[0] + j * u[2]))
+      let y = int(Math.floor(cy + dy + i * u[1] + j * u[3]))
+      if x < 0 or y < 0 or x >= w or y >= h {
+        ok = false
+        continue
+      }
+      let ring = max(abs(i), abs(j))
+      # 8 light squares, 16 + 1 dark ones
+      s += g[y * w + x] * (ring == 1 ? 1 / 8 : 0.0 - 1 / 17)
+    } }
+    s = s * sign - Math.sqrt(float(dx * dx + dy * dy)) / r * 8
+    if ok and s > out[2] and s > 20.0 {
+      out[0] = cx + dx
+      out[1] = cy + dy
+      out[2] = s
+    }
+  } }
+}
+
+# ---------- pages ----------
+# The 4 corners of a sheet of paper, a card or a screen in a photo: [top left, top right, bottom right, bottom left], or nil.
+pub fn find_page(img) {
+  let k = Math.min(1, 700 / Math.max(img.cols, img.rows))
+  let small = k == 1 ? img : resize(img, nil, k, k, INTER_AREA)
+  let gray = GaussianBlur(small.channels == 1 ? small : cvtColor(small, small.channels == 4 ? "BGRA2GRAY" : "BGR2GRAY"), [5, 5])
+  let whole = gray.rows * gray.cols
+  let best = {area: whole * 0.1, pts: nil}
+  let edges = [Canny(gray, 30, 90), Canny(gray, 75, 200), threshold(gray, 0, 255, 8)[1]]
+  for e in edges {
+    let thick = dilate(e, getStructuringElement(0, 3))
+    for c in findContours(thick, 1)[0] {
+      let h = convexHull(c)
+      if len(h) < 4 or contourArea(h) <= best.area { continue }
+      for s in [0.02, 0.035, 0.05] {
+        let q = approxPolyDP(h, s * arcLength(h, true), true)
+        let a = contourArea(q)
+        if len(q) == 4 and a > best.area and a < whole * 0.985 {
+          best.area = a
+          best.pts = q
+          break
+        }
+      }
+    }
+  }
+  if best.pts == nil { return nil }
+  let p = best.pts.slice().sort((a, b) => a[0] + a[1] - b[0] - b[1])
+  let [a, c] = [p[0], p[3]]
+  let [b, d] = p[1][0] - p[1][1] > p[2][0] - p[2][1] ? [p[1], p[2]] : [p[2], p[1]]
+  return [a, b, c, d].map(q => [q[0] / k, q[1] / k])
+}
+# The page as if the photo had been taken from above. corners: from find_page, or chosen by the person
+pub fn straighten(img, corners = nil) {
+  let c = corners ?? find_page(img)
+  if c == nil { return img.copy() }
+  let far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1])
+  let w = Math.round(Math.max(far(c[0], c[1]), far(c[3], c[2])))
+  let h = Math.round(Math.max(far(c[0], c[3]), far(c[1], c[2])))
+  return warpPerspective(img, getPerspectiveTransform(c, [[0, 0], [w - 1, 0], [w - 1, h - 1], [0, h - 1]]), [w, h], 1, 1)
+}

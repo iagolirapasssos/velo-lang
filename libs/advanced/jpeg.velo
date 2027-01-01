@@ -1,0 +1,640 @@
+# jpeg.velo - open and save JPEG photos, with no other program (ISO/IEC 10918-1). Baseline and progressive.
+#   let photo = jpeg.decode(fs.read_bytes("photo.jpg"))     # {width, height, data}: red, green, blue and alpha, like `png`
+#   fs.write_bytes("small.jpg", jpeg.encode(photo, 85))     # quality from 1 to 100
+# Photos of phones say in which way they were taken: decode turns them, unless turn is false.
+
+let ZIGZAG = [0, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5, 12, 19, 26, 33, 40, 48, 41, 34, 27, 20, 13, 6, 7, 14, 21, 28, 35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23, 30, 37, 44, 51, 58, 59, 52, 45, 38, 31, 39, 46, 53, 60, 61, 54, 47, 55, 62, 63]
+fn fail(text: str) { throw Error("jpeg: " + text) }
+pub fn is_jpeg(data) -> bool = data.length > 3 and data[0] == 0xff and data[1] == 0xd8 and data[2] == 0xff
+
+# a table that says, for the next 16 bits, which symbol it is and how long: symbol * 32 + length
+fn table_of(counts, symbols) {
+  let t = Int32Array(65536)
+  var code = 0
+  var k = 0
+  for size in 1..17 {
+    for _ in 0..counts[size - 1] {
+      let from = code << (16 - size)
+      if from >= 65536 { fail("a table of this file is wrong") }
+      t.fill(symbols[k] * 32 + size, from, from + (1 << (16 - size)))
+      code += 1
+      k += 1
+    }
+    code = code << 1
+  }
+  return t
+}
+
+pub fn decode(data, turn: bool = true) -> map {
+  if not is_jpeg(data) { fail("this is not a JPEG file") }
+  let d = data is Uint8Array ? data : Uint8Array.from(data)
+  let word = i => (d[i] << 8) | d[i + 1]
+  let quant = []
+  let dc = []
+  let ac = []
+  var frame = nil
+  var every = 0
+  var adobe = -1
+  var way = 1
+  var at = 2
+  while at < d.length - 1 {
+    if d[at] != 0xff { at += 1; continue }
+    let mark = d[at + 1]
+    at += 2
+    if mark == 0xff { at -= 1; continue }
+    if mark == 0xd9 { break }
+    if mark == 0 or mark == 1 or (mark >= 0xd0 and mark <= 0xd8) { continue }
+    let size = word(at)
+    let end = at + size
+    var p = at + 2
+    if mark == 0xdb {
+      while p < end {
+        let wide = d[p] >> 4 > 0
+        let t = Float64Array(64)
+        let id = d[p] & 15
+        p += 1
+        for i in 0..64 {
+          t[ZIGZAG[i]] = wide ? word(p) : d[p]
+          p += wide ? 2 : 1
+        }
+        quant[id] = t
+      }
+    } else if mark == 0xc4 {
+      while p < end {
+        let id = d[p]
+        let counts = d.subarray(p + 1, p + 17)
+        var n = 0
+        for c in counts { n += c }
+        let t = table_of(counts, d.subarray(p + 17, p + 17 + n))
+        if id >> 4 == 0 { dc[id & 15] = t } else { ac[id & 15] = t }
+        p += 17 + n
+      }
+    } else if mark in [0xc0, 0xc1, 0xc2] {
+      if d[p] != 8 { fail("only photos with 8 bits for each color can be opened") }
+      frame = {progressive: mark == 0xc2, h: word(p + 1), w: word(p + 3), parts: []}
+      if frame.w == 0 or frame.h == 0 { fail("the picture has no size") }
+      if frame.w * frame.h > 300000000 { fail("the picture is too big") }
+      for i in 0..d[p + 5] {
+        let q = p + 6 + i * 3
+        frame.parts.push({id: d[q], h: d[q + 1] >> 4, v: d[q + 1] & 15, q: d[q + 2], last: 0})
+      }
+      frame.top_h = Math.max(...frame.parts.map(c => c.h))
+      frame.top_v = Math.max(...frame.parts.map(c => c.v))
+      frame.across = Math.ceil(frame.w / 8 / frame.top_h)
+      frame.down = Math.ceil(frame.h / 8 / frame.top_v)
+      for c in frame.parts {
+        c.bw = Math.ceil(Math.ceil(frame.w * c.h / frame.top_h) / 8)
+        c.bh = Math.ceil(Math.ceil(frame.h * c.v / frame.top_v) / 8)
+        c.row = frame.across * c.h
+        c.rows = frame.down * c.v
+        c.blocks = Int16Array(c.row * c.rows * 64)
+      }
+    } else if mark >= 0xc3 and mark <= 0xcf and mark != 0xc8 and mark != 0xcc { fail("this kind of JPEG (lossless or arithmetic) cannot be opened") }
+    else if mark == 0xdd { every = word(p) }
+    else if mark == 0xee and size >= 14 and d[p] == 65 and d[p + 1] == 100 { adobe = d[p + 11] }
+    else if mark == 0xe1 and size > 16 and d[p] == 69 and d[p + 1] == 120 { way = turned(d, p + 6, end) }
+    else if mark == 0xda {
+      if frame == nil { fail("the file is not complete") }
+      let n = d[p]
+      let parts = []
+      for i in 0..n {
+        let c = frame.parts.find(x => x.id == d[p + 1 + i * 2])
+        if c == nil { fail("the file is not complete") }
+        let t = d[p + 2 + i * 2]
+        parts.push({c: c, dc: dc.at(t >> 4), ac: ac.at(t & 15)})
+      }
+      let q = p + 1 + n * 2
+      at = scan(d, q + 3, frame, parts, every, d[q], d[q + 1], d[q + 2] >> 4, d[q + 2] & 15)
+      continue
+    }
+    at = end
+  }
+  if frame == nil { fail("the file is not complete") }
+  let planes = frame.parts.map(c => {
+    if quant[c.q] == nil { fail("the file is not complete") }
+    let out = Float64Array(c.row * 8 * c.rows * 8)
+    back_(Float64Array.from(c.blocks), quant[c.q], out, c.row, c.rows)
+    return out
+  })
+  let n = len(planes)
+  if n != 1 and n != 3 and n != 4 { fail("a picture with {n} colors cannot be opened") }
+  let {w, h} = frame
+  let full = planes.map((p, i) => {
+    let c = frame.parts[i]
+    if c.h == frame.top_h and c.v == frame.top_v and c.row * 8 == w { return p }
+    let o = Float64Array(w * h)
+    larger_(p, o, c.row * 8, Math.ceil(w * c.h / frame.top_h), Math.ceil(h * c.v / frame.top_v), w, h, c.h / frame.top_h, c.v / frame.top_v)
+    return o
+  })
+  let out = Float64Array(w * h * 4)
+  let empty = Float64Array(0)
+  colors_(full[0], full.at(1) ?? empty, full.at(2) ?? empty, full.at(3) ?? empty, out, n, n == 3 ? adobe != 0 and not (adobe == -1 and frame.parts[0].id == 82) : adobe == 2)
+  let pic = {width: w, height: h, data: Uint8Array.from(out)}
+  return turn and way > 1 ? turn_to(pic, way) : pic
+}
+# the way in which the phone was held, in the EXIF part
+fn turned(d, at: int, end: int) -> int {
+  let little = d[at] == 73
+  let two = i => little ? d[i] | (d[i + 1] << 8) : (d[i] << 8) | d[i + 1]
+  let four = i => little ? two(i) + two(i + 2) * 65536 : two(i) * 65536 + two(i + 2)
+  let p = at + four(at + 4)
+  if p + 2 > end { return 1 }
+  for i in 0..two(p) {
+    let q = p + 2 + i * 12
+    if q + 12 > end { break }
+    if two(q) == 0x112 { return two(q + 8) }
+  }
+  return 1
+}
+fn turn_to(pic, way: int) {
+  let w = pic.width
+  let h = pic.height
+  let d = pic.data
+  let swap = way >= 5
+  let [W, H] = swap ? [h, w] : [w, h]
+  let out = Uint8Array(W * H * 4)
+  let from = Uint32Array(d.buffer, d.byteOffset, w * h)
+  let to = Uint32Array(out.buffer)
+  for y in 0..h { for x in 0..w {
+    let [u, v] = match way {
+      2 => [w - 1 - x, y]
+      3 => [w - 1 - x, h - 1 - y]
+      4 => [x, h - 1 - y]
+      5 => [y, x]
+      6 => [h - 1 - y, x]
+      7 => [h - 1 - y, w - 1 - x]
+      8 => [y, w - 1 - x]
+      _ => [x, y]
+    }
+    to[v * W + u] = from[y * w + x]
+  } }
+  return {width: W, height: H, data: out}
+}
+
+class Bits {
+  fn init(d, at: int) {
+    self.d = d
+    self.at = at
+    self.hold = 0
+    self.many = 0
+  }
+  fn fill() {
+    while self.many <= 16 {
+      var b = 0
+      if self.at < self.d.length {
+        b = self.d[self.at]
+        if b == 0xff {
+          # after a mark there are only zeros
+          if self.d[self.at + 1] == 0 { self.at += 2 } else { b = 0 }
+        } else { self.at += 1 }
+      }
+      self.hold = ((self.hold << 8) | b) & 0xffffff
+      self.many += 8
+    }
+  }
+  fn take(n: int) -> int {
+    if n == 0 { return 0 }
+    if self.many < n { self.fill() }
+    self.many -= n
+    return (self.hold >> self.many) & ((1 << n) - 1)
+  }
+  fn symbol(t) -> int {
+    if self.many < 16 { self.fill() }
+    let e: int = t[(self.hold >> (self.many - 16)) & 0xffff]
+    if e == 0 { fail("the file is damaged") }
+    self.many -= e & 31
+    return e >> 5
+  }
+  # a number of n bits, with its sign
+  fn value(n: int) -> int {
+    let v = self.take(n)
+    return n > 0 and v < 1 << (n - 1) ? v - (1 << n) + 1 : v
+  }
+}
+
+fn scan(d, start: int, frame, parts, every: int, from: int, to: int, high: int, low: int) {
+  let bits = Bits(d, start)
+  var run = 0
+  let first = (c, b: int, t) => {
+    let n = bits.symbol(t.dc)
+    c.last += n == 0 ? 0 : bits.value(n)
+    c.blocks[b] = c.last << low
+  }
+  let whole_block = (c, b: int, t) => {
+    first(c, b, t)
+    var k: int = 1
+    while k < 64 {
+      let rs = bits.symbol(t.ac)
+      let s = rs & 15
+      let r = rs >> 4
+      if s == 0 {
+        if r < 15 { break }
+        k += 16
+        continue
+      }
+      k += r
+      if k > 63 { fail("the file is damaged") }
+      c.blocks[b + ZIGZAG[k]] = bits.value(s)
+      k += 1
+    }
+  }
+  let first_again = (c, b: int, t) => { if bits.take(1) == 1 { c.blocks[b] = c.blocks[b] | (1 << low) } }
+  let some = (c, b: int, t) => {
+    if run > 0 {
+      run -= 1
+      return nil
+    }
+    var k: int = from
+    while k <= to {
+      let rs = bits.symbol(t.ac)
+      let s = rs & 15
+      let r = rs >> 4
+      if s == 0 {
+        if r < 15 {
+          run = (1 << r) - 1 + bits.take(r)
+          break
+        }
+        k += 16
+        continue
+      }
+      k += r
+      if k > 63 { fail("the file is damaged") }
+      c.blocks[b + ZIGZAG[k]] = bits.value(s) * (1 << low)
+      k += 1
+    }
+  }
+  let better = (i: int, c) => { if bits.take(1) == 1 { c.blocks[i] += (c.blocks[i] > 0 ? 1 : -1) * (1 << low) } }
+  let some_again = (c, b: int, t) => {
+    var k: int = from
+    if run == 0 {
+      while k <= to {
+        let rs = bits.symbol(t.ac)
+        var r = rs >> 4
+        var v = 0
+        if rs & 15 == 0 {
+          if r < 15 {
+            run = (1 << r) + bits.take(r)
+            break
+          }
+        } else { v = (bits.take(1) == 1 ? 1 : -1) * (1 << low) }
+        while k <= to {
+          let i = b + ZIGZAG[k]
+          if c.blocks[i] != 0 { better(i, c) } else {
+            if r == 0 {
+              if v != 0 { c.blocks[i] = v }
+              k += 1
+              break
+            }
+            r -= 1
+          }
+          k += 1
+        }
+      }
+    }
+    if run > 0 {
+      while k <= to {
+        let i = b + ZIGZAG[k]
+        if c.blocks[i] != 0 { better(i, c) }
+        k += 1
+      }
+      run -= 1
+    }
+  }
+  let work = not frame.progressive ? whole_block : (from == 0 ? (high == 0 ? first : first_again) : (high == 0 ? some : some_again))
+  for t in parts { t.c.last = 0 }
+  let alone = len(parts) == 1
+  let one = parts[0]
+  let total = alone ? one.c.bw * one.c.bh : frame.across * frame.down
+  for m in 0..total {
+    if every > 0 and m > 0 and m % every == 0 {
+      # a new start: looks for the mark
+      bits.many = 0
+      var p = bits.at
+      while p < d.length - 1 and not (d[p] == 0xff and d[p + 1] >= 0xd0 and d[p + 1] <= 0xd7) {
+        if d[p] == 0xff and d[p + 1] != 0 and d[p + 1] != 0xff { return p }
+        p += 1
+      }
+      bits.at = p + 2
+      for t in parts { t.c.last = 0 }
+      run = 0
+    }
+    if alone {
+      let x = m % one.c.bw
+      work(one.c, (Math.floor(m / one.c.bw) * one.c.row + x) * 64, one)
+    } else {
+      let mx = m % frame.across
+      let my = Math.floor(m / frame.across)
+      for t in parts { for v in 0..t.c.v { for u in 0..t.c.h { work(t.c, ((my * t.c.v + v) * t.c.row + mx * t.c.h + u) * 64, t) } } }
+    }
+  }
+  var p = bits.at
+  while p < d.length - 1 and not (d[p] == 0xff and d[p + 1] != 0 and not (d[p + 1] >= 0xd0 and d[p + 1] <= 0xd7)) { p += 1 }
+  return p
+}
+let A1 = 0.980785280403230449
+let A2 = 0.923879532511286756
+let A3 = 0.831469612302545237
+let A4 = 0.707106781186547524
+let A5 = 0.555570233019602225
+let A6 = 0.382683432365089772
+let A7 = 0.195090322016128268
+# from frequencies to dots, 8 x 8 at a time
+@native
+fn wave(a: [float], i: int, s: int) {
+  let p0 = (a[i] + a[i + 4 * s]) * A4
+  let p1 = (a[i] - a[i + 4 * s]) * A4
+  let p2 = a[i + 2 * s] * A2 + a[i + 6 * s] * A6
+  let p3 = a[i + 2 * s] * A6 - a[i + 6 * s] * A2
+  let e0 = p0 + p2
+  let e1 = p1 + p3
+  let e2 = p1 - p3
+  let e3 = p0 - p2
+  let x1 = a[i + s]
+  let x3 = a[i + 3 * s]
+  let x5 = a[i + 5 * s]
+  let x7 = a[i + 7 * s]
+  let o0 = x1 * A1 + x3 * A3 + x5 * A5 + x7 * A7
+  let o1 = x1 * A3 - x3 * A7 - x5 * A1 - x7 * A5
+  let o2 = x1 * A5 - x3 * A1 + x5 * A7 + x7 * A3
+  let o3 = x1 * A7 - x3 * A5 + x5 * A3 - x7 * A1
+  a[i] = (e0 + o0) / 2
+  a[i + 7 * s] = (e0 - o0) / 2
+  a[i + s] = (e1 + o1) / 2
+  a[i + 6 * s] = (e1 - o1) / 2
+  a[i + 2 * s] = (e2 + o2) / 2
+  a[i + 5 * s] = (e2 - o2) / 2
+  a[i + 3 * s] = (e3 + o3) / 2
+  a[i + 4 * s] = (e3 - o3) / 2
+}
+@native
+fn back_(b: [float], q: [float], o: [float], across: int, down: int) {
+  let w = across * 8
+  let t = Float64Array(64)
+  for r in 0..down { for c in 0..across {
+    let at = (r * across + c) * 64
+    var flat = true
+    for i in 0..64 {
+      t[i] = b[at + i] * q[i]
+      if i > 0 and t[i] != 0.0 { flat = false }
+    }
+    let to = r * 8 * w + c * 8
+    if flat {
+      let v = max(0.0, min(255.0, Math.floor(t[0] / 8 + 128.5)))
+      for y in 0..8 { for x in 0..8 { o[to + y * w + x] = v } }
+      continue
+    }
+    for i in 0..8 { wave(t, i, 8) }
+    for i in 0..8 { wave(t, i * 8, 1) }
+    for y in 0..8 { for x in 0..8 { o[to + y * w + x] = max(0.0, min(255.0, Math.floor(t[y * 8 + x] + 128.5))) } }
+  } }
+}
+# the colors are kept smaller than the light: this brings them to the same size, smoothly
+@native
+fn larger_(a: [float], o: [float], row: int, sw: int, sh: int, w: int, h: int, kx: float, ky: float) {
+  for y in 0..h {
+    let v = (y + 0.5) * ky - 0.5
+    let y0 = Math.floor(v)
+    let fy = v - y0
+    let r0 = max(0, min(sh - 1, int(y0))) * row
+    let r1 = max(0, min(sh - 1, int(y0) + 1)) * row
+    for x in 0..w {
+      let u = (x + 0.5) * kx - 0.5
+      let x0 = Math.floor(u)
+      let fx = u - x0
+      let c0 = max(0, min(sw - 1, int(x0)))
+      let c1 = max(0, min(sw - 1, int(x0) + 1))
+      o[y * w + x] = (a[r0 + c0] * (1 - fx) + a[r0 + c1] * fx) * (1 - fy) + (a[r1 + c0] * (1 - fx) + a[r1 + c1] * fx) * fy
+    }
+  }
+}
+@native
+fn colors_(a: [float], b: [float], c: [float], k: [float], o: [float], n: int, light: bool) {
+  for i in 0..int(len(o) / 4) {
+    var r = a[i]
+    var g = a[i]
+    var u = a[i]
+    if n > 1 {
+      g = b[i]
+      u = c[i]
+      if light {
+        let cb = b[i] - 128
+        let cr = c[i] - 128
+        r = a[i] + 1.402 * cr
+        g = a[i] - 0.344136 * cb - 0.714136 * cr
+        u = a[i] + 1.772 * cb
+      }
+      if n == 4 {
+        # four inks, written upside down by the programs that make these files
+        r = r * k[i] / 255
+        g = g * k[i] / 255
+        u = u * k[i] / 255
+      }
+    }
+    o[i * 4] = max(0.0, min(255.0, Math.floor(r + 0.5)))
+    o[i * 4 + 1] = max(0.0, min(255.0, Math.floor(g + 0.5)))
+    o[i * 4 + 2] = max(0.0, min(255.0, Math.floor(u + 0.5)))
+    o[i * 4 + 3] = 255.0
+  }
+}
+
+# ---------- saving ----------
+let Q_LIGHT = [16, 11, 10, 16, 24, 40, 51, 61, 12, 12, 14, 19, 26, 58, 60, 55, 14, 13, 16, 24, 40, 57, 69, 56, 14, 17, 22, 29, 51, 87, 80, 62, 18, 22, 37, 56, 68, 109, 103, 77, 24, 35, 55, 64, 81, 104, 113, 92, 49, 64, 78, 87, 103, 121, 120, 101, 72, 92, 95, 98, 112, 100, 103, 99]
+let Q_COLOR = [17, 18, 24, 47, 99, 99, 99, 99, 18, 21, 26, 66, 99, 99, 99, 99, 24, 26, 56, 99, 99, 99, 99, 99, 47, 66, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99]
+# the bytes of a JPEG file with the picture, {width, height, data}. What is transparent becomes white.
+# The tables of symbols are made for each picture, so the file is smaller
+pub fn encode(image, quality: int = 90) {
+  let w = image.width
+  let h = image.height
+  if w < 1 or h < 1 or w > 65535 or h > 65535 { fail("the sides must go from 1 to 65535") }
+  let q = clamp(quality, 1, 100)
+  let scale = q < 50 ? 5000 / q : 200 - q * 2
+  let quant = [Q_LIGHT, Q_COLOR].map(t => Float64Array.from(t.map(v => clamp(Math.floor((v * scale + 50) / 100), 1, 255))))
+  let n = w * h
+  let src = Float64Array.from(image.data)
+  let gray = plain_(src)
+  let across = Math.ceil(w / 16)
+  let down = Math.ceil(h / 16)
+  let parts = gray ? [[Math.ceil(w / 8), Math.ceil(h / 8), 0, 1]] : [[across * 2, down * 2, 0, 1], [across, down, 1, 2], [across, down, 2, 2]]
+  let blocks = parts.map(p => {
+    let o = Float64Array(p[0] * p[1] * 64)
+    forth_(src, o, w, h, p[0], p[1], p[2], p[3], quant[p[2] == 0 ? 0 : 1])
+    return o
+  })
+  # the order in which the blocks go
+  let order = []
+  if gray { for i in 0..parts[0][0] * parts[0][1] { order.push([0, i]) } } else {
+    for y in 0..down { for x in 0..across {
+      for v in 0..2 { for u in 0..2 { order.push([0, (y * 2 + v) * across * 2 + x * 2 + u]) } }
+      order.push([1, y * across + x], [2, y * across + x])
+    } }
+  }
+  let size_of = v => v == 0 ? 0 : 32 - Math.clz32(abs(v))
+  let walk = emit => {
+    let last = [0, 0, 0]
+    for o in order {
+      let c = o[0]
+      let b = blocks[c]
+      let at = o[1] * 64
+      let kind = c == 0 ? 0 : 1
+      let d = b[at] - last[c]
+      last[c] = b[at]
+      emit(kind * 2, size_of(d), d)
+      var zeros = 0
+      for k in 1..64 {
+        let v = b[at + ZIGZAG[k]]
+        if v == 0 {
+          zeros += 1
+          continue
+        }
+        while zeros > 15 {
+          emit(kind * 2 + 1, 0xf0, 0)
+          zeros -= 16
+        }
+        emit(kind * 2 + 1, zeros * 16 + size_of(v), v)
+        zeros = 0
+      }
+      if zeros > 0 { emit(kind * 2 + 1, 0, 0) }
+    }
+  }
+  let counts = [Float64Array(256) for _ in 0..4]
+  walk((t, s, v) => { counts[t][s] += 1 })
+  let tables = counts.slice(0, gray ? 2 : 4).map(codes)
+  let out = []
+  let put = (...bytes) => { for b in bytes { out.push(b) } }
+  let part = (mark, bytes) => {
+    let size = bytes.length + 2
+    put(0xff, mark, size >> 8, size & 255, ...bytes)
+  }
+  put(0xff, 0xd8)
+  part(0xe0, [74, 70, 73, 70, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0])
+  for i in 0..(gray ? 1 : 2) { part(0xdb, [i, ...ZIGZAG.map(k => quant[i][k])]) }
+  part(0xc0, [8, h >> 8, h & 255, w >> 8, w & 255, len(parts), ...parts.flatMap((p, i) => [i + 1, not gray and i == 0 ? 0x22 : 0x11, i == 0 ? 0 : 1])])
+  tables.forEach((t, i) => { part(0xc4, [(i % 2) * 16 + (i >> 1), ...t.counts, ...t.symbols]) })
+  part(0xda, [len(parts), ...parts.flatMap((p, i) => [i + 1, i == 0 ? 0 : 0x11]), 0, 63, 0])
+  var hold = 0
+  var many = 0
+  let write = (v: int, size: int) => {
+    hold = (hold << size) | v
+    many += size
+    while many >= 8 {
+      let b = (hold >> (many - 8)) & 255
+      out.push(b)
+      if b == 255 { out.push(0) }
+      many -= 8
+    }
+    hold = hold & ((1 << many) - 1)
+  }
+  walk((t, s, v) => {
+    write(tables[t].code[s], tables[t].size[s])
+    let n = s & 15
+    if n > 0 { write(v < 0 ? v + (1 << n) - 1 : v, n) }
+  })
+  if many > 0 { write((1 << (8 - many)) - 1, 8 - many) }
+  put(0xff, 0xd9)
+  return Uint8Array.from(out)
+}
+@native
+fn plain_(a: [float]) -> bool {
+  for i in 0..int(len(a) / 4) { if a[i * 4] != a[i * 4 + 1] or a[i * 4] != a[i * 4 + 2] { return false } }
+  return true
+}
+@native
+fn wave_in(a: [float], i: int, s: int) {
+  let s0 = a[i] + a[i + 7 * s]
+  let s1 = a[i + s] + a[i + 6 * s]
+  let s2 = a[i + 2 * s] + a[i + 5 * s]
+  let s3 = a[i + 3 * s] + a[i + 4 * s]
+  let d0 = a[i] - a[i + 7 * s]
+  let d1 = a[i + s] - a[i + 6 * s]
+  let d2 = a[i + 2 * s] - a[i + 5 * s]
+  let d3 = a[i + 3 * s] - a[i + 4 * s]
+  a[i] = (s0 + s1 + s2 + s3) * A4 / 2
+  a[i + 4 * s] = (s0 - s1 - s2 + s3) * A4 / 2
+  a[i + 2 * s] = ((s0 - s3) * A2 + (s1 - s2) * A6) / 2
+  a[i + 6 * s] = ((s0 - s3) * A6 - (s1 - s2) * A2) / 2
+  a[i + s] = (d0 * A1 + d1 * A3 + d2 * A5 + d3 * A7) / 2
+  a[i + 3 * s] = (d0 * A3 - d1 * A7 - d2 * A1 - d3 * A5) / 2
+  a[i + 5 * s] = (d0 * A5 - d1 * A1 + d2 * A7 + d3 * A3) / 2
+  a[i + 7 * s] = (d0 * A7 - d1 * A5 + d2 * A3 - d3 * A1) / 2
+}
+@native
+fn forth_(a: [float], o: [float], w: int, h: int, across: int, down: int, which: int, step: int, q: [float]) {
+  let t = Float64Array(64)
+  for r in 0..down { for c in 0..across {
+    for y in 0..8 { for x in 0..8 {
+      var s = 0.0
+      for v in 0..step { for u in 0..step {
+        let i = (min(h - 1, (r * 8 + y) * step + v) * w + min(w - 1, (c * 8 + x) * step + u)) * 4
+        let k = a[i + 3] / 255
+        let red = a[i] * k + 255 * (1 - k)
+        let green = a[i + 1] * k + 255 * (1 - k)
+        let blue = a[i + 2] * k + 255 * (1 - k)
+        s += which == 0 ? 0.299 * red + 0.587 * green + 0.114 * blue - 128 : (which == 1 ? 0.0 - 0.168736 * red - 0.331264 * green + 0.5 * blue : 0.5 * red - 0.418688 * green - 0.081312 * blue)
+      } }
+      t[y * 8 + x] = s / (step * step)
+    } }
+    for i in 0..8 { wave_in(t, i * 8, 1) }
+    for i in 0..8 { wave_in(t, i, 8) }
+    let to = (r * across + c) * 64
+    for i in 0..64 { o[to + i] = Math.round(t[i] / q[i]) }
+  } }
+}
+# the best codes for these symbols (D. Huffman), none with more than 16 bits
+fn codes(count) {
+  let f = Float64Array(257)
+  f.set(count)
+  f[256] = 1    # so that no code is made only of ones
+  let size = Int32Array(257)
+  let next = Int32Array(257).fill(-1)
+  loop {
+    var a = -1
+    var b = -1
+    for i in 0..257 { if f[i] > 0 and (a < 0 or f[i] <= f[a]) { a = i } }
+    for i in 0..257 { if f[i] > 0 and i != a and (b < 0 or f[i] <= f[b]) { b = i } }
+    if b < 0 { break }
+    f[a] += f[b]
+    f[b] = 0
+    size[a] += 1
+    while next[a] >= 0 {
+      a = next[a]
+      size[a] += 1
+    }
+    next[a] = b
+    size[b] += 1
+    while next[b] >= 0 {
+      b = next[b]
+      size[b] += 1
+    }
+  }
+  let bits = Int32Array(64)
+  for i in 0..257 { if size[i] > 0 { bits[size[i]] += 1 } }
+  for i in range(63, 16, -1) {
+    while bits[i] > 0 {
+      var j = i - 2
+      while bits[j] == 0 { j -= 1 }
+      bits[i] -= 2
+      bits[i - 1] += 1
+      bits[j + 1] += 2
+      bits[j] -= 1
+    }
+  }
+  var top = 16
+  while bits[top] == 0 { top -= 1 }
+  bits[top] -= 1
+  let symbols = [i for i in 0..256 if size[i] > 0].sort((a, b) => size[a] - size[b] or a - b)
+  let counts = Array.from(bits.subarray(1, 17))
+  let code = Int32Array(256)
+  let long = Int32Array(256)
+  var c = 0
+  var k = 0
+  for s in 1..17 {
+    for _ in 0..counts[s - 1] {
+      code[symbols[k]] = c
+      long[symbols[k]] = s
+      c += 1
+      k += 1
+    }
+    c = c << 1
+  }
+  return {counts: counts, symbols: symbols, code: code, size: long}
+}

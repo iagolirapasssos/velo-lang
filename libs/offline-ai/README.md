@@ -1,14 +1,15 @@
 # Offline AI libraries
 
-Six libraries of machine learning and artificial intelligence, written from scratch in pure VelloScript. Nothing is sent anywhere: they train and run on the computer, on the phone and in the browser, without internet and without keys.
+Seven libraries of machine learning and artificial intelligence, written from scratch in pure VelloScript. Nothing is sent anywhere: they train and run on the computer, on the phone and in the browser, without internet and without keys.
 
 | Library | What it does |
 |---|---|
-| `learn` | Classic machine learning: most similar examples, decision trees that explain themselves, forests, logistic regression, groups, principal components, strange rows, reports and tests |
-| `neural` | Small neural networks for pictures, sounds and numbers: convolutions, pooling, dropout, Adam. They train without freezing the page, and each weight takes one byte when saved |
+| `learn` | Classic machine learning: most similar examples, decision trees that explain themselves, forests, gradient boosting, logistic and linear regression, groups, principal components, strange rows, reports and tests |
+| `neural` | Small neural networks for pictures, sounds and numbers: convolutions, pooling, normalization, dropout, Adam. They train without freezing the page, and each weight takes one byte when saved |
 | `vision` | Pictures: gray, sizes, movement, colors, palettes, lines, gestures and drawings (11 shapes ready) |
 | `hearing` | Sound: loudness, notes, claps, the picture of a sound, words and noises that you teach, where a sound begins and ends |
-| `language` | Short texts in English, Portuguese and Spanish: language, feelings, texts that are alike, topics, a chat bot that you teach, summaries |
+| `language` | Short texts in English, Portuguese and Spanish: language, feelings, texts that are alike, topics, a chat bot that you teach, summaries, and a search that answers with a sentence of your documents |
+| `ocr` | Printed text in pictures: scans, screenshots and photos, in Portuguese, English and Spanish |
 | `agents` | Characters that learn by playing: rewards (Q-learning), evolution of small brains, thinking ahead (alpha-beta) |
 
 They complete the standard module `ai`, which has tensors, dense networks and language models of online services.

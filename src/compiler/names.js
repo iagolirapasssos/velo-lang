@@ -30,7 +30,7 @@ export const VELO_LIBS = {
   template: "simple/template.velo", i18n: "simple/i18n.velo", semver: "simple/semver.velo", router: "simple/router.velo",
   machine: "simple/machine.velo", diff: "simple/diff.velo", cron: "simple/cron.velo",
   charts: "advanced/charts.velo", qrcode: "advanced/qrcode.velo", frame: "advanced/frame.velo", symbolic: "advanced/symbolic.velo",
-  solver: "advanced/solver.velo", robotics: "advanced/robotics.velo", search: "advanced/search.velo", zip: "advanced/zip.velo", png: "advanced/png.velo", latex: "latex/latex.velo", pdf: "pdf/pdf.velo",
+  solver: "advanced/solver.velo", robotics: "advanced/robotics.velo", search: "advanced/search.velo", zip: "advanced/zip.velo", png: "advanced/png.velo", jpeg: "advanced/jpeg.velo", latex: "latex/latex.velo", pdf: "pdf/pdf.velo",
   // science (libs/science): research tools transcribed from SciPy, Biopython, lifelines and chempy
   velloscience: "science/velloscience.velo", linalg: "science/linalg.velo", physics: "science/physics.velo", chemistry: "science/chemistry.velo",
   biology: "science/biology.velo", medicine: "science/medicine.velo",
@@ -38,6 +38,8 @@ export const VELO_LIBS = {
   tightbinding: "tightbinding/tightbinding.velo",
   learn: "offline-ai/learn.velo", neural: "offline-ai/neural.velo", vision: "offline-ai/vision.velo", hearing: "offline-ai/hearing.velo",
   language: "offline-ai/language.velo", agents: "offline-ai/agents.velo",
+  // computer vision with the names of OpenCV (libs/vellocv), and text read from pictures
+  vellocv: "vellocv/vellocv.velo", ocr: "offline-ai/ocr.velo",
   // the names these four had before 1.7.0 (those of the projects they follow): programs that use them keep working
   capacitor: "vellomobile/vellomobile.velo", pygame: "vellogame/vellogame.velo", qiskit: "velloquantum/velloquantum.velo", scipy: "science/velloscience.velo",
 };

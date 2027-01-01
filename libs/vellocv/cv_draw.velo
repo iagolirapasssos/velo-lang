@@ -1,0 +1,307 @@
+# cv_draw.velo - lines, boxes, circles, shapes and letters over a picture. As in OpenCV, they change the picture they receive
+# (and give it back). Colors are [blue, green, red], or a number for a gray picture.
+use "./cv_core" { Mat, fail }
+
+pub let FILLED = -1
+pub let LINE_4 = 4
+pub let LINE_8 = 8
+pub let LINE_AA = 16
+fn ink_of(img, color) = Float64Array.from([color is list ? (color.at(i) ?? (i == 3 ? 255 : 0)) : (i == 0 or img.channels == 1 ? color : 0) for i in 0..img.channels])
+fn ready(img) {
+  if not (img is Mat) { fail("draw over a picture (Mat)") }
+  return img
+}
+# Everything is made of pieces of lines with round ends: the dots whose distance to the piece is less than half the thickness.
+# With LINE_AA the border is mixed with what is behind
+@native
+fn stroke_(a: [float], w: int, h: int, c: int, p: [float], ink: [float], half: float, soft: bool) {
+  let seen = Float64Array(soft ? w * h : 1)
+  for s in 0..int(len(p) / 4) {
+    let x0 = p[s * 4]
+    let y0 = p[s * 4 + 1]
+    let dx = p[s * 4 + 2] - x0
+    let dy = p[s * 4 + 3] - y0
+    let size = dx * dx + dy * dy
+    let r = half + 1
+    for y in max(0, int(Math.floor(max(-1e6, min(y0, y0 + dy) - r))))..min(h, int(Math.ceil(min(1e6, max(y0, y0 + dy) + r))) + 1) {
+      for x in max(0, int(Math.floor(max(-1e6, min(x0, x0 + dx) - r))))..min(w, int(Math.ceil(min(1e6, max(x0, x0 + dx) + r))) + 1) {
+        var t = size == 0.0 ? 0.0 : ((x - x0) * dx + (y - y0) * dy) / size
+        t = max(0.0, min(1.0, t))
+        let u = x - x0 - t * dx
+        let v = y - y0 - t * dy
+        let d = Math.sqrt(u * u + v * v)
+        let i = y * w + x
+        if soft {
+          let k = max(0.0, min(1.0, half + 0.5 - d))
+          # the place where two pieces meet is painted only once
+          if k > seen[i] {
+            let more = (k - seen[i]) / (1 - seen[i] + 1e-12)
+            for q in 0..c { a[i * c + q] = Math.round(a[i * c + q] * (1 - more) + ink[q] * more) }
+            seen[i] = k
+          }
+        } else if d <= half { for q in 0..c { a[i * c + q] = ink[q] } }
+      }
+    }
+  }
+}
+@native
+fn thin_(a: [float], w: int, h: int, c: int, p: [float], ink: [float], four: bool) {
+  for s in 0..int(len(p) / 4) {
+    var x = int(Math.round(p[s * 4]))
+    var y = int(Math.round(p[s * 4 + 1]))
+    let x1 = int(Math.round(p[s * 4 + 2]))
+    let y1 = int(Math.round(p[s * 4 + 3]))
+    let dx = abs(x1 - x)
+    let dy = abs(y1 - y)
+    let sx = x < x1 ? 1 : 0 - 1
+    let sy = y < y1 ? 1 : 0 - 1
+    var e = dx - dy
+    loop {
+      if x >= 0 and x < w and y >= 0 and y < h { for q in 0..c { a[(y * w + x) * c + q] = ink[q] } }
+      if x == x1 and y == y1 { break }
+      let t = 2 * e
+      if four {
+        if t + dy > dx - t { 
+          e -= dy
+          x += sx
+        } else {
+          e += dx
+          y += sy
+        }
+        continue
+      }
+      if t > 0 - dy {
+        e -= dy
+        x += sx
+      }
+      if t < dx {
+        e += dx
+        y += sy
+      }
+    }
+  }
+}
+# pieces: [x0, y0, x1, y1, ...]
+fn strokes(img, pieces, color, thickness, lineType) {
+  for v in pieces { if not (abs(v) < 1e7) { fail("the points must be numbers") } }
+  let p = Float64Array.from(pieces)
+  let ink = ink_of(img, color)
+  if lineType != 16 and thickness <= 1 { thin_(img.data, img.cols, img.rows, img.channels, p, ink, lineType == 4) } else {
+    stroke_(img.data, img.cols, img.rows, img.channels, p, ink, lineType == 16 ? thickness / 2 : thickness / 2 + 0.1, lineType == 16)
+  }
+  return img
+}
+pub fn line(img, a, b, color, thickness: int = 1, lineType: int = 8) = strokes(ready(img), [...a.slice(0, 2), ...b.slice(0, 2)], color, thickness, lineType)
+pub fn arrowedLine(img, a, b, color, thickness: int = 1, lineType: int = 8, tipLength: float = 0.1) {
+  let size = Math.hypot(a[0] - b[0], a[1] - b[1]) * tipLength
+  let t = Math.atan2(a[1] - b[1], a[0] - b[0])
+  let tip = s => [b[0], b[1], Math.round(b[0] + size * Math.cos(t + s * Math.PI / 4)), Math.round(b[1] + size * Math.sin(t + s * Math.PI / 4))]
+  return strokes(ready(img), [...a, ...b, ...tip(1), ...tip(-1)], color, thickness, lineType)
+}
+fn ring(points, closed: bool) {
+  let n = len(points)
+  let out = []
+  for i in 0..(closed ? n : n - 1) { out.push(points[i][0], points[i][1], points[(i + 1) % n][0], points[(i + 1) % n][1]) }
+  return n == 1 ? [points[0][0], points[0][1], points[0][0], points[0][1]] : out
+}
+# rectangle(img, [x, y], [x2, y2], color), or rectangle(img, [x, y, width, height], color)
+pub fn rectangle(img, a, b, color = nil, thickness: int = 1, lineType: int = 8) {
+  if len(a) == 4 { return rectangle(img, [a[0], a[1]], [a[0] + a[2] - 1, a[1] + a[3] - 1], b, color ?? 1, lineType) }
+  let [x0, x1] = a[0] < b[0] ? [a[0], b[0]] : [b[0], a[0]]
+  let [y0, y1] = a[1] < b[1] ? [a[1], b[1]] : [b[1], a[1]]
+  ready(img)
+  if thickness < 0 {
+    box_(img.data, img.cols, img.rows, img.channels, Math.round(x0), Math.round(y0), Math.round(x1), Math.round(y1), ink_of(img, color))
+    return img
+  }
+  return strokes(img, ring([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], true), color, thickness, lineType)
+}
+@native
+fn box_(a: [float], w: int, h: int, c: int, x0: int, y0: int, x1: int, y1: int, ink: [float]) {
+  for y in max(0, y0)..min(h, y1 + 1) { for x in max(0, x0)..min(w, x1 + 1) { for q in 0..c { a[(y * w + x) * c + q] = ink[q] } } }
+}
+pub fn circle(img, center, radius: float, color, thickness: int = 1, lineType: int = 8) {
+  ready(img)
+  disc_(img.data, img.cols, img.rows, img.channels, center[0], center[1], radius, thickness, ink_of(img, color), lineType == 16)
+  return img
+}
+@native
+fn disc_(a: [float], w: int, h: int, c: int, cx: float, cy: float, r: float, t: int, ink: [float], soft: bool) {
+  let out = r + max(t, 1) / 2 + 1
+  for y in max(0, int(Math.floor(cy - out)))..min(h, int(Math.ceil(cy + out)) + 1) { for x in max(0, int(Math.floor(cx - out)))..min(w, int(Math.ceil(cx + out)) + 1) {
+    let d = Math.sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy))
+    let far = t < 0 ? d - r : abs(d - r) - (t - 1) / 2
+    let k = soft ? max(0.0, min(1.0, (t < 0 ? 0.5 : 1.0) - far)) : (far < (t < 0 ? 0.01 : 0.5) ? 1.0 : 0.0)
+    if k > 0.0 { for q in 0..c {
+      let i = (y * w + x) * c + q
+      a[i] = k == 1.0 ? ink[q] : Math.round(a[i] * (1 - k) + ink[q] * k)
+    } }
+  } }
+}
+# points of an ellipse, from one angle to the other
+pub fn ellipse2Poly(center, axes, angle: float, from: float, to: float, delta: float = 1) {
+  let t = angle * Math.PI / 180
+  let n = Math.max(1, Math.ceil(abs(to - from) / delta))
+  return [turned_point(center, axes, t, (from + (to - from) * i / n) * Math.PI / 180) for i in 0..=n]
+}
+fn turned_point(c, axes, t, a) {
+  let x = axes[0] * Math.cos(a)
+  let y = axes[1] * Math.sin(a)
+  return [c[0] + x * Math.cos(t) - y * Math.sin(t), c[1] + x * Math.sin(t) + y * Math.cos(t)]
+}
+# axes: half of the width and half of the height. Angles in degrees, clockwise
+pub fn ellipse(img, center, axes, angle: float = 0, from: float = 0, to: float = 360, color = 255, thickness: int = 1, lineType: int = 8) {
+  let step = clamp(40 / Math.max(1, axes[0], axes[1]), 0.5, 6)
+  let pts = ellipse2Poly(center, axes, angle, from, to, step)
+  let whole = abs(to - from) >= 360
+  if thickness < 0 { return fillPoly(img, [whole ? pts : [...pts, center]], color, lineType) }
+  return strokes(ready(img), ring(pts, false), color, thickness, lineType)
+}
+pub fn polylines(img, shapes, closed: bool, color, thickness: int = 1, lineType: int = 8) {
+  for s in many(shapes) { strokes(ready(img), ring(s, closed), color, thickness, lineType) }
+  return img
+}
+let many = s => len(s) > 0 and not (s[0][0] is list) ? [s] : s
+# paints the inside. With more than one shape, what is in two of them stays empty
+pub fn fillPoly(img, shapes, color, lineType: int = 8) {
+  ready(img)
+  let all = many(shapes).filter(s => len(s) > 0)
+  let edges = Float64Array.from(all.flatMap(s => ring(s, true)))
+  if edges.length == 0 { return img }
+  inside_(img.data, img.cols, img.rows, img.channels, edges, ink_of(img, color))
+  strokes(img, Array.from(edges), color, 1, lineType)
+  return img
+}
+pub let fillConvexPoly = (img, points, color, lineType = 8) => fillPoly(img, [points], color, lineType)
+@native
+fn inside_(a: [float], w: int, h: int, c: int, e: [float], ink: [float]) {
+  let n = int(len(e) / 4)
+  let xs = Float64Array(n + 1)
+  for y in 0..h {
+    var k = 0
+    for i in 0..n {
+      let y0 = e[i * 4 + 1]
+      let y1 = e[i * 4 + 3]
+      if (y0 <= y) == (y1 <= y) { continue }
+      let x = e[i * 4] + (y - y0) / (y1 - y0) * (e[i * 4 + 2] - e[i * 4])
+      var j = k
+      while j > 0 {
+        if xs[j - 1] <= x { break }
+        xs[j] = xs[j - 1]
+        j -= 1
+      }
+      xs[j] = x
+      k += 1
+    }
+    for i in 0..int(k / 2) {
+      for x in int(max(0.0, Math.ceil(xs[i * 2])))..int(min(w - 1.0, Math.floor(xs[i * 2 + 1]))) + 1 { for q in 0..c { a[(y * w + x) * c + q] = ink[q] } }
+    }
+  }
+}
+# contourIdx: -1 draws all of them
+pub fn drawContours(img, contours, contourIdx: int, color, thickness: int = 1, lineType: int = 8) {
+  let some = (contourIdx < 0 ? contours : [contours[contourIdx]]).filter(c => len(c) > 0)
+  if thickness < 0 { return fillPoly(img, some, color, lineType) }
+  return polylines(img, some, true, color, thickness, lineType)
+}
+pub let MARKER_CROSS = 0
+pub let MARKER_TILTED_CROSS = 1
+pub let MARKER_STAR = 2
+pub let MARKER_DIAMOND = 3
+pub let MARKER_SQUARE = 4
+pub fn drawMarker(img, at, color, markerType: int = 0, markerSize: int = 20, thickness: int = 1, lineType: int = 8) {
+  let s = markerSize / 2
+  let [x, y] = at
+  let cross = [x - s, y, x + s, y, x, y - s, x, y + s]
+  let tilted = [x - s, y - s, x + s, y + s, x + s, y - s, x - s, y + s]
+  let p = match markerType {
+    0 => cross
+    1 => tilted
+    2 => [...cross, ...tilted]
+    3 => ring([[x, y - s], [x + s, y], [x, y + s], [x - s, y]], true)
+    _ => ring([[x - s, y - s], [x + s, y - s], [x + s, y + s], [x - s, y + s]], true)
+  }
+  return strokes(ready(img), p, color, thickness, lineType)
+}
+
+# ---------- letters ----------
+# The strokes of A. V. Hershey (1967), in the public domain. For each letter: its width, and its lines.
+# Two signs for each point, x and y
+let STROKES = (
+  "u,o jJjX jcidjekdjc,u iJiQ qJqQ,z pFil vFol iSwS hYvY,y mFmi qFqi vMtKqJmJjKhMhOiQjRlSrUtVuWvYvbtdqemejdhb,2 zJhe mJoLoNnPlQjQhOhMiKkJmJoKrLuLxKzJ vXtYsascueweydzbzZxXvX," +
+  "4 1S1R0QzQyRxTvYtbrdpelejdichahYiWjVqRrQsOsMrKpJnKmMmOnRpUubwdye0e1d1c,o jLiKjJkKkMjOiP,s pFnHlKjOiTiXjclgnjpl,s hFjHlKnOoToXnclgjjhl,u mPmb hSrY rShY," +
+  "4 rMre iV0V,m jaibhaiZjajche,4 iV0V,m iZhaibjaiZ,0 yFgl,y nJkKiNhShViakdnepesduavVvSuNsKpJnJ,y kNmMpJpe,y iOiNjLkKmJqJsKtLuNuPtRrUheve,y jJuJoRrRtSuTvWvYubsdpemejdicha," +
+  "y rJhXwX rJre,y tJjJiSjRmQpQsRuTvWvYubsdpemejdicha,y uMtKqJoJlKjNiSiXjbldoepesdubvYvXuUsSpRoRlSjUiX,y vJle hJvJ,y mJjKiMiOjQlRpSsTuVvXvauctdqemejdichahXiVkTnSrRtQuOuMtKqJmJ," +
+  "y uQtTrVoWnWkViThQhPiMkKnJoJrKtMuQuVtardoemejdib,m iShTiUjTiS iZhaibjaiZ,m iShTiUjTiS jaibhaiZjajche,2 yMiVye,4 iS0S iY0Y,2 iMyVie,w hOhNiLjKlJpJrKsLtNtPsRrSnUnX ncmdneodnc," +
+  "5 wRvPtOqOoPnQmTmWnYpZsZuYvW qOoQnTnWoYpZ wOvWvYxZzZ1X2U2S1P0NyLwKtJqJnKlLjNiPhShViYjalcndqetewdyczb xOwWwYxZ,w nJfe nJve iXsX,z iJie iJrJuKvLwNwPvRuSrT iTrTuUvVwXwavcudreie," +
+  "z wOvMtKrJnJlKjMiOhRhWiZjbldneretdvbwZ,z iJie iJpJsKuMvOwRwWvZubsdpeie,x iJie iJvJ iTqT ieve,w iJie iJvJ iTqT,z wOvMtKrJnJlKjMiOhRhWiZjbldneretdvbwZwW rWwW," +
+  "0 iJie wJwe iTwT,m iJie,u qJqZpcodmekeidhcgZgX,z iJie wJiX nSwe,v iJie ieue,2 iJie iJqe yJqe yJye,0 iJie iJwe wJwe,0 nJlKjMiOhRhWiZjbldneretdvbwZxWxRwOvMtKrJnJ," +
+  "z iJie iJrJuKvLwNwQvSuTrUiU,0 nJlKjMiOhRhWiZjbldneretdvbwZxWxRwOvMtKrJnJ qawg,z iJie iJrJuKvLwNwPvRuSrTiT pTwe,y vMtKqJmJjKhMhOiQjRlSrUtVuWvYvbtdqemejdhb," +
+  "u mJme fJtJ,0 iJiYjbldoeqetdvbwYwJ,w fJne vJne,2 gJle qJle qJve 0Jve,y hJve vJhe,w fJnTne vJnT,y vJhe hJvJ heve,s iFil jFjl iFpF ilpl,s eJsh,s nFnl oFol hFoF hlol," +
+  "u mHeV mHuV,w elwl,m jOhQhSiTjSiRhS,x tQte tTrRpQmQkRiThWhYibkdmeperdtb,x iJie iTkRmQpQrRtTuWuYtbrdpemekdib,w tTrRpQmQkRiThWhYibkdmeperdtb,x tJte tTrRpQmQkRiThWhYibkdmeperdtb," +
+  "w hWtWtUsSrRpQmQkRiThWhYibkdmeperdtb,q oJmJkKjNje gQnQ,x tQtgsjrkplmlkk tTrRpQmQkRiThWhYibkdmeperdtb,x iJie iUlRnQqQsRtUte,m hJiKjJiIhJ iQie,o jJkKlJkIjJ kQkhjkhlfl," +
+  "v iJie sQia mWte,m iJie,8 iQie iUlRnQqQsRtUte tUwRyQ1Q3R4U4e,x iQie iUlRnQqQsRtUte,x mQkRiThWhYibkdmeperdtbuYuWtTrRpQmQ,x iQil iTkRmQpQrRtTuWuYtbrdpemekdib," +
+  "x tQtl tTrRpQmQkRiThWhYibkdmeperdtb,r iQie iWjTlRnQqQ,v sTrRoQlQiRhTiVkWpXrYsasbrdoeleidhb,q jJjakdmeoe gQnQ,x iQiajdleoeqdta tQte,u gQme sQme,0 hQle pQle pQte xQte," +
+  "v hQse sQhe,u gQme sQmekiikglfl,v sQhe hQsQ hese,s nFlGkHjJjLkNlOmQmSkU lGkIkKlMmNnPnRmTiVmXnZnbmdlekgkilk kWmYmalckdjfjhkjlknl,m iFil,s jFlGmHnJnLmNlOkQkSmU lGmImKlMkNjPjRkToVkXjZjbkdlemgmilk mWkYkalcmdnfnhmjlkjl," +
+  "2 hYhWiTkSmSoTsWuXwXyWzU hWiUkTmToUsXuYwYyXzUzS").split(",")
+let SIGNS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+# accents, which OpenCV writes as "???"
+let MARKS = {"769": [[0, 0, 4, -4]], "768": [[0, 0, -4, -4]], "770": [[-4, 0, 0, -4, 4, 0]], "771": [[-5, -1, -3, -3, 0, -2, 2, -1, 5, -3]], "776": [[-3, -2, -3, -3], [3, -2, 3, -3]], "807": [[0, 0, 1, 3, -2, 6]], "778": [[0, 0, -2, -2, 0, -4, 2, -2, 0, 0]]}
+pub let FONT_HERSHEY_SIMPLEX = 0
+pub let FONT_HERSHEY_PLAIN = 1
+fn letters(text: str, scale: float, x0: float, y0: float) {
+  let out = []
+  var x = x0
+  let add = pts => { for i in range(0, len(pts) - 2, 2) { out.push(...pts.slice(i, i + 4)) } }
+  for g in text.normalize("NFC") {
+    let parts = g.normalize("NFD")
+    let k = parts.charCodeAt(0) - 32
+    let code = (k >= 0 and k < 95 ? STROKES[k] : STROKES[31]).split(" ")
+    let n = SIGNS.indexOf(code[0]) - 30
+    for s in code.slice(1) { add([x + (SIGNS.indexOf(s[i]) - 30) * scale for i in 0..len(s)].map((v, i) => i % 2 == 0 ? v : y0 + (v - x))) }
+    let low = parts.length > 1 and parts[0] == parts[0].toLowerCase()
+    for m in parts.slice(1) {
+      for s in MARKS[str(m.charCodeAt(0))] ?? [] { add(s.map((v, i) => i % 2 == 0 ? x + (n / 2 + v) * scale : y0 + (v + (m.charCodeAt(0) == 807 ? 0 : (low ? -17 : -24))) * scale)) }
+    }
+    x += n * scale
+  }
+  return [out, x - x0]
+}
+# at: where the line of the text begins, at the foot of the letters
+pub fn putText(img, text: str, at, font: int = 0, scale: float = 1, color = 255, thickness: int = 1, lineType: int = 8) {
+  text.split("\n").forEach((l, i) => { strokes(ready(img), letters(l, scale, at[0], at[1] + i * 32 * scale)[0], color, thickness, lineType) })
+  return img
+}
+# [[width, height], how much goes below the line]
+pub fn getTextSize(text: str, font: int = 0, scale: float = 1, thickness: int = 1) = [[Math.round(letters(text, scale, 0, 0)[1] + thickness), Math.round(21 * scale + (thickness + 1) / 2)], Math.round(7 * scale + thickness / 2)]
+# the color of each number from 0 to 255, for maps of heat
+pub let COLORMAP_JET = 2
+pub let COLORMAP_HOT = 11
+pub let COLORMAP_VIRIDIS = 16
+let VIRIDIS = [[84, 1, 68], [139, 82, 59], [140, 145, 33], [98, 201, 94], [37, 231, 253]]
+pub fn applyColorMap(src, kind: int) {
+  if src.channels != 1 { fail("applyColorMap needs a picture with 1 channel") }
+  let t = Float64Array(768)
+  for i in 0..256 {
+    let v = i / 255
+    let c = match kind {
+      11 => [clamp(v * 2.625 - 1.625, 0, 1) * 255, clamp(v * 2.625 - 0.96, 0, 1) * 255, clamp(v * 2.625, 0, 1) * 255]
+      16 => [0, 1, 2].map(k => {
+        let p = Math.min(3, Math.floor(v * 4))
+        return VIRIDIS[p][k] + (VIRIDIS[p + 1][k] - VIRIDIS[p][k]) * (v * 4 - p)
+      })
+      _ => [clamp(1.5 - abs(4 * v - 1), 0, 1) * 255, clamp(1.5 - abs(4 * v - 2), 0, 1) * 255, clamp(1.5 - abs(4 * v - 3), 0, 1) * 255]
+    }
+    t.set(c.map(Math.round), i * 3)
+  }
+  let out = Mat(src.rows, src.cols, 3)
+  map_(src.data, out.data, t)
+  return out
+}
+@native
+fn map_(a: [float], o: [float], t: [float]) { for i in 0..len(a) {
+  let v = int(max(0.0, min(255.0, a[i]))) * 3
+  o[i * 3] = t[v]
+  o[i * 3 + 1] = t[v + 1]
+  o[i * 3 + 2] = t[v + 2]
+} }

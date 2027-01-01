@@ -67,7 +67,20 @@ const LIB_NAMES = Object.keys(VELO_LIBS).filter((n) => !ALIASES.has(n) && n !== 
 const LIB_ORDER = [...Object.keys(libs), ...LIB_NAMES.filter((n) => !libs[n])];
 function pubNames(lib) {
   const out = new Map();
-  for (const line of read("libs/" + VELO_LIBS[lib]).split("\n")) {
+  const src = read("libs/" + VELO_LIBS[lib]);
+  // `pub let f = part.f`: the way to call it is in the file of that part
+  const parts = Object.fromEntries([...src.matchAll(/^use "\.\/(\w+)" as (\w+)$/gm)].map((m) => [m[2], m[1]]));
+  const sigs = {};
+  const from = (part) => sigs[part] ??= pubNamesOf(read(path.join("libs", path.dirname(VELO_LIBS[lib]), parts[part] + ".velo")));
+  for (const [n, sig] of pubNamesOf(src)) {
+    const m = src.match(new RegExp(`^pub let ${n} = (\\w+)\\.${n}$`, "m"));
+    out.set(n, m && parts[m[1]] ? from(m[1]).get(n) ?? "" : sig);
+  }
+  return out;
+}
+function pubNamesOf(src) {
+  const out = new Map();
+  for (const line of src.split("\n")) {
     const m = line.match(/^pub (?:async )?(fn\*?|class|let|var|enum|type) ([A-Za-z_]\w*)(.*)$/);
     if (!m) continue;
     let sig = "";
@@ -81,7 +94,7 @@ function pubNames(lib) {
   return out;
 }
 // names that the About of the library explains as a group, or that only hold the parts of another name
-const grouped = (lib, n) => lib === "vellogame" && (/^[A-Z][A-Z_0-9]*$/.test(n) || /^K_\w$/.test(n) || /[a-z]Module$/.test(n));
+const grouped = (lib, n) => lib === "vellocv" && /^[A-Z][A-Z_0-9a-z]*$/.test(n) && /^(COLOR|INTER|BORDER|THRESH|ADAPTIVE|MORPH|RETR|CHAIN|TM|HOUGH|NORM|DIST|CC|CV|FONT|LINE|MARKER|COLORMAP|IMREAD|ROTATE|WARP|RANSAC|FILLED|HISTCMP|CONTOURS|FM|KMEANS)(_|$)/.test(n) || lib === "vellogame" && (/^[A-Z][A-Z_0-9]*$/.test(n) || /^K_\w$/.test(n) || /[a-z]Module$/.test(n));
 
 /** The names without a description, as "file: name". */
 export function missing() {
