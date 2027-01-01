@@ -116,6 +116,14 @@ node src/cli/velo.js run examples/01_hello.velo
 
 Releases: change the version with `npm version patch` (or minor/major) and push to `main`. GitHub Actions builds the executables, tests them on Windows, Linux and macOS, and publishes the release. The website is published to GitHub Pages on every push.
 
+## Cite VelloScript
+
+If you use VelloScript in an article or any other publication, please cite it, with the version you used:
+
+> Passos, F. I. L. (2027). *VelloScript* (Version 1.11.0) [Programming language]. https://github.com/iagolirapasssos/velo-lang
+
+ABNT, IEEE and BibTeX: [How to cite VelloScript](docs/citing.md).
+
 ## Support the project
 
 VelloScript is free and open source. If it helps you, you can [donate any amount with Stripe](https://buy.stripe.com/14A8wO2Efb9teHd2JK04802).

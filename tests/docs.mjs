@@ -43,5 +43,19 @@ for (const lang of TRANSLATIONS) for (const page of ORDER) {
   if (d.length) fail(`docs/${lang}/${page}.md: ${d.join("; ")}`); else same++;
 }
 console.log(`${same} translated pages match the English ones`);
+
+// the citations have the version and the author of the package
+{
+  const { version, author } = JSON.parse(fs.readFileSync(path.join(docs, "..", "package.json"), "utf8"));
+  const read = (f) => fs.readFileSync(path.join(docs, "..", f), "utf8");
+  const cff = read("CITATION.cff"), year = /date-released: "(\d{4})/.exec(cff)?.[1];
+  for (const f of ["CITATION.cff", "README.md", "docs/citing.md", "docs/pt/citing.md", "docs/es/citing.md"]) {
+    const text = read(f);
+    const versions = f === "CITATION.cff" ? [...text.matchAll(/^version: (.+)$/gm)].map((m) => m[1]) : f === "README.md" ? [...text.matchAll(/\(Version (\d+\.\d+\.\d+)\)/g)].map((m) => m[1]) : text.match(/\d+\.\d+\.\d+/g) ?? [];
+    if (!versions.length || versions.some((v) => v !== version)) fail(`${f}: the citation should have the version ${version}`);
+    if (!text.includes(year)) fail(`${f}: the citation should have the year ${year}`);
+    if (f.startsWith("docs/") && !text.includes(author)) fail(`${f}: the author should be ${author}`);
+  }
+}
 reportStale();
 process.exit(bad ? 1 : 0);

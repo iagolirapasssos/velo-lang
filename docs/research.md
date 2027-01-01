@@ -82,4 +82,4 @@ The two fits that fail start very far from the answer. In one of them (MGH17) `c
 
 ## Citing
 
-The file `CITATION.cff` in the repository says how to cite VelloScript, and GitHub shows it as "Cite this repository". Cite the source of the method too: the comments of each library name it.
+Ready citations in ABNT, APA, IEEE and BibTeX are in [How to cite VelloScript](citing.html). Cite the source of the method too: the comments of each library name it.
