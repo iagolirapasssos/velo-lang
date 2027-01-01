@@ -1,4 +1,4 @@
-<!-- translated from docs/index.md, sha256 4414defaba699447 -->
+<!-- translated from docs/index.md, sha256 f4e21d3c4e0706bd -->
 
 # Documentación de VelloScript
 
@@ -64,3 +64,4 @@ print(greet("world"))
 37. [Cómo funciona el compilador](compiler.html)
 38. [Especificación del lenguaje](spec.html)
 39. [Resumen del lenguaje](cheatsheet.html)
+40. [Cómo citar VelloScript](citing.html)

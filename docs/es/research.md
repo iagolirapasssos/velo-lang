@@ -1,4 +1,4 @@
-<!-- translated from docs/research.md, sha256 7544c1d1e6fa5cac -->
+<!-- translated from docs/research.md, sha256 aeaa476be7433f57 -->
 
 # Investigación confiable
 
@@ -84,4 +84,4 @@ Los dos ajustes que fallan parten de muy lejos de la respuesta. En uno de ellos 
 
 ## Cómo citar
 
-El archivo `CITATION.cff` del repositorio dice cómo citar VelloScript, y GitHub lo muestra en "Cite this repository". Cita también el origen del método: los comentarios de cada biblioteca lo nombran.
+Las citas listas en ABNT, APA, IEEE y BibTeX están en [Cómo citar VelloScript](citing.html). Cita también el origen del método: los comentarios de cada biblioteca lo nombran.

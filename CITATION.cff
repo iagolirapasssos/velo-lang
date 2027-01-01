@@ -1,5 +1,5 @@
 cff-version: 1.2.0
-message: "If you use VelloScript in your research, please cite it, with the version you used."
+message: "If you use VelloScript in an article or any other publication, please cite it, with the version you used."
 type: software
 title: VelloScript
 abstract: "A compiled programming language that is easy to learn, with libraries for science written in the language itself."
@@ -9,6 +9,6 @@ license: Apache-2.0
 repository-code: "https://github.com/iagolirapasssos/velo-lang"
 url: "https://iagolirapasssos.github.io/velo-lang/"
 authors:
-  - family-names: "Lira Passos"
-    given-names: "Francisco Iago"
+  - family-names: "Passos"
+    given-names: "Francisco Iago Lira"
 keywords: [programming language, compiler, scientific computing, education]
