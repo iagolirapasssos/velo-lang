@@ -1425,7 +1425,11 @@ pub class TouchModule {
   # is this a screen that people touch?
   fn is_touch() -> bool {
     var yes = false
-    extern js { yes = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches; }
+    # some Android phones say that their main pointer is a mouse
+    extern js {
+      yes = (typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches) ||
+        (typeof document !== "undefined" && /Android|iPhone|iPad|iPod/.test(navigator.userAgent));
+    }
     return yes
   }
 
@@ -1611,6 +1615,7 @@ pub class DisplayModule {
       self._paint()
     }
     let finger = [FINGERDOWN, FINGERUP, FINGERMOTION]
+    let on_touch = touch.is_touch()
     extern js {
       if (typeof document !== "undefined" && typeof window !== "undefined") {
         const R = globalThis.__velo && globalThis.__velo.R;
@@ -1620,7 +1625,7 @@ pub class DisplayModule {
         let ctx = null;
         try { ctx = c.getContext("2d"); } catch (_e) {}
         if (ctx) {
-          const coarse = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
+          const coarse = on_touch;
           // a phone gives the whole screen to the game, unless the page has something else to show
           const full = host === document.body && (wide || (coarse && !host.textContent.replace(/\s/g, "").length) || (coarse && !host.innerText?.trim()));
           const stop = new AbortController(), on = (el, name, f, o) => el.addEventListener(name, f, { signal: stop.signal, ...o });
