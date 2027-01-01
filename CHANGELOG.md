@@ -3,6 +3,13 @@
 ## Next version
 
 - In the interactive editor (`velo`), Ctrl+C typed just as `input()` showed its question closed the editor. Now it only stops the program, as it should.
+- **`@native` in pages**: a function that calls another `@native` one could be thousands of times slower in the browser in its first calls, because the lists were copied in each inner call. Fixed; and heavy functions now go to WebAssembly after the first slow call, and not after ten.
+- **`vellocv`: computer vision with the names of OpenCV**, without installing anything: more than 130 functions, compared with OpenCV 5.0 in almost 300 cases. It opens photos, finds borders, shapes, circles and corners, follows movement, straightens a sheet of paper, reads QR codes in photos and draws (with accents). It is slower than OpenCV, and [the page](docs/vision.md) says how much.
+- **`ocr` reads printed text** in scans, screenshots and photos, in Portuguese, English and Spanish, with columns, inclined pages and light letters over dark. The network was trained for VelloScript and runs on the device.
+- `jpeg` opens (also progressive ones) and saves JPEG pictures. `qrcode.read` reads the squares of a QR code and corrects the damaged ones.
+- `learn.boost` and `learn.boost_numbers`: gradient boosting for tables, also with missing cells. `learn.line` (linear regression), `learn.report_numbers` and `learn.trial_numbers`.
+- `neural` trains about 6 times faster with the same results, because it works with many examples at once. New: `neural.norm()` and `predict_all`. Saved networks still open.
+- `language.notes`: a search in your documents that answers with a sentence copied from them.
 - [Python and C++ in the same program](docs/python-and-cpp.md): a guide in three languages, with four complete programs (`examples/27_python_and_cpp.velo` and `examples/python-cpp`).
 
 ## 1.11.1

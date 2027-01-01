@@ -1,0 +1,609 @@
+# cv_shape.velo - pieces of a picture: contours, components, areas, boxes, hulls and moments.
+# A contour is a list of points [x, y].
+use "./cv_core" { Mat, fail, need_gray }
+
+# ---------- contours ----------
+pub let RETR_EXTERNAL = 0
+pub let RETR_LIST = 1
+pub let RETR_CCOMP = 2
+pub let RETR_TREE = 3
+pub let CHAIN_APPROX_NONE = 1
+pub let CHAIN_APPROX_SIMPLE = 2
+# The lines around the white parts (S. Suzuki and K. Abe, 1985). [contours, tree]; each item of tree is
+# [next, previous, first child, parent], or -1. Without contours, tree is [].
+pub fn findContours(src, mode: int = 0, method: int = 2) {
+  need_gray(src, "findContours")
+  let w = src.cols + 2
+  let h = src.rows + 2
+  let f = Float64Array(w * h)
+  edge_(src.data, f, src.cols, src.rows)
+  var room = Math.max(4096, src.cols * src.rows * 2)
+  var pts = Float64Array(room)
+  var info = Float64Array(Math.max(4096, src.cols * src.rows))
+  let n = follow_(f, pts, info, w, h, method == 1)
+  # info: for each contour, [where it starts in pts, how many points, parent, 1 for a hole]
+  let all = []
+  for i in 0..n {
+    let [at, many, parent, hole] = [info[i * 4], info[i * 4 + 1], info[i * 4 + 2], info[i * 4 + 3]]
+    all.push({pts: [[pts[(at + k) * 2], pts[(at + k) * 2 + 1]] for k in 0..many], parent: parent, hole: hole == 1})
+  }
+  var keep = [i for i in 0..n]
+  var parent = [c.parent for c in all]
+  if mode == 0 { keep = keep.filter(i => parent[i] == -1 and not all[i].hole) }
+  if mode == 0 or mode == 1 { parent = parent.map(() => -1) }
+  if mode == 2 { parent = all.map(c => c.hole ? c.parent : -1) }
+  # the last one found comes first, as in OpenCV
+  let order = []
+  if mode < 2 { order.push(...keep.slice().reverse()) } else {
+    let kids = [[] for _ in 0..n]
+    for i in keep { if parent[i] >= 0 { kids[parent[i]].push(i) } }
+    let walk = i => {
+      order.push(i)
+      for k in kids[i].slice().reverse() { walk(k) }
+    }
+    for i in keep.filter(i => parent[i] == -1).reverse() { walk(i) }
+  }
+  let place = {}
+  order.forEach((i, k) => { place[i] = k })
+  let tree = [[-1, -1, -1, parent[i] == -1 ? -1 : place[parent[i]]] for i in order]
+  let last = {}
+  tree.forEach((t, k) => {
+    let p = str(t[3])
+    if last[p] != nil {
+      tree[last[p]][0] = k
+      t[1] = last[p]
+    } else if t[3] >= 0 { tree[t[3]][2] = k }
+    last[p] = k
+  })
+  return [[all[i].pts for i in order], tree]
+}
+@native
+fn edge_(a: [float], f: [float], w: int, h: int) { for y in 0..h { for x in 0..w { f[(y + 1) * (w + 2) + x + 1] = a[y * w + x] != 0.0 ? 1.0 : 0.0 } } }
+@native
+fn step_of(s: int, w: int) -> int { return s == 0 ? 1 : (s == 1 ? 1 - w : (s == 2 ? 0 - w : (s == 3 ? 0 - w - 1 : (s == 4 ? 0 - 1 : (s == 5 ? w - 1 : (s == 6 ? w : w + 1)))))) }
+@native
+fn follow_(f: [float], pts: [float], info: [float], w: int, h: int, every: bool) -> int {
+  var n = 0
+  var at = 0
+  for y in 1..h - 1 {
+    var last = 0
+    for x in 1..w - 1 {
+      let i = y * w + x
+      let v = f[i]
+      if v == 0.0 { continue }
+      let outer = v == 1.0 and f[i - 1] == 0.0
+      let hole = not outer and v >= 1.0 and f[i + 1] == 0.0
+      if outer or hole {
+        if hole and v > 1.0 { last = int(v) }
+        # the parent: the border met before, or the parent of it
+        var parent = 0 - 1
+        if last > 1 {
+          let b = last - 2
+          parent = (info[b * 4 + 3] == 1.0) == hole ? int(info[b * 4 + 2]) : b
+        }
+        let id = float(n + 2)
+        info[n * 4] = float(at)
+        info[n * 4 + 2] = float(parent)
+        info[n * 4 + 3] = hole ? 1.0 : 0.0
+        var s = hole ? 0 : 4
+        let stop = s
+        var first = i
+        loop {
+          s = (s + 7) % 8
+          first = i + step_of(s, w)
+          if f[first] != 0.0 or s == stop { break }
+        }
+        if s == stop {
+          f[i] = 0.0 - id
+          pts[at * 2] = float(x - 1)
+          pts[at * 2 + 1] = float(y - 1)
+          at += 1
+        } else {
+          var here = i
+          var before = (s + 4) % 8
+          loop {
+            let end = s
+            var there = 0
+            loop {
+              s += 1
+              there = here + step_of(s % 8, w)
+              if f[there] != 0.0 { break }
+            }
+            s = s % 8
+            # the right side was seen empty: marked with a minus, so it does not start another contour
+            if s >= 1 and s - 1 < end { f[here] = 0.0 - id } else if f[here] == 1.0 { f[here] = id }
+            if every or s != before {
+              pts[at * 2] = float(here % w - 1)
+              pts[at * 2 + 1] = float(int((here - here % w) / w) - 1)
+              at += 1
+            }
+            before = s
+            if there == i and here == first { break }
+            here = there
+            s = (s + 4) % 8
+          }
+        }
+        info[n * 4 + 1] = at - info[n * 4]
+        n += 1
+      }
+      let now = f[i]
+      if now != 1.0 { last = int(abs(now)) }
+    }
+  }
+  return n
+}
+
+# ---------- connected parts ----------
+pub let CC_STAT_LEFT = 0
+pub let CC_STAT_TOP = 1
+pub let CC_STAT_WIDTH = 2
+pub let CC_STAT_HEIGHT = 3
+pub let CC_STAT_AREA = 4
+# [how many, with the background; a picture with the number of each part]
+pub fn connectedComponents(src, connectivity: int = 8) {
+  need_gray(src, "connectedComponents")
+  let o = Float64Array(src.data.length)
+  let n = parts_(src.data, o, src.cols, src.rows, connectivity == 8)
+  return [n, Mat(src.rows, src.cols, 1, o, "float")]
+}
+# [how many, labels, stats: [left, top, width, height, area] of each one, centers: [x, y]]
+pub fn connectedComponentsWithStats(src, connectivity: int = 8) {
+  let [n, labels] = connectedComponents(src, connectivity)
+  let s = Float64Array(n * 7)
+  stats_(labels.data, s, labels.cols, n)
+  let stats = [[s[i * 7], s[i * 7 + 1], s[i * 7 + 2] - s[i * 7] + 1, s[i * 7 + 3] - s[i * 7 + 1] + 1, s[i * 7 + 4]] for i in 0..n]
+  return [n, labels, stats, [[s[i * 7 + 5] / s[i * 7 + 4], s[i * 7 + 6] / s[i * 7 + 4]] for i in 0..n]]
+}
+@native
+fn parts_(a: [float], o: [float], w: int, h: int, eight: bool) -> int {
+  let up = Float64Array(int(Math.floor(w * h / 2)) + w + h + 2)
+  var n = 1
+  for y in 0..h { for x in 0..w {
+    let i = y * w + x
+    if a[i] == 0.0 { continue }
+    var best = 0
+    for k in 0..4 {
+      # left, up, up left, up right
+      if not eight and k > 1 { break }
+      let q = k == 0 or k == 2 ? x - 1 : (k == 3 ? x + 1 : x)
+      let r = k == 0 ? y : y - 1
+      if q < 0 or q >= w or r < 0 { continue }
+      var l = int(o[r * w + q])
+      if l == 0 { continue }
+      while int(up[l]) != l { l = int(up[l]) }
+      if best == 0 { best = l } else if l != best {
+        let small = min(l, best)
+        up[max(l, best)] = float(small)
+        best = small
+      }
+    }
+    if best == 0 {
+      best = n
+      up[n] = float(n)
+      n += 1
+    }
+    o[i] = float(best)
+  } }
+  # one number after the other, in the order in which they appear
+  let name = Float64Array(n)
+  var count = 1
+  for i in 0..w * h {
+    if o[i] == 0.0 { continue }
+    var l = int(o[i])
+    while int(up[l]) != l { l = int(up[l]) }
+    if name[l] == 0.0 {
+      name[l] = float(count)
+      count += 1
+    }
+    o[i] = name[l]
+  }
+  return count
+}
+@native
+fn stats_(l: [float], s: [float], w: int, n: int) {
+  for i in 0..n {
+    s[i * 7] = 1e9
+    s[i * 7 + 1] = 1e9
+    s[i * 7 + 2] = -1.0
+    s[i * 7 + 3] = -1.0
+  }
+  for i in 0..len(l) {
+    let k = int(l[i]) * 7
+    let x = float(i % w)
+    let y = (i - x) / w
+    s[k] = min(s[k], x)
+    s[k + 1] = min(s[k + 1], y)
+    s[k + 2] = max(s[k + 2], x)
+    s[k + 3] = max(s[k + 3], y)
+    s[k + 4] += 1.0
+    s[k + 5] += x
+    s[k + 6] += y
+  }
+}
+# Fills the part that touches the dot [x, y] with a color. [how many dots, the picture, [left, top, width, height]]
+pub fn floodFill(src, seed, color, loDiff = 0, upDiff = 0, connectivity: int = 4) {
+  let c = src.channels
+  let o = src.copy()
+  let list_of = v => Float64Array.from([v is list ? v[i] : v for i in 0..c])
+  let box = Float64Array(4)
+  let n = flood_(o.data, src.cols, src.rows, c, seed[0], seed[1], list_of(color), list_of(loDiff), list_of(upDiff), connectivity == 8, box)
+  return [n, o, [box[0], box[1], box[2] - box[0] + 1, box[3] - box[1] + 1]]
+}
+@native
+fn flood_(a: [float], w: int, h: int, c: int, sx: int, sy: int, color: [float], low: [float], high: [float], eight: bool, box: [float]) -> int {
+  let seen = Float64Array(w * h)
+  let stack = Float64Array(w * h)
+  let old = Float64Array(c)
+  for k in 0..c { old[k] = a[(sy * w + sx) * c + k] }
+  var top = 1
+  var n = 0
+  stack[0] = float(sy * w + sx)
+  seen[sy * w + sx] = 1.0
+  box[0] = 1e9
+  box[1] = 1e9
+  while top > 0 {
+    top -= 1
+    let i = int(stack[top])
+    let x = i % w
+    let y = int((i - x) / w)
+    n += 1
+    for k in 0..c { a[i * c + k] = color[k] }
+    box[0] = min(box[0], float(x))
+    box[1] = min(box[1], float(y))
+    box[2] = max(box[2], float(x))
+    box[3] = max(box[3], float(y))
+    for r in 0 - 1..2 { for q in 0 - 1..2 {
+      if (r == 0 and q == 0) or (not eight and r != 0 and q != 0) { continue }
+      if x + q < 0 or x + q >= w or y + r < 0 or y + r >= h { continue }
+      let j = (y + r) * w + x + q
+      if seen[j] == 1.0 { continue }
+      var ok = true
+      for k in 0..c { if a[j * c + k] < old[k] - low[k] or a[j * c + k] > old[k] + high[k] { ok = false } }
+      if ok {
+        seen[j] = 1.0
+        stack[top] = float(j)
+        top += 1
+      }
+    } }
+  }
+  return n
+}
+
+# ---------- measuring contours ----------
+pub fn contourArea(c, oriented: bool = false) -> float {
+  var s: float = 0
+  let n = len(c)
+  for i in 0..n {
+    let a = c[i]
+    let b = c[(i + 1) % n]
+    s += a[0] * b[1] - a[1] * b[0]
+  }
+  return oriented ? s / 2 : abs(s) / 2
+}
+pub fn arcLength(c, closed: bool) -> float {
+  var s: float = 0
+  let n = len(c)
+  for i in 0..(closed ? n : n - 1) {
+    let a = c[i]
+    let b = c[(i + 1) % n]
+    s += Math.hypot(a[0] - b[0], a[1] - b[1])
+  }
+  return s
+}
+# [x, y, width, height]. For a contour, or for the white part of a picture
+pub fn boundingRect(c) {
+  let pts = c is Mat ? findContours(c)[0].flat() : c
+  if len(pts) == 0 { return [0, 0, 0, 0] }
+  var [l, t, r, b] = [1e9, 1e9, -1e9, -1e9]
+  for p in pts {
+    l = Math.min(l, p[0])
+    t = Math.min(t, p[1])
+    r = Math.max(r, p[0])
+    b = Math.max(b, p[1])
+  }
+  return [Math.floor(l), Math.floor(t), Math.floor(r) - Math.floor(l) + 1, Math.floor(b) - Math.floor(t) + 1]
+}
+# The same line with fewer points (Douglas and Peucker)
+pub fn approxPolyDP(c, epsilon: float, closed: bool) {
+  let n = len(c)
+  if n < 3 { return c.slice() }
+  let keep = [false for _ in 0..n]
+  let far = (a, b) => {
+    # the point farthest from the line between a and b, walking forward
+    let [x, y] = c[a % n]
+    let dx = c[b % n][0] - x
+    let dy = c[b % n][1] - y
+    let size = Math.hypot(dx, dy)
+    var at = -1
+    var most = 0
+    for i in a + 1..b {
+      let p = c[i % n]
+      let d = size == 0 ? Math.hypot(p[0] - x, p[1] - y) : abs((p[1] - y) * dx - (p[0] - x) * dy) / size
+      if d > most {
+        most = d
+        at = i
+      }
+    }
+    return [at, most]
+  }
+  var from = 0
+  var to = n - 1
+  if closed {
+    # two points that are far from each other
+    var at = 0
+    for _ in 0..3 {
+      from = at
+      var most = -1
+      for i in 0..n {
+        let d = (c[i][0] - c[from][0]) ** 2 + (c[i][1] - c[from][1]) ** 2
+        if d > most {
+          most = d
+          at = i
+        }
+      }
+      if most <= epsilon * epsilon { return [c[from]] }
+    }
+    to = at
+    if to < from { to += n }
+  }
+  let work = closed ? [[from, to], [to, from + n]] : [[from, to]]
+  while len(work) > 0 {
+    let [a, b] = work.pop()
+    keep[a % n] = true
+    keep[b % n] = true
+    let [at, most] = far(a, b)
+    if at >= 0 and most > epsilon { work.push([a, at], [at, b]) }
+  }
+  let out = c.filter((p, i) => keep[i])
+  # a point almost in the line of its two neighbours goes away
+  var i = 0
+  while closed and len(out) > 2 and i < len(out) {
+    let m = len(out)
+    let [a, p, b] = [out[(i + m - 1) % m], out[i], out[(i + 1) % m]]
+    let dx = b[0] - a[0]
+    let dy = b[1] - a[1]
+    let d = abs((p[0] - a[0]) * dy - (p[1] - a[1]) * dx)
+    let inside = (p[0] - a[0]) * (b[0] - p[0]) + (p[1] - a[1]) * (b[1] - p[1])
+    if d * d <= 0.5 * epsilon * epsilon * (dx * dx + dy * dy) and dx != 0 and dy != 0 and inside >= 0 { out.splice(i, 1) } else { i += 1 }
+  }
+  return out
+}
+# The smallest shape without hollows that holds every point
+pub fn convexHull(points) {
+  let p = points.slice().sort((a, b) => a[0] - b[0] or a[1] - b[1]).filter((v, i, all) => i == 0 or v[0] != all[i - 1][0] or v[1] != all[i - 1][1])
+  if len(p) < 3 { return p }
+  let half = list_ => {
+    let h = []
+    for v in list_ {
+      while len(h) > 1 and (h.at(-1)[0] - h.at(-2)[0]) * (v[1] - h.at(-2)[1]) - (h.at(-1)[1] - h.at(-2)[1]) * (v[0] - h.at(-2)[0]) <= 0 { h.pop() }
+      h.push(v)
+    }
+    return h.slice(0, -1)
+  }
+  return [...half(p), ...half(p.slice().reverse())]
+}
+pub fn isContourConvex(c) -> bool {
+  var way = 0
+  let n = len(c)
+  for i in 0..n {
+    let [a, b, d] = [c[i], c[(i + 1) % n], c[(i + 2) % n]]
+    let k = (b[0] - a[0]) * (d[1] - b[1]) - (b[1] - a[1]) * (d[0] - b[0])
+    if k == 0 { continue }
+    if way != 0 and (k > 0) != (way > 0) { return false }
+    way = k
+  }
+  return true
+}
+# The smallest rectangle, turned: [[center x, center y], [width, height], angle]
+pub fn minAreaRect(points) {
+  let h = convexHull(points)
+  let n = len(h)
+  if n == 0 { return [[0, 0], [0, 0], 0] }
+  if n == 1 { return [h[0].slice(), [0, 0], 0] }
+  var best = nil
+  for i in 0..n {
+    let a = h[i]
+    let b = h[(i + 1) % n]
+    let size = Math.hypot(b[0] - a[0], b[1] - a[1])
+    if size == 0 { continue }
+    let [ux, uy] = [(b[0] - a[0]) / size, (b[1] - a[1]) / size]
+    var [l, r, t, d] = [1e300, -1e300, 1e300, -1e300]
+    for p in h {
+      let u = p[0] * ux + p[1] * uy
+      let v = p[1] * ux - p[0] * uy
+      l = Math.min(l, u)
+      r = Math.max(r, u)
+      t = Math.min(t, v)
+      d = Math.max(d, v)
+    }
+    let area = (r - l) * (d - t)
+    if best == nil or area < best.area - 1e-9 { best = {area: area, c: [(l + r) / 2 * ux - (t + d) / 2 * uy, (l + r) / 2 * uy + (t + d) / 2 * ux], size: [r - l, d - t], angle: Math.atan2(uy, ux) * 180 / Math.PI} }
+  }
+  # the angle stays above 0 and up to 90, and the sides follow it
+  var [w, k] = best.size
+  var a = best.angle
+  while a <= 0 {
+    a += 90
+    let s = w
+    w = k
+    k = s
+  }
+  while a > 90 {
+    a -= 90
+    let s = w
+    w = k
+    k = s
+  }
+  return [best.c, [w, k], a]
+}
+# the 4 corners of a turned rectangle
+pub fn boxPoints(rect) {
+  let [[x, y], [w, h], angle] = rect
+  let t = angle * Math.PI / 180
+  let [b, a] = [Math.cos(t) / 2, Math.sin(t) / 2]
+  let p = [x - a * h - b * w, y + b * h - a * w]
+  let q = [x + a * h - b * w, y - b * h - a * w]
+  return [p, q, [2 * x - p[0], 2 * y - p[1]], [2 * x - q[0], 2 * y - q[1]]]
+}
+# [[x, y], radius]: the smallest circle that holds every point (E. Welzl)
+pub fn minEnclosingCircle(points) {
+  let p = convexHull(points)
+  let holds = (c, v) => Math.hypot(v[0] - c[0][0], v[1] - c[0][1]) <= c[1] * (1 + 1e-12) + 1e-9
+  let two = (a, b) => [[(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], Math.hypot(a[0] - b[0], a[1] - b[1]) / 2]
+  let three = (a, b, c) => {
+    let d = 2 * (a[0] * (b[1] - c[1]) + b[0] * (c[1] - a[1]) + c[0] * (a[1] - b[1]))
+    if d == 0 { return [two(a, b), two(b, c), two(a, c)].sort((x, y) => y[1] - x[1])[0] }
+    let s = v => v[0] * v[0] + v[1] * v[1]
+    let x = (s(a) * (b[1] - c[1]) + s(b) * (c[1] - a[1]) + s(c) * (a[1] - b[1])) / d
+    let y = (s(a) * (c[0] - b[0]) + s(b) * (a[0] - c[0]) + s(c) * (b[0] - a[0])) / d
+    return [[x, y], Math.hypot(a[0] - x, a[1] - y)]
+  }
+  if len(p) == 0 { return [[0, 0], 0] }
+  var c = [p[0].slice(), 0]
+  for i in 0..len(p) {
+    if holds(c, p[i]) { continue }
+    c = [p[i].slice(), 0]
+    for j in 0..i {
+      if holds(c, p[j]) { continue }
+      c = two(p[i], p[j])
+      for k in 0..j { if not holds(c, p[k]) { c = three(p[i], p[j], p[k]) } }
+    }
+  }
+  return c
+}
+# 1 inside, -1 outside, 0 on the line. With measure: the distance to the line
+pub fn pointPolygonTest(c, point, measure: bool = false) {
+  let [x, y] = point
+  var inside = false
+  var near = Infinity
+  let n = len(c)
+  for i in 0..n {
+    let a = c[i]
+    let b = c[(i + 1) % n]
+    let dx = b[0] - a[0]
+    let dy = b[1] - a[1]
+    let k = dx == 0 and dy == 0 ? 0 : clamp(((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy), 0, 1)
+    near = Math.min(near, Math.hypot(a[0] + k * dx - x, a[1] + k * dy - y))
+    if (a[1] > y) != (b[1] > y) and x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0] { inside = not inside }
+  }
+  if measure { return inside ? near : -near }
+  return near < 1e-12 ? 0 : (inside ? 1 : -1)
+}
+
+# ---------- moments ----------
+# {m00, m10, ..., mu20, ..., nu20, ...} of a contour or of a picture
+pub fn moments(src, binary: bool = false) {
+  let m = {m00: 0, m10: 0, m01: 0, m20: 0, m11: 0, m02: 0, m30: 0, m21: 0, m12: 0, m03: 0}
+  if src is Mat {
+    need_gray(src, "moments")
+    let o = Float64Array(10)
+    moments_(src.data, o, src.cols, src.rows, binary)
+    keys(m).forEach((k, i) => { m[k] = o[i] })
+  } else {
+    let n = len(src)
+    for i in 0..n {
+      let [x0, y0] = src[(i + n - 1) % n]
+      let [x1, y1] = src[i]
+      let d = x0 * y1 - x1 * y0
+      m.m00 += d / 2
+      m.m10 += d * (x0 + x1) / 6
+      m.m01 += d * (y0 + y1) / 6
+      m.m20 += d * (x0 * x0 + x0 * x1 + x1 * x1) / 12
+      m.m11 += d * (x0 * (2 * y0 + y1) + x1 * (y0 + 2 * y1)) / 24
+      m.m02 += d * (y0 * y0 + y0 * y1 + y1 * y1) / 12
+      m.m30 += d * (x0 + x1) * (x0 * x0 + x1 * x1) / 20
+      m.m03 += d * (y0 + y1) * (y0 * y0 + y1 * y1) / 20
+      m.m21 += d * (x0 * x0 * (3 * y0 + y1) + 2 * x0 * x1 * (y0 + y1) + x1 * x1 * (y0 + 3 * y1)) / 60
+      m.m12 += d * (y0 * y0 * (3 * x0 + x1) + 2 * y0 * y1 * (x0 + x1) + y1 * y1 * (x0 + 3 * x1)) / 60
+    }
+    if m.m00 < 0 { for k, v in m { m[k] = -v } }
+  }
+  let a = m.m00
+  let x = a == 0 ? 0 : m.m10 / a
+  let y = a == 0 ? 0 : m.m01 / a
+  m.mu20 = m.m20 - m.m10 * x
+  m.mu11 = m.m11 - m.m10 * y
+  m.mu02 = m.m02 - m.m01 * y
+  m.mu30 = m.m30 - x * (3 * m.mu20 + x * m.m10)
+  m.mu21 = m.m21 - x * (2 * m.mu11 + x * m.m01) - y * m.mu20
+  m.mu12 = m.m12 - y * (2 * m.mu11 + y * m.m10) - x * m.mu02
+  m.mu03 = m.m03 - y * (3 * m.mu02 + y * m.m01)
+  let s2 = a == 0 ? 0 : 1 / (a * a)
+  let s3 = a == 0 ? 0 : s2 / Math.sqrt(abs(a))
+  for k in ["20", "11", "02"] { m["nu" + k] = m["mu" + k] * s2 }
+  for k in ["30", "21", "12", "03"] { m["nu" + k] = m["mu" + k] * s3 }
+  return m
+}
+@native
+fn moments_(a: [float], o: [float], w: int, h: int, binary: bool) {
+  for y in 0..h {
+    var s0 = 0.0
+    var s1 = 0.0
+    var s2 = 0.0
+    var s3 = 0.0
+    for x in 0..w {
+      let v = binary ? (a[y * w + x] != 0.0 ? 1.0 : 0.0) : a[y * w + x]
+      let q = float(x)
+      s0 += v
+      s1 += v * q
+      s2 += v * q * q
+      s3 += v * q * q * q
+    }
+    let r = float(y)
+    o[0] += s0
+    o[1] += s1
+    o[2] += s0 * r
+    o[3] += s2
+    o[4] += s1 * r
+    o[5] += s0 * r * r
+    o[6] += s3
+    o[7] += s2 * r
+    o[8] += s1 * r * r
+    o[9] += s0 * r * r * r
+  }
+}
+# 7 numbers that stay the same when the shape moves, grows or turns
+pub fn HuMoments(m) {
+  let {nu20, nu11, nu02, nu30, nu21, nu12, nu03} = m
+  let t0 = nu30 + nu12
+  let t1 = nu21 + nu03
+  let q0 = t0 * t0
+  let q1 = t1 * t1
+  let n4 = 4 * nu11
+  let s = nu20 + nu02
+  let d = nu20 - nu02
+  let u0 = nu30 - 3 * nu12
+  let u1 = 3 * nu21 - nu03
+  return [s, d * d + n4 * nu11, u0 * u0 + u1 * u1, q0 + q1, u0 * t0 * (q0 - 3 * q1) + u1 * t1 * (3 * q0 - q1), d * (q0 - q1) + n4 * t0 * t1, u1 * t0 * (q0 - 3 * q1) - u0 * t1 * (3 * q0 - q1)]
+}
+pub let CONTOURS_MATCH_I1 = 1
+pub let CONTOURS_MATCH_I2 = 2
+pub let CONTOURS_MATCH_I3 = 3
+# 0 when the two shapes are alike, in any size and turned in any way
+pub fn matchShapes(a, b, method: int = 1, _ = 0) -> float {
+  let hu = s => HuMoments(moments(s))
+  let [x, y] = [hu(a), hu(b)]
+  var out: float = 0
+  for i in 0..7 {
+    let [p, q] = [abs(x[i]), abs(y[i])]
+    if p <= 1e-5 or q <= 1e-5 { continue }
+    let u = Math.sign(x[i]) * Math.log10(p)
+    let v = Math.sign(y[i]) * Math.log10(q)
+    if method == 1 { out += abs(1 / u - 1 / v) } else if method == 2 { out += abs(u - v) } else { out = Math.max(out, abs((u - v) / u)) }
+  }
+  return out
+}
+# The line that passes closest to the points: [direction x, direction y, x, y]
+pub fn fitLine(points) {
+  let n = len(points)
+  let x = points.reduce((s, p) => s + p[0], 0) / n
+  let y = points.reduce((s, p) => s + p[1], 0) / n
+  var [a, b, c] = [0, 0, 0]
+  for p in points {
+    a += (p[0] - x) ** 2
+    b += (p[0] - x) * (p[1] - y)
+    c += (p[1] - y) ** 2
+  }
+  let t = Math.atan2(2 * b, a - c) / 2
+  return [Math.cos(t), Math.sin(t), x, y]
+}

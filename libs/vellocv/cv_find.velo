@@ -1,0 +1,960 @@
+# cv_find.velo - finds things: a picture inside another, lines, circles, corners, points that match, movement and groups.
+use "./cv_core" { Mat, fail, need_gray, copyMakeBorder, small_solve, inverse3, resize }
+use "./cv_filter" { Sobel, GaussianBlur, Canny, boxFilter, dilate, getStructuringElement, pyrDown, CV_64F }
+
+# ---------- a picture inside another ----------
+pub let TM_SQDIFF = 0
+pub let TM_SQDIFF_NORMED = 1
+pub let TM_CCORR = 2
+pub let TM_CCORR_NORMED = 3
+pub let TM_CCOEFF = 4
+pub let TM_CCOEFF_NORMED = 5
+# One number for each place where the small picture can be. Use minMaxLoc to find the best one
+pub fn matchTemplate(src, templ, method: int = 5) {
+  if src.channels != templ.channels { fail("matchTemplate: the two pictures need the same channels") }
+  let w = src.cols - templ.cols + 1
+  let h = src.rows - templ.rows + 1
+  if w < 1 or h < 1 { fail("matchTemplate: the second picture must be the smaller one") }
+  let o = Float64Array(w * h)
+  template_(src.data, templ.data, o, src.cols, templ.cols, templ.rows, src.channels, w, h, method)
+  return Mat(h, w, 1, o, "float")
+}
+@native(reorder: true)
+fn template_(a: [float], t: [float], o: [float], sw: int, tw: int, th: int, c: int, w: int, h: int, method: int) {
+  let n = tw * c
+  let many = float(tw * th)
+  let mean = Float64Array(c)
+  for i in 0..tw * th { for k in 0..c { mean[k] += t[i * c + k] } }
+  for k in 0..c { mean[k] = mean[k] / many }
+  # the small picture, without its average for the last two methods
+  let m = Float64Array(len(t))
+  var tt = 0.0
+  for i in 0..tw * th { for k in 0..c {
+    let v = method >= 4 ? t[i * c + k] - mean[k] : t[i * c + k]
+    m[i * c + k] = v
+    tt += v * v
+  } }
+  # sums of the big picture, to know the average and the size of each place at once
+  let W = sw + 1
+  let H = h + th
+  let sum = Float64Array(W * H * c)
+  let squares = Float64Array(W * H)
+  for y in 0..H - 1 {
+    var q = 0.0
+    for x in 0..sw {
+      for k in 0..c {
+        let v = a[(y * sw + x) * c + k]
+        q += v * v
+        sum[((y + 1) * W + x + 1) * c + k] = sum[((y + 1) * W + x) * c + k] + v
+      }
+      squares[(y + 1) * W + x + 1] = squares[y * W + x + 1] + q
+    }
+  }
+  for y in 1..H { for x in 0..W * c { sum[y * W * c + x] += sum[(y - 1) * W * c + x] } }
+  for y in 0..h { for x in 0..w {
+    var s = 0.0
+    for r in 0..th {
+      let p = ((y + r) * sw + x) * c
+      let q = r * n
+      var line = 0.0
+      for i in 0..n { line += a[p + i] * m[q + i] }
+      s += line
+    }
+    let p0 = y * W + x
+    let p1 = p0 + th * W
+    var aa = squares[p1 + tw] - squares[p1] - squares[p0 + tw] + squares[p0]
+    if method >= 4 {
+      for k in 0..c {
+        let v = sum[(p1 + tw) * c + k] - sum[p1 * c + k] - sum[(p0 + tw) * c + k] + sum[p0 * c + k]
+        aa -= v * v / many
+      }
+    }
+    var v = method < 2 ? aa - 2 * s + tt : s
+    if method % 2 == 1 {
+      let d = Math.sqrt(max(aa, 0.0) * tt)
+      v = d > 1e-9 ? v / d : (method == 1 ? 1.0 : 0.0)
+      v = max(0.0 - 1.0, min(1.0, v))
+    }
+    o[y * w + x] = v
+  } }
+}
+
+# ---------- lines and circles ----------
+# Lines in a picture of edges: [distance from the corner, angle] of each one, the strongest first
+pub fn HoughLines(src, rho: float, theta: float, threshold: int) {
+  need_gray(src, "HoughLines")
+  let angles = Math.floor(Math.PI / theta + 1e-9) + (Math.PI / theta % 1 > 1e-6 ? 1 : 0)
+  let rhos = Math.round(((src.cols + src.rows) * 2 + 1) / rho)
+  let acc = Float64Array((angles + 2) * (rhos + 2))
+  hough_(src.data, acc, src.cols, angles, rhos, rho, theta)
+  let found = []
+  for r in 0..rhos { for n in 0..angles {
+    let b = (n + 1) * (rhos + 2) + r + 1
+    let v = acc[b]
+    if v > threshold and v > acc[b - 1] and v >= acc[b + 1] and v > acc[b - rhos - 2] and v >= acc[b + rhos + 2] { found.push([v, b, (r - (rhos - 1) * 0.5) * rho, n * theta]) }
+  } }
+  return found.sort((a, b) => b[0] - a[0] or a[1] - b[1]).map(f => [f[2], f[3]])
+}
+@native
+fn hough_(a: [float], acc: [float], w: int, angles: int, rhos: int, rho: float, theta: float) {
+  let s = Float64Array(angles)
+  let c = Float64Array(angles)
+  for n in 0..angles {
+    s[n] = Math.sin(n * theta) / rho
+    c[n] = Math.cos(n * theta) / rho
+  }
+  let mid = (rhos - 1) / 2
+  for i in 0..len(a) {
+    if a[i] == 0.0 { continue }
+    let x = i % w
+    let y = (i - x) / w
+    for n in 0..angles {
+      let v = x * c[n] + y * s[n]
+      let f = Math.floor(v)
+      let d = v - f
+      # a half goes to the even number
+      let r = d > 0.5 or (d == 0.5 and Math.floor(f / 2) * 2 != f) ? f + 1 : f
+      acc[(n + 1) * (rhos + 2) + int(r + Math.floor(mid)) + 1] += 1.0
+    }
+  }
+}
+# Pieces of lines: [x1, y1, x2, y2]. The strongest line first; then its dots leave the picture, and it looks again
+pub fn HoughLinesP(src, rho: float, theta: float, threshold: int, minLineLength: float = 0, maxLineGap: float = 0) {
+  need_gray(src, "HoughLinesP")
+  let out = Float64Array(4 * 4096)
+  let n = pieces_(Float64Array.from(src.data), out, src.cols, src.rows, rho, theta, threshold, minLineLength, maxLineGap)
+  return [[out[i * 4], out[i * 4 + 1], out[i * 4 + 2], out[i * 4 + 3]] for i in 0..n]
+}
+@native
+fn pieces_(a: [float], out: [float], w: int, h: int, rho: float, theta: float, need: int, long: float, gap: float) -> int {
+  let angles = int(Math.round(3.141592653589793 / theta))
+  let rhos = int(Math.round(((w + h) * 2 + 1) / rho))
+  let acc = Float64Array(angles * rhos)
+  let s = Float64Array(angles)
+  let c = Float64Array(angles)
+  for n in 0..angles {
+    s[n] = Math.sin(n * theta) / rho
+    c[n] = Math.cos(n * theta) / rho
+  }
+  let mid = (rhos - 1) / 2
+  let dots = Float64Array(w * h)
+  var many = 0
+  for i in 0..w * h { if a[i] != 0.0 {
+    dots[many] = float(i)
+    many += 1
+  } }
+  # the dots come in any order, always the same one
+  var seed = 12345
+  let counted = Float64Array(w * h)
+  var found = 0
+  while many > 0 {
+    seed = (seed * 1103 + 12347) % 1000003
+    let k = seed % many
+    let i = int(dots[k])
+    many -= 1
+    dots[k] = dots[many]
+    if a[i] == 0.0 { continue }
+    let x = i % w
+    let y = int((i - x) / w)
+    var top = float(need - 1)
+    var best = 0
+    for n in 0..angles {
+      let j = n * rhos + int(Math.round(x * c[n] + y * s[n] + mid))
+      acc[j] += 1.0
+      if acc[j] > top {
+        top = acc[j]
+        best = n
+      }
+    }
+    counted[i] = 1.0
+    if top < need { continue }
+    # walks from the dot, to one side and to the other, until the gap is too big
+    let dx = 0.0 - s[best] * rho
+    let dy = c[best] * rho
+    let big = max(abs(dx), abs(dy))
+    let ux = dx / big
+    let uy = dy / big
+    let ends = Float64Array(4)
+    for side in 0..2 {
+      let way = side == 0 ? 1.0 : 0.0 - 1.0
+      var px = float(x)
+      var py = float(y)
+      var hole = 0.0
+      ends[side * 2] = float(x)
+      ends[side * 2 + 1] = float(y)
+      loop {
+        let qx = int(Math.round(px))
+        let qy = int(Math.round(py))
+        if qx < 0 or qx >= w or qy < 0 or qy >= h { break }
+        if a[qy * w + qx] != 0.0 {
+          hole = 0.0
+          ends[side * 2] = float(qx)
+          ends[side * 2 + 1] = float(qy)
+        } else {
+          hole += 1.0
+          if hole > gap { break }
+        }
+        px += ux * way
+        py += uy * way
+      }
+    }
+    let good = abs(ends[2] - ends[0]) >= long or abs(ends[3] - ends[1]) >= long
+    for side in 0..2 {
+      let way = side == 0 ? 1.0 : 0.0 - 1.0
+      var px = float(x)
+      var py = float(y)
+      loop {
+        let qx = int(Math.round(px))
+        let qy = int(Math.round(py))
+        if qx < 0 or qx >= w or qy < 0 or qy >= h { break }
+        let j = qy * w + qx
+        if a[j] != 0.0 {
+          if good and counted[j] == 1.0 { for n in 0..angles { acc[n * rhos + int(Math.round(qx * c[n] + qy * s[n] + mid))] -= 1.0 } }
+          a[j] = 0.0
+        }
+        if float(qx) == ends[side * 2] and float(qy) == ends[side * 2 + 1] { break }
+        px += ux * way
+        py += uy * way
+      }
+    }
+    if good and found < 4096 {
+      for j in 0..4 { out[found * 4 + j] = ends[j] }
+      found += 1
+      if found == 4096 { return found }
+    }
+  }
+  return found
+}
+# Circles: [x, y, radius], the strongest first. param1: the strong limit of Canny. param2: how round it must be;
+# less finds more circles, and more false ones
+pub let HOUGH_GRADIENT = 3
+pub fn HoughCircles(src, method: int, dp: float, minDist: float, param1: float = 100, param2: float = 100, minRadius: int = 0, maxRadius: int = 0) {
+  need_gray(src, "HoughCircles")
+  let most = maxRadius > 0 ? maxRadius : Math.max(src.cols, src.rows)
+  let least = Math.max(1, minRadius)
+  let edges = Canny(src, param1 / 2, param1)
+  let dx = Sobel(src, CV_64F, 1, 0)
+  let dy = Sobel(src, CV_64F, 0, 1)
+  let w = Math.ceil(src.cols / dp)
+  let h = Math.ceil(src.rows / dp)
+  let acc = Float64Array(w * h)
+  centers_(edges.data, dx.data, dy.data, acc, src.cols, src.rows, w, h, dp, least, most)
+  let smooth = boxFilter(Mat(h, w, 1, acc, "float"), -1, 3, false, 0).data
+  let all = []
+  for y in 1..h - 1 { for x in 1..w - 1 {
+    let v = smooth[y * w + x]
+    if acc[y * w + x] > 0 and v > param2 and v > smooth[y * w + x - 1] and v >= smooth[y * w + x + 1] and v > smooth[(y - 1) * w + x] and v >= smooth[(y + 1) * w + x] {
+      # the middle of the votes around
+      var [t, a, b] = [0, 0, 0]
+      for r in -1..2 { for q in -1..2 {
+        let k = acc[(y + r) * w + x + q]
+        t += k
+        a += k * (x + q)
+        b += k * (y + r)
+      } }
+      all.push([v, (a / t + 0.5) * dp, (b / t + 0.5) * dp])
+    }
+  } }
+  let out = []
+  let count = Float64Array(most + 2)
+  for c in all.sort((a, b) => b[0] - a[0]) {
+    if out.some(o => Math.hypot(o[0] - c[1], o[1] - c[2]) < minDist) { continue }
+    count.fill(0)
+    radius_(edges.data, dx.data, dy.data, count, src.cols, src.rows, c[1], c[2], least, most)
+    var best = 0
+    var r = 0
+    for i in least..most + 1 {
+      let n = count[i - 1] + count[i] + count[i + 1]
+      if n / Math.sqrt(i) > best {
+        best = n / Math.sqrt(i)
+        r = i
+      }
+    }
+    if r == 0 { continue }
+    # the circle that passes closest to those dots, and how much of its line is there
+    var fit = [c[1], c[2], r]
+    var share = 0
+    for _ in 0..3 {
+      let s = Float64Array(10)
+      support_(edges.data, dx.data, dy.data, s, src.cols, src.rows, fit[0], fit[1], fit[2])
+      share = s[9] / (2 * Math.PI * fit[2])
+      if s[9] < 5 { break }
+      let a = small_solve([[s[0], s[1], s[3]], [s[1], s[2], s[4]], [s[3], s[4], s[9]]], [s[5], s[6], s[7]])
+      if a == nil { break }
+      let radius = Math.sqrt(Math.max(0, a[2] + a[0] * a[0] / 4 + a[1] * a[1] / 4))
+      if Math.hypot(a[0] / 2, a[1] / 2) > 4 or abs(radius - r) > 4 { break }
+      fit = [fit[0] + a[0] / 2, fit[1] + a[1] / 2, radius]
+    }
+    if share < 0.6 or fit[2] < least - 1 or fit[2] > most + 1 { continue }
+    if out.some(o => Math.hypot(o[0] - fit[0], o[1] - fit[1]) < minDist) { continue }
+    out.push(fit)
+  }
+  return out
+}
+@native
+fn centers_(e: [float], dx: [float], dy: [float], acc: [float], sw: int, sh: int, w: int, h: int, dp: float, least: int, most: int) {
+  for i in 0..len(e) {
+    if e[i] == 0.0 { continue }
+    let g = Math.sqrt(dx[i] * dx[i] + dy[i] * dy[i])
+    if g < 1.0 { continue }
+    let x = i % sw
+    let y = (i - x) / sw
+    for side in 0..2 {
+      let k = (side == 0 ? 1.0 : 0.0 - 1.0) / g
+      for r in least..most + 1 {
+        let u = int(Math.floor((x + dx[i] * k * r) / dp))
+        let v = int(Math.floor((y + dy[i] * k * r) / dp))
+        if u < 0 or v < 0 or u >= w or v >= h { break }
+        acc[v * w + u] += 1.0
+      }
+    }
+  }
+}
+@native
+fn radius_(e: [float], dx: [float], dy: [float], count: [float], w: int, h: int, cx: float, cy: float, least: int, most: int) {
+  for y in max(0, int(Math.floor(cy)) - most)..min(h, int(Math.floor(cy)) + most + 1) { for x in max(0, int(Math.floor(cx)) - most)..min(w, int(Math.floor(cx)) + most + 1) {
+    let i = y * w + x
+    if e[i] == 0.0 { continue }
+    let u = x - cx
+    let v = y - cy
+    let d = Math.sqrt(u * u + v * v)
+    let r = int(Math.round(d))
+    if r < least or r > most { continue }
+    # the edge must look at the center
+    let g = Math.sqrt(dx[i] * dx[i] + dy[i] * dy[i])
+    if abs(dx[i] * u + dy[i] * v) > 0.9 * g * d { count[r] += 1.0 }
+  } }
+}
+
+# the sums that give the best circle for the dots close to this one
+@native
+fn support_(e: [float], dx: [float], dy: [float], s: [float], w: int, h: int, cx: float, cy: float, r: float) {
+  let m = int(Math.ceil(r)) + 2
+  for y in max(0, int(Math.floor(cy)) - m)..min(h, int(Math.floor(cy)) + m + 1) { for x in max(0, int(Math.floor(cx)) - m)..min(w, int(Math.floor(cx)) + m + 1) {
+    let i = y * w + x
+    if e[i] == 0.0 { continue }
+    let u = x - cx
+    let v = y - cy
+    let d = Math.sqrt(u * u + v * v)
+    if abs(d - r) > 1.6 { continue }
+    let g = Math.sqrt(dx[i] * dx[i] + dy[i] * dy[i])
+    if abs(dx[i] * u + dy[i] * v) < 0.9 * g * d { continue }
+    let q = u * u + v * v
+    s[0] += u * u
+    s[1] += u * v
+    s[2] += v * v
+    s[3] += u
+    s[4] += v
+    s[5] += u * q
+    s[6] += v * q
+    s[7] += q
+    s[9] += 1.0
+  } }
+}
+
+# ---------- corners ----------
+fn tensor(src, blockSize: int, ksize: int) {
+  need_gray(src, "the search for corners")
+  let scale = 1 / ((1 << (ksize - 1)) * blockSize) / (src.kind == "uint8" ? 255 : 1)
+  let x = Sobel(src, CV_64F, 1, 0, ksize, scale).data
+  let y = Sobel(src, CV_64F, 0, 1, ksize, scale).data
+  let n = x.length
+  let m = Float64Array(n * 3)
+  tensor_(x, y, m)
+  return boxFilter(Mat(src.rows, src.cols, 3, m, "float"), -1, blockSize, false).data
+}
+@native
+fn tensor_(x: [float], y: [float], m: [float]) { for i in 0..len(x) {
+  m[i * 3] = x[i] * x[i]
+  m[i * 3 + 1] = x[i] * y[i]
+  m[i * 3 + 2] = y[i] * y[i]
+} }
+@native
+fn corner_(m: [float], o: [float], k: float, least: bool) { for i in 0..len(o) {
+  let a = m[i * 3]
+  let b = m[i * 3 + 1]
+  let c = m[i * 3 + 2]
+  o[i] = least ? (a + c) / 2 - Math.sqrt((a - c) * (a - c) / 4 + b * b) : a * c - b * b - k * (a + c) * (a + c)
+} }
+pub fn cornerHarris(src, blockSize: int, ksize: int, k: float) {
+  let o = Float64Array(src.data.length)
+  corner_(tensor(src, blockSize, ksize), o, k, false)
+  return Mat(src.rows, src.cols, 1, o, "float")
+}
+pub fn cornerMinEigenVal(src, blockSize: int, ksize: int = 3) {
+  let o = Float64Array(src.data.length)
+  corner_(tensor(src, blockSize, ksize), o, 0, true)
+  return Mat(src.rows, src.cols, 1, o, "float")
+}
+# The best corners to follow (J. Shi and C. Tomasi): [x, y] of each one, the strongest first
+pub fn goodFeaturesToTrack(src, maxCorners: int, qualityLevel: float, minDistance: float, mask = nil, blockSize: int = 3, useHarris: bool = false, k: float = 0.04) {
+  let m = useHarris ? cornerHarris(src, blockSize, 3, k) : cornerMinEigenVal(src, blockSize)
+  let d = m.data
+  var top = 0
+  for i in 0..d.length { if (mask == nil or mask.data[i] != 0) and d[i] > top { top = d[i] } }
+  let limit = top * qualityLevel
+  let wide = dilate(m).data
+  let w = src.cols
+  let all = []
+  for y in 1..src.rows - 1 { for x in 1..w - 1 {
+    let i = y * w + x
+    if d[i] > limit and d[i] == wide[i] and (mask == nil or mask.data[i] != 0) { all.push([d[i], x, y, i]) }
+  } }
+  all.sort((a, b) => b[0] - a[0] or b[3] - a[3])
+  let out = []
+  let cell = Math.max(1, Math.round(minDistance))
+  let grid = {}
+  for c in all {
+    let gx = Math.floor(c[1] / cell)
+    let gy = Math.floor(c[2] / cell)
+    var ok = true
+    if minDistance >= 1 { for v in gy - 1..gy + 2 { for u in gx - 1..gx + 2 { for p in grid["{u},{v}"] ?? [] { if (p[0] - c[1]) ** 2 + (p[1] - c[2]) ** 2 < minDistance * minDistance { ok = false } } } } }
+    if not ok { continue }
+    let key = "{gx},{gy}"
+    grid[key] = [...(grid[key] ?? []), [c[1], c[2]]]
+    out.push([c[1], c[2]])
+    if maxCorners > 0 and len(out) == maxCorners { break }
+  }
+  return out
+}
+
+# ---------- points that can be found again in another picture ----------
+# FAST (E. Rosten and T. Drummond): a dot with 9 dots in a row around it, all lighter or all darker. [{x, y, response}]
+pub fn FAST(src, threshold: int = 10, nonmaxSuppression: bool = true) {
+  need_gray(src, "FAST")
+  let s = Float64Array(src.data.length)
+  fast_(src.data, s, src.cols, src.rows, threshold)
+  let out = []
+  let w = src.cols
+  for y in 3..src.rows - 3 { for x in 3..w - 3 {
+    let i = y * w + x
+    let v = s[i]
+    if v == 0 { continue }
+    if nonmaxSuppression and not (v > s[i - 1] and v > s[i + 1] and v > s[i - w - 1] and v > s[i - w] and v > s[i - w + 1] and v > s[i + w - 1] and v > s[i + w] and v > s[i + w + 1]) { continue }
+    out.push({x: x, y: y, response: nonmaxSuppression ? v - 1 : 0, size: 7, angle: -1, octave: 0})
+  } }
+  return out
+}
+@native
+fn fast_(a: [float], o: [float], w: int, h: int, t: int) {
+  let ring = Float64Array(25)
+  for i in 0..25 {
+    let k = i % 16
+    let x = k == 0 or k == 8 ? 0 : (k == 1 or k == 7 ? 1 : (k == 2 or k == 6 ? 2 : (k >= 3 and k <= 5 ? 3 : (k == 9 or k == 15 ? 0 - 1 : (k == 10 or k == 14 ? 0 - 2 : 0 - 3)))))
+    let q = (k + 4) % 16
+    let y = q == 0 or q == 8 ? 0 : (q == 1 or q == 7 ? 1 : (q == 2 or q == 6 ? 2 : (q >= 3 and q <= 5 ? 3 : (q == 9 or q == 15 ? 0 - 1 : (q == 10 or q == 14 ? 0 - 2 : 0 - 3)))))
+    ring[i] = float(y * w + x)
+  }
+  for y in 3..h - 3 { for x in 3..w - 3 {
+    let i = y * w + x
+    let v = a[i]
+    # two dots on opposite sides decide quickly for most of the picture
+    let p = a[i + int(ring[0])] - v
+    let q = a[i + int(ring[8])] - v
+    if abs(p) <= t and abs(q) <= t { continue }
+    # the largest limit with which the dot is still a corner, plus 1
+    var best = 0.0
+    for s in 0..16 {
+      var low = 1e9
+      var high = 1e9
+      for k in s..s + 9 {
+        let d = a[i + int(ring[k])] - v
+        low = min(low, d)
+        high = min(high, 0.0 - d)
+      }
+      best = max(best, max(low, high))
+    }
+    if best > t { o[i] = best }
+  } }
+}
+# ORB (E. Rublee and others): corners in many sizes, each with a direction and 256 yes-or-no answers.
+#   let [points, answers] = cv.ORB_create(500).detectAndCompute(gray)
+pub class ORB {
+  fn init(nfeatures: int, scaleFactor: float, nlevels: int, fastThreshold: int) {
+    self.n = nfeatures
+    self.scale = scaleFactor
+    self.levels = nlevels
+    self.limit = fastThreshold
+  }
+  fn detectAndCompute(src, mask = nil) {
+    need_gray(src, "ORB")
+    let points = []
+    let answers = []
+    let share = (1 - 1 / self.scale) / (1 - (1 / self.scale) ** self.levels)
+    for l in 0..self.levels {
+      let k = self.scale ** l
+      let w = Math.round(src.cols / k)
+      let h = Math.round(src.rows / k)
+      if w < 40 or h < 40 { break }
+      let g = l == 0 ? src : resize(src, [w, h])
+      let many = Math.ceil(self.n * share / k)
+      let inside = FAST(g, self.limit).filter(p => p.x >= 20 and p.y >= 20 and p.x < w - 20 and p.y < h - 20 and (mask == nil or mask.at(Math.min(mask.rows - 1, Math.round(p.y * k)), Math.min(mask.cols - 1, Math.round(p.x * k))) != 0))
+      if len(inside) == 0 { continue }
+      # the order of Harris is better than the one of FAST
+      let strong = cornerHarris(g, 7, 3, 0.04).data
+      for p in inside { p.response = strong[p.y * w + p.x] }
+      let best = inside.sort((a, b) => b.response - a.response or a.y - b.y or a.x - b.x).slice(0, many)
+      let at = Float64Array.from(best.flatMap(p => [p.x, p.y]))
+      let turn = Float64Array(len(best))
+      let bits = Float64Array(len(best) * 32)
+      let soft = GaussianBlur(g, [7, 7], 2)
+      orb_(g.data, soft.data, w, at, turn, bits, pattern())
+      best.forEach((p, i) => {
+        points.push({x: p.x * k, y: p.y * k, size: 31 * k, angle: turn[i] * 180 / Math.PI, response: p.response, octave: l})
+        answers.push(Uint8Array.from(bits.subarray(i * 32, i * 32 + 32)))
+      })
+    }
+    return [points, answers]
+  }
+  fn detect(src, mask = nil) = self.detectAndCompute(src, mask)[0]
+}
+pub fn ORB_create(nfeatures: int = 500, scaleFactor: float = 1.2, nlevels: int = 8, fastThreshold: int = 20) = ORB(nfeatures, scaleFactor, nlevels, fastThreshold)
+var pattern_ = nil
+# 256 pairs of dots around the corner, more of them close to it. Always the same ones
+fn pattern() {
+  if pattern_ == nil {
+    var s = 20270101
+    let roll = () => {
+      s = s * 48271 % 2147483647
+      return s / 2147483647
+    }
+    let bell = () => clamp(Math.round((roll() + roll() + roll() + roll() - 2) * 11), -12, 12)
+    pattern_ = Float64Array.from([bell() for _ in 0..1024])
+  }
+  return pattern_
+}
+@native
+fn orb_(a: [float], soft: [float], w: int, at: [float], turn: [float], bits: [float], pat: [float]) {
+  for i in 0..len(turn) {
+    let x = int(at[i * 2])
+    let y = int(at[i * 2 + 1])
+    var mx = 0.0
+    var my = 0.0
+    for v in 0 - 15..16 { for u in 0 - 15..16 {
+      if u * u + v * v > 240 { continue }
+      let p = a[(y + v) * w + x + u]
+      mx += p * u
+      my += p * v
+    } }
+    var t = Math.atan2(my, mx)
+    if t < 0.0 { t += 6.283185307179586 }
+    turn[i] = t
+    let c = Math.cos(t)
+    let s = Math.sin(t)
+    for b in 0..32 {
+      var byte = 0
+      for k in 0..8 {
+        let j = (b * 8 + k) * 4
+        let p = soft[(y + int(Math.round(pat[j] * s + pat[j + 1] * c))) * w + x + int(Math.round(pat[j] * c - pat[j + 1] * s))]
+        let q = soft[(y + int(Math.round(pat[j + 2] * s + pat[j + 3] * c))) * w + x + int(Math.round(pat[j + 2] * c - pat[j + 3] * s))]
+        byte = byte * 2 + (p < q ? 1 : 0)
+      }
+      bits[i * 32 + b] = float(byte)
+    }
+  }
+}
+# Who is like whom: compares each row of a with all the rows of b
+#   cv.BFMatcher(cv.NORM_HAMMING, true).match(a, b)   ->  [{queryIdx, trainIdx, distance}], the closest first
+pub class BFMatcher {
+  fn init(normType: int = 4, crossCheck: bool = false) {
+    self.kind = normType
+    self.cross = crossCheck
+  }
+  fn table(a, b) {
+    let n = len(a)
+    let m = len(b)
+    let o = Float64Array(n * m)
+    if n == 0 or m == 0 { return o }
+    let size = len(a[0])
+    let x = Float64Array(n * size)
+    let y = Float64Array(m * size)
+    a.forEach((r, i) => { x.set(r, i * size) })
+    b.forEach((r, i) => { y.set(r, i * size) })
+    if self.kind == 6 { hamming_(x, y, o, n, m, size) } else { apart_(x, y, o, n, m, size, self.kind == 2) }
+    return o
+  }
+  fn knnMatch(a, b, k: int = 2) {
+    let t = self.table(a, b)
+    let m = len(b)
+    return [for_best(t.subarray(i * m, (i + 1) * m), i, k) for i in 0..len(a)]
+  }
+  fn match(a, b) {
+    let t = self.table(a, b)
+    let m = len(b)
+    let out = []
+    for i in 0..len(a) {
+      let [best] = for_best(t.subarray(i * m, (i + 1) * m), i, 1)
+      if best == nil { continue }
+      if self.cross {
+        var ok = true
+        for q in 0..len(a) { if t[q * m + best.trainIdx] < best.distance or (q < i and t[q * m + best.trainIdx] == best.distance) { ok = false } }
+        if not ok { continue }
+      }
+      out.push(best)
+    }
+    return out.sort((p, q) => p.distance - q.distance or p.queryIdx - q.queryIdx)
+  }
+}
+fn for_best(row, i: int, k: int) {
+  let out = []
+  for j in 0..row.length {
+    let d = row[j]
+    if len(out) == k and d >= out[k - 1].distance { continue }
+    var p = len(out)
+    while p > 0 and out[p - 1].distance > d { p -= 1 }
+    out.splice(p, 0, {queryIdx: i, trainIdx: j, distance: d})
+    if len(out) > k { out.pop() }
+  }
+  return out
+}
+@native
+fn hamming_(a: [float], b: [float], o: [float], n: int, m: int, size: int) {
+  let ones = Float64Array(256)
+  for i in 1..256 { ones[i] = ones[int(Math.floor(i / 2))] + i % 2 }
+  for i in 0..n { for j in 0..m {
+    var s = 0.0
+    for k in 0..size { s += ones[int(a[i * size + k]) ^ int(b[j * size + k])] }
+    o[i * m + j] = s
+  } }
+}
+@native(reorder: true)
+fn apart_(a: [float], b: [float], o: [float], n: int, m: int, size: int, l1: bool) {
+  for i in 0..n { for j in 0..m {
+    let p = i * size
+    let q = j * size
+    var s = 0.0
+    if l1 { for k in 0..size { s += abs(a[p + k] - b[q + k]) } } else { for k in 0..size { s += (a[p + k] - b[q + k]) * (a[p + k] - b[q + k]) } }
+    o[i * m + j] = l1 ? s : Math.sqrt(s)
+  } }
+}
+
+# ---------- the matrix between two pictures of the same plane ----------
+pub let RANSAC = 8
+fn homography_of(a, b) {
+  # the two lists in the middle and with the same size: the numbers stay good
+  let calm = pts => {
+    let n = len(pts)
+    let x = pts.reduce((s, p) => s + p[0], 0) / n
+    let y = pts.reduce((s, p) => s + p[1], 0) / n
+    let d = pts.reduce((s, p) => s + Math.hypot(p[0] - x, p[1] - y), 0) / n
+    let k = d < 1e-12 ? 1 : Math.SQRT2 / d
+    return {pts: pts.map(p => [(p[0] - x) * k, (p[1] - y) * k]), k: k, x: x, y: y}
+  }
+  let [p, q] = [calm(a), calm(b)]
+  let m = [[0 for _ in 0..8] for _ in 0..8]
+  let v = [0 for _ in 0..8]
+  for i in 0..len(a) {
+    let [x, y] = p.pts[i]
+    let [u, w] = q.pts[i]
+    for r in [[[x, y, 1, 0, 0, 0, -u * x, -u * y], u], [[0, 0, 0, x, y, 1, -w * x, -w * y], w]] {
+      for j in 0..8 {
+        if r[0][j] == 0 { continue }
+        for k in 0..8 { m[j][k] += r[0][j] * r[0][k] }
+        v[j] += r[0][j] * r[1]
+      }
+    }
+  }
+  let h = small_solve(m, v)
+  if h == nil { return nil }
+  let H = [[h[0], h[1], h[2]], [h[3], h[4], h[5]], [h[6], h[7], 1]]
+  let T = [[p.k, 0, -p.k * p.x], [0, p.k, -p.k * p.y], [0, 0, 1]]
+  let B = [[1 / q.k, 0, q.x], [0, 1 / q.k, q.y], [0, 0, 1]]
+  let mul = (s, t) => [[s[i][0] * t[0][j] + s[i][1] * t[1][j] + s[i][2] * t[2][j] for j in 0..3] for i in 0..3]
+  let R = mul(mul(B, H), T)
+  return abs(R[2][2]) < 1e-12 ? nil : R.map(r => r.map(x => x / R[2][2]))
+}
+# [the matrix, 1 for the points that follow it]. method RANSAC ignores wrong pairs; without it, every pair counts
+pub fn findHomography(src, dst, method: int = 0, limit: float = 3) {
+  let n = len(src)
+  if n < 4 { fail("findHomography needs 4 pairs of points or more") }
+  if method == 0 { return [homography_of(src, dst), [1 for _ in 0..n]] }
+  var s = 7
+  let roll = many => {
+    s = s * 48271 % 2147483647
+    return s % many
+  }
+  let good = h => {
+    let out = []
+    for i in 0..n {
+      let [x, y] = src[i]
+      let d = h[2][0] * x + h[2][1] * y + h[2][2]
+      let e = ((h[0][0] * x + h[0][1] * y + h[0][2]) / d - dst[i][0]) ** 2 + ((h[1][0] * x + h[1][1] * y + h[1][2]) / d - dst[i][1]) ** 2
+      if e <= limit * limit { out.push(i) }
+    }
+    return out
+  }
+  var best = []
+  var tries = 2000
+  var t = 0
+  while t < tries {
+    t += 1
+    let pick = []
+    while len(pick) < 4 {
+      let i = roll(n)
+      if not pick.includes(i) { pick.push(i) }
+    }
+    let h = homography_of(pick.map(i => src[i]), pick.map(i => dst[i]))
+    if h == nil { continue }
+    let g = good(h)
+    if len(g) > len(best) {
+      best = g
+      let share = (len(g) / n) ** 4
+      if share > 0.999999 { break }
+      tries = Math.min(tries, Math.ceil(Math.log(0.005) / Math.log(1 - share)))
+    }
+  }
+  if len(best) < 4 { return [nil, [0 for _ in 0..n]] }
+  var h = nil
+  for _ in 0..5 {
+    let next = homography_of(best.map(i => src[i]), best.map(i => dst[i]))
+    if next == nil { break }
+    h = next
+    let g = good(h)
+    if len(g) < 4 or g.join() == best.join() { break }
+    best = g
+  }
+  let on = set(best)
+  return [h, [on.has(i) ? 1 : 0 for i in 0..n]]
+}
+
+# ---------- movement ----------
+# Where each point of one picture is in the next (B. Lucas and T. Kanade, in many sizes).
+# [the new points, 1 when it was found, the error]
+pub fn calcOpticalFlowPyrLK(prev, next, points, winSize = [21, 21], maxLevel: int = 3, iterations: int = 30, epsilon: float = 0.01) {
+  need_gray(prev, "calcOpticalFlowPyrLK")
+  let n = len(points)
+  let from = Float64Array.from(points.flat())
+  let to = from.map(v => v / 2 ** maxLevel)
+  let ok = Float64Array(n).fill(1)
+  let err = Float64Array(n)
+  let a = [prev]
+  let b = [next]
+  for _ in 0..maxLevel {
+    a.push(pyrDown(a.at(-1)))
+    b.push(pyrDown(b.at(-1)))
+  }
+  for l in range(maxLevel, -1, -1) {
+    let r = Math.floor(winSize[0] / 2)
+    let m = r + 2
+    let A = copyMakeBorder(a[l], m, m, m, m, 4)
+    let B = copyMakeBorder(b[l], m, m, m, m, 4)
+    let dx = copyMakeBorder(Sobel(a[l], CV_64F, 1, 0, 3, 1 / 8), m, m, m, m, 0)
+    let dy = copyMakeBorder(Sobel(a[l], CV_64F, 0, 1, 3, 1 / 8), m, m, m, m, 0)
+    flow_(A.data, B.data, dx.data, dy.data, A.cols, A.rows, m, from, to, ok, err, 1 / 2 ** l, r, iterations, epsilon, l == 0)
+    if l > 0 { for i in 0..to.length { to[i] *= 2 } }
+  }
+  return [[[to[i * 2], to[i * 2 + 1]] for i in 0..n], Array.from(ok), Array.from(err)]
+}
+@native
+fn between(a: [float], w: int, x: float, y: float) -> float {
+  let u = int(Math.floor(x))
+  let v = int(Math.floor(y))
+  let p = x - u
+  let q = y - v
+  let i = v * w + u
+  return (a[i] * (1 - p) + a[i + 1] * p) * (1 - q) + (a[i + w] * (1 - p) + a[i + w + 1] * p) * q
+}
+@native
+fn flow_(A: [float], B: [float], dx: [float], dy: [float], w: int, h: int, m: int, from: [float], to: [float], ok: [float], err: [float], scale: float, r: int, times: int, eps: float, last: bool) {
+  let size = (2 * r + 1) * (2 * r + 1)
+  let p = Float64Array(size)
+  let gx = Float64Array(size)
+  let gy = Float64Array(size)
+  for i in 0..len(ok) {
+    let x = from[i * 2] * scale + m
+    let y = from[i * 2 + 1] * scale + m
+    if x < r or y < r or x >= w - r - 1 or y >= h - r - 1 {
+      if last { ok[i] = 0.0 }
+      continue
+    }
+    var a = 0.0
+    var b = 0.0
+    var c = 0.0
+    var k = 0
+    for v in 0 - r..r + 1 { for u in 0 - r..r + 1 {
+      p[k] = between(A, w, x + u, y + v)
+      gx[k] = between(dx, w, x + u, y + v)
+      gy[k] = between(dy, w, x + u, y + v)
+      a += gx[k] * gx[k]
+      b += gx[k] * gy[k]
+      c += gy[k] * gy[k]
+      k += 1
+    } }
+    let d = a * c - b * b
+    let low = (a + c - Math.sqrt((a - c) * (a - c) + 4 * b * b)) / (2 * size)
+    if low < 1e-4 * 16 or d < 1e-7 {
+      if last { ok[i] = 0.0 }
+      continue
+    }
+    var qx = to[i * 2] + m
+    var qy = to[i * 2 + 1] + m
+    for _ in 0..times {
+      if qx < r or qy < r or qx >= w - r - 1 or qy >= h - r - 1 {
+        if last { ok[i] = 0.0 }
+        break
+      }
+      var bx = 0.0
+      var by = 0.0
+      k = 0
+      for v in 0 - r..r + 1 { for u in 0 - r..r + 1 {
+        let e = p[k] - between(B, w, qx + u, qy + v)
+        bx += e * gx[k]
+        by += e * gy[k]
+        k += 1
+      } }
+      let ux = (c * bx - b * by) / d
+      let uy = (a * by - b * bx) / d
+      qx += ux
+      qy += uy
+      if ux * ux + uy * uy < eps * eps { break }
+    }
+    to[i * 2] = qx - m
+    to[i * 2 + 1] = qy - m
+    if last and ok[i] == 1.0 and qx >= r and qy >= r and qx < w - r - 1 and qy < h - r - 1 {
+      var e = 0.0
+      k = 0
+      for v in 0 - r..r + 1 { for u in 0 - r..r + 1 {
+        e += abs(p[k] - between(B, w, qx + u, qy + v))
+        k += 1
+      } }
+      err[i] = e / size
+    }
+  }
+}
+# What changed in a video: learns the background and marks what is not it.
+#   let bg = cv.createBackgroundSubtractor()
+#   let moving = bg.apply(frame)       # 255 where something moves
+pub class BackgroundSubtractor {
+  fn init(history: int, limit: float) {
+    self.rate = 1 / history
+    self.limit = limit
+    self.mean = nil
+    self.seen = 0
+  }
+  fn apply(src, learningRate: float = -1) {
+    if self.mean == nil or self.mean.length != src.data.length {
+      self.mean = src.data.slice()
+      self.wide = Float64Array(src.data.length).fill(225)
+      self.seen = 1
+      return Mat(src.rows, src.cols)
+    }
+    self.seen += 1
+    let k = learningRate >= 0 ? learningRate : Math.max(self.rate, 1 / self.seen)
+    let o = Float64Array(src.rows * src.cols)
+    moving_(src.data, self.mean, self.wide, o, src.channels, k, self.limit)
+    return Mat(src.rows, src.cols, 1, o)
+  }
+  fn getBackgroundImage(src) = Mat(src.rows, src.cols, src.channels, self.mean.map(v => Math.round(v)))
+}
+pub fn createBackgroundSubtractor(history: int = 200, varThreshold: float = 16) = BackgroundSubtractor(history, varThreshold)
+@native
+fn moving_(a: [float], m: [float], v: [float], o: [float], c: int, k: float, limit: float) {
+  for i in 0..len(o) {
+    var far = 0.0
+    for q in 0..c {
+      let d = a[i * c + q] - m[i * c + q]
+      far = max(far, d * d / v[i * c + q])
+    }
+    let on = far > limit
+    o[i] = on ? 255.0 : 0.0
+    # something that stays in place slowly becomes background
+    let rate = on ? k * 0.1 : k
+    for q in 0..c {
+      let d = a[i * c + q] - m[i * c + q]
+      m[i * c + q] += d * rate
+      if not on { v[i * c + q] = max(16.0, v[i * c + q] + (d * d - v[i * c + q]) * rate) }
+    }
+  }
+}
+
+# ---------- groups ----------
+pub let KMEANS_PP_CENTERS = 2
+pub let KMEANS_RANDOM_CENTERS = 0
+# Puts rows of numbers in k groups: [how compact, the group of each row, the centers].
+# For the colors of a picture, rows can be the picture itself: each dot is a row
+pub fn kmeans(rows, k: int, iterations: int = 20, epsilon: float = 0.1, attempts: int = 3, seed: int = 1) {
+  let size = rows is Mat ? rows.channels : len(rows[0])
+  let x = rows is Mat ? rows.data : Float64Array.from(rows.flat())
+  let n = x.length / size
+  if k < 1 or k > n { fail("kmeans: k must go from 1 to the number of rows") }
+  var best = nil
+  for t in 0..attempts {
+    let c = Float64Array(k * size)
+    let l = Float64Array(n)
+    let s = groups_(x, c, l, n, size, k, iterations, epsilon, (seed + t) * 7919 % 2147483646 + 1)
+    if best == nil or s < best.s { best = {s: s, c: c, l: l} }
+  }
+  return [best.s, Array.from(best.l), [Array.from(best.c.subarray(i * size, (i + 1) * size)) for i in 0..k]]
+}
+@native
+fn groups_(x: [float], c: [float], l: [float], n: int, size: int, k: int, times: int, eps: float, seed0: int) -> float {
+  var seed = seed0
+  let near = Float64Array(n)
+  seed = seed * 48271 % 2147483647
+  let first = seed % n
+  for q in 0..size { c[q] = x[first * size + q] }
+  for i in 0..n { near[i] = 1e300 }
+  for g in 1..k {
+    var total = 0.0
+    for i in 0..n {
+      var d = 0.0
+      for q in 0..size { d += (x[i * size + q] - c[(g - 1) * size + q]) * (x[i * size + q] - c[(g - 1) * size + q]) }
+      near[i] = min(near[i], d)
+      total += near[i]
+    }
+    seed = seed * 48271 % 2147483647
+    var pick = seed / 2147483647 * total
+    var i = 0
+    while i < n - 1 and pick > near[i] {
+      pick -= near[i]
+      i += 1
+    }
+    for q in 0..size { c[g * size + q] = x[i * size + q] }
+  }
+  let sum = Float64Array(k * size)
+  let count = Float64Array(k)
+  var all = 0.0
+  for t in 0..times + 1 {
+    for i in 0..k * size { sum[i] = 0.0 }
+    for i in 0..k { count[i] = 0.0 }
+    all = 0.0
+    for i in 0..n {
+      var best = 1e300
+      var at = 0
+      for g in 0..k {
+        var d = 0.0
+        for q in 0..size { d += (x[i * size + q] - c[g * size + q]) * (x[i * size + q] - c[g * size + q]) }
+        if d < best {
+          best = d
+          at = g
+        }
+      }
+      l[i] = float(at)
+      all += best
+      count[at] += 1.0
+      for q in 0..size { sum[at * size + q] += x[i * size + q] }
+    }
+    if t == times { break }
+    var moved = 0.0
+    for g in 0..k {
+      if count[g] == 0.0 { continue }
+      var d = 0.0
+      for q in 0..size {
+        let v = sum[g * size + q] / count[g]
+        d += (v - c[g * size + q]) * (v - c[g * size + q])
+        c[g * size + q] = v
+      }
+      moved = max(moved, d)
+    }
+    if moved <= eps * eps { break }
+  }
+  return all
+}
+# The color of each dot in place of its group: a picture with k colors
+pub fn posterize(src, k: int) {
+  let [_, labels, centers] = kmeans(src, k, 20, 0.5, 1)
+  let c = src.channels
+  let o = Float64Array(src.data.length)
+  for i in 0..labels.length { for q in 0..c { o[i * c + q] = Math.round(centers[labels[i]][q]) } }
+  return Mat(src.rows, src.cols, c, o)
+}

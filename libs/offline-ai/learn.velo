@@ -247,6 +247,302 @@ pub class Forest {
 }
 pub fn forest(n = 30, deep = 10, seed = 1) = Forest(n, deep, seed)
 
+# ---------- trees that correct each other ----------
+# Each new tree learns the mistakes of the ones before it (gradient boosting). For tables, it is usually the one that gets most answers right.
+# It answers labels or numbers, and accepts cells that are missing (nil).
+# opts: {rounds: 120, rate: 0.1, deep: 4, calm: 1 (bigger: simpler trees), least: 5 (examples in each leaf), some: 0.8 (share of the columns
+# that each tree sees), part: 0.8 (share of the examples), hold: 0 (share kept aside to know when to stop), seed: 1}
+pub class Boost {
+  fn init(opts = {}, data = nil) {
+    self.kind = "boost"
+    self.opts = {rounds: 120, rate: 0.1, deep: 4, calm: 1, least: 5, some: 0.8, part: 0.8, hold: 0, seed: 1, ...opts}
+    self.names = data?.names
+    self.base = data?.base ?? []
+    self.trees = data?.trees ?? []
+    self.deep = data?.deep ?? self.opts.deep
+    self.gains = data?.gains ?? []
+    self.numbers = data?.numbers ?? (opts.numbers == true)
+  }
+  # the trees of a kind: {c: column of each question, t: limit, v: answer of each leaf}
+  fn fit(rows, labels) {
+    let o = self.opts
+    let n = rows.length
+    if n == 0 { throw Error("learn.boost: there are no examples") }
+    let m = rows[0].length
+    self.names = self.numbers ? nil : names_of(labels)
+    self.trees = []
+    self.gains = Array.from({length: m}, () => 0)
+    # the numbers of each column in at most 64 steps: looking for the best question becomes much faster
+    let steps = Array.from({length: m}, (z, j) => cuts_of(rows.map(r => cell(r[j]))))
+    let x = Float64Array(n * m)
+    rows.forEach((r, i) => { for j in 0..m { x[i * m + j] = step_of(steps[j], cell(r[j])) } })
+    # one line of trees for a number or for two labels; one for each label when there are more
+    let lines = self.numbers or self.names.length <= 2 ? 1 : self.names.length
+    let y = Float64Array.from(labels, l => self.numbers ? num(l) : self.names.indexOf(str(l)))
+    let roll = dice(o.seed)
+    let score = Float64Array(n * lines)
+    let share = k => y.reduce((a, v) => a + (v == k ? 1 : 0), 0) / n
+    self.base = self.numbers ? [y.reduce((a, b) => a + b, 0) / n] : (lines == 1 ? [self.names.length < 2 ? -9 : Math.log(share(1) / share(0))] : self.names.map((w, k) => Math.log(share(k))))
+    for i in 0..n { for k in 0..lines { score[i * lines + k] = self.base[k] } }
+    let held = Float64Array.from({length: n}, () => roll() < o.hold ? 1 : 0)
+    let g = Float64Array(n)
+    let h = Float64Array(n)
+    let nodes = 2 ** o.deep
+    var best = {loss: Infinity, at: 0}
+    for r in 0..o.rounds {
+      for k in 0..lines {
+        slopes(score, y, g, h, lines, k, self.numbers)
+        let used = Float64Array.from({length: n}, (z, i) => held[i] == 0 and (o.part >= 1 or roll() < o.part) ? 1 : 0)
+        let cols = Float64Array.from({length: m}, () => o.some >= 1 or roll() < o.some ? 1 : 0)
+        if cols.every(v => v == 0) { cols[Math.floor(roll() * m)] = 1 }
+        let col = Float64Array(nodes)
+        let than = Float64Array(nodes)
+        let leaf = Float64Array(nodes)
+        let gain = Float64Array(m)
+        grow_(x, g, h, used, cols, col, than, leaf, gain, m, o.deep, o.calm, o.least, o.rate)
+        gain.forEach((v, j) => { self.gains[j] += v })
+        self.trees.push({c: [...col], t: [...than].map((t, i) => col[i] < 0 ? 0 : limit_of(steps[col[i]], t)), v: [...leaf].map(v => Number(v.toPrecision(7)))})
+        add_(x, score, col, than, leaf, m, o.deep, lines, k)
+      }
+      if o.hold > 0 {
+        let loss = loss_(score, y, held, lines, self.numbers)
+        if loss < best.loss - 1e-9 { best = {loss: loss, at: self.trees.length} } else if self.trees.length - best.at > 20 * lines { break }
+      }
+    }
+    if o.hold > 0 { self.trees = self.trees.slice(0, best.at) }
+    return self
+  }
+  fn scores(row) {
+    let out = self.base.slice()
+    self.trees.forEach((t, i) => {
+      var at = 1
+      for _ in 0..self.deep {
+        let c = t.c[at]
+        # without a question, both sides are the same. A missing cell goes to the low side
+        at = at * 2 + (c >= 0 and cell(row[c]) >= t.t[at] ? 1 : 0)
+      }
+      out[i % out.length] += t.v[at - t.v.length]
+    })
+    return out
+  }
+  fn chances(row) {
+    if self.numbers { throw Error("learn.boost: a model of numbers has predict, not chances") }
+    let s = self.scores(row)
+    let p = s.length == 1 ? [1 - 1 / (1 + Math.exp(-s[0])), 1 / (1 + Math.exp(-s[0]))] : soft(s)
+    let out = {}
+    self.names.forEach((n, i) => { out[n] = p[i] })
+    return out
+  }
+  fn predict(row) = self.numbers ? self.scores(row)[0] : best_of(self.chances(row))
+  # How much each column helped, from 0 to 1.
+  fn matters() = self.gains.map(v => v / Math.max(1e-12, ...self.gains))
+  fn to_data() = {kind: self.kind, names: self.names, numbers: self.numbers, base: self.base, deep: self.deep, trees: self.trees, gains: self.gains}
+}
+pub fn boost(opts = {}) = Boost(opts)
+# The same, for a number: a price, a temperature
+pub fn boost_numbers(opts = {}) = Boost({...opts, numbers: true})
+let cell = v => v == nil or v == "" or not Number.isFinite(Number(v)) ? -Infinity : Number(v)
+fn cuts_of(list) {
+  let all = list.filter(v => v > -Infinity).sort((a, b) => a - b)
+  let out = []
+  if all.length == 0 { return out }
+  let kinds = all.filter((v, i) => i == 0 or v != all[i - 1])
+  let most = Math.min(63, kinds.length)
+  for q in 0..most {
+    # each step has about the same number of examples; few different values: one step for each
+    let v = kinds.length <= 63 ? (q == 0 ? kinds[0] : (kinds[q] + kinds[q - 1]) / 2) : all[Math.floor(q * all.length / most)]
+    if out.length == 0 or v > out.at(-1) { out.push(v) }
+  }
+  return out
+}
+# 0: missing. 1: the smallest
+fn step_of(cuts, v) {
+  var a = 0
+  var b = cuts.length
+  while a < b {
+    let c = Math.floor((a + b) / 2)
+    if cuts[c] <= v { a = c + 1 } else { b = c }
+  }
+  return a == 0 and v > -Infinity ? 1 : a
+}
+let limit_of = (cuts, t) => t <= 1 ? -1e308 : cuts[Math.min(t, cuts.length) - 1]
+@native
+fn slopes(s: [float], y: [float], g: [float], h: [float], lines: int, k: int, numbers: bool) {
+  for i in 0..len(y) {
+    if numbers {
+      g[i] = s[i] - y[i]
+      h[i] = 1
+    } else if lines == 1 {
+      let p = 1 / (1 + Math.exp(0.0 - s[i]))
+      g[i] = p - y[i]
+      h[i] = max(p * (1 - p), 1e-9)
+    } else {
+      var top = 0.0 - 1e300
+      for q in 0..lines { top = max(top, s[i * lines + q]) }
+      var sum = 0.0
+      for q in 0..lines { sum += Math.exp(s[i * lines + q] - top) }
+      let p = Math.exp(s[i * lines + k] - top) / sum
+      g[i] = p - (y[i] == k ? 1.0 : 0.0)
+      h[i] = max(p * (1 - p), 1e-9)
+    }
+  }
+}
+# A tree where every branch has the same depth. The children of question i are 2i and 2i + 1
+@native
+fn grow_(x: [float], g: [float], h: [float], used: [float], cols: [float], col: [float], than: [float], leaf: [float], gain: [float], m: int, deep: int, calm: float, least: int, rate: float) {
+  let n = len(g)
+  let at = Float64Array(n)
+  for i in 0..n { at[i] = 1 }
+  var first = 1
+  for level in 0..deep {
+    let sums = Float64Array(first * m * 65 * 3)
+    for i in 0..n {
+      if used[i] == 0.0 { continue }
+      let b = (int(at[i]) - first) * m * 195
+      for j in 0..m {
+        let p = b + j * 195 + int(x[i * m + j]) * 3
+        sums[p] += g[i]
+        sums[p + 1] += h[i]
+        sums[p + 2] += 1
+      }
+    }
+    for q in 0..first {
+      let b = q * m * 195
+      var tg = 0.0
+      var th = 0.0
+      var tn = 0.0
+      for s in 0..65 {
+        tg += sums[b + s * 3]
+        th += sums[b + s * 3 + 1]
+        tn += sums[b + s * 3 + 2]
+      }
+      let whole = tg * tg / (th + calm)
+      var best = 1e-9
+      var c = 0 - 1
+      var t = 0
+      for j in 0..m {
+        if cols[j] == 0.0 { continue }
+        var lg = 0.0
+        var lh = 0.0
+        var ln = 0.0
+        for s in 1..65 {
+          let p = b + j * 195 + (s - 1) * 3
+          lg += sums[p]
+          lh += sums[p + 1]
+          ln += sums[p + 2]
+          if ln < least { continue }
+          if tn - ln < least { break }
+          if sums[p + 2] == 0.0 { continue }
+          let v = lg * lg / (lh + calm) + (tg - lg) * (tg - lg) / (th - lh + calm) - whole
+          if v > best {
+            best = v
+            c = j
+            t = s
+          }
+        }
+      }
+      col[first + q] = c
+      than[first + q] = t
+      if c >= 0 { gain[c] += best }
+    }
+    for i in 0..n {
+      let a = int(at[i])
+      let c = int(col[a])
+      var go = 0
+      if c >= 0 { if x[i * m + c] >= than[a] { go = 1 } }
+      at[i] = a * 2 + go
+    }
+    first *= 2
+  }
+  let sg = Float64Array(first)
+  let sh = Float64Array(first)
+  for i in 0..n { if used[i] == 1.0 {
+    sg[int(at[i]) - first] += g[i]
+    sh[int(at[i]) - first] += h[i]
+  } }
+  for q in 0..first { leaf[q] = 0.0 - sg[q] / (sh[q] + calm) * rate }
+}
+@native
+fn add_(x: [float], score: [float], col: [float], than: [float], leaf: [float], m: int, deep: int, lines: int, k: int) {
+  let first = len(leaf)
+  for i in 0..int(len(score) / lines) {
+    var a = 1
+    for _ in 0..deep {
+      let c = int(col[a])
+      var go = 0
+      if c >= 0 { if x[i * m + c] >= than[a] { go = 1 } }
+      a = a * 2 + go
+    }
+    score[i * lines + k] += leaf[a - first]
+  }
+}
+@native
+fn loss_(s: [float], y: [float], held: [float], lines: int, numbers: bool) -> float {
+  var sum = 0.0
+  for i in 0..len(y) {
+    if held[i] == 0.0 { continue }
+    if numbers { sum += (s[i] - y[i]) * (s[i] - y[i]) } else if lines == 1 {
+      let z = y[i] == 1.0 ? 0.0 - s[i] : s[i]
+      sum += z > 30.0 ? z : Math.log(1 + Math.exp(z))
+    } else {
+      var top = 0.0 - 1e300
+      for q in 0..lines { top = max(top, s[i * lines + q]) }
+      var all = 0.0
+      for q in 0..lines { all += Math.exp(s[i * lines + q] - top) }
+      sum -= s[i * lines + int(y[i])] - top - Math.log(all)
+    }
+  }
+  return sum
+}
+
+# ---------- a straight line ----------
+# number = start + w1 * column 1 + w2 * column 2 + ... The weights can be read: how much the number changes for each 1 of the column.
+# calm: bigger keeps the weights small, which helps when there are many columns and few examples.
+pub class Line {
+  fn init(calm = 0, data = nil) {
+    self.kind = "line"
+    self.calm = calm
+    self.start = data?.start ?? 0
+    self.weights = data?.weights ?? []
+  }
+  fn fit(rows, numbers) {
+    let s = Scaler().fit(rows)
+    let x = s.all(rows)
+    let m = s.mid.length
+    let mid = numbers.reduce((a, v) => a + num(v), 0) / numbers.length
+    let a = Array.from({length: m}, () => Array.from({length: m + 1}, () => 0))
+    x.forEach((r, i) => {
+      let y = num(numbers[i]) - mid
+      for p in 0..m {
+        for q in p..m { a[p][q] += r[p] * r[q] }
+        a[p][m] += r[p] * y
+      }
+    })
+    for p in 0..m {
+      for q in 0..p { a[p][q] = a[q][p] }
+      a[p][p] += (self.calm + 1e-10) * x.length
+    }
+    for p in 0..m {
+      var top = p
+      for r in p + 1..m { if abs(a[r][p]) > abs(a[top][p]) { top = r } }
+      let line = a[top]
+      a[top] = a[p]
+      a[p] = line
+      for r in 0..m {
+        if r == p or a[r][p] == 0 { continue }
+        let k = a[r][p] / line[p]
+        for q in p..=m { a[r][q] -= k * line[q] }
+      }
+    }
+    self.weights = a.map((r, p) => r[m] / r[p] / s.wide[p])
+    self.start = mid - self.weights.reduce((t, w, j) => t + w * s.mid[j], 0)
+    return self
+  }
+  fn predict(row) = self.weights.reduce((t, w, j) => t + w * num(row[j]), self.start)
+  fn to_data() = {kind: self.kind, start: self.start, weights: self.weights}
+}
+pub fn line(calm = 0) = Line(calm)
+
 # ---------- logistic regression ----------
 # One weight for each column and label. Small, fast, and good with many columns (texts, pictures).
 pub class Weights {
@@ -446,6 +742,27 @@ pub fn trial(make, rows, labels, parts = 5, seed = 1) {
   return right / rows.length
 }
 
+# For numbers: {far: how far the answers are, on average; rmse: big mistakes count more; fits: R², 1 is perfect and 0 is the same as always saying the average}
+pub fn report_numbers(real, answers) {
+  let r = real.map(num)
+  let d = r.map((v, i) => v - num(answers[i]))
+  let mid = r.reduce((a, b) => a + b, 0) / r.length
+  let miss = d.reduce((a, v) => a + v * v, 0)
+  let all = r.reduce((a, v) => a + (v - mid) ** 2, 0)
+  return {far: d.reduce((a, v) => a + abs(v), 0) / r.length, rmse: Math.sqrt(miss / r.length), fits: all == 0 ? (miss == 0 ? 1 : 0) : 1 - miss / all}
+}
+# The same as trial, for models that answer numbers
+pub fn trial_numbers(make, rows, numbers, parts = 5, seed = 1) {
+  let order = shuffled(rows.map((r, i) => i), dice(seed))
+  let said = rows.map(r => 0)
+  for p in 0..parts {
+    let rest = order.filter((i, n) => n % parts != p)
+    let m = make().fit(rest.map(i => rows[i]), rest.map(i => numbers[i]))
+    order.forEach((i, n) => { if n % parts == p { said[i] = m.predict(rows[i]) } })
+  }
+  return report_numbers(numbers, said)
+}
+
 # ---------- saving ----------
 pub fn open(data) {
   match data.kind {
@@ -453,6 +770,8 @@ pub fn open(data) {
     "tree" => { return Tree({}, data) }
     "forest" => { return Forest(0, 0, 1, data) }
     "weights" => { return Weights({}, data) }
+    "boost" => { return Boost({}, data) }
+    "line" => { return Line(0, data) }
     _ => { throw Error("learn.open: unknown model " + str(data.kind)) }
   }
 }

@@ -59,21 +59,31 @@ export class NativeModule {
     const f = this.fns[i];
     this.top.value = 16;
     if (++f.stops >= 8) f.off = true; // it always stops: do not try any more
+    return this.plain(source, args);
+  }
+  // the JavaScript version, and the JavaScript version of the @native functions that it calls: going to WebAssembly
+  // in the middle would copy the lists again in each of those calls
+  plain(source, args) {
     deep++;
     try { return source(...args); } finally { deep--; }
   }
   call(i, source, args) {
-    const run = this.on(i);
-    if (run === null) return source(...args);
-    const f = this.fns[i], plan = this.measure(f, args);
-    if (plan === null) return source(...args);
+    const run = this.on(i), f = this.fns[i];
+    if (run === null) {
+      if (this.state !== 1 || f.off || deep > 0) return source(...args);
+      // a call that takes long is heavy work: the next ones are worth it
+      const t = performance.now();
+      try { return this.plain(source, args); } finally { if (performance.now() - t > 16) f.calls = 10; }
+    }
+    const plan = this.measure(f, args);
+    if (plan === null) return this.plain(source, args);
     const before = f.rand ? rng.state() : null;
     let out;
     try {
       const need = Math.ceil((plan.top - this.memory.buffer.byteLength) / 65536);
       if (need > 0) this.memory.grow(need);
       if (this.heap.buffer !== this.memory.buffer) this.heap = new Float64Array(this.memory.buffer);
-      if (!this.copyIn(plan)) return source(...args);
+      if (!this.copyIn(plan)) return this.plain(source, args);
       this.top.value = plan.top;
       out = run(...plan.values);
     } catch (err) {

@@ -13,11 +13,13 @@ Besides the standard modules, VelloScript comes with libraries written in VelloS
 | `velloquantum` | quantum circuits, statevector simulation, Grover, QFT, teleportation | [Qiskit](https://github.com/Qiskit/qiskit) by IBM and the Qiskit community |
 | `vellogame` | 2D games: surfaces, drawing, sprites, collisions, keyboard and mouse, game loop | [pygame](https://www.pygame.org) by Pete Shinners and the pygame community |
 | `vellomobile` | [apps for Android and iPhone](mobile.html): `velo mobile` and the plugins | [Capacitor](https://github.com/ionic-team/capacitor) by the Ionic team (Drifty Co.) |
-| `learn` | trees, forests, most similar examples, logistic regression, groups, reports | |
+| `learn` | trees, forests, most similar examples, gradient boosting, logistic and linear regression, groups, reports | |
 | `neural` | small neural networks for pictures, sounds and numbers | |
 | `vision` | movement, colors, gestures and drawings | |
+| `vellocv` | [computer vision](vision.html) with the names of OpenCV: filters, contours, perspective, QR codes, drawing | names and results of [OpenCV](https://opencv.org) |
+| `ocr` | [text in pictures](vision.html): scans, screenshots and photos | |
 | `hearing` | notes, claps, words and noises that you teach | |
-| `language` | feelings, language, chat bot, summaries (en, pt, es) | |
+| `language` | feelings, language, chat bot, summaries, answers from your documents (en, pt, es) | |
 | `agents` | characters that learn by playing: rewards, evolution, thinking ahead | |
 | `validate` | e-mail, URL, CPF, CNPJ (also the new one with letters, from July 2026), CEP, phone numbers, schemas | |
 | `fraction` | exact fractions | |
@@ -30,6 +32,7 @@ Besides the standard modules, VelloScript comes with libraries written in VelloS
 | `latex` | [LaTeX](latex.html): formulas, chemistry, units and documents, as MathML and HTML | |
 | `pdf` | [PDF](pdf.html): open, show, edit, fill in and make files | |
 | `png` | open, draw and save PNG pictures | |
+| `jpeg` | open and save JPEG pictures | ITU-T T.81 |
 | `charts` | bar, line, area, scatter, histogram and pie charts as SVG, light and dark | |
 | `frame` | tables of data: CSV, filters, groups, joins, pivots, statistics | |
 | `symbolic` | exact algebra: simplify, derivatives, integrals, equations, LaTeX | |
@@ -154,7 +157,7 @@ Everything it covers, its files and its tests: [libs/tightbinding](https://githu
 
 ## AI without internet: `learn`, `neural`, `vision`, `hearing`, `language`, `agents`
 
-These six run on the computer, on the phone or in the browser, and never send anything. They complete the standard module [`ai`](ai.html).
+These six run on the computer, on the phone or in the browser, and never send anything. [`ocr`](vision.html), which reads text in pictures, is in the same folder. They complete the standard module [`ai`](ai.html).
 
 ```velo
 use learn

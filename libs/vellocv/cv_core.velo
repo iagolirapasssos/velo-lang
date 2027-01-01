@@ -1,0 +1,1041 @@
+# cv_core.velo - the picture of vellocv (Mat), colors, sizes, arithmetic and histograms.
+# A Mat keeps its numbers in one Float64Array, row by row, with the channels of a dot side by side: blue, green, red,
+# as in OpenCV. kind "uint8" has whole numbers from 0 to 255; kind "float" has any number.
+
+pub fn fail(text: str) { throw Error("vellocv: " + text) }
+pub class Mat {
+  fn init(rows: int, cols: int, channels: int = 1, data = nil, kind: str = "uint8") {
+    self.rows = rows
+    self.cols = cols
+    self.channels = channels
+    self.kind = kind
+    self.data = data ?? Float64Array(rows * cols * channels)
+    if self.data.length != rows * cols * channels { fail("a picture of {rows} x {cols} x {channels} needs {rows * cols * channels} numbers, and there are {self.data.length}") }
+  }
+  get shape() = self.channels == 1 ? [self.rows, self.cols] : [self.rows, self.cols, self.channels]
+  get size() = self.data.length
+  fn copy() = Mat(self.rows, self.cols, self.channels, self.data.slice(), self.kind)
+  # the number, or the list of channels, of a dot
+  fn at(y: int, x: int, channel = nil) {
+    if y < 0 or y >= self.rows or x < 0 or x >= self.cols { fail("the dot ({y}, {x}) is outside the picture of {self.rows} x {self.cols}") }
+    let i = (y * self.cols + x) * self.channels
+    if channel != nil { return self.data[i + channel] }
+    return self.channels == 1 ? self.data[i] : Array.from(self.data.subarray(i, i + self.channels))
+  }
+  fn set(y: int, x: int, value) {
+    if y < 0 or y >= self.rows or x < 0 or x >= self.cols { fail("the dot ({y}, {x}) is outside the picture of {self.rows} x {self.cols}") }
+    let i = (y * self.cols + x) * self.channels
+    for c in 0..self.channels { self.data[i + c] = value is list ? value[c] : value }
+    return self
+  }
+  # a piece of the picture, as img[y:y+h, x:x+w].copy() in Python
+  fn roi(x: int, y: int, w: int, h: int) {
+    if x < 0 or y < 0 or w < 0 or h < 0 or x + w > self.cols or y + h > self.rows { fail("roi: the piece is outside the picture") }
+    let c = self.channels
+    let out = Mat(h, w, c, nil, self.kind)
+    for i in 0..h { out.data.set(self.data.subarray(((y + i) * self.cols + x) * c, ((y + i) * self.cols + x + w) * c), i * w * c) }
+    return out
+  }
+  # puts another picture over this one, with its corner at x, y
+  fn paste(other, x: int = 0, y: int = 0) {
+    if other.channels != self.channels { fail("paste: the two pictures need the same channels") }
+    if x < 0 or y < 0 or x + other.cols > self.cols or y + other.rows > self.rows { fail("paste: the piece does not fit") }
+    let c = self.channels
+    for i in 0..other.rows { self.data.set(other.data.subarray(i * other.cols * c, (i + 1) * other.cols * c), ((y + i) * self.cols + x) * c) }
+    return self
+  }
+  # lists of rows
+  fn tolist() = [[self.at(y, x) for x in 0..self.cols] for y in 0..self.rows]
+  fn astype(kind: str) {
+    let out = self.copy()
+    out.kind = kind
+    if kind == "uint8" and self.kind != "uint8" { whole(out.data) }
+    return out
+  }
+  fn str() = "Mat({self.rows} x {self.cols} x {self.channels}, {self.kind})"
+}
+# from 0 to 255, with no fraction; a half goes to the even number, as in OpenCV
+@native
+pub fn whole(a: [float]) {
+  for i in 0..len(a) {
+    var v = a[i]
+    if not (v > 0.0) { a[i] = 0.0 } else if v >= 255.0 { a[i] = 255.0 } else {
+      let f = Math.floor(v)
+      let d = v - f
+      if d > 0.5 { v = f + 1.0 } else if d < 0.5 { v = f } else { v = Math.floor(f / 2) * 2 == f ? f : f + 1.0 }
+      a[i] = v
+    }
+  }
+}
+# the result of an operation, in the kind of the picture it came from
+pub fn like(src, data, rows = nil, cols = nil, channels = nil) {
+  if src.kind == "uint8" { whole(data) }
+  return Mat(rows ?? src.rows, cols ?? src.cols, channels ?? src.channels, data, src.kind)
+}
+pub fn need_gray(src, who: str) { if src.channels != 1 { fail("{who} needs a picture with 1 channel: use cvtColor(img, COLOR_BGR2GRAY) first") } }
+pub fn same_size(a, b, who: str) { if a.rows != b.rows or a.cols != b.cols or a.channels != b.channels { fail("{who}: the two pictures have different sizes ({a.shape} and {b.shape})") } }
+
+# ---------- making pictures ----------
+# zeros([rows, cols]) or zeros([rows, cols, channels])
+pub fn zeros(shape, kind: str = "uint8") = Mat(shape[0], shape[1], shape.at(2) ?? 1, nil, kind)
+pub fn full(shape, value, kind: str = "uint8") {
+  let m = zeros(shape, kind)
+  if value is list { for i in 0..m.data.length { m.data[i] = value[i % m.channels] } } else { m.data.fill(value) }
+  return m
+}
+pub fn ones(shape, kind: str = "uint8") = full(shape, 1, kind)
+# a picture from lists: rows of numbers, or rows of dots [blue, green, red]
+pub fn array(rows, kind: str = "uint8") {
+  let many = rows[0][0] is list ? len(rows[0][0]) : 1
+  let m = Mat(len(rows), len(rows[0]), many, nil, kind)
+  rows.forEach((r, y) => {
+    if len(r) != m.cols { fail("array: every row must have the same size") }
+    r.forEach((v, x) => { m.set(y, x, v) })
+  })
+  return m
+}
+# From a canvas (ImageData), a photo of `vision` or a picture of `png`: {width, height, data}, with red, green, blue and alpha.
+pub fn from_rgba(pic, alpha: bool = false) {
+  let w = pic.width ?? pic.w
+  let h = pic.height ?? pic.h
+  let m = Mat(h, w, alpha ? 4 : 3)
+  let n = m.channels
+  let d = Float64Array.from(pic.data)
+  from_rgba_(d, m.data, w * h, n)
+  return m
+}
+@native
+fn from_rgba_(d: [float], o: [float], many: int, n: int) {
+  for i in 0..many {
+    o[i * n] = d[i * 4 + 2]
+    o[i * n + 1] = d[i * 4 + 1]
+    o[i * n + 2] = d[i * 4]
+    if n == 4 { o[i * n + 3] = d[i * 4 + 3] }
+  }
+}
+# {width, height, data}: for a canvas, `vision` and `png`. Pictures with fractions are rounded.
+pub fn to_rgba(src) {
+  let n = src.channels
+  let many = src.rows * src.cols
+  let out = Float64Array(many * 4)
+  to_rgba_(src.data, out, many, n)
+  return {width: src.cols, height: src.rows, w: src.cols, h: src.rows, data: globalThis.Uint8ClampedArray.from(out)}
+}
+@native
+fn to_rgba_(d: [float], o: [float], many: int, n: int) {
+  for i in 0..many {
+    let gray = n < 3
+    o[i * 4] = gray ? d[i * n] : d[i * n + 2]
+    o[i * 4 + 1] = gray ? d[i * n] : d[i * n + 1]
+    o[i * 4 + 2] = d[i * n]
+    o[i * 4 + 3] = n == 4 ? d[i * n + 3] : 255.0
+  }
+}
+
+# ---------- colors ----------
+@native
+fn mix3(a: [float], o: [float], n: int, c: int, x: float, y: float, z: float) { for i in 0..n { o[i] = a[i * c] * x + a[i * c + 1] * y + a[i * c + 2] * z } }
+@native
+fn spread(a: [float], o: [float], n: int, c: int) {
+  for i in 0..n {
+    for k in 0..c { o[i * c + k] = k == 3 ? 255.0 : a[i] }
+  }
+}
+# from `c` channels to `k`: changes the order of blue and red when `swap`, and makes alpha 255
+@native
+fn order(a: [float], o: [float], n: int, c: int, k: int, swap: bool) {
+  for i in 0..n {
+    let b = a[i * c]
+    let r = a[i * c + 2]
+    o[i * k] = swap ? r : b
+    o[i * k + 1] = a[i * c + 1]
+    o[i * k + 2] = swap ? b : r
+    if k == 4 { o[i * k + 3] = c == 4 ? a[i * c + 3] : 255.0 }
+  }
+}
+@native
+fn to_hsv(a: [float], o: [float], n: int, rgb: bool, hls: bool, half: float) {
+  for i in 0..n {
+    let b = (rgb ? a[i * 3 + 2] : a[i * 3]) / 255
+    let g = a[i * 3 + 1] / 255
+    let r = (rgb ? a[i * 3] : a[i * 3 + 2]) / 255
+    let top = max(r, max(g, b))
+    let low = min(r, min(g, b))
+    let d = top - low
+    var h = 0.0
+    if d > 0.0 {
+      if top == r { h = 60 * (g - b) / d } else if top == g { h = 120 + 60 * (b - r) / d } else { h = 240 + 60 * (r - g) / d }
+      if h < 0.0 { h += 360.0 }
+    }
+    h = h * half
+    o[i * 3] = h
+    if hls {
+      let l = (top + low) / 2
+      o[i * 3 + 1] = l * 255
+      o[i * 3 + 2] = d == 0.0 ? 0.0 : (l < 0.5 ? d / (top + low) : d / (2 - top - low)) * 255
+    } else {
+      o[i * 3 + 1] = top == 0.0 ? 0.0 : d / top * 255
+      o[i * 3 + 2] = top * 255
+    }
+  }
+}
+@native
+fn from_hsv(a: [float], o: [float], n: int, rgb: bool, hls: bool) {
+  for i in 0..n {
+    let h = a[i * 3] / 30
+    var s = a[i * 3 + 1] / 255
+    var v = a[i * 3 + 2] / 255
+    var low = 0.0
+    if hls {
+      let l = s
+      s = v
+      v = l <= 0.5 ? l * (1 + s) : l + s - l * s
+      low = 2 * l - v
+    } else { low = v * (1 - s) }
+    let k = Math.floor(h)
+    let f = h - k
+    let up = low + (v - low) * f
+    let down = v - (v - low) * f
+    let q = k - Math.floor(k / 6) * 6
+    var r = v
+    var g = low
+    var b = down
+    if q == 0.0 {
+      g = up
+      b = low
+    } else if q == 1.0 {
+      r = down
+      g = v
+      b = low
+    } else if q == 2.0 {
+      r = low
+      g = v
+      b = up
+    } else if q == 3.0 {
+      r = low
+      g = down
+      b = v
+    } else if q == 4.0 {
+      r = up
+      b = v
+    }
+    o[i * 3] = (rgb ? r : b) * 255
+    o[i * 3 + 1] = g * 255
+    o[i * 3 + 2] = (rgb ? b : r) * 255
+  }
+}
+@native
+fn to_lab(a: [float], o: [float], n: int, rgb: bool, line: [float]) {
+  for i in 0..n {
+    let b = line[int(rgb ? a[i * 3 + 2] : a[i * 3])]
+    let g = line[int(a[i * 3 + 1])]
+    let r = line[int(rgb ? a[i * 3] : a[i * 3 + 2])]
+    let x = (0.412453 * r + 0.357580 * g + 0.180423 * b) / 0.950456
+    let y = 0.212671 * r + 0.715160 * g + 0.072169 * b
+    let z = (0.019334 * r + 0.119193 * g + 0.950227 * b) / 1.088754
+    let fx = x > 0.008856 ? Math.cbrt(x) : 7.787 * x + 16 / 116
+    let fy = y > 0.008856 ? Math.cbrt(y) : 7.787 * y + 16 / 116
+    let fz = z > 0.008856 ? Math.cbrt(z) : 7.787 * z + 16 / 116
+    o[i * 3] = (y > 0.008856 ? 116 * fy - 16 : 903.3 * y) * 255 / 100
+    o[i * 3 + 1] = 500 * (fx - fy) + 128
+    o[i * 3 + 2] = 200 * (fy - fz) + 128
+  }
+}
+@native
+fn from_lab(a: [float], o: [float], n: int, rgb: bool) {
+  for i in 0..n {
+    let l = a[i * 3] * 100 / 255
+    let fy = (l + 16) / 116
+    let fx = fy + (a[i * 3 + 1] - 128) / 500
+    let fz = fy - (a[i * 3 + 2] - 128) / 200
+    let y = l > 7.9996 ? fy * fy * fy : l / 903.3
+    let x = (fx > 0.206893 ? fx * fx * fx : (fx - 16 / 116) / 7.787) * 0.950456
+    let z = (fz > 0.206893 ? fz * fz * fz : (fz - 16 / 116) / 7.787) * 1.088754
+    for k in 0..3 {
+      var v = k == 0 ? 3.240479 * x - 1.53715 * y - 0.498535 * z : (k == 1 ? 0.0 - 0.969256 * x + 1.875991 * y + 0.041556 * z : 0.055648 * x - 0.204043 * y + 1.057311 * z)
+      v = v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055
+      o[i * 3 + (rgb ? k : 2 - k)] = v * 255
+    }
+  }
+}
+@native
+fn to_ycc(a: [float], o: [float], n: int, rgb: bool) {
+  for i in 0..n {
+    let b = rgb ? a[i * 3 + 2] : a[i * 3]
+    let r = rgb ? a[i * 3] : a[i * 3 + 2]
+    let y = 0.299 * r + 0.587 * a[i * 3 + 1] + 0.114 * b
+    o[i * 3] = y
+    o[i * 3 + 1] = (r - y) * 0.713 + 128
+    o[i * 3 + 2] = (b - y) * 0.564 + 128
+  }
+}
+@native
+fn from_ycc(a: [float], o: [float], n: int, rgb: bool) {
+  for i in 0..n {
+    let y = a[i * 3]
+    let cr = a[i * 3 + 1] - 128
+    let cb = a[i * 3 + 2] - 128
+    let r = y + 1.403 * cr
+    let b = y + 1.773 * cb
+    o[i * 3] = rgb ? r : b
+    o[i * 3 + 1] = y - 0.714 * cr - 0.344 * cb
+    o[i * 3 + 2] = rgb ? b : r
+  }
+}
+# {from name: what to do}
+pub let COLOR_BGR2GRAY = "BGR2GRAY"
+pub let COLOR_RGB2GRAY = "RGB2GRAY"
+pub let COLOR_BGRA2GRAY = "BGRA2GRAY"
+pub let COLOR_RGBA2GRAY = "RGBA2GRAY"
+pub let COLOR_GRAY2BGR = "GRAY2BGR"
+pub let COLOR_GRAY2RGB = "GRAY2BGR"
+pub let COLOR_GRAY2BGRA = "GRAY2BGRA"
+pub let COLOR_BGR2RGB = "BGR2RGB"
+pub let COLOR_RGB2BGR = "BGR2RGB"
+pub let COLOR_BGR2BGRA = "BGR2BGRA"
+pub let COLOR_BGRA2BGR = "BGRA2BGR"
+pub let COLOR_BGR2RGBA = "BGR2RGBA"
+pub let COLOR_RGBA2BGR = "RGBA2BGR"
+pub let COLOR_BGR2HSV = "BGR2HSV"
+pub let COLOR_RGB2HSV = "RGB2HSV"
+pub let COLOR_HSV2BGR = "HSV2BGR"
+pub let COLOR_HSV2RGB = "HSV2RGB"
+pub let COLOR_BGR2HLS = "BGR2HLS"
+pub let COLOR_RGB2HLS = "RGB2HLS"
+pub let COLOR_HLS2BGR = "HLS2BGR"
+pub let COLOR_HLS2RGB = "HLS2RGB"
+pub let COLOR_BGR2LAB = "BGR2LAB"
+pub let COLOR_RGB2LAB = "RGB2LAB"
+pub let COLOR_LAB2BGR = "LAB2BGR"
+pub let COLOR_LAB2RGB = "LAB2RGB"
+pub let COLOR_BGR2YCrCb = "BGR2YCRCB"
+pub let COLOR_RGB2YCrCb = "RGB2YCRCB"
+pub let COLOR_YCrCb2BGR = "YCRCB2BGR"
+pub let COLOR_YCrCb2RGB = "YCRCB2RGB"
+var curve = nil
+pub fn cvtColor(src, code: str) {
+  let [from, to] = code.split("2")
+  let n = src.rows * src.cols
+  let d = src.data
+  let c = src.channels
+  let want = from == "GRAY" ? 1 : (from.length == 4 ? 4 : 3)
+  if c != want { fail("cvtColor: {code} needs a picture with {want} channels, and this one has {c}") }
+  if to == "GRAY" {
+    let o = Float64Array(n)
+    if from.startsWith("RGB") { mix3(d, o, n, c, 0.299, 0.587, 0.114) } else { mix3(d, o, n, c, 0.114, 0.587, 0.299) }
+    return like(src, o, nil, nil, 1)
+  }
+  let k = to.length == 4 ? 4 : 3
+  let o = Float64Array(n * k)
+  if from == "GRAY" { spread(d, o, n, k) } else if from in ["HSV", "HLS", "LAB", "YCRCB"] {
+    let rgb = to == "RGB"
+    match from {
+      "LAB" => { from_lab(d, o, n, rgb) }
+      "YCRCB" => { from_ycc(d, o, n, rgb) }
+      _ => { from_hsv(d, o, n, rgb, from == "HLS") }
+    }
+  } else {
+    let rgb = from.startsWith("RGB")
+    match to {
+      "HSV" => { to_hsv(d, o, n, rgb, false, 0.5) }
+      "HLS" => { to_hsv(d, o, n, rgb, true, 0.5) }
+      "YCRCB" => { to_ycc(d, o, n, rgb) }
+      "LAB" => {
+        if curve == nil { curve = Float64Array.from([i / 255 <= 0.04045 ? i / 255 / 12.92 : ((i / 255 + 0.055) / 1.055) ** 2.4 for i in 0..256]) }
+        to_lab(d, o, n, rgb, curve)
+      }
+      _ => { order(d, o, n, c, k, from.slice(0, 3) != to.slice(0, 3)) }
+    }
+  }
+  let out = like(src, o, nil, nil, k)
+  if to == "HSV" and src.kind == "uint8" { turn_around(out.data, n) }
+  return out
+}
+# a hue of 180 is 0
+@native
+fn turn_around(a: [float], n: int) { for i in 0..n { if a[i * 3] >= 180.0 { a[i * 3] = a[i * 3] - 180 } } }
+pub fn split(src) {
+  let out = [Mat(src.rows, src.cols, 1, nil, src.kind) for _ in 0..src.channels]
+  out.forEach((m, c) => { take_channel(src.data, m.data, src.channels, c) })
+  return out
+}
+@native
+fn take_channel(a: [float], o: [float], n: int, c: int) { for i in 0..len(o) { o[i] = a[i * n + c] } }
+@native
+fn put_channel(a: [float], o: [float], n: int, c: int) { for i in 0..len(a) { o[i * n + c] = a[i] } }
+pub fn merge(parts) {
+  let m = Mat(parts[0].rows, parts[0].cols, len(parts), nil, parts[0].kind)
+  parts.forEach((p, c) => {
+    same_size(p, parts[0], "merge")
+    put_channel(p.data, m.data, len(parts), c)
+  })
+  return m
+}
+
+# ---------- borders ----------
+pub let BORDER_CONSTANT = 0
+pub let BORDER_REPLICATE = 1
+pub let BORDER_REFLECT = 2
+pub let BORDER_WRAP = 3
+pub let BORDER_REFLECT_101 = 4
+pub let BORDER_DEFAULT = 4
+# where a dot outside the picture takes its color from
+pub fn border_at(i: int, n: int, kind: int) -> int {
+  if i >= 0 and i < n { return i }
+  if kind == 1 { return i < 0 ? 0 : n - 1 }
+  if kind == 3 { return ((i % n) + n) % n }
+  if n == 1 { return 0 }
+  let extra = kind == 4 ? 1 : 0
+  let turn = 2 * (n - extra)
+  let k = ((i % turn) + turn) % turn
+  return k < n ? k : turn - 1 + extra - k
+}
+pub fn copyMakeBorder(src, top: int, bottom: int, left: int, right: int, kind: int = 4, value = 0) {
+  let c = src.channels
+  let out = Mat(src.rows + top + bottom, src.cols + left + right, c, nil, src.kind)
+  if kind == 0 and (value is list or value != 0) { out.data.set(full([out.rows, out.cols, c], value).data) }
+  let xs = Float64Array.from([kind == 0 ? (x < left or x >= left + src.cols ? -1 : x - left) : border_at(x - left, src.cols, kind) for x in 0..out.cols])
+  let ys = Float64Array.from([kind == 0 ? (y < top or y >= top + src.rows ? -1 : y - top) : border_at(y - top, src.rows, kind) for y in 0..out.rows])
+  border_(src.data, out.data, src.cols, out.cols, out.rows, c, left, xs, ys)
+  return out
+}
+@native
+fn border_(a: [float], o: [float], w: int, ow: int, oh: int, c: int, left: int, xs: [float], ys: [float]) {
+  for y in 0..oh {
+    if ys[y] < 0.0 { continue }
+    let from = int(ys[y]) * w * c
+    let to = y * ow * c
+    for x in 0..left { if xs[x] >= 0.0 { for k in 0..c { o[to + x * c + k] = a[from + int(xs[x]) * c + k] } } }
+    for i in 0..w * c { o[to + left * c + i] = a[from + i] }
+    for x in left + w..ow { if xs[x] >= 0.0 { for k in 0..c { o[to + x * c + k] = a[from + int(xs[x]) * c + k] } } }
+  }
+}
+
+# ---------- sizes ----------
+pub let INTER_NEAREST = 0
+pub let INTER_LINEAR = 1
+pub let INTER_CUBIC = 2
+pub let INTER_AREA = 3
+# resize(img, [width, height]) or resize(img, nil, fx, fy)
+pub fn resize(src, dsize, fx: float = 0, fy: float = 0, interpolation: int = 1) {
+  let w = dsize == nil ? round(src.cols * fx) : dsize[0]
+  let h = dsize == nil ? round(src.rows * fy) : dsize[1]
+  if w < 1 or h < 1 { fail("resize: the new size must be at least 1 x 1") }
+  let c = src.channels
+  let sx = src.cols / w
+  let sy = src.rows / h
+  if interpolation == 0 {
+    let o = Float64Array(w * h * c)
+    nearest_(src.data, o, src.cols, src.rows, w, h, c, sx, sy)
+    return Mat(h, w, c, o, src.kind)
+  }
+  let area = interpolation == 3 and sx >= 1 and sy >= 1
+  let across = area ? area_taps(src.cols, w, sx) : (interpolation == 2 ? cubic_taps(src.cols, w, sx) : linear_taps(src.cols, w, sx, interpolation == 3))
+  let down = area ? area_taps(src.rows, h, sy) : (interpolation == 2 ? cubic_taps(src.rows, h, sy) : linear_taps(src.rows, h, sy, interpolation == 3))
+  let mid = Float64Array(w * src.rows * c)
+  rows_taps(src.data, mid, src.cols, src.rows, w, c, across.n, across.at, across.k)
+  let o = Float64Array(w * h * c)
+  cols_taps(mid, o, w * c, h, down.n, down.at, down.k)
+  return like(src, o, h, w, c)
+}
+@native
+fn nearest_(a: [float], o: [float], sw: int, sh: int, w: int, h: int, c: int, sx: float, sy: float) {
+  for y in 0..h {
+    let from = min(sh - 1, int(Math.floor(y * sy))) * sw
+    for x in 0..w {
+      let at = (from + min(sw - 1, int(Math.floor(x * sx)))) * c
+      for k in 0..c { o[(y * w + x) * c + k] = a[at + k] }
+    }
+  }
+}
+# n numbers of the old line make each number of the new one: where they are and how much each one counts
+fn linear_taps(from: int, to: int, s: float, area = false) {
+  let at = Float64Array(to * 2)
+  let k = Float64Array(to * 2)
+  for i in 0..to {
+    var x = (i + 0.5) * s - 0.5
+    var a = Math.floor(x)
+    var f = x - a
+    if area {
+      # INTER_AREA when the picture grows: dots keep flat parts
+      a = Math.floor(i * s)
+      f = (i + 1) - (a + 1) / s
+      f = f <= 0 ? 0 : f - Math.floor(f)
+    }
+    at[i * 2] = clamp(a, 0, from - 1)
+    at[i * 2 + 1] = clamp(a + 1, 0, from - 1)
+    k[i * 2] = 1 - f
+    k[i * 2 + 1] = f
+  }
+  return {n: 2, at: at, k: k}
+}
+fn cubic_taps(from: int, to: int, s: float) {
+  let at = Float64Array(to * 4)
+  let k = Float64Array(to * 4)
+  let A = -0.75
+  for i in 0..to {
+    let x = (i + 0.5) * s - 0.5
+    let a = Math.floor(x)
+    let f = x - a
+    let w = [((A * (f + 1) - 5 * A) * (f + 1) + 8 * A) * (f + 1) - 4 * A, ((A + 2) * f - (A + 3)) * f * f + 1, ((A + 2) * (1 - f) - (A + 3)) * (1 - f) * (1 - f) + 1, 0]
+    w[3] = 1 - w[0] - w[1] - w[2]
+    for j in 0..4 {
+      at[i * 4 + j] = clamp(a - 1 + j, 0, from - 1)
+      k[i * 4 + j] = w[j]
+    }
+  }
+  return {n: 4, at: at, k: k}
+}
+fn area_taps(from: int, to: int, s: float) {
+  let n = Math.ceil(s) + 1
+  let at = Float64Array(to * n)
+  let k = Float64Array(to * n)
+  for i in 0..to {
+    let a = i * s
+    let b = Math.min(from, a + s)
+    for j in 0..n {
+      let p = Math.floor(a) + j
+      at[i * n + j] = Math.min(p, from - 1)
+      k[i * n + j] = p >= from ? 0 : Math.max(0, Math.min(b, p + 1) - Math.max(a, p)) / (b - a)
+    }
+  }
+  return {n: n, at: at, k: k}
+}
+@native
+fn rows_taps(a: [float], o: [float], sw: int, h: int, w: int, c: int, n: int, at: [float], k: [float]) {
+  for y in 0..h {
+    let from = y * sw * c
+    for x in 0..w {
+      for q in 0..c {
+        var s = 0.0
+        for j in 0..n { s += a[from + int(at[x * n + j]) * c + q] * k[x * n + j] }
+        o[(y * w + x) * c + q] = s
+      }
+    }
+  }
+}
+@native
+fn cols_taps(a: [float], o: [float], w: int, h: int, n: int, at: [float], k: [float]) {
+  for y in 0..h {
+    let to = y * w
+    for j in 0..n {
+      let v = k[y * n + j]
+      if v == 0.0 { continue }
+      let from = int(at[y * n + j]) * w
+      for x in 0..w { o[to + x] += a[from + x] * v }
+    }
+  }
+}
+# 0: upside down, 1: mirror, -1: both
+pub fn flip(src, way: int) {
+  let out = Mat(src.rows, src.cols, src.channels, nil, src.kind)
+  turn_(src.data, out.data, src.cols, src.rows, src.cols, src.rows, src.channels, way == 0 ? 0 : 1, way == 1 ? 0 : 1, false)
+  return out
+}
+pub fn transpose(src) {
+  let out = Mat(src.cols, src.rows, src.channels, nil, src.kind)
+  turn_(src.data, out.data, src.cols, src.rows, src.rows, src.cols, src.channels, 0, 0, true)
+  return out
+}
+pub let ROTATE_90_CLOCKWISE = 0
+pub let ROTATE_180 = 1
+pub let ROTATE_90_COUNTERCLOCKWISE = 2
+pub fn rotate(src, code: int) = code == 1 ? flip(src, -1) : flip(transpose(src), code == 0 ? 1 : 0)
+@native
+fn turn_(a: [float], o: [float], sw: int, sh: int, w: int, h: int, c: int, fx: int, fy: int, swap: bool) {
+  for y in 0..h { for x in 0..w {
+    let u = swap ? y : (fx == 1 ? sw - 1 - x : x)
+    let v = swap ? x : (fy == 1 ? sh - 1 - y : y)
+    for k in 0..c { o[(y * w + x) * c + k] = a[(v * sw + u) * c + k] }
+  } }
+}
+pub fn hconcat(list_) {
+  let out = Mat(list_[0].rows, list_.reduce((s, m) => s + m.cols, 0), list_[0].channels, nil, list_[0].kind)
+  var x = 0
+  for m in list_ {
+    out.paste(m, x, 0)
+    x += m.cols
+  }
+  return out
+}
+pub fn vconcat(list_) {
+  let out = Mat(list_.reduce((s, m) => s + m.rows, 0), list_[0].cols, list_[0].channels, nil, list_[0].kind)
+  var y = 0
+  for m in list_ {
+    out.paste(m, 0, y)
+    y += m.rows
+  }
+  return out
+}
+
+# ---------- moving, turning, straightening ----------
+# The matrix that turns by `angle` degrees (to the left) around `center`, and changes the size
+pub fn getRotationMatrix2D(center, angle: float, scale: float = 1) {
+  let t = angle * Math.PI / 180
+  let a = scale * Math.cos(t)
+  let b = scale * Math.sin(t)
+  let [x, y] = center
+  return [[a, b, (1 - a) * x - b * y], [-b, a, b * x + (1 - a) * y]]
+}
+# Solves a small system of equations
+pub fn small_solve(m, v) {
+  let n = len(v)
+  let a = [[...m[i], v[i]] for i in 0..n]
+  for c in 0..n {
+    var p = c
+    for r in c + 1..n { if abs(a[r][c]) > abs(a[p][c]) { p = r } }
+    if abs(a[p][c]) < 1e-12 { return nil }
+    let t = a[c]
+    a[c] = a[p]
+    a[p] = t
+    for r in 0..n {
+      if r == c { continue }
+      let k = a[r][c] / a[c][c]
+      if k == 0 { continue }
+      for j in c..n + 1 { a[r][j] -= k * a[c][j] }
+    }
+  }
+  return [a[i][n] / a[i][i] for i in 0..n]
+}
+# The matrix that takes 3 points to 3 other points
+pub fn getAffineTransform(src, dst) {
+  let m = [[p[0], p[1], 1] for p in src]
+  let a = small_solve(m, [p[0] for p in dst])
+  if a == nil { fail("getAffineTransform: the 3 points are in one line") }
+  return [a, small_solve(m, [p[1] for p in dst])]
+}
+# The matrix that takes 4 corners to 4 other corners
+pub fn getPerspectiveTransform(src, dst) {
+  let m = []
+  let v = []
+  for i in 0..4 {
+    let [x, y] = src[i]
+    let [u, w] = dst[i]
+    m.push([x, y, 1, 0, 0, 0, -u * x, -u * y], [0, 0, 0, x, y, 1, -w * x, -w * y])
+    v.push(u, w)
+  }
+  let h = small_solve(m, v)
+  if h == nil { fail("getPerspectiveTransform: 3 of the corners are in one line") }
+  return [[h[0], h[1], h[2]], [h[3], h[4], h[5]], [h[6], h[7], 1]]
+}
+pub fn inverse3(m) {
+  let [a, b, c] = m[0]
+  let [d, e, f] = m[1]
+  let [g, h, i] = m[2]
+  let t = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g)
+  if t == 0 { fail("this matrix has no inverse") }
+  return [[(e * i - f * h) / t, (c * h - b * i) / t, (b * f - c * e) / t], [(f * g - d * i) / t, (a * i - c * g) / t, (c * d - a * f) / t], [(d * h - e * g) / t, (b * g - a * h) / t, (a * e - b * d) / t]]
+}
+pub let WARP_INVERSE_MAP = 16
+pub fn invertAffineTransform(m) = inverse3([m[0], m[1], [0, 0, 1]]).slice(0, 2)
+pub fn warpAffine(src, m, dsize, flags: int = 1, border: int = 0, value = 0) = warpPerspective(src, [m[0], m[1], [0, 0, 1]], dsize, flags, border, value)
+pub fn warpPerspective(src, m, dsize, flags: int = 1, border: int = 0, value = 0) {
+  let [w, h] = dsize
+  let back = flags >= 16 ? m : inverse3(m)
+  let way = flags % 16
+  let c = src.channels
+  let o = Float64Array(w * h * c)
+  let empty = Float64Array.from([value is list ? value[i] : value for i in 0..c])
+  warp_(src.data, o, src.cols, src.rows, w, h, c, Float64Array.from(back.flat()), way, border, empty)
+  return like(src, o, h, w, c)
+}
+# remap: each dot of the new picture comes from (mapx, mapy) of the old one
+pub fn remap(src, mapx, mapy, interpolation: int = 1, border: int = 0, value = 0) {
+  let c = src.channels
+  let o = Float64Array(mapx.rows * mapx.cols * c)
+  remap_(src.data, o, src.cols, src.rows, mapx.cols * mapx.rows, c, mapx.data, mapy.data, interpolation, border, Float64Array.from([value is list ? value[i] : value for i in 0..c]))
+  return like(src, o, mapx.rows, mapx.cols, c)
+}
+@native
+fn inside(i: int, n: int, kind: int) -> int {
+  if i >= 0 and i < n { return i }
+  if kind == 0 { return 0 - 1 }
+  if kind == 1 { return i < 0 ? 0 : n - 1 }
+  if kind == 3 {
+    let r = i % n
+    return r < 0 ? r + n : r
+  }
+  if n == 1 { return 0 }
+  let extra = kind == 4 ? 1 : 0
+  let turn = 2 * (n - extra)
+  var k = i % turn
+  if k < 0 { k += turn }
+  return k < n ? k : turn - 1 + extra - k
+}
+@native
+fn cubic(f: float, j: int) -> float {
+  let d = j == 0 ? f + 1 : (j == 1 ? f : (j == 2 ? 1 - f : 2 - f))
+  if d <= 1.0 { return ((1.25 * d) - 2.25) * d * d + 1 }
+  return ((0.0 - 0.75 * d + 3.75) * d - 6) * d + 3
+}
+@native
+fn taste(a: [float], o: [float], to: int, sw: int, sh: int, c: int, u: float, v: float, way: int, border: int, empty: [float]) {
+  if not (u > -1e8 and u < 1e8 and v > -1e8 and v < 1e8) {
+    for k in 0..c { o[to + k] = empty[k] }
+    return
+  }
+  if way == 0 {
+    let x = inside(int(Math.floor(u + 0.5)), sw, border)
+    let y = inside(int(Math.floor(v + 0.5)), sh, border)
+    for k in 0..c { o[to + k] = x < 0 or y < 0 ? empty[k] : a[(y * sw + x) * c + k] }
+    return
+  }
+  let x0 = int(Math.floor(u))
+  let y0 = int(Math.floor(v))
+  let fx = u - x0
+  let fy = v - y0
+  if way == 1 {
+    if x0 >= 0 and y0 >= 0 and x0 + 1 < sw and y0 + 1 < sh {
+      let p = (y0 * sw + x0) * c
+      let q = p + sw * c
+      for k in 0..c { o[to + k] = (a[p + k] * (1 - fx) + a[p + c + k] * fx) * (1 - fy) + (a[q + k] * (1 - fx) + a[q + c + k] * fx) * fy }
+      return
+    }
+  }
+  let many = way == 1 ? 2 : 4
+  for k in 0..c {
+    var s = 0.0
+    for i in 0..many {
+      let y = inside(y0 + i - (way == 1 ? 0 : 1), sh, border)
+      let wy = way == 1 ? (i == 0 ? 1 - fy : fy) : cubic(fy, i)
+      for j in 0..many {
+        let x = inside(x0 + j - (way == 1 ? 0 : 1), sw, border)
+        let wx = way == 1 ? (j == 0 ? 1 - fx : fx) : cubic(fx, j)
+        s += wy * wx * (x < 0 or y < 0 ? empty[k] : a[(y * sw + x) * c + k])
+      }
+    }
+    o[to + k] = s
+  }
+}
+@native
+fn warp_(a: [float], o: [float], sw: int, sh: int, w: int, h: int, c: int, m: [float], way: int, border: int, empty: [float]) {
+  let flat = m[6] == 0.0 and m[7] == 0.0
+  for y in 0..h {
+    for x in 0..w {
+      var d = flat ? m[8] : m[6] * x + m[7] * y + m[8]
+      d = d == 0.0 ? 0.0 : 1 / d
+      let u = (m[0] * x + m[1] * y + m[2]) * d
+      let v = (m[3] * x + m[4] * y + m[5]) * d
+      # OpenCV reads between dots in steps of 1/32
+      let us = way == 0 ? u : Math.floor(u * 32 + 0.5) / 32
+      let vs = way == 0 ? v : Math.floor(v * 32 + 0.5) / 32
+      taste(a, o, (y * w + x) * c, sw, sh, c, us, vs, way, border, empty)
+    }
+  }
+}
+@native
+fn remap_(a: [float], o: [float], sw: int, sh: int, n: int, c: int, mx: [float], my: [float], way: int, border: int, empty: [float]) {
+  for i in 0..n { taste(a, o, i * c, sw, sh, c, mx[i], my[i], way, border, empty) }
+}
+# [x, y] points through a 2 x 3 or 3 x 3 matrix
+pub fn perspectiveTransform(points, m) {
+  return [for_point(p, m) for p in points]
+}
+pub let transform = perspectiveTransform
+fn for_point(p, m) {
+  let d = len(m) == 3 ? m[2][0] * p[0] + m[2][1] * p[1] + m[2][2] : 1
+  return [(m[0][0] * p[0] + m[0][1] * p[1] + m[0][2]) / d, (m[1][0] * p[0] + m[1][1] * p[1] + m[1][2]) / d]
+}
+
+# ---------- arithmetic ----------
+@native
+fn two(a: [float], b: [float], o: [float], op: int, p: float, q: float, r: float) {
+  let n = len(a)
+  if op == 0 { for i in 0..n { o[i] = a[i] * p + b[i] * q + r } }
+  else if op == 1 { for i in 0..n { o[i] = abs(a[i] - b[i]) } }
+  else if op == 2 { for i in 0..n { o[i] = a[i] * b[i] * p } }
+  else if op == 3 { for i in 0..n { o[i] = b[i] == 0.0 ? 0.0 : a[i] * p / b[i] } }
+  else if op == 4 { for i in 0..n { o[i] = min(a[i], b[i]) } }
+  else if op == 5 { for i in 0..n { o[i] = max(a[i], b[i]) } }
+  else if op == 6 { for i in 0..n { o[i] = float(int(a[i]) & int(b[i])) } }
+  else if op == 7 { for i in 0..n { o[i] = float(int(a[i]) | int(b[i])) } }
+  else { for i in 0..n { o[i] = float(int(a[i]) ^ int(b[i])) } }
+}
+fn pair(a, b, who: str, op: int, p = 1, q = 1, r = 0, mask = nil) {
+  let other = b is Mat ? b : full([a.rows, a.cols, a.channels], b, a.kind)
+  same_size(a, other, who)
+  let o = Float64Array(a.data.length)
+  two(a.data, other.data, o, op, p, q, r)
+  let out = like(a, o)
+  return mask == nil ? out : only_mask(out, mask)
+}
+fn only_mask(m, mask) {
+  if mask.rows != m.rows or mask.cols != m.cols { fail("the mask must have the size of the picture") }
+  mask_(m.data, mask.data, m.channels)
+  return m
+}
+@native
+fn mask_(a: [float], m: [float], c: int) { for i in 0..len(m) { if m[i] == 0.0 { for k in 0..c { a[i * c + k] = 0.0 } } } }
+pub fn add(a, b, mask = nil) = pair(a, b, "add", 0, 1, 1, 0, mask)
+pub fn subtract(a, b, mask = nil) = pair(a, b, "subtract", 0, 1, -1, 0, mask)
+pub fn addWeighted(a, alpha: float, b, beta: float, gamma: float = 0) = pair(a, b, "addWeighted", 0, alpha, beta, gamma)
+pub fn absdiff(a, b) = pair(a, b, "absdiff", 1)
+pub fn multiply(a, b, scale: float = 1) = pair(a, b, "multiply", 2, scale)
+pub fn divide(a, b, scale: float = 1) = pair(a, b, "divide", 3, scale)
+pub fn min_(a, b) = pair(a, b, "min", 4)
+pub fn max_(a, b) = pair(a, b, "max", 5)
+pub fn bitwise_and(a, b, mask = nil) = pair(a, b, "bitwise_and", 6, 1, 1, 0, mask)
+pub fn bitwise_or(a, b, mask = nil) = pair(a, b, "bitwise_or", 7, 1, 1, 0, mask)
+pub fn bitwise_xor(a, b, mask = nil) = pair(a, b, "bitwise_xor", 8, 1, 1, 0, mask)
+pub fn bitwise_not(a, mask = nil) = pair(a, 255, "bitwise_not", 0, -1, 1, 0, mask)
+pub fn convertScaleAbs(src, alpha: float = 1, beta: float = 0) {
+  let o = Float64Array(src.data.length)
+  scale_(src.data, o, alpha, beta)
+  whole(o)
+  return Mat(src.rows, src.cols, src.channels, o)
+}
+@native
+fn scale_(a: [float], o: [float], k: float, b: float) { for i in 0..len(a) { o[i] = abs(a[i] * k + b) } }
+# table: 256 numbers
+pub fn LUT(src, table) {
+  let t = Float64Array.from(table is Mat ? table.data : table)
+  if t.length != 256 { fail("LUT: the table needs 256 numbers") }
+  let o = Float64Array(src.data.length)
+  lut_(src.data, o, t)
+  return Mat(src.rows, src.cols, src.channels, o, src.kind)
+}
+@native
+fn lut_(a: [float], o: [float], t: [float]) { for i in 0..len(a) { o[i] = t[int(a[i])] } }
+# 255 where every channel is between low and high
+pub fn inRange(src, low, high) {
+  let c = src.channels
+  let list_of = v => Float64Array.from([v is list ? v[i] : v for i in 0..c])
+  let o = Float64Array(src.rows * src.cols)
+  range_(src.data, o, c, list_of(low), list_of(high))
+  return Mat(src.rows, src.cols, 1, o)
+}
+@native
+fn range_(a: [float], o: [float], c: int, low: [float], high: [float]) {
+  for i in 0..len(o) {
+    var ok = true
+    for k in 0..c { if a[i * c + k] < low[k] or a[i * c + k] > high[k] { ok = false } }
+    o[i] = ok ? 255.0 : 0.0
+  }
+}
+
+# ---------- numbers about a picture ----------
+@native
+fn facts_(a: [float], m: [float], o: [float], c: int, k: int) {
+  var n = 0.0
+  var s = 0.0
+  var q = 0.0
+  var low = 1e300
+  var high = -1e300
+  var at_low = 0
+  var at_high = 0
+  let masked = len(m) > 0
+  let many = int(len(a) / c)
+  for j in 0..many {
+    if masked { if m[j] == 0.0 { continue } }
+    let v = a[j * c + k]
+    n += 1.0
+    s += v
+    q += v * v
+    if v < low {
+      low = v
+      at_low = j
+    }
+    if v > high {
+      high = v
+      at_high = j
+    }
+  }
+  o[0] = n
+  o[1] = s
+  o[2] = q
+  o[3] = low
+  o[4] = high
+  o[5] = float(at_low)
+  o[6] = float(at_high)
+}
+fn facts(src, mask, k: int = 0) {
+  let o = Float64Array(7)
+  facts_(src.data, mask?.data ?? Float64Array(0), o, src.channels, k)
+  return o
+}
+# one number for each channel
+pub fn mean(src, mask = nil) = [for_mean(facts(src, mask, k)) for k in 0..src.channels]
+fn for_mean(f) = f[0] == 0 ? 0 : f[1] / f[0]
+pub fn sumElems(src) = [facts(src, nil, k)[1] for k in 0..src.channels]
+# [means, standard deviations]
+pub fn meanStdDev(src, mask = nil) {
+  let all = [facts(src, mask, k) for k in 0..src.channels]
+  return [[for_mean(f) for f in all], [Math.sqrt(Math.max(0, f[2] / Math.max(1, f[0]) - for_mean(f) ** 2)) for f in all]]
+}
+# [least, most, where the least is [x, y], where the most is]
+pub fn minMaxLoc(src, mask = nil) {
+  need_gray(src, "minMaxLoc")
+  let f = facts(src, mask)
+  let place = i => [i % src.cols, Math.floor(i / src.cols)]
+  return [f[3], f[4], place(f[5]), place(f[6])]
+}
+pub fn countNonZero(src) {
+  need_gray(src, "countNonZero")
+  return count_(src.data)
+}
+@native
+fn count_(a: [float]) -> int {
+  var n = 0
+  for i in 0..len(a) { if a[i] != 0.0 { n += 1 } }
+  return n
+}
+pub let NORM_INF = 1
+pub let NORM_L1 = 2
+pub let NORM_L2 = 4
+pub let NORM_HAMMING = 6
+pub let NORM_MINMAX = 32
+pub fn norm(src, other = nil, kind: int = 4) {
+  let a = other is Mat ? Mat(src.rows, src.cols, src.channels, subtract_(src, other), "float") : src
+  return norm_(a.data, kind)
+}
+fn subtract_(a, b) {
+  same_size(a, b, "norm")
+  let o = Float64Array(a.data.length)
+  two(a.data, b.data, o, 0, 1, -1, 0)
+  return o
+}
+@native
+fn norm_(a: [float], kind: int) -> float {
+  var s = 0.0
+  for i in 0..len(a) {
+    if kind == 1 { s = max(s, abs(a[i])) } else if kind == 2 { s += abs(a[i]) } else { s += a[i] * a[i] }
+  }
+  return kind == 4 ? Math.sqrt(s) : s
+}
+pub fn PSNR(a, b) {
+  let d = norm(a, b) ** 2 / a.data.length
+  return d == 0 ? 361.2 : 10 * Math.log10(255 * 255 / d)
+}
+pub fn normalize(src, alpha: float = 1, beta: float = 0, kind: int = 4) {
+  var k = 1.0
+  var b = 0.0
+  if kind == 32 {
+    let all = [facts(src, nil, c) for c in 0..src.channels]
+    let low = Math.min(...all.map(f => f[3]))
+    let high = Math.max(...all.map(f => f[4]))
+    k = high - low < 1e-300 ? 0 : (Math.max(alpha, beta) - Math.min(alpha, beta)) / (high - low)
+    b = Math.min(alpha, beta) - low * k
+  } else {
+    let n = norm(src, nil, kind)
+    k = n == 0 ? 0 : alpha / n
+  }
+  let o = Float64Array(src.data.length)
+  two(src.data, src.data, o, 0, k, 0, b)
+  return like(src, o)
+}
+
+# ---------- histograms ----------
+# How many dots have each value: 256 numbers (or `bins`, between low and high)
+# As in Python: calcHist([img], [0], nil, [256], [0, 256]), or only calcHist(img, 0). Gives a list
+pub fn calcHist(src, channel = 0, mask = nil, bins = 256, range_ = [0, 256]) {
+  if src is list { return calcHist(src[0], channel is list ? channel[0] : channel, mask, bins is list ? bins[0] : bins, range_) }
+  let o = Float64Array(bins)
+  hist_(src.data, mask?.data ?? Float64Array(0), o, src.channels, channel, range_[0], range_[1])
+  return Array.from(o)
+}
+@native
+fn hist_(a: [float], m: [float], o: [float], c: int, k: int, low: float, high: float) {
+  let n = len(o)
+  let masked = len(m) > 0
+  let wide = n / (high - low)
+  for i in 0..int(len(a) / c) {
+    if masked { if m[i] == 0.0 { continue } }
+    let v = a[i * c + k]
+    if v < low or v >= high { continue }
+    o[int(Math.floor((v - low) * wide))] += 1.0
+  }
+}
+pub fn equalizeHist(src) {
+  need_gray(src, "equalizeHist")
+  let h = calcHist(src)
+  let first = h.findIndex(v => v > 0)
+  let total = src.data.length
+  if h[first] == total { return src.copy() }
+  let k = 255 / (total - h[first])
+  var s = 0
+  let t = Float64Array(256)
+  for i in first + 1..256 {
+    s += h[i]
+    t[i] = s * k
+  }
+  whole(t)
+  return LUT(src, t)
+}
+# Better contrast in each part of the picture. createCLAHE(2, [8, 8]).apply(gray)
+pub class CLAHE {
+  fn init(clip: float, tiles) {
+    self.clip = clip
+    self.tiles = tiles
+  }
+  fn apply(src) {
+    need_gray(src, "CLAHE")
+    let [tx, ty] = self.tiles
+    let right = (tx - src.cols % tx) % tx
+    let below = (ty - src.rows % ty) % ty
+    let all = right == 0 and below == 0 ? src : copyMakeBorder(src, 0, ty - src.rows % ty, 0, tx - src.cols % tx, 4)
+    let w = Math.floor(all.cols / tx)
+    let h = Math.floor(all.rows / ty)
+    let area = w * h
+    let most = self.clip > 0 ? Math.max(1, Math.floor(self.clip * area / 256)) : 0
+    let t = Float64Array(tx * ty * 256)
+    clahe_tables(all.data, t, all.cols, tx, ty, w, h, most, 255 / area)
+    whole(t)
+    let o = Float64Array(src.data.length)
+    clahe_mix(src.data, o, t, src.cols, src.rows, tx, ty, w, h)
+    return like(src, o)
+  }
+}
+pub fn createCLAHE(clipLimit: float = 40, tileGridSize = [8, 8]) = CLAHE(clipLimit, tileGridSize)
+@native
+fn clahe_tables(a: [float], t: [float], sw: int, tx: int, ty: int, w: int, h: int, most: int, k: float) {
+  for r in 0..ty { for q in 0..tx {
+    let to = (r * tx + q) * 256
+    for y in r * h..(r + 1) * h { for x in q * w..(q + 1) * w { t[to + int(a[y * sw + x])] += 1.0 } }
+    if most > 0 {
+      var extra = 0
+      for i in 0..256 {
+        let v = int(t[to + i])
+        if v > most {
+          extra += v - most
+          t[to + i] = float(most)
+        }
+      }
+      let each = int(Math.floor(extra / 256))
+      var rest = extra - each * 256
+      for i in 0..256 { t[to + i] += float(each) }
+      if rest > 0 {
+        let step = max(1, int(Math.floor(256 / rest)))
+        var i = 0
+        while i < 256 and rest > 0 {
+          t[to + i] += 1.0
+          i += step
+          rest -= 1
+        }
+      }
+    }
+    var s = 0.0
+    for i in 0..256 {
+      s += t[to + i]
+      t[to + i] = s * k
+    }
+  } }
+}
+@native
+fn clahe_mix(a: [float], o: [float], t: [float], w: int, h: int, tx: int, ty: int, tw: int, th: int) {
+  for y in 0..h {
+    let fy = y / th - 0.5
+    let y1 = int(Math.floor(fy))
+    let b = fy - y1
+    let r1 = max(y1, 0) * tx
+    let r2 = min(y1 + 1, ty - 1) * tx
+    for x in 0..w {
+      let fx = x / tw - 0.5
+      let x1 = int(Math.floor(fx))
+      let c = fx - x1
+      let q1 = max(x1, 0)
+      let q2 = min(x1 + 1, tx - 1)
+      let v = int(a[y * w + x])
+      o[y * w + x] = (t[(r1 + q1) * 256 + v] * (1 - c) + t[(r1 + q2) * 256 + v] * c) * (1 - b) + (t[(r2 + q1) * 256 + v] * (1 - c) + t[(r2 + q2) * 256 + v] * c) * b
+    }
+  }
+}

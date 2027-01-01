@@ -1,0 +1,559 @@
+# ocr.velo - reads printed text in pictures: scans, screenshots and photos. Portuguese, English, Spanish and what uses the same letters.
+# It runs on the device, without internet. The network was trained for VelloScript, and the whole path is in pure Velo.
+#
+#   use ocr
+#   let page = ocr.read("receipt.jpg")            # in a page: ocr.read(canvas.getContext("2d").getImageData(0, 0, w, h))
+#   print(page.text)
+#   for line in page.lines { print(line.text, line.sure, line.box) }
+#
+# What it does: finds the page if it is a photo ({photo: true}), turns the text until it is straight, finds the lines (columns too),
+# and a neural network reads each line. It does not read handwriting.
+use "./ocr_model" { WEIGHTS, SCALES }
+use vellocv as cv
+
+let LETTERS = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]_`abcdefghijklmnopqrstuvwxyz\{|\}~áàâãäçéèêëíìîïñóòôõöúùûüÁÀÂÃÄÇÉÈÊËÍÌÎÏÑÓÒÔÕÖÚÙÛÜºª°€£§–—“”‘’•¿¡×÷±«»©®²³µ"
+let TALL = 32
+let SIZE = 144
+let KINDS = 168
+# [outputs, inputs of each one] of every layer
+let PLAN = [[16, 25], [32, 144], [64, 288], [96, 576], [144, 192], ...[0, 1, 2, 3, 4, 5].flatMap(i => [[144, 5], [144, 144]]), [168, 144]]
+
+# ---------- the network ----------
+var net = nil
+fn bytes_of(text) = Uint8Array.from(atob(text), c => c.charCodeAt(0))
+fn load() {
+  if net != nil { return net }
+  let w = Int8Array(bytes_of(WEIGHTS).buffer)
+  let s = Float32Array(bytes_of(SCALES).buffer)
+  let out = []
+  var a = 0
+  var b = 0
+  for [n, m] in PLAN {
+    let q = Float64Array(n * m)
+    for i in 0..n { for j in 0..m { q[i * m + j] = w[a + i * m + j] * s[b + i] } }
+    out.push({w: q, b: Float64Array.from(s.subarray(b + n, b + 2 * n))})
+    a += n * m
+    b += 2 * n
+  }
+  net = out
+  return net
+}
+# A filter over the picture, with a step for the height and for the width
+@native(reorder: true)
+fn look_(w: [float], b: [float], x: [float], y: [float], h: int, wd: int, c: int, k: int, sy: int, sx: int) {
+  let n = len(b)
+  let r = int(k / 2)
+  let oh = int((h + sy - 1) / sy)
+  let ow = int((wd + sx - 1) / sx)
+  for i in 0..oh { for j in 0..ow {
+    let cy = i * sy - r
+    let cx = j * sx - r
+    let v0 = max(0, 0 - cx)
+    let run = (min(k, wd - cx) - v0) * c
+    for f in 0..n {
+      var s = b[f]
+      for u in max(0, 0 - cy)..min(k, h - cy) {
+        let from = ((cy + u) * wd + cx + v0) * c
+        let at = ((f * k + u) * k + v0) * c
+        for q in 0..run { s += w[at + q] * x[from + q] }
+      }
+      y[(i * ow + j) * n + f] = s > 0.0 ? s : s * 0.05
+    }
+  } }
+}
+@native(reorder: true)
+fn mix_(w: [float], b: [float], x: [float], y: [float], n: int, m: int, bend: bool) {
+  for t in 0..int(len(x) / m) { for f in 0..n {
+    var s = b[f]
+    for q in 0..m { s += w[f * m + q] * x[t * m + q] }
+    y[t * n + f] = s > 0.0 or not bend ? s : s * 0.05
+  } }
+}
+# 5 moments of each number, far from each other, and then all the numbers together. x changes
+@native(reorder: true)
+fn around_(k: [float], w: [float], b: [float], x: [float], n: int, far: int) {
+  let steps = int(len(x) / n)
+  let y = Float64Array(len(x))
+  for t in 0..steps { for u in 0..5 {
+    let from = t + (u - 2) * far
+    if from < 0 or from >= steps { continue }
+    for q in 0..n { y[t * n + q] += k[q * 5 + u] * x[from * n + q] }
+  } }
+  for t in 0..steps { for f in 0..n {
+    var s = b[f]
+    for q in 0..n { s += w[f * n + q] * y[t * n + q] }
+    x[t * n + f] += s > 0.0 ? s : s * 0.05
+  } }
+}
+@native
+fn stack_(x: [float], y: [float], h: int, wd: int, c: int) {
+  for i in 0..h { for j in 0..wd { for q in 0..c { y[(j * h + i) * c + q] = x[(i * wd + j) * c + q] } } }
+}
+# the most probable sign of each moment, and how probable it is
+@native
+fn best_(x: [float], sign: [float], sure: [float], n: int) {
+  for t in 0..len(sign) {
+    var top = 0
+    for q in 1..n { if x[t * n + q] > x[t * n + top] { top = q } }
+    var sum = 0.0
+    for q in 0..n { sum += Math.exp(x[t * n + q] - x[t * n + top]) }
+    sign[t] = top
+    sure[t] = 1 / sum
+  }
+}
+# ink: 32 rows of numbers, 0 is paper and 1 is ink. Gives [{c, at, sure}], at: the column
+fn signs(ink, wide: int) {
+  let p = load()
+  var x = ink
+  var h = TALL
+  var w = wide
+  var c = 1
+  for [i, [k, sy, sx]] in [[5, 2, 2], [3, 2, 2], [3, 2, 1], [3, 2, 1]].entries() {
+    let n = PLAN[i][0]
+    let y = Float64Array(Math.ceil(h / sy) * Math.ceil(w / sx) * n)
+    look_(p[i].w, p[i].b, x, y, h, w, c, k, sy, sx)
+    h = Math.ceil(h / sy)
+    w = Math.ceil(w / sx)
+    c = n
+    x = y
+  }
+  let flat = Float64Array(x.length)
+  stack_(x, flat, h, w, c)
+  x = Float64Array(w * SIZE)
+  mix_(p[4].w, p[4].b, flat, x, SIZE, h * c, true)
+  for i, far in [1, 2, 4, 1, 2, 4] { around_(p[5 + i * 2].w, p[6 + i * 2].w, p[6 + i * 2].b, x, SIZE, far) }
+  let y = Float64Array(w * KINDS)
+  mix_(p[17].w, p[17].b, x, y, KINDS, SIZE, false)
+  let sign = Float64Array(w)
+  let sure = Float64Array(w)
+  best_(y, sign, sure, KINDS)
+  let out = []
+  var last = 0
+  for t in 0..w {
+    let s = sign[t]
+    if s != 0 {
+      # the same sign in the next moment is the same letter
+      if s == last {
+        let o = out.at(-1)
+        o.to = t
+        o.sure = Math.max(o.sure, sure[t])
+      } else { out.push({c: LETTERS[s - 1], from: t, to: t, sure: sure[t]}) }
+    }
+    last = s
+  }
+  return out
+}
+
+# ---------- one line ----------
+# Cuts a line that may be inclined: from (x, y), which is the top left corner, wide and tall, turned by the angle a.
+# Each dot of the result is the average of the dots that it covers
+@native
+fn cut_(g: [float], w: int, h: int, o: [float], ow: int, x: float, y: float, step: float, ca: float, sa: float) {
+  let many = max(1, int(Math.ceil(step)))
+  for j in 0..32 { for i in 0..ow {
+    var s = 0.0
+    for v in 0..many { for u in 0..many {
+      let a = (i + (u + 0.5) / many) * step
+      let b = (j + (v + 0.5) / many) * step
+      let px = max(0.0, min(w - 1.001, x + a * ca - b * sa - 0.5))
+      let py = max(0.0, min(h - 1.001, y + a * sa + b * ca - 0.5))
+      let x0 = int(Math.floor(px))
+      let y0 = int(Math.floor(py))
+      let fx = px - x0
+      let fy = py - y0
+      let k = y0 * w + x0
+      s += (g[k] * (1 - fx) + g[k + 1] * fx) * (1 - fy) + (g[k + w] * (1 - fx) + g[k + w + 1] * fx) * fy
+    } }
+    o[j * ow + i] = s / (many * many) / 255
+  } }
+}
+fn ink_of(a, light: bool) {
+  if light { for i in 0..a.length { a[i] = 1 - a[i] } }
+  let s = a.slice().sort()
+  let low = s[Math.floor(s.length * 0.01)]
+  let high = s[Math.floor(s.length * 0.9)]
+  let k = 1 / Math.max(0.12, high - low)
+  for i in 0..a.length { a[i] = clamp((high - a[i]) * k, 0, 1.2) }
+  return a
+}
+# at: {x, y, wide, tall, angle} of the line in the gray picture
+fn read_at(g, at, light: bool) {
+  let step = at.tall / TALL
+  let ow = Math.max(16, Math.ceil(at.wide / step))
+  let cut = Float64Array(TALL * ow)
+  cut_(g.data, g.cols, g.rows, cut, ow, at.x, at.y, step, Math.cos(at.angle), Math.sin(at.angle))
+  let found = signs(ink_of(cut, light), ow)
+  let words = []
+  var now = nil
+  for s in found {
+    if s.c == " " {
+      now = nil
+      continue
+    }
+    if now == nil {
+      now = {text: "", all: []}
+      words.push(now)
+    }
+    now.text += s.c
+    now.all.push(s)
+  }
+  # inside a word there is no long dash: "2027-A"
+  for w in words { w.text = w.text.replace(RegExp("([\\p\{L\}\\p\{N\}])[–—](?=[\\p\{L\}\\p\{N\}])", "gu"), "$1-") }
+  let box = (from, to) => {
+    let [a, b] = [Math.max(0, (from * 4 - 3) * step), Math.min(at.wide, (to * 4 + 7) * step)]
+    let p = (u, v) => [at.x + u * Math.cos(at.angle) - v * Math.sin(at.angle), at.y + u * Math.sin(at.angle) + v * Math.cos(at.angle)]
+    return [p(a, at.tall * 0.1), p(b, at.tall * 0.1), p(b, at.tall * 0.9), p(a, at.tall * 0.9)]
+  }
+  let sure = list => list.length == 0 ? 0 : Math.exp(list.reduce((t, s) => t + Math.log(s.sure), 0) / list.length)
+  return {
+    text: words.map(w => w.text).join(" "),
+    sure: sure(words.flatMap(w => w.all)),
+    words: words.map(w => ({text: w.text, sure: round(sure(w.all), 3), corners: box(w.all[0].from, w.all.at(-1).to)})),
+    corners: words.length == 0 ? box(0, 0) : box(words[0].all[0].from, words.at(-1).all.at(-1).to),
+  }
+}
+
+# ---------- where the lines are ----------
+fn pieces(g, light: bool) {
+  # dark or light, against what is around: shadows do not matter
+  let side = clamp(Math.floor(Math.min(g.cols, g.rows) / 16) * 2 + 1, 15, 61)
+  let b = cv.adaptiveThreshold(g, 255, cv.ADAPTIVE_THRESH_MEAN_C, light ? cv.THRESH_BINARY : cv.THRESH_BINARY_INV, side, light ? -14 : 14)
+  let [n, labels, stats] = cv.connectedComponentsWithStats(b, 8)
+  let out = []
+  for i in 1..n {
+    let [x, y, w, h, area] = [0, 1, 2, 3, 4].map(k => stats is list ? stats[i][k] : stats.at(i, k))
+    # specks, long rules and big pictures are not letters
+    if h > g.rows * 0.5 or w > g.cols * 0.7 or area < 4 { continue }
+    out.push({x: x, y: y, w: w, h: h, area: area})
+  }
+  return out
+}
+fn middle(list, share = 0.5) {
+  if list.length == 0 { return 0 }
+  return list.slice().sort((a, b) => a - b)[Math.min(list.length - 1, Math.floor(list.length * share))]
+}
+# How much the page is turned, in radians: with the right angle, the feet of the letters are in a few rows
+fn slope_of(all) {
+  let tall = middle(all.map(p => p.h))
+  let some = all.filter(p => p.h > tall * 0.6 and p.h < tall * 2.5 and p.w < tall * 4).slice(0, 4000)
+  if len(some) < 12 { return 0 }
+  let px = Float64Array.from(some, p => p.x + p.w / 2)
+  let py = Float64Array.from(some, p => p.y + p.h)
+  let try_ = (from, to, step) => {
+    let o = Float64Array(2)
+    o[0] = -1
+    rows_(px, py, from * Math.PI / 180, to * Math.PI / 180, step * Math.PI / 180, Math.max(1, tall / 5), o)
+    return o
+  }
+  let wide = try_(-45, 45, 0.5)
+  let fine = try_(wide[1] * 180 / Math.PI - 0.6, wide[1] * 180 / Math.PI + 0.6, 0.05)
+  let zero = try_(0, 0.001, 1)
+  # the angle has to be clearly better than none
+  return fine[0] > zero[0] * 1.08 ? fine[1] : 0
+}
+@native
+fn rows_(x: [float], y: [float], from: float, to: float, step: float, size: float, best: [float]) {
+  var low = 1e300
+  var high = 0.0 - 1e300
+  for i in 0..len(x) {
+    low = min(low, y[i] - abs(x[i]))
+    high = max(high, y[i] + abs(x[i]))
+  }
+  let n = int((high - low) / size) + 3
+  let h = Float64Array(n)
+  for k in 0..int((to - from) / step) + 1 {
+    let a = from + k * step
+    let c = Math.cos(a)
+    let s = Math.sin(a)
+    for i in 0..n { h[i] = 0 }
+    for i in 0..len(x) { 
+      let p = (y[i] * c - x[i] * s - low) / size
+      let q = max(0, min(n - 2, int(Math.floor(p))))
+      h[q] += 1 - (p - q)
+      h[q + 1] += p - q
+    }
+    var sum = 0.0
+    for i in 0..n { sum += h[i] * h[i] }
+    if sum > best[0] {
+      best[0] = sum
+      best[1] = a
+    }
+  }
+}
+# The pieces into lines: each letter looks for the next one at its right
+fn lines_of(all) {
+  if len(all) == 0 { return [] }
+  let usual = middle(all.filter(p => p.h >= 5).map(p => p.h))
+  # letters: not too small. Dots and accents come later
+  let big = all.filter(p => p.h >= 5 and p.h >= usual * 0.35 and p.w < p.h * 12 and not (p.area > p.w * p.h * 0.9 and p.w > p.h * 2.5)).sort((a, b) => a.x - b.x)
+  let n = len(big)
+  let next = big.map(p => nil)
+  let taken = big.map(p => -1)
+  for i in 0..n {
+    let p = big[i]
+    var best = 1e9
+    for j in i + 1..n {
+      let q = big[j]
+      let size = Math.max(p.h, q.h)
+      let gap = q.x - (p.x + p.w)
+      if q.x - p.x - p.w > size * 2.2 + 40 and gap > size * 2.2 { break }
+      if gap > size * 1.6 or q.x + q.w / 2 <= p.x + p.w / 2 { continue }
+      if Math.max(p.h, q.h) > Math.min(p.h, q.h) * 2.8 { continue }
+      let same = Math.min(p.y + p.h, q.y + q.h) - Math.max(p.y, q.y)
+      if same < Math.min(p.h, q.h) * 0.5 { continue }
+      let cost = Math.max(0, gap) + abs(p.y + p.h - q.y - q.h) * 0.5
+      if cost < best {
+        best = cost
+        next[i] = j
+      }
+    }
+  }
+  # groups of letters that are linked
+  let boss = big.map((p, i) => i)
+  let top = i => {
+    var k = i
+    while boss[k] != k {
+      boss[k] = boss[boss[k]]
+      k = boss[k]
+    }
+    return k
+  }
+  for i in 0..n { if next[i] != nil { boss[top(next[i])] = top(i) } }
+  let groups = Map()
+  for i in 0..n {
+    let k = top(i)
+    if not groups.has(k) { groups.set(k, []) }
+    groups.get(k).push(big[i])
+  }
+  var out = [...groups.values()].map(list => frame(list))
+  # two parts of the same line, with a wide space between them, or one over the other
+  var changed = true
+  while changed {
+    changed = false
+    out.sort((a, b) => a.x0 - b.x0)
+    for i in 0..len(out) {
+      for j in i + 1..len(out) {
+        let [a, b] = [out[i], out[j]]
+        let size = Math.max(a.body, b.body)
+        if b.x0 > a.x1 + size * 4 { break }
+        if b.x0 > a.x1 + size * 2.6 { continue }
+        if size > Math.min(a.body, b.body) * 1.7 and len(a.list) > 2 and len(b.list) > 2 { continue }
+        let at = (b.x0 + Math.min(b.x1, Math.max(a.x1, b.x0))) / 2
+        let same = Math.min(a.foot(at), b.foot(at)) - Math.max(a.foot(at) - a.body, b.foot(at) - b.body)
+        if same > Math.min(a.body, b.body) * 0.55 {
+          out[i] = frame([...a.list, ...b.list])
+          out.splice(j, 1)
+          changed = true
+          break
+        }
+      }
+      if changed { break }
+    }
+  }
+  # commas, quotes and accents are not lines: the line that they belong to already reads them
+  let inside = (a, b) => {
+    let x = (a.x0 + a.x1) / 2
+    let y = a.foot(x) - a.body / 2
+    return a.body < b.body * 0.62 and len(a.list) <= 6 and x > b.x0 - b.body and x < b.x1 + b.body and y > b.foot(x) - b.body * 1.5 and y < b.foot(x) + b.body * 0.5
+  }
+  out = out.filter(l => l.body >= 5 and not out.some(b => inside(l, b)))
+  # A line with only small letters ("no one saw us") does not say how tall the others are: lines with small letters of the same size tell it
+  let small = out.map(l => middle(l.over, 0.4))
+  let told = out.map((l, i) => {
+    let same = out.filter((m, j) => abs(small[j] - small[i]) <= Math.max(1, small[i] * 0.09) and len(m.list) > 5)
+    return Math.max(l.body, middle(same.map(m => m.body), 0.6))
+  })
+  out.forEach((l, i) => { l.body = Math.min(told[i], l.body * 1.6) })
+  # Full stops, dashes and quotes at the ends are far from the letters in some fonts: the line goes up to them
+  let used = Set(out.flatMap(l => l.list))
+  let loose = all.filter(p => not used.has(p) and p.area >= 4 and p.w < p.h * 14)
+  for l in out {
+    let near = loose.filter(p => p.h < l.body * 1.3 and p.h > l.body * 0.08 and p.w < l.body * 1.6).filter(p => {
+      let y = p.y + p.h / 2
+      let f = l.foot(p.x)
+      return y < f + l.body * 0.35 and y > f - l.body * 1.25
+    })
+    for p in near.sort((a, b) => a.x - b.x) { if p.x + p.w > l.x1 and p.x - l.x1 < l.body * 1.5 { l.x1 = p.x + p.w } }
+    for p in near.sort((a, b) => b.x - a.x) { if p.x < l.x0 and l.x0 - p.x - p.w < l.body * 1.5 { l.x0 = p.x } }
+  }
+  return out
+}
+# the line under the letters, and how tall they are
+fn frame(list) {
+  let x0 = Math.min(...list.map(p => p.x))
+  let x1 = Math.max(...list.map(p => p.x + p.w))
+  let feet = list.map(p => [p.x + p.w / 2, p.y + p.h])
+  var k = 0
+  var base = middle(feet.map(f => f[1]), 0.45)
+  let tall0 = middle(list.map(p => p.h), 0.8)
+  if x1 - x0 > tall0 * 4 and len(list) >= 5 {
+    # the inclination that most pairs of letters give
+    let s = []
+    let step = Math.max(1, Math.floor(feet.length / 40))
+    for i in range(0, feet.length, step) { for j in range(i + 1, feet.length, step) {
+      let far = feet[j][0] - feet[i][0]
+      if abs(far) > (x1 - x0) * 0.25 { s.push((feet[j][1] - feet[i][1]) / far) }
+    } }
+    k = clamp(middle(s), -0.3, 0.3)
+    base = middle(feet.map(f => f[1] - k * f[0]), 0.45)
+  }
+  let foot = x => base + k * x
+  let over = list.map(p => foot(p.x + p.w / 2) - p.y).filter(v => v > 0)
+  return {list: list, over: over, x0: x0, x1: x1, k: k, foot: foot, body: Math.max(1, middle(over, 0.85))}
+}
+# Columns: an empty strip from top to bottom separates them
+fn in_order(lines, level = 0) {
+  if len(lines) < 2 or level > 6 { return lines }
+  let size = middle(lines.map(l => l.body))
+  let split = (key0, key1, least) => {
+    let s = lines.slice().sort((a, b) => key0(a) - key0(b))
+    var end = key1(s[0])
+    var best = nil
+    for i in 1..len(s) {
+      let gap = key0(s[i]) - end
+      if gap > least and (best == nil or gap > best.gap) { best = {gap: gap, at: i} }
+      end = Math.max(end, key1(s[i]))
+    }
+    return best == nil ? nil : {gap: best.gap, parts: [s.slice(0, best.at), s.slice(best.at)]}
+  }
+  let side = split(l => l.x0, l => l.x1, size * 1.2)
+  let down = split(l => l.y0, l => l.y1, size * 0.9)
+  # names and prices side by side are a table, which is read row by row: a column has 3 lines or more, and they are long
+  if side != nil and side.parts.every(p => len(p) >= 3 and middle(p.map(l => l.count)) >= 14) and (down == nil or side.gap > down.gap * 0.5) { return side.parts.flatMap(p => in_order(p, level + 1)) }
+  if down != nil { return down.parts.flatMap(p => in_order(p, level + 1)) }
+  # rows, and in each row from left to right
+  let rows = []
+  for l in lines.slice().sort((a, b) => a.at - b.at) {
+    let r = rows.at(-1)
+    if r != nil and l.at - r[0].at < size * 0.6 { r.push(l) } else { rows.push([l]) }
+  }
+  return rows.flatMap(r => r.sort((a, b) => a.x0 - b.x0))
+}
+
+# ---------- the whole page ----------
+fn gray_of(img) {
+  var m = img
+  if img is str { m = cv.imread(img, 0) } else if not (img is cv.Mat) {
+    if img.data == nil or img.width == nil { throw Error("ocr.read: give the path of a file, a picture of vellocv, or \{width, height, data\} with 4 numbers for each dot") }
+    m = cv.from_rgba(img)
+  }
+  return m.channels == 1 ? m : cv.cvtColor(m, m.channels == 4 ? cv.COLOR_BGRA2GRAY : cv.COLOR_BGR2GRAY)
+}
+fn scan(g, light: bool, busy = [], few = 0) {
+  let out = []
+  var lines = lines_of(pieces(g, light))
+  if few > 0 { lines = lines.sort((a, b) => len(b.list) - len(a.list)).slice(0, few) }
+  for l in lines {
+    let em = l.body / 0.72
+    let tall = em * 1.22
+    let angle = Math.atan(l.k)
+    let x = l.x0 - em * 0.2
+    let y = l.foot(l.x0) - em * 0.96
+    let mid = [(l.x0 + l.x1) / 2, l.foot((l.x0 + l.x1) / 2) - l.body / 2]
+    if busy.some(b => mid[0] > b.x0 and mid[0] < b.x1 and mid[1] > b.y0 and mid[1] < b.y1) { continue }
+    let r = read_at(g, {x: x, y: y, wide: (l.x1 - l.x0) / Math.cos(angle) + em * 0.7, tall: tall, angle: angle}, light)
+    if r.text == "" { continue }
+    out.push({...r, body: l.body, at: l.foot((l.x0 + l.x1) / 2), x0: l.x0, x1: l.x1, y0: Math.min(l.foot(l.x0), l.foot(l.x1)) - l.body, y1: Math.max(l.foot(l.x0), l.foot(l.x1)), count: r.text.replaceAll(" ", "").length})
+  }
+  return out
+}
+# opts: {photo: false (true finds the sheet of paper and straightens it), turned: true (also tries the page upside down or on its side,
+# when it cannot read it), light: true (also looks for light letters over dark), least: 0.5 (lines less sure than this are left out)}
+# Gives {text, sure, angle, lines: [{text, sure, box, corners, words}]}. sure: from 0 to 1. box: [x, y, width, height]
+pub fn read(img, opts = {}) {
+  let whole = gray_of(img)
+  var g = whole
+  # the way back from the picture that was read to the original: a matrix for the corners
+  var back = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
+  if opts.photo == true {
+    let c = cv.find_page(g)
+    if c != nil {
+      let far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1])
+      let w = Math.round(Math.max(far(c[0], c[1]), far(c[3], c[2])))
+      let h = Math.round(Math.max(far(c[0], c[3]), far(c[1], c[2])))
+      let to = [[0, 0], [w - 1, 0], [w - 1, h - 1], [0, h - 1]]
+      back = cv.getPerspectiveTransform(to, c)
+      g = cv.warpPerspective(g, cv.getPerspectiveTransform(c, to), [w, h], cv.INTER_LINEAR, cv.BORDER_REPLICATE)
+    }
+  }
+  # a dark page (the dark mode of a screen): what is dark becomes light
+  if middle([g.data[Math.floor((i + 0.5) * g.data.length / 4001)] for i in 0..4001]) < 110 { g = cv.bitwise_not(g) }
+  # very small letters are easier to find in a bigger picture
+  let size = middle(pieces(g, false).filter(p => p.h >= 4).map(p => p.h))
+  if size > 0 and size < 9 and g.cols * g.rows < 4e6 {
+    let k = size < 6 ? 3 : 2
+    g = cv.resize(g, nil, k, k, cv.INTER_CUBIC)
+    back = times3(back, [[1 / k, 0, 0], [0, 1 / k, 0], [0, 0, 1]])
+  }
+  var best = attempt(g, opts)
+  if opts.turned != false and best.score < 0.92 {
+    # some lines are enough to know which side is up
+    best = attempt(g, opts, 10)
+    let first = best
+    for turn in [cv.ROTATE_90_CLOCKWISE, cv.ROTATE_180, cv.ROTATE_90_COUNTERCLOCKWISE] {
+      let t = attempt(cv.rotate(g, turn), opts, 10)
+      if t.score * Math.sqrt(t.count) > best.score * Math.sqrt(best.count) * 1.05 {
+        best = t
+        let [w, h] = [g.cols, g.rows]
+        best.back = times3(turn == cv.ROTATE_180 ? [[-1, 0, w], [0, -1, h], [0, 0, 1]] : (turn == cv.ROTATE_90_CLOCKWISE ? [[0, 1, 0], [-1, 0, h], [0, 0, 1]] : [[0, -1, w], [1, 0, 0], [0, 0, 1]]), best.back)
+        best.turn = turn == cv.ROTATE_180 ? 180 : (turn == cv.ROTATE_90_CLOCKWISE ? -90 : 90)
+        best.how = turn
+      }
+    }
+    let all = attempt(best == first ? g : cv.rotate(g, best.how), opts)
+    best = {...best, ...all, back: best.back}
+  }
+  back = times3(back, best.back)
+  let place = corners => cv.perspectiveTransform(corners, back)
+  let boxed = c => {
+    let [xs, ys] = [c.map(p => p[0]), c.map(p => p[1])]
+    let [x, y] = [Math.max(0, Math.floor(Math.min(...xs))), Math.max(0, Math.floor(Math.min(...ys)))]
+    return [x, y, Math.min(whole.cols, Math.ceil(Math.max(...xs))) - x, Math.min(whole.rows, Math.ceil(Math.max(...ys))) - y]
+  }
+  let done = best.lines.map(l => {
+    let c = place(l.corners)
+    return {text: l.text, sure: round(l.sure, 3), box: boxed(c), corners: c, words: l.words.map(w => {
+      let q = place(w.corners)
+      return {text: w.text, sure: w.sure, box: boxed(q), corners: q}
+    })}
+  })
+  var text = ""
+  for i, l in best.lines {
+    if i > 0 {
+      let p = best.lines[i - 1]
+      let size = Math.max(l.body, p.body)
+      # side by side (a table), a new paragraph, or the next line
+      text += l.y0 < p.y1 - size * 0.5 and l.x0 > p.x1 ? "  " : (l.y0 - p.y1 > size * 1.6 or l.y1 < p.y0 ? "\n\n" : "\n")
+    }
+    text += l.text
+  }
+  return {text: text, sure: round(best.score, 3), angle: round(best.angle * 180 / Math.PI + (best.turn ?? 0), 2), lines: done}
+}
+fn attempt(g0, opts, few = 0) {
+  var g = g0
+  var back = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
+  let angle = slope_of(pieces(g, false))
+  if abs(angle) > 0.012 {
+    let [c, s] = [Math.cos(angle), Math.sin(angle)]
+    let [w, h] = [Math.ceil(g.cols * abs(c) + g.rows * abs(s)), Math.ceil(g.cols * abs(s) + g.rows * abs(c))]
+    let m = [[c, s, w / 2 - c * g.cols / 2 - s * g.rows / 2], [-s, c, h / 2 + s * g.cols / 2 - c * g.rows / 2]]
+    g = cv.warpAffine(g, m, [w, h], cv.INTER_LINEAR, cv.BORDER_REPLICATE)
+    back = [[c, -s, g0.cols / 2 - c * w / 2 + s * h / 2], [s, c, g0.rows / 2 - s * w / 2 - c * h / 2], [0, 0, 1]]
+  }
+  let least = opts.least ?? 0.5
+  let good = l => l.sure >= least and (l.count > 1 or l.sure > 0.8)
+  let lines = scan(g, false, [], few)
+  # light letters: only where nothing was read
+  let kept = lines.filter(good)
+  if opts.light != false and few == 0 { kept.push(...scan(g, true, kept.filter(l => l.sure > 0.7 and l.count > 1)).filter(l => good(l) and l.sure > 0.75 and l.count > 1)) }
+  let count = lines.reduce((t, l) => t + l.count, 0)
+  let score = Math.max(count == 0 ? 0 : lines.reduce((t, l) => t + l.sure * l.count, 0) / count, 0)
+  return {lines: in_order(kept), score: score, count: count, angle: angle, back: back}
+}
+fn times3(a, b) = [[a[i][0] * b[0][j] + a[i][1] * b[1][j] + a[i][2] * b[2][j] for j in 0..3] for i in 0..3]
+# A picture with only one line of text that fills it: faster, and there is nothing to look for. {text, sure, words}
+pub fn read_line(img, opts = {}) {
+  let g = gray_of(img)
+  let r = read_at(g, {x: 0, y: 0, wide: g.cols, tall: g.rows, angle: 0}, opts.light == true)
+  return {text: r.text, sure: round(r.sure, 3), words: r.words}
+}
