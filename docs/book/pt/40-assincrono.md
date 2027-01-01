@@ -202,17 +202,21 @@ saldo 20
 
 ```velo
 use time
-let relogio = time.every(0.2, fn() { print("tique") })
-await sleep(0.7)
-relogio.stop()
-print("parei o relógio")
+var tiques = 0
+let relogio = time.every(0.2, fn() {
+  tiques += 1
+  print("tique", tiques)
+  if tiques == 3 { relogio.stop() }
+})
+while tiques < 3 { await sleep(0.1) }
+print("o relógio parou")
 ```
 
 ```out
-tique
-tique
-tique
-parei o relógio
+tique 1
+tique 2
+tique 3
+o relógio parou
 ```
 
 ## Exercícios

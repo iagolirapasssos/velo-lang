@@ -53,7 +53,7 @@ A segunda consulta devolve todos os alunos. O visitante escreveu um pedaço do s
 
 ## Embaralhar não é proteger
 
-A cifra de César, do capítulo 19, tem 26 chaves. Um computador testa todas antes de você piscar. E nem precisa testar: a letra mais comum em português é o A.
+A cifra de César, do capítulo 10, tem 26 chaves. Um computador testa todas antes de você piscar. E nem precisa testar: a letra mais comum em português é o A.
 
 ```velo
 fn cifrar(t, k) = t.chars().map(c => c in "a"..="z" ? chr((ord(c) - 97 + k + 26) % 26 + 97) : c).join("")

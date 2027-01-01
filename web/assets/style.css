@@ -107,7 +107,7 @@ footer { border-top: 1px solid var(--line); margin-top: 40px; padding: 28px 24px
 .docs article h1 { font-size: 38px; margin-top: 0; letter-spacing: -0.02em; }
 .docs article h2 { margin-top: 40px; padding-top: 8px; border-top: 1px solid var(--line); }
 .docs article pre { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; overflow: auto; position: relative; }
-.docs article :not(pre) > code { background: var(--panel2); padding: 2px 6px; border-radius: 6px; }
+.docs article :not(pre) > code { background: var(--panel2); padding: 2px 6px; border-radius: 6px; overflow-wrap: anywhere; }
 .docs article table { border-collapse: collapse; width: 100%; margin: 16px 0; font-size: 15px; display: block; overflow-x: auto; }
 .docs article th, .docs article td { border: 1px solid var(--line); padding: 8px 12px; text-align: left; vertical-align: top; }
 .docs article th { background: var(--panel2); }
