@@ -1,4 +1,4 @@
-<!-- translated from docs/libraries.md, sha256 9a31647c8fd283f0 -->
+<!-- translated from docs/libraries.md, sha256 6380c9e4ccd59570 -->
 
 # Usar bibliotecas de outras linguagens
 
@@ -123,3 +123,5 @@ Bibliotecas só de cabeçalho, como a [nlohmann/json](https://github.com/nlohman
 | Ciência de dados, aprendizado de máquina, planilhas | `ai`, `stats` e `csv` da VelloScript, depois Python (numpy, pandas, scikit-learn) |
 | Contas pesadas, jogos, hardware, a maior velocidade | C++ |
 | Um programa que roda em qualquer lugar com um arquivo só | VelloScript e npm (os dois vão dentro do executável) |
+
+Programas completos que usam os dois juntos: [Python e C++ no mesmo programa](python-and-cpp.html).

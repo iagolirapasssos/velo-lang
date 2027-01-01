@@ -3,6 +3,7 @@
 ## Next version
 
 - In the interactive editor (`velo`), Ctrl+C typed just as `input()` showed its question closed the editor. Now it only stops the program, as it should.
+- [Python and C++ in the same program](docs/python-and-cpp.md): a guide in three languages, with four complete programs (`examples/27_python_and_cpp.velo` and `examples/python-cpp`).
 
 ## 1.11.1
 

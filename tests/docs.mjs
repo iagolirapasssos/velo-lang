@@ -48,12 +48,13 @@ console.log(`${same} translated pages match the English ones`);
 {
   const { version, author } = JSON.parse(fs.readFileSync(path.join(docs, "..", "package.json"), "utf8"));
   const read = (f) => fs.readFileSync(path.join(docs, "..", f), "utf8");
-  const cff = read("CITATION.cff"), year = /date-released: "(\d{4})/.exec(cff)?.[1];
+  const cff = read("CITATION.cff"), year = /date-released: "(\d{4})/.exec(cff)?.[1], doi = /value: (10\.\S+)/.exec(cff)?.[1];
   for (const f of ["CITATION.cff", "README.md", "docs/citing.md", "docs/pt/citing.md", "docs/es/citing.md"]) {
     const text = read(f);
     const versions = f === "CITATION.cff" ? [...text.matchAll(/^version: (.+)$/gm)].map((m) => m[1]) : f === "README.md" ? [...text.matchAll(/\(Version (\d+\.\d+\.\d+)\)/g)].map((m) => m[1]) : text.match(/\d+\.\d+\.\d+/g) ?? [];
     if (!versions.length || versions.some((v) => v !== version)) fail(`${f}: the citation should have the version ${version}`);
     if (!text.includes(year)) fail(`${f}: the citation should have the year ${year}`);
+    if (!doi || !text.includes(doi) || [...text.matchAll(/10\.5281\/zenodo\.\d+/g)].some((m) => m[0] !== doi)) fail(`${f}: the DOI should be the one of CITATION.cff, ${doi}`);
     if (f.startsWith("docs/") && !text.includes(author)) fail(`${f}: the author should be ${author}`);
   }
 }

@@ -1,0 +1,48 @@
+# The SQLite library of C++ writes 200,000 readings in a database, and pandas makes the summary.
+# pip install pandas, and the SQLite library: sudo apt install libsqlite3-dev
+# Run: VELO_CXXFLAGS="-lsqlite3" velo run sensors.velo
+let readings = 200_000
+
+extern cpp(readings) {
+  #include <random>
+  #include <cstdio>
+  #include <sqlite3.h>
+  int main() {
+    remove("sensors.db");
+    sqlite3* db;
+    if (sqlite3_open("sensors.db", &db) != SQLITE_OK) { cerr << sqlite3_errmsg(db); return 1; }
+    sqlite3_exec(db, "CREATE TABLE reading (sensor TEXT, hour INTEGER, celsius REAL); BEGIN", 0, 0, 0);
+    sqlite3_stmt* add;
+    sqlite3_prepare_v2(db, "INSERT INTO reading VALUES (?, ?, ?)", -1, &add, 0);
+    const char* names[] = {"kitchen", "garden", "roof"};
+    mt19937 rng(7);
+    for (long long i = 0; i < readings; i++) {
+      int s = rng() % 3, hour = rng() % 24;
+      double noise = (rng() % 2001) / 1000.0 - 1;
+      double celsius = 22 + s * 3 + (2 + s * 2) * sin((hour - 9) * M_PI / 12) + noise;
+      sqlite3_bind_text(add, 1, names[s], -1, SQLITE_STATIC);
+      sqlite3_bind_int(add, 2, hour);
+      sqlite3_bind_double(add, 3, celsius);
+      if (sqlite3_step(add) != SQLITE_DONE) { cerr << sqlite3_errmsg(db); return 1; }
+      sqlite3_reset(add);
+    }
+    sqlite3_finalize(add);
+    sqlite3_exec(db, "COMMIT", 0, 0, 0);
+    sqlite3_close(db);
+  }
+}
+
+let summary = extern py {
+  import sqlite3
+  import pandas as pd
+  db = sqlite3.connect("sensors.db")
+  table = pd.read_sql("SELECT * FROM reading", db)
+  by_hour = table.groupby(["sensor", "hour"])["celsius"].mean()
+  result = [
+      {"sensor": name, "readings": int(len(group)), "mean": float(group["celsius"].mean()), "hottest": int(by_hour[name].idxmax())}
+      for name, group in table.groupby("sensor")
+  ]
+}
+for s in summary {
+  print("{s["sensor"]:<8} {s["readings"]:>6} readings   mean {s["mean"]:.1f} °C   hottest at {s["hottest"]}:00")
+}
