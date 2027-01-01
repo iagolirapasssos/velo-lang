@@ -4,7 +4,7 @@ name: Mobile apps
 on:
   push:
     branches: [main]
-    paths: &paths ["libs/vellomobile/**", "libs/vellocss/**", "libs/advanced/png.velo", "src/**", "tests/mobile/**", ".github/workflows/mobile.yml"]
+    paths: &paths ["libs/vellomobile/**", "libs/vellocss/**", "libs/vellogame/**", "libs/advanced/png.velo", "src/**", "tests/mobile/**", ".github/workflows/mobile.yml"]
   pull_request:
     paths: *paths
   workflow_dispatch:

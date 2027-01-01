@@ -3,8 +3,8 @@ message: "If you use VelloScript in your research, please cite it, with the vers
 type: software
 title: VelloScript
 abstract: "A compiled programming language that is easy to learn, with libraries for science written in the language itself."
-version: 1.10.1
-date-released: "2026-12-31"
+version: 1.11.0
+date-released: "2027-01-01"
 license: Apache-2.0
 repository-code: "https://github.com/iagolirapasssos/velo-lang"
 url: "https://iagolirapasssos.github.io/velo-lang/"

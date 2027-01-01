@@ -188,7 +188,7 @@ print(velloquantum.simulator().run(grover, 1000, 1).get_counts())
 
 ## Games: `vellogame`
 
-A program that calls `vellogame.run_loop` opens a window with `velo run`, and draws in the playground. `await vellogame.run_loop(step)` waits until `step` returns `false`. The full game is [examples/22_vellogame.velo](https://github.com/iagolirapasssos/velo-lang/blob/main/examples/22_vellogame.velo).
+A program that calls `vellogame.run_loop` opens a window with `velo run`, and draws in the playground. `await vellogame.run_loop(step)` waits until `step` returns `false`. The full game is [examples/22_vellogame.velo](https://github.com/iagolirapasssos/velo-lang/blob/main/examples/22_vellogame.velo). See also [Games for computers and phones](games.html).
 
 ```velo
 use vellogame

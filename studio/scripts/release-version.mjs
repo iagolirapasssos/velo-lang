@@ -16,11 +16,15 @@ const cmp = (a, b) => { const x = a.split(".").map(Number), y = b.split(".").map
 let releases = [];
 try {
   const repo = process.env.GITHUB_REPOSITORY || "iagolirapasssos/velo-lang";
-  releases = JSON.parse(execFileSync("gh", ["api", `repos/${repo}/releases?per_page=100`], { encoding: "utf8" }))
+  releases = JSON.parse(execFileSync("gh", ["api", `repos/${repo}/releases?per_page=100`], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }))
     .filter((r) => /^studio-v\d+\.\d+\.\d+$/.test(r.tag_name) && !r.draft)
     .map((r) => ({ version: r.tag_name.slice(8), velo: (/Bundled VelloScript: (\d+\.\d+\.\d+)/.exec(r.body || "") || [])[1] || null }))
     .sort((a, b) => cmp(b.version, a.version));
-} catch (e) { console.error("Could not read the releases: " + e.message); }
+} catch (e) {
+  // without the list there is no way to know what was released: stop, and do not replace the installers of an old version
+  console.error("Could not read the releases: " + e.message);
+  process.exit(1);
+}
 
 let version = studioVersion, release = false;
 const latest = releases[0];

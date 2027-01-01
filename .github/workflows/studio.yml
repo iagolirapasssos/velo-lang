@@ -56,6 +56,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           FORCE: ${{ github.event.inputs.publish }}
         run: |
+          set -o pipefail
           node studio/scripts/release-version.mjs | tee -a "$GITHUB_OUTPUT"
           if [ "${{ github.event_name }}" = "pull_request" ]; then echo "release=false" >> "$GITHUB_OUTPUT"; fi
 

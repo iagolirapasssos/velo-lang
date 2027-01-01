@@ -445,7 +445,7 @@ use velloquantum
 
 ## vellogame
 
-Jogos 2D, com base no pygame. Além dos nomes abaixo: uma constante para cada tecla (`K_a` a `K_z`, `K_0` a `K_9`, `K_UP`, `K_DOWN`, `K_LEFT`, `K_RIGHT`, `K_SPACE`, `K_RETURN`, `K_ESCAPE`, `K_TAB`, `K_BACKSPACE`, `K_LSHIFT`, `K_RSHIFT`, `K_LCTRL`, `K_LALT`), para cada tipo de evento (`QUIT`, `KEYDOWN`, `KEYUP`, `MOUSEMOTION`, `MOUSEBUTTONDOWN`, `MOUSEBUTTONUP`, `MOUSEWHEEL`, `WINDOWRESIZED`, `USEREVENT`), as opções `SRCALPHA`, `RESIZABLE` e `FULLSCREEN`, e as cores `BLACK`, `WHITE`, `RED`, `GREEN`, `BLUE`, `YELLOW`, `CYAN`, `MAGENTA`, `ORANGE`, `PURPLE`, `GRAY`, `DARK_GRAY`, `LIGHT_GRAY` e `TRANSPARENT`.
+Jogos 2D, com base no pygame. Além dos nomes abaixo: uma constante para cada tecla (`K_a` a `K_z`, `K_0` a `K_9`, `K_UP`, `K_DOWN`, `K_LEFT`, `K_RIGHT`, `K_SPACE`, `K_RETURN`, `K_ESCAPE`, `K_TAB`, `K_BACKSPACE`, `K_LSHIFT`, `K_RSHIFT`, `K_LCTRL`, `K_LALT`), para cada tipo de evento (`QUIT`, `KEYDOWN`, `KEYUP`, `MOUSEMOTION`, `MOUSEBUTTONDOWN`, `MOUSEBUTTONUP`, `MOUSEWHEEL`, `WINDOWRESIZED`, `WINDOWFOCUSGAINED`, `WINDOWFOCUSLOST`, `FINGERDOWN`, `FINGERMOTION`, `FINGERUP`, `USEREVENT`), as opções `SRCALPHA`, `RESIZABLE`, `SCALED` e `FULLSCREEN`, e as cores `BLACK`, `WHITE`, `RED`, `GREEN`, `BLUE`, `YELLOW`, `CYAN`, `MAGENTA`, `ORANGE`, `PURPLE`, `GRAY`, `DARK_GRAY`, `LIGHT_GRAY` e `TRANSPARENT`.
 
 ```velo
 use vellogame
@@ -456,12 +456,13 @@ use vellogame
 | `vellogame.init()` | inicia a biblioteca |
 | `vellogame.quit()` | encerra a biblioteca |
 | `vellogame.get_init()` | se ela foi iniciada |
-| `vellogame.run_loop(step_fn, max_headless_frames = 120)` | o laço do jogo: `step(dt)` roda a cada quadro da tela, até devolver `false` |
+| `vellogame.run_loop(step_fn, max_headless_frames = 120, fps = 60)` | o laço do jogo: `step(dt)` roda a cada quadro da tela, até devolver `false` |
 | `vellogame.Color` | uma cor, com `lerp`, `to_hex`, `to_css` e `correct_gamma` |
 | `vellogame.Vector2` | um vetor: `length()`, `normalize()`, `dot`, `cross`, `rotate`, `reflect`, `move_towards`, `distance_to` |
 | `vellogame.Vector3` | um vetor em três dimensões |
 | `vellogame.Rect` | um retângulo: `move`, `inflate`, `clamp`, `clip`, `union`, `collidepoint`, `colliderect`, `collidelist` |
-| `vellogame.Surface` | uma imagem onde se desenha: `fill`, `blit`, `copy`, `set_alpha`, `get_rect` |
+| `vellogame.Surface` | uma imagem onde se desenha: `fill`, `blit`, `subsurface`, `copy`, `set_alpha`, `get_rect` |
+| `vellogame.image` | imagens de arquivos: `await image.load("ship.png")` devolve uma `Surface` |
 | `vellogame.draw` | formas: `rect`, `circle`, `ellipse`, `line`, `aaline`, `lines`, `polygon` |
 | `vellogame.transform` | `scale`, `scale_by`, `rotate` e `flip` |
 | `vellogame.Font` | uma fonte: `render(text, antialias, color)` e `size(text)` |
@@ -473,12 +474,13 @@ use vellogame
 | `vellogame.Event` | um evento, com o `type` e os dados dele |
 | `vellogame.event` | `get()`, `poll()`, `peek()`, `post(event)`, `clear()` |
 | `vellogame.key` | o teclado: `get_pressed()`, `is_down(key)` |
-| `vellogame.mouse` | o mouse: `get_pos()`, `get_rel()`, `get_pressed()`, `set_visible(yes)` |
+| `vellogame.mouse` | o mouse, ou o primeiro dedo: `get_pos()`, `get_rel()`, `get_pressed()`, `set_visible(yes)` |
+| `vellogame.touch` | os dedos: `get_fingers()`, `is_touch()`, e `pad(keys)`, botões na tela que apertam teclas |
 | `vellogame.Clock` | mantém a velocidade do jogo: `tick(fps)`, `get_fps()` |
 | `vellogame.time` | `Clock()` e `get_ticks()` |
 | `vellogame.Sound` | um som feito de uma frequência, uma duração e um tipo de onda: `play()`, `set_volume(v)` |
 | `vellogame.mixer` | `init()` e `Sound(...)` |
-| `vellogame.display` | a janela: `set_mode([width, height])`, `set_caption(text)`, `flip()`, `update()` |
+| `vellogame.display` | a janela: `set_mode([width, height])`, `set_caption(text)`, `flip()`, `update()`, `set_smoothing(yes)`, `toggle_fullscreen()` |
 
 ## vellomobile
 

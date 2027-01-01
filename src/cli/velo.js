@@ -373,12 +373,30 @@ function openWindow(url) {
   const opener = process.platform === "win32" ? ["cmd", ["/c", "start", "", url]] : process.platform === "darwin" ? ["open", [url]] : ["xdg-open", [url]];
   try { child_process.spawn(opener[0], opener[1], { detached: true, stdio: "ignore" }).unref(); } catch {}
 }
+// the window of `velo run` may show the pictures next to the program, and no other file
+const PICTURES = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".avif": "image/avif", ".svg": "image/svg+xml", ".bmp": "image/bmp" };
+function sendPicture(folder, req, res) {
+  let name;
+  try { name = decodeURIComponent(req.url.split(/[?#]/)[0]); } catch { return false; }
+  const type = PICTURES[path.extname(name).toLowerCase()];
+  if (!type) return false;
+  try {
+    const f = fs.realpathSync(path.join(folder, name));
+    if (!f.startsWith(folder + path.sep) || path.relative(folder, f).split(path.sep).some((p) => p.startsWith("."))) throw new Error();
+    const data = fs.readFileSync(f);
+    res.writeHead(200, { "content-type": type, "x-content-type-options": "nosniff", "cache-control": "no-store" });
+    res.end(data);
+  } catch { res.writeHead(404); res.end(); }
+  return true;
+}
 async function runWindow(file, src) {
   try { compile(src, { file: relCwd(file), target: "web" }); }
   catch (e) { if (e instanceof VeloError) { process.stderr.write(formatError(e, src, color)); return 1; } throw e; }
   const { VELO_JS, LIB_SOURCES, RUNTIME_PQ } = await import("./runtime-source.gen.js");
   const html = pageHtml(stemOf(file), src);
+  const folder = fs.realpathSync(path.dirname(path.resolve(file)));
   const server = http.createServer((req, res) => {
+    if (sendPicture(folder, req, res)) return;
     if (req.url.startsWith("/velo.js")) { res.writeHead(200, { "content-type": "text/javascript; charset=utf-8" }); res.end(VELO_JS); return; }
     if (req.url.startsWith("/velo-pq.mjs")) { res.writeHead(200, { "content-type": "text/javascript; charset=utf-8" }); res.end(RUNTIME_PQ); return; }
     if (req.url.startsWith("/velo-libs.json")) { res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify(LIB_SOURCES)); return; }

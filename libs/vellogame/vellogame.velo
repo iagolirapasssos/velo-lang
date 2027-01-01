@@ -1,7 +1,7 @@
 # vellogame.velo — 2D games in VelloScript, with the design and the API of pygame (see README.md for the credits)
-# Modules: constantes, Color, Vector2, Vector3, Rect, Surface, draw,
-# transform, font, sprite (Sprite, Group, collisions), mask, event, key, mouse,
-# time (Clock), mixer (Sound, music) e display (Canvas HTML5 via dom + modo headless).
+# Modules: constants, Color, Vector2, Vector3, Rect, Surface, draw, transform, image, font,
+# sprite (Sprite, Group, collisions), mask, event, key, mouse, touch, time (Clock), mixer (Sound)
+# and display (an HTML5 canvas for computers and phones, or no screen in the terminal).
 
 use math
 use time as std_time
@@ -19,11 +19,17 @@ pub let MOUSEBUTTONDOWN = 1025
 pub let MOUSEBUTTONUP = 1026
 pub let MOUSEWHEEL = 1027
 pub let WINDOWRESIZED = 32774
+pub let WINDOWFOCUSGAINED = 32785
+pub let WINDOWFOCUSLOST = 32786
+pub let FINGERDOWN = 1792
+pub let FINGERUP = 1793
+pub let FINGERMOTION = 1794
 pub let USEREVENT = 32866
 
 # Surface / window flags
 pub let SRCALPHA = 65536
 pub let RESIZABLE = 16
+pub let SCALED = 512
 pub let FULLSCREEN = -2147483648
 
 # Key codes (KeyboardEvent.key names, as in Pygame)
@@ -499,8 +505,218 @@ fn _to_rect(r) {
 }
 
 # ============================================================================
-# 5. Surface (pygame.Surface) — command buffer + Canvas 2D drawing
+# 5. Surface (pygame.Surface) — a list of drawings, painted on a canvas
 # ============================================================================
+
+fn _new_canvas(w: int, h: int) {
+  var c = nil
+  extern js {
+    if (typeof OffscreenCanvas !== "undefined") c = new OffscreenCanvas(w, h);
+    else { c = document.createElement("canvas"); c.width = w; c.height = h; }
+  }
+  return c
+}
+
+# What a Surface held at one moment. Many blits share it, and from the second time on
+# it is painted from a bitmap of the size of the screen, and not drawn line by line again.
+class Picture {
+  w: int = 1
+  h: int = 1
+  commands = []
+  _uses: int = 0
+  _bitmap = nil
+  _scale: float = 0.0
+  _over = nil
+
+  fn init(w: int, h: int, commands) {
+    self.w = w
+    self.h = h
+    self.commands = commands
+  }
+
+  # does some drawing go past the borders? Then they have to cut it
+  fn _passes() -> bool {
+    if self._over == nil {
+      var over = false
+      for c in self.commands { if _outside(c, self.w, self.h) { over = true; break } }
+      self._over = over
+    }
+    return self._over
+  }
+
+  fn paint(ctx, scale: float, alpha: float) {
+    let n = len(self.commands)
+    if n == 0 { return }
+    if self._bitmap == nil or self._scale != scale {
+      self._uses += 1
+      let k = self.commands[0]["kind"]
+      let light = n == 1 and (k == "fill" or k == "rect" or k == "circle")
+      let pw = int(ceil(self.w * scale))
+      let ph = int(ceil(self.h * scale))
+      if light or (self._uses < 2 and alpha >= 1.0) or pw < 1 or ph < 1 or pw > 4096 or ph > 4096 {
+        let cut = self._passes()
+        if cut {
+          ctx.save()
+          ctx.beginPath()
+          ctx.rect(0, 0, self.w, self.h)
+          ctx.clip()
+        }
+        ctx.globalAlpha = alpha
+        _draw_commands(self.commands, 0, ctx, scale, alpha, self.w, self.h, false)
+        if cut { ctx.restore() }
+        return
+      }
+      let c = _new_canvas(pw, ph)
+      let g = c.getContext("2d")
+      g.imageSmoothingEnabled = ctx.imageSmoothingEnabled
+      g.scale(scale, scale)
+      _draw_commands(self.commands, 0, g, scale, 1.0, self.w, self.h, true)
+      self._bitmap = c
+      self._scale = scale
+      self._uses = 0
+    }
+    let b = self._bitmap
+    ctx.globalAlpha = alpha
+    ctx.drawImage(b, 0, 0, b.width / scale, b.height / scale)
+  }
+}
+
+fn _outside(c, w: int, h: int) -> bool {
+  let k = c["kind"]
+  if k == "rect" or k == "ellipse" {
+    let r = c["rect"]
+    let e = c["width"] / 2.0
+    return r.x < e or r.y < e or r.x + r.w > w - e or r.y + r.h > h - e
+  }
+  if k == "circle" {
+    let e = c["radius"] + c["width"] / 2.0
+    return c["cx"] < e or c["cy"] < e or c["cx"] + e > w or c["cy"] + e > h
+  }
+  if k == "line" {
+    let e = c["width"] / 2.0
+    return min(c["x1"], c["x2"]) < e or min(c["y1"], c["y2"]) < e or max(c["x1"], c["x2"]) > w - e or max(c["y1"], c["y2"]) > h - e
+  }
+  if k == "polygon" {
+    let e = c["width"] / 2.0
+    for p in c["points"] { if p[0] < e or p[1] < e or p[0] > w - e or p[1] > h - e { return true } }
+    return false
+  }
+  if k == "blit" {
+    let p = c["source"]
+    return c["x"] < 0 or c["y"] < 0 or c["x"] + p.w > w or c["y"] + p.h > h
+  }
+  return false
+}
+
+# paints the drawings from number `start` on. `flat`: the canvas has no rotation, so bitmaps fall on whole pixels
+fn _draw_commands(commands, start: int, ctx, scale: float, alpha: float, w: int, h: int, flat: bool) {
+  for i in start..len(commands) {
+    let cmd = commands[i]
+    let k = cmd["kind"]
+    if k == "blit" {
+      let p = cmd["source"]
+      var x = cmd["x"]
+      var y = cmd["y"]
+      # nothing to do outside of the screen
+      if x >= w or y >= h or x + p.w <= 0 or y + p.h <= 0 { continue }
+      if flat {
+        x = round(x * scale) / scale
+        y = round(y * scale) / scale
+      }
+      ctx.translate(x, y)
+      p.paint(ctx, scale, alpha * cmd["alpha"])
+      ctx.translate(-x, -y)
+      ctx.globalAlpha = alpha
+    } else if k == "fill" {
+      let r = cmd["rect"]
+      ctx.fillStyle = cmd["color"]
+      ctx.fillRect(r.x, r.y, r.w, r.h)
+    } else if k == "rect" {
+      let r = cmd["rect"]
+      let line = cmd["width"]
+      let radius = min(cmd["radius"], r.w / 2.0, r.h / 2.0)
+      if radius > 0 {
+        ctx.beginPath()
+        _round_rect(ctx, r.x, r.y, r.w, r.h, radius)
+        _ink(ctx, cmd)
+      } else if line <= 0 {
+        ctx.fillStyle = cmd["color"]
+        ctx.fillRect(r.x, r.y, r.w, r.h)
+      } else {
+        ctx.strokeStyle = cmd["color"]
+        ctx.lineWidth = line
+        ctx.strokeRect(r.x, r.y, r.w, r.h)
+      }
+    } else if k == "circle" {
+      if cmd["radius"] <= 0 { continue }
+      ctx.beginPath()
+      ctx.arc(cmd["cx"], cmd["cy"], cmd["radius"], 0, math.tau)
+      _ink(ctx, cmd)
+    } else if k == "ellipse" {
+      let r = cmd["rect"]
+      ctx.beginPath()
+      ctx.ellipse(r.x + r.w / 2.0, r.y + r.h / 2.0, abs(r.w / 2.0), abs(r.h / 2.0), 0, 0, math.tau)
+      _ink(ctx, cmd)
+    } else if k == "line" {
+      ctx.beginPath()
+      ctx.moveTo(cmd["x1"], cmd["y1"])
+      ctx.lineTo(cmd["x2"], cmd["y2"])
+      ctx.strokeStyle = cmd["color"]
+      ctx.lineWidth = cmd["width"]
+      ctx.stroke()
+    } else if k == "polygon" {
+      let pts = cmd["points"]
+      if len(pts) < 2 { continue }
+      ctx.beginPath()
+      ctx.moveTo(pts[0][0], pts[0][1])
+      for j in 1..len(pts) { ctx.lineTo(pts[j][0], pts[j][1]) }
+      if cmd["closed"] { ctx.closePath() }
+      if cmd["width"] <= 0 and cmd["closed"] {
+        ctx.fillStyle = cmd["color"]
+        ctx.fill()
+      } else {
+        ctx.strokeStyle = cmd["color"]
+        ctx.lineWidth = cmd["width"] > 0 ? cmd["width"] : 1
+        ctx.stroke()
+      }
+    } else if k == "text" {
+      ctx.font = cmd["font_css"]
+      ctx.fillStyle = cmd["color"]
+      ctx.textBaseline = "top"
+      ctx.fillText(cmd["text"], cmd["x"], cmd["y"])
+    } else if k == "image" {
+      ctx.drawImage(cmd["source"], 0, 0, w, h)
+    } else if k == "transform" {
+      ctx.save()
+      ctx.translate(cmd["cx"], cmd["cy"])
+      if cmd["angle"] != 0.0 { ctx.rotate(math.radians(-cmd["angle"])) }
+      ctx.scale(cmd["sx"], cmd["sy"])
+      ctx.translate(-cmd["src_w"] / 2.0, -cmd["src_h"] / 2.0)
+      cmd["source"].paint(ctx, scale * max(abs(cmd["sx"]), abs(cmd["sy"])), alpha)
+      ctx.restore()
+    }
+  }
+}
+
+fn _ink(ctx, cmd) {
+  if cmd["width"] <= 0 {
+    ctx.fillStyle = cmd["color"]
+    ctx.fill()
+  } else {
+    ctx.strokeStyle = cmd["color"]
+    ctx.lineWidth = cmd["width"]
+    ctx.stroke()
+  }
+}
+
+fn _round_rect(ctx, x: float, y: float, w: float, h: float, r: float) {
+  ctx.moveTo(x + r, y)
+  ctx.arcTo(x + w, y, x + w, y + h, r)
+  ctx.arcTo(x + w, y + h, x, y + h, r)
+  ctx.arcTo(x, y + h, x, y, r)
+  ctx.arcTo(x, y, x + w, y, r)
+  ctx.closePath()
+}
 
 pub class Surface {
   w: int = 1
@@ -509,6 +725,8 @@ pub class Surface {
   alpha: int = 255
   colorkey = nil
   commands = []
+  _pic = nil
+  _shown: int = 0
 
   fn init(size, flags: int = 0) {
     if size is list {
@@ -544,138 +762,118 @@ pub class Surface {
   fn convert() = self
   fn convert_alpha() = self
 
+  # the list is shared with the pictures already taken, until something new is drawn
+  fn _snap() {
+    if self._pic == nil { self._pic = Picture(self.w, self.h, self.commands) }
+    return self._pic
+  }
+
+  fn _push(cmd) {
+    if self._pic != nil {
+      self.commands = self.commands.copy()
+      self._pic = nil
+    }
+    self.commands.append(cmd)
+  }
+
   fn fill(color, rect = nil) {
     let c = _to_color(color)
     if rect == nil {
       self.commands = [{kind: "fill", color: c.to_css(), rect: Rect(0, 0, self.w, self.h)}]
+      self._pic = nil
+      self._shown = 0
       return Rect(0, 0, self.w, self.h)
     }
     let r = _to_rect(rect)
-    self.commands.append({kind: "rect", color: c.to_css(), rect: r, width: 0, radius: 0})
+    self._push({kind: "rect", color: c.to_css(), rect: r.copy(), width: 0, radius: 0})
     return r
   }
 
   fn blit(source, dest) {
     var dx = 0.0
     var dy = 0.0
-    if dest is Rect {
-      dx = dest.x
-      dy = dest.y
-    } else if dest is Vector2 {
+    if dest is Rect or dest is Vector2 {
       dx = dest.x
       dy = dest.y
     } else {
       dx = float(dest[0])
       dy = float(dest[1])
     }
-    self.commands.append({
-      kind: "blit",
-      source: source.copy(),
-      x: dx,
-      y: dy,
-      alpha: source.alpha / 255.0
-    })
+    self._push({kind: "blit", source: source._snap(), x: dx, y: dy, alpha: source.alpha / 255.0})
     return Rect(dx, dy, source.w, source.h)
   }
 
+  # a part of this picture, as one drawing of a sheet with many
+  fn subsurface(rect) {
+    let r = _to_rect(rect)
+    let out = Surface([r.w, r.h], self.flags)
+    out._push({kind: "blit", source: self._snap(), x: -r.x, y: -r.y, alpha: 1.0})
+    return out
+  }
+
   fn copy() {
-    let s = Surface([self.w, self.h], self.flags)
+    let s = _from_picture(self._snap(), self.flags)
     s.alpha = self.alpha
     s.colorkey = self.colorkey
-    s.commands = self.commands.copy()
     return s
   }
 
   # Draws every command of the Surface on a real CanvasRenderingContext2D
-  fn _render_to_ctx(ctx) {
-    for cmd in self.commands {
-      let k = cmd["kind"]
-      if k == "fill" {
-        let r = cmd["rect"]
-        ctx.fillStyle = cmd["color"]
-        ctx.fillRect(r.x, r.y, r.w, r.h)
-      } else if k == "rect" {
-        let r = cmd["rect"]
-        let w = cmd["width"]
-        if w <= 0 {
-          ctx.fillStyle = cmd["color"]
-          ctx.fillRect(r.x, r.y, r.w, r.h)
-        } else {
-          ctx.strokeStyle = cmd["color"]
-          ctx.lineWidth = w
-          ctx.strokeRect(r.x, r.y, r.w, r.h)
-        }
-      } else if k == "circle" {
-        ctx.beginPath()
-        ctx.arc(cmd["cx"], cmd["cy"], cmd["radius"], 0, math.tau)
-        if cmd["width"] <= 0 {
-          ctx.fillStyle = cmd["color"]
-          ctx.fill()
-        } else {
-          ctx.strokeStyle = cmd["color"]
-          ctx.lineWidth = cmd["width"]
-          ctx.stroke()
-        }
-      } else if k == "ellipse" {
-        let r = cmd["rect"]
-        ctx.beginPath()
-        ctx.ellipse(r.centerx(), r.centery(), r.w / 2.0, r.h / 2.0, 0, 0, math.tau)
-        if cmd["width"] <= 0 {
-          ctx.fillStyle = cmd["color"]
-          ctx.fill()
-        } else {
-          ctx.strokeStyle = cmd["color"]
-          ctx.lineWidth = cmd["width"]
-          ctx.stroke()
-        }
-      } else if k == "line" {
-        ctx.beginPath()
-        ctx.moveTo(cmd["x1"], cmd["y1"])
-        ctx.lineTo(cmd["x2"], cmd["y2"])
-        ctx.strokeStyle = cmd["color"]
-        ctx.lineWidth = cmd["width"]
-        ctx.stroke()
-      } else if k == "polygon" {
-        let pts = cmd["points"]
-        if len(pts) >= 2 {
-          ctx.beginPath()
-          ctx.moveTo(pts[0][0], pts[0][1])
-          for i in 1..len(pts) {
-            ctx.lineTo(pts[i][0], pts[i][1])
+  fn _render_to_ctx(ctx) { _draw_commands(self.commands, 0, ctx, 1.0, 1.0, self.w, self.h, false) }
+}
+
+fn _from_picture(pic, flags: int) {
+  let s = Surface([pic.w, pic.h], flags)
+  s.commands = pic.commands
+  s._pic = pic
+  return s
+}
+
+# ============================================================================
+# 5b. image (pygame.image) — pictures from files
+# ============================================================================
+
+pub class ImageModule {
+  # A Surface from a file (PNG, JPEG, WebP, GIF, SVG), an address or bytes: let ship = await image.load("ship.png")
+  async fn load(source) {
+    var made = nil
+    var problem = nil
+    extern js {
+      const named = typeof source === "string";
+      const label = named ? source.slice(0, 120) : "the bytes";
+      if (typeof document !== "undefined" && typeof Image !== "undefined") {
+        const img = new Image();
+        const url = named ? source : URL.createObjectURL(new Blob([source]));
+        try {
+          await new Promise((ok, bad) => { img.onload = ok; img.onerror = () => bad(new Error()); img.src = url; });
+          made = [img, img.naturalWidth || 300, img.naturalHeight || 150];
+        } catch (_e) { problem = label; }
+        if (!named) setTimeout(() => URL.revokeObjectURL(url), 1000);
+      } else {
+        // in the terminal nothing is drawn: only the size matters
+        try {
+          const b = named ? process.getBuiltinModule("fs").readFileSync(source) : Uint8Array.from(source);
+          const v = new DataView(b.buffer, b.byteOffset, b.byteLength), tag = String.fromCharCode(...b.slice(0, 16));
+          if (tag.startsWith("\x89PNG")) made = [null, v.getUint32(16), v.getUint32(20)];
+          else if (tag.startsWith("GIF8")) made = [null, v.getUint16(6, true), v.getUint16(8, true)];
+          else if (b[0] === 0xff && b[1] === 0xd8) {
+            for (let i = 2; i < b.length - 9; i += 2 + v.getUint16(i + 2)) {
+              const m = b[i + 1];
+              if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) { made = [null, v.getUint16(i + 7), v.getUint16(i + 5)]; break; }
+            }
           }
-          if cmd["closed"] { ctx.closePath() }
-          if cmd["width"] <= 0 and cmd["closed"] {
-            ctx.fillStyle = cmd["color"]
-            ctx.fill()
-          } else {
-            ctx.strokeStyle = cmd["color"]
-            ctx.lineWidth = cmd["width"] > 0 ? cmd["width"] : 1
-            ctx.stroke()
-          }
-        }
-      } else if k == "text" {
-        ctx.font = cmd["font_css"]
-        ctx.fillStyle = cmd["color"]
-        ctx.textBaseline = "top"
-        ctx.fillText(cmd["text"], cmd["x"], cmd["y"])
-      } else if k == "blit" {
-        ctx.save()
-        ctx.globalAlpha = cmd["alpha"]
-        ctx.translate(cmd["x"], cmd["y"])
-        cmd["source"]._render_to_ctx(ctx)
-        ctx.restore()
-      } else if k == "transform" {
-        ctx.save()
-        ctx.translate(cmd["cx"], cmd["cy"])
-        if cmd["angle"] != 0.0 { ctx.rotate(math.radians(-cmd["angle"])) }
-        ctx.scale(cmd["sx"], cmd["sy"])
-        ctx.translate(-cmd["src_w"] / 2.0, -cmd["src_h"] / 2.0)
-        cmd["source"]._render_to_ctx(ctx)
-        ctx.restore()
+          if (!made) made = [null, 64, 64];
+        } catch (_e) { problem = label; }
       }
     }
+    if problem != nil { throw Error("vellogame cannot open the picture {problem}") }
+    let s = Surface([made[1], made[2]], SRCALPHA)
+    if made[0] != nil { s._push({kind: "image", source: made[0]}) }
+    return s
   }
 }
+
+pub let image = ImageModule()
 
 # ============================================================================
 # 6. draw (pygame.draw)
@@ -685,7 +883,7 @@ pub class DrawModule {
   fn rect(surface, color, rect, width: int = 0, border_radius: int = 0) {
     let r = _to_rect(rect)
     let c = _to_color(color)
-    surface.commands.append({kind: "rect", color: c.to_css(), rect: r, width: width, radius: border_radius})
+    surface._push({kind: "rect", color: c.to_css(), rect: r.copy(), width: width, radius: border_radius})
     return r
   }
 
@@ -693,14 +891,14 @@ pub class DrawModule {
     let cx = center is Vector2 ? center.x : float(center[0])
     let cy = center is Vector2 ? center.y : float(center[1])
     let c = _to_color(color)
-    surface.commands.append({kind: "circle", color: c.to_css(), cx: cx, cy: cy, radius: radius, width: width})
+    surface._push({kind: "circle", color: c.to_css(), cx: cx, cy: cy, radius: radius, width: width})
     return Rect(cx - radius, cy - radius, radius * 2.0, radius * 2.0)
   }
 
   fn ellipse(surface, color, rect, width: int = 0) {
     let r = _to_rect(rect)
     let c = _to_color(color)
-    surface.commands.append({kind: "ellipse", color: c.to_css(), rect: r, width: width})
+    surface._push({kind: "ellipse", color: c.to_css(), rect: r.copy(), width: width})
     return r
   }
 
@@ -710,7 +908,7 @@ pub class DrawModule {
     let x2 = end_pos is Vector2 ? end_pos.x : float(end_pos[0])
     let y2 = end_pos is Vector2 ? end_pos.y : float(end_pos[1])
     let c = _to_color(color)
-    surface.commands.append({kind: "line", color: c.to_css(), x1: x1, y1: y1, x2: x2, y2: y2, width: width})
+    surface._push({kind: "line", color: c.to_css(), x1: x1, y1: y1, x2: x2, y2: y2, width: width})
     return Rect(min(x1, x2), min(y1, y2), abs(x2 - x1), abs(y2 - y1))
   }
 
@@ -722,7 +920,7 @@ pub class DrawModule {
     for p in points {
       pts.append(p is Vector2 ? [p.x, p.y] : [float(p[0]), float(p[1])])
     }
-    surface.commands.append({kind: "polygon", color: c.to_css(), points: pts, closed: closed, width: width})
+    surface._push({kind: "polygon", color: c.to_css(), points: pts, closed: closed, width: width})
     if len(pts) == 0 { return Rect(0, 0, 0, 0) }
     var min_x = pts[0][0]
     var max_x = pts[0][0]
@@ -743,7 +941,7 @@ pub class DrawModule {
     for p in points {
       pts.append(p is Vector2 ? [p.x, p.y] : [float(p[0]), float(p[1])])
     }
-    surface.commands.append({kind: "polygon", color: c.to_css(), points: pts, closed: true, width: width})
+    surface._push({kind: "polygon", color: c.to_css(), points: pts, closed: true, width: width})
     if len(pts) == 0 { return Rect(0, 0, 0, 0) }
     var min_x = pts[0][0]
     var max_x = pts[0][0]
@@ -772,8 +970,8 @@ pub class TransformModule {
     let out = Surface([nw, nh], surface.flags)
     let sx = surface.w > 0 ? nw / float(surface.w) : 1.0
     let sy = surface.h > 0 ? nh / float(surface.h) : 1.0
-    out.commands.append({
-      kind: "transform", source: surface.copy(),
+    out._push({
+      kind: "transform", source: surface._snap(),
       cx: nw / 2.0, cy: nh / 2.0, angle: 0.0, sx: sx, sy: sy,
       src_w: surface.w, src_h: surface.h
     })
@@ -791,8 +989,8 @@ pub class TransformModule {
     let nw = int(ceil(surface.w * c + surface.h * s))
     let nh = int(ceil(surface.w * s + surface.h * c))
     let out = Surface([nw, nh], surface.flags)
-    out.commands.append({
-      kind: "transform", source: surface.copy(),
+    out._push({
+      kind: "transform", source: surface._snap(),
       cx: nw / 2.0, cy: nh / 2.0, angle: angle_deg, sx: 1.0, sy: 1.0,
       src_w: surface.w, src_h: surface.h
     })
@@ -801,8 +999,8 @@ pub class TransformModule {
 
   fn flip(surface, flip_x: bool, flip_y: bool) {
     let out = Surface([surface.w, surface.h], surface.flags)
-    out.commands.append({
-      kind: "transform", source: surface.copy(),
+    out._push({
+      kind: "transform", source: surface._snap(),
       cx: surface.w / 2.0, cy: surface.h / 2.0, angle: 0.0,
       sx: flip_x ? -1.0 : 1.0, sy: flip_y ? -1.0 : 1.0,
       src_w: surface.w, src_h: surface.h
@@ -830,29 +1028,47 @@ pub class Font {
     self.italic = italic
   }
 
+  fn css() -> str = "{self.italic ? "italic " : ""}{self.bold ? "bold " : ""}{self.pt}px {self.name}"
+
+  # the width is measured in a page, and estimated in the terminal
   fn size(msg: str) {
-    let w = int(ceil(len(msg) * self.pt * 0.6))
-    let h = int(ceil(self.pt * 1.25))
-    return [w, h]
+    let w = _measure(self.css(), msg)
+    return [int(ceil(w < 0 ? len(msg) * self.pt * 0.6 : w)), int(ceil(self.pt * 1.25))]
   }
 
   fn render(msg: str, antialias: bool = true, color = WHITE, background = nil) {
-    let dims = self.size(msg)
-    let surf = Surface(dims, SRCALPHA)
-    if background != nil { surf.fill(background) }
-    let weight = self.bold ? "bold " : ""
-    let style = self.italic ? "italic " : ""
-    let css = "{style}{weight}{self.pt}px {self.name}"
-    surf.commands.append({
-      kind: "text",
-      text: msg,
-      font_css: css,
-      color: _to_color(color).to_css(),
-      x: 0.0,
-      y: 0.0
-    })
-    return surf
+    let css = self.css()
+    let paint = _to_color(color).to_css()
+    let back = background == nil ? "" : _to_color(background).to_css()
+    # a text that is drawn again and again, like the points, is made only once
+    let name = "{css}|{paint}|{back}|{msg}"
+    var pic = _texts[name]
+    if pic == nil {
+      let made = Surface(self.size(msg), SRCALPHA)
+      if background != nil { made.fill(background) }
+      made._push({kind: "text", text: msg, font_css: css, color: paint, x: 0.0, y: 0.0})
+      pic = made._snap()
+      if len(_texts) >= 300 { _texts = {} }
+      _texts[name] = pic
+    }
+    return _from_picture(pic, SRCALPHA)
   }
+}
+
+var _texts = {}
+
+# the width of a text in this page, or -1 when there is no page
+fn _measure(css: str, msg: str) -> float {
+  var w = -1.0
+  extern js {
+    try {
+      if (typeof document !== "undefined") {
+        const m = (globalThis.__vellogame_measure ||= document.createElement("canvas").getContext("2d"));
+        if (m) { m.font = css; w = m.measureText(msg).width; }
+      }
+    } catch (_e) { w = -1; }
+  }
+  return w
 }
 
 pub class FontModule {
@@ -1075,16 +1291,42 @@ pub class Mask {
 pub class Event {
   kind: int = 0
   data = {}
+  key = nil
+  code = nil
+  unicode = nil
+  pos = nil
+  rel = nil
+  button = nil
+  size = nil
+  x = nil
+  y = nil
+  finger_id = nil
+  touch: bool = false
 
+  # what comes in `data` can be read as in pygame: e.type, e.key, e.pos, e.button
   fn init(kind: int, data = {}) {
     self.kind = kind
     self.data = data
+    self.key = data["key"]
+    self.code = data["code"]
+    self.unicode = data["unicode"]
+    self.pos = data["pos"]
+    self.rel = data["rel"]
+    self.button = data["button"]
+    self.size = data["size"]
+    self.x = data["x"]
+    self.y = data["y"]
+    self.finger_id = data["finger_id"]
+    self.touch = data["touch"] == true
   }
 
   fn get(field: str, default_val = nil) {
     return field in self.data ? self.data[field] : default_val
   }
 }
+
+# `type` is a word of the language, so it cannot be a field: this makes e.type work
+extern js { Object.defineProperty(Event.prototype, "type", { get() { return this.kind; } }); }
 
 pub class EventModule {
   _queue = []
@@ -1169,6 +1411,39 @@ pub let event = EventModule()
 pub let key = KeyModule()
 pub let mouse = MouseModule()
 
+# Fingers on the screen. The first finger also works as the mouse, so a game made for the mouse runs in a phone.
+pub class TouchModule {
+  _fingers = {}
+  _pad = nil
+
+  fn _set(id, x: float, y: float) { self._fingers[str(id)] = {id: id, x: x, y: y} }
+  fn _lift(id) { Reflect.deleteProperty(self._fingers, str(id)) }
+
+  # every finger now on the screen: [{id, x, y}], in the points of the game
+  fn get_fingers() = values(self._fingers)
+
+  # is this a screen that people touch?
+  fn is_touch() -> bool {
+    var yes = false
+    # some Android phones say that their main pointer is a mouse
+    extern js {
+      yes = (typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches) ||
+        (typeof document !== "undefined" && /Android|iPhone|iPad|iPod/.test(navigator.userAgent));
+    }
+    return yes
+  }
+
+  # Buttons on the screen that press keys, for games made for the keyboard. They only show where there is
+  # no mouse: touch.pad([K_LEFT, K_RIGHT, K_SPACE]), or with names of your own: touch.pad({Jump: K_SPACE})
+  fn pad(buttons, always: bool = false) {
+    self._pad = always or self.is_touch() ? buttons : nil
+    display._show_pad()
+    return self._pad != nil
+  }
+}
+
+pub let touch = TouchModule()
+
 # ============================================================================
 # 12. time (pygame.time — Clock and timing)
 # ============================================================================
@@ -1247,17 +1522,19 @@ pub class Sound {
     let dur = self.duration
     extern js {
       try {
-        if (typeof AudioContext !== "undefined") {
-          const ac = new AudioContext();
-          const osc = ac.createOscillator();
-          const gain = ac.createGain();
+        // one audio system for the whole game: phones allow only a few
+        const ac = globalThis.__vellogame_audio || (typeof AudioContext !== "undefined" ? (globalThis.__vellogame_audio = new AudioContext()) : null);
+        if (ac) {
+          if (ac.state === "suspended") ac.resume().catch(() => {});
+          const osc = ac.createOscillator(), gain = ac.createGain(), end = ac.currentTime + dur;
           osc.type = wave;
           osc.frequency.value = freq;
           gain.gain.value = vol * 0.2;
+          gain.gain.setTargetAtTime(0, Math.max(ac.currentTime, end - 0.01), 0.003);
           osc.connect(gain);
           gain.connect(ac.destination);
           osc.start();
-          osc.stop(ac.currentTime + dur);
+          osc.stop(end);
         }
       } catch (_e) {}
     }
@@ -1284,85 +1561,304 @@ pub class DisplayModule {
   _canvas = nil
   _ctx = nil
   _flips: int = 0
+  _scale: float = 1.0
+  _smooth: bool = true
+  _stage = nil
+  _close = nil
+  _fit = nil
+  _pad_box = nil
 
-  fn set_mode(size, flags: int = 0) {
-    self._surface = Surface(size, flags)
+  # Makes the screen of the game. In a phone it fills the screen, keeping the shape; with SCALED or FULLSCREEN
+  # it fills the window of a computer too. With [0, 0] the game has the size of the window, also when that changes.
+  fn set_mode(size = [0, 0], flags: int = 0) {
+    if self._close != nil { self._close() }
+    let whole = size is list and size[0] == 0 and size[1] == 0
+    self._surface = Surface(whole ? [800, 600] : size, flags)
     self._flips = 0
-    # In a web page or a Velo window, makes the <canvas> and adds it to the page
     let surf = self._surface
     let cap = self._caption
-    let on_keydown = fn(k, code) {
+    let wide = whole or flags == FULLSCREEN or (flags // SCALED) % 2 == 1
+
+    let on_keydown = fn(k, code, text) {
       key.set_pressed(k, true)
-      event.post(Event(KEYDOWN, {key: k, code: code}))
+      event.post(Event(KEYDOWN, {key: k, code: code, unicode: text}))
     }
     let on_keyup = fn(k, code) {
       key.set_pressed(k, false)
       event.post(Event(KEYUP, {key: k, code: code}))
     }
-    let on_move = fn(mx, my) {
+    let on_move = fn(mx, my, finger) {
       mouse.set_pos(mx, my)
-      event.post(Event(MOUSEMOTION, {pos: [mx, my]}))
+      event.post(Event(MOUSEMOTION, {pos: [mx, my], rel: mouse.get_rel(), touch: finger}))
     }
-    let on_down = fn(btn) {
-      mouse.set_button(btn, true)
-      event.post(Event(MOUSEBUTTONDOWN, {button: btn, pos: mouse.get_pos()}))
+    let on_button = fn(btn, down, finger) {
+      mouse.set_button(btn, down)
+      event.post(Event(down ? MOUSEBUTTONDOWN : MOUSEBUTTONUP, {button: btn, pos: mouse.get_pos(), touch: finger}))
     }
-    let on_up = fn(btn) {
-      mouse.set_button(btn, false)
-      event.post(Event(MOUSEBUTTONUP, {button: btn, pos: mouse.get_pos()}))
+    let on_wheel = fn(x, y) { event.post(Event(MOUSEWHEEL, {x: x, y: y, pos: mouse.get_pos()})) }
+    let on_finger = fn(kind, id, x, y) {
+      if kind == FINGERUP { touch._lift(id) } else { touch._set(id, x, y) }
+      event.post(Event(kind, {finger_id: id, x: x, y: y, pos: [x, y]}))
     }
+    let on_size = fn(w, h) {
+      if w == surf.w and h == surf.h { return }
+      surf.w = w
+      surf.h = h
+      surf._pic = nil
+      event.post(Event(WINDOWRESIZED, {size: [w, h], x: w, y: h}))
+    }
+    let on_focus = fn(yes) { event.post(Event(yes ? WINDOWFOCUSGAINED : WINDOWFOCUSLOST, {})) }
+    let on_scale = fn(k) {
+      self._scale = k
+      # the canvas is empty after a new size: paint it all again
+      surf._shown = 0
+      self._paint()
+    }
+    let finger = [FINGERDOWN, FINGERUP, FINGERMOTION]
+    let on_touch = touch.is_touch()
     extern js {
-      try {
-        if (typeof document !== "undefined" && typeof window !== "undefined") {
-          const c = document.createElement("canvas");
-          c.width = surf.w;
-          c.height = surf.h;
-          c.style.display = "block";
-          c.style.margin = "16px auto";
-          c.style.background = "#000";
-          c.style.borderRadius = "8px";
-          c.style.boxShadow = "0 12px 32px rgba(0,0,0,0.45)";
+      if (typeof document !== "undefined" && typeof window !== "undefined") {
+        const R = globalThis.__velo && globalThis.__velo.R;
+        // inside the playground or a page with data-target, the game goes where VelloScript apps go
+        const host = (R && R.uiRoot) || document.body;
+        const c = document.createElement("canvas"), box = document.createElement("div");
+        let ctx = null;
+        try { ctx = c.getContext("2d"); } catch (_e) {}
+        if (ctx) {
+          const coarse = on_touch;
+          // a phone gives the whole screen to the game, unless the page has something else to show
+          const full = host === document.body && (wide || (coarse && !host.textContent.replace(/\s/g, "").length) || (coarse && !host.innerText?.trim()));
+          const stop = new AbortController(), on = (el, name, f, o) => el.addEventListener(name, f, { signal: stop.signal, ...o });
           document.title = cap;
-          // inside the playground or a page with data-target, the canvas goes where Velo apps go
-          const R = globalThis.__velo && globalThis.__velo.R;
-          const host = (R && R.uiRoot) || document.body;
-          host.appendChild(c);
-          if (R) (R.cleanups || (R.cleanups = [])).push(() => c.remove());
-          self._canvas = c;
-          self._ctx = c.getContext("2d");
-          window.addEventListener("keydown", (e) => on_keydown(e.key, e.code));
-          window.addEventListener("keyup", (e) => on_keyup(e.key, e.code));
-          c.addEventListener("mousemove", (e) => {
-            const br = c.getBoundingClientRect();
-            on_move(e.clientX - br.left, e.clientY - br.top);
+          box.style.cssText = full
+            ? "position:fixed;inset:0;box-sizing:border-box;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);display:flex;align-items:center;justify-content:center;background:#000;overflow:hidden;z-index:1"
+            : "position:relative;margin:16px auto;max-width:100%";
+          c.style.cssText = "display:block;background:#000;outline:none;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;max-width:none;" + (full ? "" : "border-radius:8px;box-shadow:0 12px 32px rgba(0,0,0,0.45)");
+          c.tabIndex = 0;
+          c.setAttribute("role", "img");
+          c.setAttribute("aria-label", cap);
+          box.append(c);
+          host.appendChild(box);
+          self._canvas = c; self._ctx = ctx; self._stage = box;
+
+          let lastW = 0, lastH = 0, lastS = 0;
+          const fit = () => {
+            const st = full ? getComputedStyle(box) : null, n = (v) => parseFloat(v) || 0;
+            const roomW = full ? (box.clientWidth || innerWidth) - n(st.paddingLeft) - n(st.paddingRight) : (host.clientWidth || surf.w);
+            const roomH = full ? (box.clientHeight || innerHeight) - n(st.paddingTop) - n(st.paddingBottom) : 0;
+            if (full && (roomW < 1 || roomH < 1)) return;
+            if (whole) on_size(Math.max(1, Math.floor(roomW)), Math.max(1, Math.floor(full ? roomH : roomW * 0.75)));
+            let k = full ? Math.min(roomW / surf.w, roomH / surf.h) : Math.min(1, roomW / surf.w);
+            if (!(k > 0)) k = 1;
+            if (!self._smooth && k > 1) k = Math.floor(k * (devicePixelRatio || 1)) / (devicePixelRatio || 1);
+            const w = surf.w * k, h = surf.h * k;
+            c.style.width = w + "px"; c.style.height = h + "px";
+            if (!full) box.style.width = w + "px";
+            // sharp on dense screens, and not more than the eye sees: 2 is enough, and a phone with 3 paints half as much
+            let s = k * Math.min(devicePixelRatio || 1, 2);
+            s = Math.min(s, 4096 / surf.w, 4096 / surf.h);
+            if (!self._smooth) s = Math.max(1, Math.floor(k * (devicePixelRatio || 1)));
+            const pw = Math.max(1, Math.round(surf.w * s)), ph = Math.max(1, Math.round(surf.h * s));
+            if (pw === lastW && ph === lastH && s === lastS) return;
+            lastW = pw; lastH = ph; lastS = s;
+            c.width = pw; c.height = ph;
+            c.style.imageRendering = self._smooth ? "" : "pixelated";
+            ctx.setTransform(pw / surf.w, 0, 0, ph / surf.h, 0, 0);
+            ctx.imageSmoothingEnabled = self._smooth;
+            on_scale(pw / surf.w);
+          };
+          self._fit = () => { lastW = 0; fit(); };
+          fit();
+          on(window, "resize", fit);
+          if (typeof ResizeObserver === "function") { const ro = new ResizeObserver(fit); ro.observe(full ? box : host); stop.signal.addEventListener("abort", () => ro.disconnect()); }
+
+          // a browser only lets sounds play after the person touches something
+          const wake = () => { const ac = globalThis.__vellogame_audio; if (ac && ac.state === "suspended") ac.resume().catch(() => {}); };
+          const at = (e) => { const b = c.getBoundingClientRect(); return [(e.clientX - b.left) * surf.w / (b.width || surf.w), (e.clientY - b.top) * surf.h / (b.height || surf.h)]; };
+
+          // ---- keys
+          const writing = (el) => !!el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName || ""));
+          const held = new Map();
+          const name = (e) => (e.key && e.key.length === 1 ? e.key.toLowerCase() : e.key);
+          on(window, "keydown", (e) => {
+            if (writing(e.target) || e.isComposing) return;
+            wake();
+            // the arrows and the space are for the game, not to roll the page
+            if (/^(Arrow.*| )$/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey && (e.target === document.body || box.contains(e.target))) e.preventDefault();
+            if (e.repeat) return;
+            held.set(e.code || e.key, name(e));
+            on_keydown(name(e), e.code, e.key);
           });
-          c.addEventListener("mousedown", (e) => on_down(e.button));
-          c.addEventListener("mouseup", (e) => on_up(e.button));
+          on(window, "keyup", (e) => {
+            const id = e.code || e.key;
+            if (!held.has(id)) return;
+            const k = held.get(id); held.delete(id);
+            on_keyup(k, e.code);
+          });
+
+          // ---- mouse
+          const down = new Set();
+          on(c, "mousedown", (e) => { wake(); const [x, y] = at(e); on_move(x, y, false); down.add(e.button); on_button(e.button, true, false); });
+          on(window, "mousemove", (e) => { if (e.target === c || down.size) on_move(...at(e), false); });
+          on(window, "mouseup", (e) => { if (down.delete(e.button)) on_button(e.button, false, false); });
+          on(c, "wheel", (e) => { on_wheel(-Math.sign(e.deltaX), -Math.sign(e.deltaY)); if (full) e.preventDefault(); }, { passive: false });
+
+          // ---- fingers and pens: the first one is also the mouse
+          const fingers = new Map();
+          let first = null;
+          const lift = (id) => {
+            if (!fingers.has(id)) return;
+            const [x, y] = fingers.get(id); fingers.delete(id);
+            on_finger(finger[1], id, x, y);
+            if (first === id) { first = null; on_button(0, false, true); }
+          };
+          on(c, "pointerdown", (e) => {
+            if (e.pointerType === "mouse") return;
+            e.preventDefault(); // no second click from the same touch
+            wake(); c.focus({ preventScroll: true });
+            try { c.setPointerCapture(e.pointerId); } catch (_e) {}
+            const p = at(e); fingers.set(e.pointerId, p);
+            on_finger(finger[0], e.pointerId, ...p);
+            if (first === null) { first = e.pointerId; on_move(...p, true); on_button(0, true, true); }
+          });
+          on(c, "pointermove", (e) => {
+            if (!fingers.has(e.pointerId)) return;
+            const p = at(e); fingers.set(e.pointerId, p);
+            on_finger(finger[2], e.pointerId, ...p);
+            if (first === e.pointerId) on_move(...p, true);
+          });
+          on(c, "pointerup", (e) => lift(e.pointerId));
+          on(c, "pointercancel", (e) => lift(e.pointerId));
+          for (const n of ["touchstart", "touchend"]) on(c, n, (e) => e.cancelable && e.preventDefault(), { passive: false });
+          on(c, "contextmenu", (e) => { if (fingers.size || coarse) e.preventDefault(); });
+
+          // ---- leaving: no key stays pressed, and there is no sound behind another app
+          let here = true;
+          const leave = () => {
+            if (!here) return;
+            here = false;
+            for (const [id, k] of held) on_keyup(k, id);
+            held.clear();
+            for (const b of down) on_button(b, false, false);
+            down.clear();
+            for (const id of [...fingers.keys()]) lift(id);
+            on_focus(false);
+          };
+          const back = () => { if (!here) { here = true; on_focus(true); } };
+          on(window, "blur", leave);
+          on(window, "focus", back);
+          on(document, "visibilitychange", () => {
+            const ac = globalThis.__vellogame_audio;
+            if (document.hidden) { leave(); ac?.suspend().catch(() => {}); } else { back(); ac?.resume().catch(() => {}); }
+          });
+
+          self._pad_keys = null;
+          const close = () => { stop.abort(); box.remove(); self._canvas = null; self._ctx = null; self._stage = null; self._fit = null; self._pad_box = null; self._close = null; };
+          self._close = close;
+          if (R) (R.cleanups || (R.cleanups = [])).push(close);
+          if (!writing(document.activeElement)) c.focus({ preventScroll: true });
         }
-      } catch (_e) {
-        self._canvas = null;
-        self._ctx = null;
       }
     }
+    self._show_pad()
     return self._surface
+  }
+
+  # the buttons of touch.pad
+  fn _show_pad() {
+    let buttons = touch._pad
+    let press = fn(k, down) {
+      key.set_pressed(k, down)
+      event.post(Event(down ? KEYDOWN : KEYUP, {key: k, code: k, unicode: k, touch: true}))
+    }
+    extern js {
+      self._pad_box?.remove();
+      self._pad_box = null;
+      if (buttons && self._stage) {
+        const arrows = { ArrowUp: [2, 1, 0], ArrowRight: [3, 2, 90], ArrowDown: [2, 2, 180], ArrowLeft: [1, 2, 270] };
+        const names = { " ": "A", Enter: "B" };
+        const list = Array.isArray(buttons) ? buttons.map((k) => [names[k] || String(k).slice(0, 6), k]) : Object.entries(buttons);
+        const full = self._stage.style.position === "fixed";
+        const pad = document.createElement("div");
+        pad.style.cssText = (full ? "position:absolute;left:0;right:0;bottom:0;padding:16px max(16px,env(safe-area-inset-right)) max(20px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));pointer-events:none;" : "padding:12px 4px;") + "display:flex;justify-content:space-between;align-items:flex-end;gap:16px;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none";
+        const left = document.createElement("div"), right = document.createElement("div");
+        const upDown = list.some(([, k]) => k === "ArrowUp" || k === "ArrowDown");
+        left.style.cssText = "display:grid;gap:10px;grid-auto-columns:64px;grid-auto-rows:64px";
+        right.style.cssText = "display:flex;gap:12px;flex-wrap:wrap;justify-content:flex-end";
+        for (const [label, k] of list) {
+          const b = document.createElement("button"), a = arrows[k];
+          b.type = "button";
+          b.setAttribute("aria-label", a ? k.slice(5) : label);
+          b.style.cssText = "min-width:64px;height:64px;padding:0 14px;border-radius:32px;border:2px solid rgba(255,255,255,.55);background:rgba(90,90,110,.45);color:#fff;font:600 18px system-ui,sans-serif;display:grid;place-items:center;pointer-events:auto;touch-action:none;-webkit-tap-highlight-color:transparent";
+          if (a) {
+            b.innerHTML = `<svg width="24" height="24" viewBox="0 0 24 24" style="transform:rotate(${a[2]}deg);pointer-events:none" aria-hidden="true"><path d="M12 5 21 19H3Z" fill="currentColor"/></svg>`;
+            b.style.padding = "0";
+            if (upDown) { b.style.gridColumn = a[0]; b.style.gridRow = a[1]; } else { b.style.gridRow = 1; b.style.gridColumn = k === "ArrowLeft" ? 1 : 2; }
+          } else b.textContent = label;
+          const on = new Set();
+          const set = (id, yes) => { const was = on.size > 0; yes ? on.add(id) : on.delete(id); const is = on.size > 0; if (was !== is) { b.style.background = is ? "rgba(150,150,190,.75)" : "rgba(90,90,110,.45)"; press(k, is); } };
+          b.addEventListener("pointerdown", (e) => { e.preventDefault(); set(e.pointerId, true); try { b.setPointerCapture(e.pointerId); } catch (_e) {} const ac = globalThis.__vellogame_audio; if (ac && ac.state === "suspended") ac.resume().catch(() => {}); });
+          for (const n of ["pointerup", "pointercancel", "lostpointercapture"]) b.addEventListener(n, (e) => set(e.pointerId, false));
+          b.addEventListener("contextmenu", (e) => e.preventDefault());
+          (a ? left : right).append(b);
+        }
+        pad.append(left, right);
+        self._stage.append(pad);
+        self._pad_box = pad;
+      }
+    }
   }
 
   fn get_surface() = self._surface
   fn get_window_size() = self._surface != nil ? self._surface.get_size() : [0, 0]
 
+  # false: big square pixels, for games drawn point by point
+  fn set_smoothing(yes: bool) {
+    self._smooth = yes
+    if self._fit != nil { self._fit() }
+  }
+
+  # the whole screen, without the bars of the browser. Call it when the person clicks: browsers ask for that
+  fn toggle_fullscreen() {
+    extern js {
+      try {
+        if (document.fullscreenElement) document.exitFullscreen();
+        else self._stage?.requestFullscreen?.()?.catch(() => {});
+      } catch (_e) {}
+    }
+  }
+
   fn set_caption(title: str) {
     self._caption = title
-    extern js { try { if (typeof document !== "undefined") document.title = title; } catch (_e) {} }
+    extern js { try { if (typeof document !== "undefined") { document.title = title; self._canvas?.setAttribute("aria-label", title); } } catch (_e) {} }
   }
 
   fn get_caption() -> str = self._caption
 
+  # what is on the screen stays, so only the new drawings are painted
+  fn _paint() {
+    let ctx = self._ctx
+    let s = self._surface
+    if ctx == nil or s == nil { return }
+    if s._shown > len(s.commands) { s._shown = 0 }
+    if s._shown == 0 { ctx.clearRect(0, 0, s.w, s.h) }
+    ctx.globalAlpha = 1
+    _draw_commands(s.commands, s._shown, ctx, self._scale, 1.0, s.w, s.h, true)
+    s._shown = len(s.commands)
+    # a game that never fills the screen would keep every drawing for ever
+    if s._shown > 4000 {
+      let old = self._canvas
+      let c = _new_canvas(old.width, old.height)
+      c.getContext("2d").drawImage(old, 0, 0)
+      s.commands = [{kind: "image", source: c}]
+      s._pic = nil
+      s._shown = 1
+    }
+  }
+
   fn flip() {
     self._flips += 1
-    if self._ctx != nil and self._surface != nil {
-      self._ctx.clearRect(0, 0, self._surface.w, self._surface.h)
-      self._surface._render_to_ctx(self._ctx)
-    }
+    self._paint()
   }
 
   fn update(rect = nil) { self.flip() }
@@ -1388,8 +1884,9 @@ pub fn quit() {
 
 pub fn get_init() -> bool = _is_initialized
 
-# Main loop: requestAnimationFrame in a page or window, a fixed number of frames in the terminal
-pub fn run_loop(step_fn, max_headless_frames: int = 120) {
+# Main loop: one step for each picture of the screen, up to `fps` in a second (0: as many as the screen has),
+# and a fixed number of steps in the terminal. It stops by itself while the page or the app is not on the screen.
+pub fn run_loop(step_fn, max_headless_frames: int = 120, fps: int = 60) {
   let clock = Clock()
   var has_raf = false
   extern js { has_raf = (typeof requestAnimationFrame !== "undefined"); }
@@ -1397,7 +1894,8 @@ pub fn run_loop(step_fn, max_headless_frames: int = 120) {
     var running = true
     let step_tick = fn() {
       if not running { return false }
-      let dt = clock.tick(60) / 1000.0
+      # after a pause, the game goes on from where it was
+      let dt = min(clock.tick(fps) / 1000.0, 0.1)
       let keep = step_fn(dt)
       display.flip()
       if keep == false {
@@ -1410,10 +1908,11 @@ pub fn run_loop(step_fn, max_headless_frames: int = 120) {
     var done = nil
     extern js {
       done = new Promise((resolve) => {
-        let id = 0, stopped = false;
+        let id = 0, stopped = false, last = -1e9;
+        const gap = fps > 0 ? (1000 / fps) * 0.65 : 0;
         const R = globalThis.__velo && globalThis.__velo.R;
         if (R) (R.cleanups || (R.cleanups = [])).push(() => { stopped = true; cancelAnimationFrame(id); resolve(null); });
-        const cb = () => { if (stopped) return; if (step_tick()) id = requestAnimationFrame(cb); else resolve(null); };
+        const cb = (now) => { if (stopped) return; if (now - last < gap) { id = requestAnimationFrame(cb); return; } last = now; if (step_tick()) id = requestAnimationFrame(cb); else resolve(null); };
         id = requestAnimationFrame(cb);
       });
     }

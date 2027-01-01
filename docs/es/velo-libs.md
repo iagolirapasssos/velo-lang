@@ -1,4 +1,4 @@
-<!-- translated from docs/velo-libs.md, sha256 2582b33d25bc69a7 -->
+<!-- translated from docs/velo-libs.md, sha256 9abe672ac4222b94 -->
 
 # Bibliotecas escritas en VelloScript
 
@@ -190,7 +190,7 @@ print(velloquantum.simulator().run(grover, 1000, 1).get_counts())
 
 ## Juegos: `vellogame`
 
-Un programa que llama a `vellogame.run_loop` abre una ventana con `velo run`, y dibuja en el playground. `await vellogame.run_loop(step)` espera hasta que `step` devuelva `false`. El juego completo es [examples/22_vellogame.velo](https://github.com/iagolirapasssos/velo-lang/blob/main/examples/22_vellogame.velo).
+Un programa que llama a `vellogame.run_loop` abre una ventana con `velo run`, y dibuja en el playground. `await vellogame.run_loop(step)` espera hasta que `step` devuelva `false`. El juego completo es [examples/22_vellogame.velo](https://github.com/iagolirapasssos/velo-lang/blob/main/examples/22_vellogame.velo). Mira también [Juegos para computadora y celular](games.html).
 
 ```velo
 use vellogame
