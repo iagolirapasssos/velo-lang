@@ -118,6 +118,10 @@ await check("vellogame: the screen, a picture, a finger and a game in motion", a
   let sheet = await vellogame.image.load("dots.png")
   let screen = vellogame.display.set_mode([200, 300], vellogame.SCALED)
   let c = document.querySelector("canvas[role=img]")
+  # the page above can be wider than the screen, and the phone takes a moment to fit it
+  var turns = 0
+  while c.getBoundingClientRect().width > window.innerWidth + 1 and turns < 50 { await sleep(0.1); turns += 1 }
+  await sleep(0.2)
   let b = c.getBoundingClientRect()
   let fits = b.width <= window.innerWidth + 1 and b.height <= window.innerHeight + 1 and abs(b.width / b.height - 2 / 3) < 0.02 and (b.width > window.innerWidth * 0.9 or b.height > window.innerHeight * 0.8)
   let sharp = c.width > b.width * min(window.devicePixelRatio, 2) * 0.95
