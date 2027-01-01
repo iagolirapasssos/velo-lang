@@ -120,7 +120,7 @@ Releases: change the version with `npm version patch` (or minor/major) and push 
 
 If you use VelloScript in an article or any other publication, please cite it, with the version you used:
 
-> Passos, F. I. L. (2027). *VelloScript* (Version 1.11.0) [Programming language]. https://github.com/iagolirapasssos/velo-lang
+> Passos, F. I. L. (2027). *VelloScript* (Version 1.11.1) [Programming language]. https://github.com/iagolirapasssos/velo-lang
 
 The author is Francisco Iago Lira Passos ([ORCID 0009-0005-8585-4375](https://orcid.org/0009-0005-8585-4375)).
 
