@@ -16,6 +16,9 @@ Every function, class and value of the [libraries written in VelloScript](velo-l
 | [`learn`](#learn) | Learning from examples, without internet. |
 | [`neural`](#neural) | Small neural networks for pictures, sounds and numbers. |
 | [`vision`](#vision) | Movement, colors, gestures and drawings, from pictures. |
+| [`ocr`](#ocr) | Text in pictures: scans, screenshots and photos, without internet. |
+| [`vellocv`](#vellocv) | Computer vision with the names of OpenCV. |
+| [`jpeg`](#jpeg) | Open and save JPEG pictures. |
 | [`hearing`](#hearing) | Notes, claps, and words and noises that you teach. |
 | [`language`](#language) | Text in English, Portuguese and Spanish, without internet. |
 | [`agents`](#agents) | Characters that learn by playing. |
@@ -537,6 +540,11 @@ use learn
 | `learn.Forest` | the class of `forest` |
 | `learn.weights(rounds = 200, rate = 0.5)` | logistic regression: small and fast, good with many columns |
 | `learn.Weights` | the class of `weights` |
+| `learn.boost(opts = {})` | trees that correct each other: usually the best for tables; `opts`: `{rounds: 120, rate: 0.1, deep: 4, hold: 0}` |
+| `learn.boost_numbers(opts = {})` | the same, for numbers: prices, temperatures |
+| `learn.Boost` | the class of `boost`; `matters()` says which columns helped |
+| `learn.line(calm = 0)` | linear regression: `start` and `weights` can be read; `calm` keeps the weights small (ridge) |
+| `learn.Line` | the class of `line` |
 | `learn.scaler()` | bring all columns to the same size: `fit(rows)`, `all(rows)`, `one(row)` |
 | `learn.Scaler` | the class of `scaler` |
 | `learn.predict_number(rows, numbers, row, k = 5)` | a number from the examples around |
@@ -544,7 +552,9 @@ use learn
 | `learn.squeeze(rows, n = 2)` | many columns into `n`: `{to(row), keeps}` |
 | `learn.strange(rows, k = 4)` | a function that says how unlike the examples a row is; about 1 is normal |
 | `learn.report(real, answers)` | how good the answers are: `{right, table, each}` |
+| `learn.report_numbers(real, answers)` | how good the answers are, for numbers: `{far, rmse, fits}`; `fits` is R² |
 | `learn.trial(make, rows, labels, parts = 5, seed = 1)` | train and test several times, always with examples not seen before |
+| `learn.trial_numbers(make, rows, numbers, parts = 5, seed = 1)` | the same as `trial`, for numbers; gives a `report_numbers` |
 | `learn.open(data)` | a model saved with `to_data()` |
 | `learn.apart(a, b)` | the distance between two rows |
 | `learn.soft(scores)` | turn scores into chances that add up to 1 |
@@ -563,11 +573,12 @@ use neural
 |---|---|
 | `neural.net(shape, layers, names, opts = {})` | a network from its input shape, its layers and the names of the answers |
 | `neural.ready_for(size, names, opts = {})` | a ready network for a kind of thing: `[height, width, channels]` or a number of columns |
-| `neural.Net` | the class of `net`: `lesson`, `predict(x)`, `chances(x)`, `features(x)`, `to_data()` |
+| `neural.Net` | the class of `net`: `fit(xs, labels, opts)`, `predict(x)`, `predict_all(xs)`, `chances(x)`, `features(x)`, `to_data()` |
 | `neural.dense(n, act = "relu")` | a layer where everything is connected |
 | `neural.conv(n, size = 3, act = "relu")` | a layer that looks for small shapes in a picture |
 | `neural.pool(size = 2)` | a layer that makes the picture smaller |
 | `neural.drop(share = 0.25)` | a layer that turns off a share of the values while it learns |
+| `neural.norm()` | a layer that keeps the values around 0: deeper networks learn faster |
 | `neural.open(d)` | a network saved with `to_data()` |
 | `neural.pack(w)` | numbers in a compact text |
 | `neural.unpack(p)` | undo `pack` |
@@ -600,6 +611,175 @@ use vision
 | `vision.Gestures` | the class of `gestures` |
 | `vision.shapes()` | knows simple drawings from the start: circle, square, star, heart, arrow... |
 | `vision.ink(drawing, size = 28, thick = 1.3)` | a drawing as a small gray picture, for a network |
+
+## ocr
+
+Text in pictures: scans, screenshots and photos, without internet.
+
+```velo
+use ocr
+```
+
+| How to use it | What it does |
+|---|---|
+| `ocr.read(img, opts = {})` | the whole page: `{text, sure, angle, lines}`; `opts`: `{photo: true}` straightens a sheet in a photo, `{least: 0.5}` leaves out doubtful lines |
+| `ocr.read_line(img, opts = {})` | a picture with only one line: faster |
+
+## vellocv
+
+Computer vision with the names of OpenCV. Capital letters are the same constants of OpenCV, such as `COLOR_BGR2GRAY`.
+
+```velo
+use vellocv
+```
+
+| How to use it | What it does |
+|---|---|
+| `vellocv.Mat` | a picture: `rows`, `cols`, `channels`, `data`; `at(y, x)`, `set(y, x, value)`, `roi(x, y, w, h)`, `paste(other, x, y)`, `copy()`, `astype(kind)`, `tolist()` |
+| `vellocv.imread(path, flags = 1)` | open a PNG or JPEG file (terminal) |
+| `vellocv.imwrite(path, img, quality = 95)` | save as `.png` or `.jpg` |
+| `vellocv.imdecode(bytes, flags = 1)` | a picture from the bytes of a file |
+| `vellocv.imencode(ext, img, quality = 95)` | the bytes of a `".png"` or `".jpg"` file |
+| `vellocv.from_rgba(pic, alpha = false)` | a picture from `{width, height, data}`, as in the `ImageData` of a canvas |
+| `vellocv.to_rgba(src)` | the opposite, to show in a canvas |
+| `vellocv.zeros(shape, kind = "uint8")` | a black picture: `[rows, cols]` or `[rows, cols, channels]` |
+| `vellocv.ones(shape, kind = "uint8")` | a picture full of 1 |
+| `vellocv.full(shape, value, kind = "uint8")` | a picture of one color |
+| `vellocv.array(rows, kind = "uint8")` | a picture from lists of numbers |
+| `vellocv.cvtColor(src, code)` | change the colors: gray, HSV, HLS, Lab, YCrCb, RGB |
+| `vellocv.split(src)` | one picture for each channel |
+| `vellocv.merge(parts)` | channels back into one picture |
+| `vellocv.copyMakeBorder(src, top, bottom, left, right, kind = 4, value = 0)` | put a border around |
+| `vellocv.resize(src, dsize, fx = 0, fy = 0, interpolation = 1)` | another size |
+| `vellocv.flip(src, way)` | mirror: 0 up and down, 1 left and right, -1 both |
+| `vellocv.transpose(src)` | rows become columns |
+| `vellocv.rotate(src, code)` | turn by 90, 180 or 270 degrees |
+| `vellocv.hconcat(list_)` | pictures side by side |
+| `vellocv.vconcat(list_)` | pictures one over the other |
+| `vellocv.getRotationMatrix2D(center, angle, scale = 1)` | the matrix that turns around a point |
+| `vellocv.getAffineTransform(src, dst)` | the matrix that takes 3 points to other 3 |
+| `vellocv.getPerspectiveTransform(src, dst)` | the matrix that takes 4 points to other 4 |
+| `vellocv.invertAffineTransform(m)` | the matrix of the way back |
+| `vellocv.warpAffine(src, m, dsize, flags = 1, border = 0, value = 0)` | turn, move, stretch with a 2 x 3 matrix |
+| `vellocv.warpPerspective(src, m, dsize, flags = 1, border = 0, value = 0)` | the same, with perspective (3 x 3 matrix) |
+| `vellocv.remap(src, mapx, mapy, interpolation = 1, border = 0, value = 0)` | each dot comes from the place that you say |
+| `vellocv.perspectiveTransform(points, m)` | where points go with a matrix |
+| `vellocv.transform` | the same as `perspectiveTransform` |
+| `vellocv.add(a, b, mask = nil)` | sum, without passing 255 |
+| `vellocv.subtract(a, b, mask = nil)` | difference, without going under 0 |
+| `vellocv.addWeighted(a, alpha, b, beta, gamma = 0)` | mix two pictures |
+| `vellocv.absdiff(a, b)` | how different each dot is |
+| `vellocv.multiply(a, b, scale = 1)` | product, dot by dot |
+| `vellocv.divide(a, b, scale = 1)` | division, dot by dot; by 0 gives 0 |
+| `vellocv.LUT(src, table)` | changes each value for another, from a table of 256 |
+| `vellocv.min_(a, b)` | the smaller of each dot (`cv.min` in Python) |
+| `vellocv.max_(a, b)` | the bigger of each dot (`cv.max` in Python) |
+| `vellocv.bitwise_and(a, b, mask = nil)` | what is in the two; with a mask, cuts a part |
+| `vellocv.bitwise_or(a, b, mask = nil)` | what is in any of the two |
+| `vellocv.bitwise_xor(a, b, mask = nil)` | what is in only one |
+| `vellocv.bitwise_not(a, mask = nil)` | the negative |
+| `vellocv.convertScaleAbs(src, alpha = 1, beta = 0)` | `alpha * x + beta`, positive and up to 255 |
+| `vellocv.inRange(src, low, high)` | 255 where the color is between two colors |
+| `vellocv.mean(src, mask = nil)` | the average of each channel |
+| `vellocv.sumElems(src)` | the sum of each channel |
+| `vellocv.meanStdDev(src, mask = nil)` | average and standard deviation |
+| `vellocv.minMaxLoc(src, mask = nil)` | `[min, max, where the min is, where the max is]` |
+| `vellocv.countNonZero(src)` | how many dots are not 0 |
+| `vellocv.norm(src, other = nil, kind = 4)` | the size of a picture, or the distance between two |
+| `vellocv.PSNR(a, b)` | how alike two pictures are, in dB: over 40, the eye sees no difference |
+| `vellocv.normalize(src, alpha = 1, beta = 0, kind = 4)` | bring the values to a range |
+| `vellocv.calcHist(src, channel = 0, mask = nil, bins = 256, range_ = [0, 256])` | how many dots there are of each value |
+| `vellocv.equalizeHist(src)` | more contrast |
+| `vellocv.createCLAHE(clipLimit = 40, tileGridSize = [8, 8])` | more contrast, part by part: `createCLAHE(2, [8, 8]).apply(img)` |
+| `vellocv.CLAHE` | the class of `createCLAHE` |
+| `vellocv.filter2D(src, ddepth, kernel, delta = 0, border = 4)` | a filter with the numbers that you give |
+| `vellocv.sepFilter2D(src, ddepth, kx, ky, delta = 0, border = 4)` | a filter made of a row and a column: faster |
+| `vellocv.blur(src, ksize, border = 4)` | average of the dots around |
+| `vellocv.boxFilter(src, ddepth, ksize, normalize = true, border = 4)` | the same, or the sum with `normalize: false` |
+| `vellocv.getGaussianKernel(size, sigma = 0)` | the numbers of a Gaussian filter |
+| `vellocv.GaussianBlur(src, ksize, sigmaX = 0, sigmaY = 0, border = 4)` | a soft blur |
+| `vellocv.medianBlur(src, size)` | take out specks |
+| `vellocv.bilateralFilter(src, d, sigmaColor, sigmaSpace, border = 4)` | a blur that keeps the borders |
+| `vellocv.Sobel(src, ddepth, dx, dy, ksize = 3, scale = 1, delta = 0, border = 4)` | how much the picture changes in a direction |
+| `vellocv.Scharr(src, ddepth, dx, dy, scale = 1, delta = 0, border = 4)` | a more exact `Sobel` 3 x 3 |
+| `vellocv.Laplacian(src, ddepth, ksize = 1, scale = 1, delta = 0, border = 4)` | where the picture changes fast, in any direction |
+| `vellocv.Canny(src, low, high, apertureSize = 3, L2gradient = false)` | thin borders |
+| `vellocv.threshold(src, thresh, maxval = 255, kind = 0)` | `[limit, picture]`: black and white; `THRESH_OTSU` finds the limit |
+| `vellocv.adaptiveThreshold(src, maxval, method, kind, blockSize, C)` | black and white with a limit for each part: good with shadows |
+| `vellocv.getStructuringElement(shape, ksize)` | the shape used by `erode` and `dilate` |
+| `vellocv.erode(src, kernel = nil, iterations = 1)` | what is light gets thinner |
+| `vellocv.dilate(src, kernel = nil, iterations = 1)` | what is light gets thicker |
+| `vellocv.morphologyEx(src, op, kernel = nil, iterations = 1)` | open, close, gradient, top hat, black hat |
+| `vellocv.distanceTransform(src, kind = 2, maskSize = 0)` | how far each dot is from the nearest 0 |
+| `vellocv.pyrDown(src)` | half of the size, without rough borders |
+| `vellocv.pyrUp(src)` | twice the size |
+| `vellocv.integral(src)` | sums from the corner: the sum of any box in 4 steps |
+| `vellocv.findContours(src, mode = 0, method = 2)` | `[contours, tree]`: the borders of each white shape, with the holes |
+| `vellocv.connectedComponents(src, connectivity = 8)` | `[how many, labels]`: a number for each separate shape |
+| `vellocv.connectedComponentsWithStats(src, connectivity = 8)` | the same, with box, area and center |
+| `vellocv.floodFill(src, seed, color, loDiff = 0, upDiff = 0, connectivity = 4)` | paint from a dot to the borders |
+| `vellocv.contourArea(c, oriented = false)` | area |
+| `vellocv.arcLength(c, closed)` | length of the border |
+| `vellocv.boundingRect(c)` | `[x, y, width, height]` |
+| `vellocv.approxPolyDP(c, epsilon, closed)` | the same shape with fewer points |
+| `vellocv.convexHull(points)` | the elastic band around the points |
+| `vellocv.isContourConvex(c)` | does it have no dents? |
+| `vellocv.minAreaRect(points)` | the smallest turned box: `[center, size, angle]` |
+| `vellocv.boxPoints(rect)` | the 4 corners of that box |
+| `vellocv.minEnclosingCircle(points)` | `[center, radius]` |
+| `vellocv.pointPolygonTest(c, point, measure = false)` | inside, outside or on the border, or the distance |
+| `vellocv.moments(src, binary = false)` | area, center and inclination of a shape |
+| `vellocv.HuMoments(m)` | 7 numbers that do not change when the shape turns or grows |
+| `vellocv.matchShapes(a, b, method = 1, _ = 0)` | how different two shapes are; 0 is equal |
+| `vellocv.fitLine(points)` | the line that passes closest to the points |
+| `vellocv.matchTemplate(src, templ, method = 5)` | how much each place looks like a smaller picture |
+| `vellocv.HoughLines(src, rho, theta, threshold)` | straight lines: `[distance, angle]` |
+| `vellocv.HoughLinesP(src, rho, theta, threshold, minLineLength = 0, maxLineGap = 0)` | pieces of lines: `[x1, y1, x2, y2]` |
+| `vellocv.HoughCircles(src, method, dp, minDist, param1 = 100, param2 = 100, minRadius = 0, maxRadius = 0)` | circles: `[x, y, radius]` |
+| `vellocv.cornerHarris(src, blockSize, ksize, k)` | how much of a corner each dot is |
+| `vellocv.cornerMinEigenVal(src, blockSize, ksize = 3)` | the same, by Shi and Tomasi |
+| `vellocv.goodFeaturesToTrack(src, maxCorners, qualityLevel, minDistance, mask = nil, blockSize = 3, useHarris = false, k = 0.04)` | the best corners to follow |
+| `vellocv.FAST(src, threshold = 10, nonmaxSuppression = true)` | corners, very fast, for video |
+| `vellocv.ORB_create(nfeatures = 500, scaleFactor = 1.2, nlevels = 8, fastThreshold = 20)` | finds and describes corners: `detectAndCompute(img)` |
+| `vellocv.ORB` | the class of `ORB_create` |
+| `vellocv.BFMatcher` | pairs of corners that look alike in two pictures |
+| `vellocv.findHomography(src, dst, method = 0, limit = 3)` | `[matrix, which points fit]` between two photos of a flat thing; `RANSAC` ignores the wrong pairs |
+| `vellocv.calcOpticalFlowPyrLK(prev, next, points, winSize = [21, 21], maxLevel = 3, iterations = 30, epsilon = 0.01)` | where each point went from one frame to the next |
+| `vellocv.BackgroundSubtractor` | the class of `createBackgroundSubtractor` |
+| `vellocv.createBackgroundSubtractor(history = 200, varThreshold = 16)` | what moves in front of a still camera: `apply(frame)` |
+| `vellocv.kmeans(rows, k, iterations = 20, epsilon = 0.1, attempts = 3, seed = 1)` | rows into `k` groups |
+| `vellocv.posterize(src, k)` | only the `k` main colors |
+| `vellocv.line(img, a, b, color, thickness = 1, lineType = 8)` | a line |
+| `vellocv.arrowedLine(img, a, b, color, thickness = 1, lineType = 8, tipLength = 0.1)` | an arrow |
+| `vellocv.rectangle(img, a, b, color = nil, thickness = 1, lineType = 8)` | a box; `thickness: -1` fills it |
+| `vellocv.circle(img, center, radius, color, thickness = 1, lineType = 8)` | a circle |
+| `vellocv.ellipse(img, center, axes, angle = 0, from = 0, to = 360, color = 255, thickness = 1, lineType = 8)` | an ellipse, or a slice of it |
+| `vellocv.ellipse2Poly(center, axes, angle, from, to, delta = 1)` | the points of an ellipse |
+| `vellocv.polylines(img, shapes, closed, color, thickness = 1, lineType = 8)` | lines that join points |
+| `vellocv.fillPoly(img, shapes, color, lineType = 8)` | paint the inside of shapes |
+| `vellocv.fillConvexPoly` | the same, for one shape |
+| `vellocv.drawContours(img, contours, contourIdx, color, thickness = 1, lineType = 8)` | draw what `findContours` found; -1 is all |
+| `vellocv.drawMarker(img, at, color, markerType = 0, markerSize = 20, thickness = 1, lineType = 8)` | a cross, a star, a diamond, a square |
+| `vellocv.putText(img, text, at, font = 0, scale = 1, color = 255, thickness = 1, lineType = 8)` | write; accents work |
+| `vellocv.getTextSize(text, font = 0, scale = 1, thickness = 1)` | `[[width, height], what goes below the line]` |
+| `vellocv.applyColorMap(src, kind)` | a map of heat: `COLORMAP_JET`, `COLORMAP_HOT`, `COLORMAP_VIRIDIS` |
+| `vellocv.QRCodeDetector` | QR codes in photos: `detectAndDecode(img)`, `detectAndDecodeMulti(img)` |
+| `vellocv.find_page(img)` | the 4 corners of a sheet of paper in a photo, or `nil` |
+| `vellocv.straighten(img, corners = nil)` | the sheet as if it was seen from above |
+
+## jpeg
+
+Open and save JPEG pictures.
+
+```velo
+use jpeg
+```
+
+| How to use it | What it does |
+|---|---|
+| `jpeg.is_jpeg(data)` | is it the start of a JPEG file? |
+| `jpeg.decode(data, turn = true)` | `{width, height, data}` with 4 numbers for each dot; `turn` obeys the camera position |
+| `jpeg.encode(image, quality = 90)` | the bytes of a file; `quality` from 1 to 100 |
 
 ## hearing
 
@@ -645,6 +825,8 @@ use language
 | `language.Topics` | the class of `topics` |
 | `language.chat(data = nil)` | a bot that answers what you taught: `learn(question, answer)`, `answer(text)` |
 | `language.Chat` | the class of `chat` |
+| `language.notes(data = nil)` | your documents: `add(title, text)`, `search(question)` and `ask(question)`, which gives the sentence that answers |
+| `language.Notes` | the class of `notes` |
 | `language.shorten(text, n = 2)` | a long text in `n` sentences |
 
 ## agents
@@ -973,6 +1155,7 @@ use qrcode
 | `qrcode.wifi(name, password = "", kind = "WPA", hidden = false)` | the content of a code that joins a Wi-Fi network |
 | `qrcode.contact(name, phone = "", email = "", url = "")` | the content of a contact card |
 | `qrcode.pix(key, name, city, amount = nil, id = "***", note = "")` | the content of a Pix code, the Brazilian payment |
+| `qrcode.read(rows)` | what rows of 0 and 1 say: `{text, bytes, version, level, mask, fixed}`, or `nil`; for photos, use `vellocv.QRCodeDetector` |
 
 ## frame
 

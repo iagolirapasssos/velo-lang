@@ -1,4 +1,4 @@
-<!-- translated from docs/velo-libs.md, sha256 9abe672ac4222b94 -->
+<!-- translated from docs/velo-libs.md, sha256 ab4cc6a11a094fb5 -->
 
 # Bibliotecas escritas en VelloScript
 
@@ -15,11 +15,13 @@ Además de los módulos estándar, VelloScript viene con bibliotecas escritas en
 | `velloquantum` | circuitos cuánticos, simulación del vector de estado, Grover, QFT, teletransporte | [Qiskit](https://github.com/Qiskit/qiskit), de IBM y la comunidad de Qiskit |
 | `vellogame` | juegos 2D: superficies, dibujo, sprites, colisiones, teclado y ratón, bucle del juego | [pygame](https://www.pygame.org), de Pete Shinners y la comunidad de pygame |
 | `vellomobile` | [aplicaciones para Android y iPhone](mobile.html): `velo mobile` y los plugins | [Capacitor](https://github.com/ionic-team/capacitor), del equipo de Ionic (Drifty Co.) |
-| `learn` | árboles, bosques, ejemplos más parecidos, regresión logística, grupos, informes | |
+| `learn` | árboles, bosques, ejemplos más parecidos, gradient boosting, regresión logística y lineal, grupos, informes | |
 | `neural` | redes neuronales pequeñas para imágenes, sonidos y números | |
 | `vision` | movimiento, colores, gestos y dibujos | |
+| `vellocv` | [visión por computadora](vision.html) con los nombres de OpenCV: filtros, contornos, perspectiva, códigos QR, dibujo | nombres y resultados de [OpenCV](https://opencv.org) |
+| `ocr` | [texto en imágenes](vision.html): escaneos, capturas de pantalla y fotos | |
 | `hearing` | notas, palmadas, palabras y ruidos que tú enseñas | |
-| `language` | sentimientos, idioma, bot de conversación, resúmenes (en, pt, es) | |
+| `language` | sentimientos, idioma, bot de conversación, resúmenes, respuestas a partir de tus documentos (en, pt, es) | |
 | `agents` | personajes que aprenden jugando: recompensas, evolución, pensar por adelantado | |
 | `validate` | correo, URL, CPF, CNPJ (también el nuevo con letras, desde julio de 2026), CEP, teléfonos, esquemas | |
 | `fraction` | fracciones exactas | |
@@ -32,6 +34,7 @@ Además de los módulos estándar, VelloScript viene con bibliotecas escritas en
 | `latex` | [LaTeX](latex.html): fórmulas, química, unidades y documentos, como MathML y HTML | |
 | `pdf` | [PDF](pdf.html): abrir, mostrar, editar, rellenar y crear archivos | |
 | `png` | abrir, dibujar y guardar imágenes PNG | |
+| `jpeg` | abrir y guardar imágenes JPEG | ITU-T T.81 |
 | `charts` | gráficos de barras, líneas, área, puntos, histograma y pastel en SVG, en claro y en oscuro | |
 | `frame` | tablas de datos: CSV, filtros, grupos, uniones, tablas dinámicas, estadísticas | |
 | `symbolic` | álgebra exacta: simplificar, derivadas, integrales, ecuaciones, LaTeX | |
@@ -156,7 +159,7 @@ Todo lo que abarca, sus archivos y sus pruebas: [libs/tightbinding](https://gith
 
 ## IA sin internet: `learn`, `neural`, `vision`, `hearing`, `language`, `agents`
 
-Estas seis funcionan en la computadora, en el teléfono o en el navegador, y nunca envían nada. Completan el módulo estándar [`ai`](ai.html).
+Estas seis funcionan en la computadora, en el teléfono o en el navegador, y nunca envían nada. [`ocr`](vision.html), que lee texto en imágenes, está en la misma carpeta. Completan el módulo estándar [`ai`](ai.html).
 
 ```velo
 use learn

@@ -404,6 +404,11 @@ forest|many trees that vote; `matters(rows, labels)` says which columns count|mu
 Forest|the class of `forest`|a classe de `forest`|la clase de `forest`
 weights|logistic regression: small and fast, good with many columns|regressão logística: pequena e rápida, boa com muitas colunas|regresión logística: pequeña y rápida, buena con muchas columnas
 Weights|the class of `weights`|a classe de `weights`|la clase de `weights`
+boost|trees that correct each other: usually the best for tables; `opts`: `{rounds: 120, rate: 0.1, deep: 4, hold: 0}`|árvores que corrigem umas às outras: em geral, o melhor para tabelas; `opts`: `{rounds: 120, rate: 0.1, deep: 4, hold: 0}`|árboles que se corrigen entre sí: por lo general, lo mejor para tablas; `opts`: `{rounds: 120, rate: 0.1, deep: 4, hold: 0}`
+boost_numbers|the same, for numbers: prices, temperatures|o mesmo, para números: preços, temperaturas|lo mismo, para números: precios, temperaturas
+Boost|the class of `boost`; `matters()` says which columns helped|a classe de `boost`; `matters()` diz quais colunas ajudaram|la clase de `boost`; `matters()` dice qué columnas ayudaron
+line|linear regression: `start` and `weights` can be read; `calm` keeps the weights small (ridge)|regressão linear: `start` e `weights` podem ser lidos; `calm` mantém os pesos pequenos (ridge)|regresión lineal: `start` y `weights` se pueden leer; `calm` mantiene los pesos pequeños (ridge)
+Line|the class of `line`|a classe de `line`|la clase de `line`
 scaler|bring all columns to the same size: `fit(rows)`, `all(rows)`, `one(row)`|leva todas as colunas ao mesmo tamanho: `fit(rows)`, `all(rows)`, `one(row)`|lleva todas las columnas al mismo tamaño: `fit(rows)`, `all(rows)`, `one(row)`
 Scaler|the class of `scaler`|a classe de `scaler`|la clase de `scaler`
 predict_number|a number from the examples around|um número a partir dos exemplos em volta|un número a partir de los ejemplos cercanos
@@ -411,7 +416,9 @@ groups|split examples without labels: `{centers, groups, of(row)}`|separa exempl
 squeeze|many columns into `n`: `{to(row), keeps}`|muitas colunas em `n`: `{to(row), keeps}`|muchas columnas en `n`: `{to(row), keeps}`
 strange|a function that says how unlike the examples a row is; about 1 is normal|uma função que diz quanto uma linha é diferente dos exemplos; perto de 1 é normal|una función que dice cuán distinta de los ejemplos es una fila; cerca de 1 es normal
 report|how good the answers are: `{right, table, each}`|quão boas são as respostas: `{right, table, each}`|qué tan buenas son las respuestas: `{right, table, each}`
+report_numbers|how good the answers are, for numbers: `{far, rmse, fits}`; `fits` is R²|quão boas são as respostas, para números: `{far, rmse, fits}`; `fits` é o R²|qué tan buenas son las respuestas, para números: `{far, rmse, fits}`; `fits` es el R²
 trial|train and test several times, always with examples not seen before|treina e testa várias vezes, sempre com exemplos não vistos|entrena y prueba varias veces, siempre con ejemplos no vistos
+trial_numbers|the same as `trial`, for numbers; gives a `report_numbers`|o mesmo que `trial`, para números; devolve um `report_numbers`|lo mismo que `trial`, para números; devuelve un `report_numbers`
 open|a model saved with `to_data()`|um modelo salvo com `to_data()`|un modelo guardado con `to_data()`
 apart|the distance between two rows|a distância entre duas linhas|la distancia entre dos filas
 soft|turn scores into chances that add up to 1|transforma pontuações em chances que somam 1|convierte puntuaciones en probabilidades que suman 1
@@ -421,11 +428,12 @@ shuffled|a list in random order|uma lista em ordem aleatória|una lista en orden
 @neural|Small neural networks for pictures, sounds and numbers.|Redes neurais pequenas para imagens, sons e números.|Redes neuronales pequeñas para imágenes, sonidos y números.
 net|a network from its input shape, its layers and the names of the answers|uma rede a partir do formato da entrada, das camadas e dos nomes das respostas|una red a partir de la forma de la entrada, de sus capas y de los nombres de las respuestas
 ready_for|a ready network for a kind of thing: `[height, width, channels]` or a number of columns|uma rede pronta para um tipo de coisa: `[height, width, channels]` ou uma quantidade de colunas|una red lista para un tipo de cosa: `[height, width, channels]` o una cantidad de columnas
-Net|the class of `net`: `lesson`, `predict(x)`, `chances(x)`, `features(x)`, `to_data()`|a classe de `net`: `lesson`, `predict(x)`, `chances(x)`, `features(x)`, `to_data()`|la clase de `net`: `lesson`, `predict(x)`, `chances(x)`, `features(x)`, `to_data()`
+Net|the class of `net`: `fit(xs, labels, opts)`, `predict(x)`, `predict_all(xs)`, `chances(x)`, `features(x)`, `to_data()`|a classe de `net`: `fit(xs, labels, opts)`, `predict(x)`, `predict_all(xs)`, `chances(x)`, `features(x)`, `to_data()`|la clase de `net`: `fit(xs, labels, opts)`, `predict(x)`, `predict_all(xs)`, `chances(x)`, `features(x)`, `to_data()`
 dense|a layer where everything is connected|uma camada em que tudo é conectado|una capa en la que todo está conectado
 conv|a layer that looks for small shapes in a picture|uma camada que procura formas pequenas em uma imagem|una capa que busca formas pequeñas en una imagen
 pool|a layer that makes the picture smaller|uma camada que diminui a imagem|una capa que hace más pequeña la imagen
 drop|a layer that turns off a share of the values while it learns|uma camada que desliga uma parte dos valores enquanto aprende|una capa que apaga una parte de los valores mientras aprende
+norm|a layer that keeps the values around 0: deeper networks learn faster|uma camada que mantém os valores em torno de 0: redes mais fundas aprendem mais depressa|una capa que mantiene los valores alrededor de 0: las redes más profundas aprenden más rápido
 open|a network saved with `to_data()`|uma rede salva com `to_data()`|una red guardada con `to_data()`
 pack|numbers in a compact text|números em um texto compacto|números en un texto compacto
 unpack|undo `pack`|desfaz o `pack`|deshace `pack`
@@ -449,6 +457,148 @@ gestures|learns gestures with one or a few examples: `learn(name, drawing)`, `gu
 Gestures|the class of `gestures`|a classe de `gestures`|la clase de `gestures`
 shapes|knows simple drawings from the start: circle, square, star, heart, arrow...|já conhece desenhos simples: círculo, quadrado, estrela, coração, seta...|ya conoce dibujos simples: círculo, cuadrado, estrella, corazón, flecha...
 ink|a drawing as a small gray picture, for a network|um desenho como uma imagem cinza pequena, para uma rede|un dibujo como una imagen gris pequeña, para una red
+
+@ocr|Text in pictures: scans, screenshots and photos, without internet.|Texto em imagens: digitalizações, capturas de tela e fotos, sem internet.|Texto en imágenes: escaneos, capturas de pantalla y fotos, sin internet.
+read|the whole page: `{text, sure, angle, lines}`; `opts`: `{photo: true}` straightens a sheet in a photo, `{least: 0.5}` leaves out doubtful lines|a página inteira: `{text, sure, angle, lines}`; `opts`: `{photo: true}` endireita uma folha em uma foto, `{least: 0.5}` deixa de fora as linhas duvidosas|la página entera: `{text, sure, angle, lines}`; `opts`: `{photo: true}` endereza una hoja en una foto, `{least: 0.5}` omite las líneas dudosas
+read_line|a picture with only one line: faster|uma imagem com uma linha só: mais rápido|una imagen con una sola línea: más rápido
+
+@vellocv|Computer vision with the names of OpenCV. Capital letters are the same constants of OpenCV, such as `COLOR_BGR2GRAY`.|Visão computacional com os nomes do OpenCV. Em maiúsculas estão as mesmas constantes do OpenCV, como `COLOR_BGR2GRAY`.|Visión por computadora con los nombres de OpenCV. En mayúsculas están las mismas constantes de OpenCV, como `COLOR_BGR2GRAY`.
+Mat|a picture: `rows`, `cols`, `channels`, `data`; `at(y, x)`, `set(y, x, value)`, `roi(x, y, w, h)`, `paste(other, x, y)`, `copy()`, `astype(kind)`, `tolist()`|uma imagem: `rows`, `cols`, `channels`, `data`; `at(y, x)`, `set(y, x, value)`, `roi(x, y, w, h)`, `paste(other, x, y)`, `copy()`, `astype(kind)`, `tolist()`|una imagen: `rows`, `cols`, `channels`, `data`; `at(y, x)`, `set(y, x, value)`, `roi(x, y, w, h)`, `paste(other, x, y)`, `copy()`, `astype(kind)`, `tolist()`
+imread|open a PNG or JPEG file (terminal)|abre um arquivo PNG ou JPEG (terminal)|abre un archivo PNG o JPEG (terminal)
+imwrite|save as `.png` or `.jpg`|grava como `.png` ou `.jpg`|guarda como `.png` o `.jpg`
+imdecode|a picture from the bytes of a file|uma imagem a partir dos bytes de um arquivo|una imagen a partir de los bytes de un archivo
+imencode|the bytes of a `".png"` or `".jpg"` file|os bytes de um arquivo `".png"` ou `".jpg"`|los bytes de un archivo `".png"` o `".jpg"`
+from_rgba|a picture from `{width, height, data}`, as in the `ImageData` of a canvas|uma imagem a partir de `{width, height, data}`, como o `ImageData` de um canvas|una imagen a partir de `{width, height, data}`, como el `ImageData` de un canvas
+to_rgba|the opposite, to show in a canvas|o contrário, para mostrar em um canvas|lo contrario, para mostrar en un canvas
+zeros|a black picture: `[rows, cols]` or `[rows, cols, channels]`|uma imagem preta: `[rows, cols]` ou `[rows, cols, channels]`|una imagen negra: `[rows, cols]` o `[rows, cols, channels]`
+ones|a picture full of 1|uma imagem cheia de 1|una imagen llena de 1
+full|a picture of one color|uma imagem de uma cor só|una imagen de un solo color
+array|a picture from lists of numbers|uma imagem a partir de listas de números|una imagen a partir de listas de números
+cvtColor|change the colors: gray, HSV, HLS, Lab, YCrCb, RGB|muda as cores: cinza, HSV, HLS, Lab, YCrCb, RGB|cambia los colores: gris, HSV, HLS, Lab, YCrCb, RGB
+split|one picture for each channel|uma imagem para cada canal|una imagen por cada canal
+merge|channels back into one picture|os canais de volta em uma imagem|los canales de vuelta en una imagen
+copyMakeBorder|put a border around|põe uma borda em volta|pone un borde alrededor
+resize|another size|outro tamanho|otro tamaño
+flip|mirror: 0 up and down, 1 left and right, -1 both|espelha: 0 em cima e embaixo, 1 esquerda e direita, -1 os dois|refleja: 0 arriba y abajo, 1 izquierda y derecha, -1 los dos
+transpose|rows become columns|as linhas viram colunas|las filas se vuelven columnas
+rotate|turn by 90, 180 or 270 degrees|gira 90, 180 ou 270 graus|gira 90, 180 o 270 grados
+hconcat|pictures side by side|imagens lado a lado|imágenes lado a lado
+vconcat|pictures one over the other|imagens uma sobre a outra|imágenes una sobre otra
+getRotationMatrix2D|the matrix that turns around a point|a matriz que gira em torno de um ponto|la matriz que gira alrededor de un punto
+getAffineTransform|the matrix that takes 3 points to other 3|a matriz que leva 3 pontos a outros 3|la matriz que lleva 3 puntos a otros 3
+getPerspectiveTransform|the matrix that takes 4 points to other 4|a matriz que leva 4 pontos a outros 4|la matriz que lleva 4 puntos a otros 4
+invertAffineTransform|the matrix of the way back|a matriz do caminho de volta|la matriz del camino de vuelta
+warpAffine|turn, move, stretch with a 2 x 3 matrix|gira, move e estica com uma matriz 2 x 3|gira, mueve y estira con una matriz 2 x 3
+warpPerspective|the same, with perspective (3 x 3 matrix)|o mesmo, com perspectiva (matriz 3 x 3)|lo mismo, con perspectiva (matriz 3 x 3)
+remap|each dot comes from the place that you say|cada ponto vem do lugar que você disser|cada punto viene del lugar que indiques
+perspectiveTransform|where points go with a matrix|para onde vão os pontos com uma matriz|a dónde van los puntos con una matriz
+transform|the same as `perspectiveTransform`|o mesmo que `perspectiveTransform`|lo mismo que `perspectiveTransform`
+add|sum, without passing 255|soma, sem passar de 255|suma, sin pasar de 255
+subtract|difference, without going under 0|diferença, sem ficar abaixo de 0|diferencia, sin bajar de 0
+addWeighted|mix two pictures|mistura duas imagens|mezcla dos imágenes
+absdiff|how different each dot is|quanto cada ponto é diferente|cuánto difiere cada punto
+multiply|product, dot by dot|produto, ponto a ponto|producto, punto a punto
+divide|division, dot by dot; by 0 gives 0|divisão, ponto a ponto; por 0 dá 0|división, punto a punto; por 0 da 0
+LUT|changes each value for another, from a table of 256|troca cada valor por outro, com uma tabela de 256|cambia cada valor por otro, con una tabla de 256
+min_|the smaller of each dot (`cv.min` in Python)|o menor de cada ponto (`cv.min` no Python)|el menor de cada punto (`cv.min` en Python)
+max_|the bigger of each dot (`cv.max` in Python)|o maior de cada ponto (`cv.max` no Python)|el mayor de cada punto (`cv.max` en Python)
+bitwise_and|what is in the two; with a mask, cuts a part|o que está nas duas; com máscara, recorta uma parte|lo que está en las dos; con máscara, recorta una parte
+bitwise_or|what is in any of the two|o que está em qualquer uma das duas|lo que está en cualquiera de las dos
+bitwise_xor|what is in only one|o que está em só uma|lo que está en solo una
+bitwise_not|the negative|o negativo|el negativo
+convertScaleAbs|`alpha * x + beta`, positive and up to 255|`alpha * x + beta`, positivo e até 255|`alpha * x + beta`, positivo y hasta 255
+inRange|255 where the color is between two colors|255 onde a cor está entre duas cores|255 donde el color está entre dos colores
+mean|the average of each channel|a média de cada canal|el promedio de cada canal
+sumElems|the sum of each channel|a soma de cada canal|la suma de cada canal
+meanStdDev|average and standard deviation|média e desvio padrão|promedio y desviación estándar
+minMaxLoc|`[min, max, where the min is, where the max is]`|`[mínimo, máximo, onde está o mínimo, onde está o máximo]`|`[mínimo, máximo, dónde está el mínimo, dónde está el máximo]`
+countNonZero|how many dots are not 0|quantos pontos não são 0|cuántos puntos no son 0
+norm|the size of a picture, or the distance between two|o tamanho de uma imagem, ou a distância entre duas|el tamaño de una imagen, o la distancia entre dos
+PSNR|how alike two pictures are, in dB: over 40, the eye sees no difference|quanto duas imagens são parecidas, em dB: acima de 40, o olho não vê diferença|cuánto se parecen dos imágenes, en dB: por encima de 40, el ojo no ve diferencia
+normalize|bring the values to a range|leva os valores a um intervalo|lleva los valores a un intervalo
+calcHist|how many dots there are of each value|quantos pontos existem de cada valor|cuántos puntos hay de cada valor
+equalizeHist|more contrast|mais contraste|más contraste
+createCLAHE|more contrast, part by part: `createCLAHE(2, [8, 8]).apply(img)`|mais contraste, parte por parte: `createCLAHE(2, [8, 8]).apply(img)`|más contraste, parte por parte: `createCLAHE(2, [8, 8]).apply(img)`
+CLAHE|the class of `createCLAHE`|a classe de `createCLAHE`|la clase de `createCLAHE`
+filter2D|a filter with the numbers that you give|um filtro com os números que você der|un filtro con los números que des
+sepFilter2D|a filter made of a row and a column: faster|um filtro feito de uma linha e uma coluna: mais rápido|un filtro hecho de una fila y una columna: más rápido
+blur|average of the dots around|média dos pontos em volta|promedio de los puntos de alrededor
+boxFilter|the same, or the sum with `normalize: false`|o mesmo, ou a soma com `normalize: false`|lo mismo, o la suma con `normalize: false`
+getGaussianKernel|the numbers of a Gaussian filter|os números de um filtro gaussiano|los números de un filtro gaussiano
+GaussianBlur|a soft blur|um desfoque suave|un desenfoque suave
+medianBlur|take out specks|tira pontinhos|quita puntitos
+bilateralFilter|a blur that keeps the borders|um desfoque que mantém as bordas|un desenfoque que mantiene los bordes
+Sobel|how much the picture changes in a direction|quanto a imagem muda em uma direção|cuánto cambia la imagen en una dirección
+Scharr|a more exact `Sobel` 3 x 3|um `Sobel` 3 x 3 mais exato|un `Sobel` 3 x 3 más exacto
+Laplacian|where the picture changes fast, in any direction|onde a imagem muda depressa, em qualquer direção|donde la imagen cambia rápido, en cualquier dirección
+Canny|thin borders|bordas finas|bordes finos
+threshold|`[limit, picture]`: black and white; `THRESH_OTSU` finds the limit|`[limite, imagem]`: preto e branco; `THRESH_OTSU` acha o limite|`[límite, imagen]`: blanco y negro; `THRESH_OTSU` halla el límite
+adaptiveThreshold|black and white with a limit for each part: good with shadows|preto e branco com um limite para cada parte: bom com sombras|blanco y negro con un límite para cada parte: bueno con sombras
+getStructuringElement|the shape used by `erode` and `dilate`|a forma usada por `erode` e `dilate`|la forma que usan `erode` y `dilate`
+erode|what is light gets thinner|o que é claro fica mais fino|lo claro se hace más fino
+dilate|what is light gets thicker|o que é claro fica mais grosso|lo claro se hace más grueso
+morphologyEx|open, close, gradient, top hat, black hat|abertura, fechamento, gradiente, top hat, black hat|apertura, cierre, gradiente, top hat, black hat
+distanceTransform|how far each dot is from the nearest 0|a distância de cada ponto ao 0 mais próximo|la distancia de cada punto al 0 más cercano
+pyrDown|half of the size, without rough borders|metade do tamanho, sem serrilhado|la mitad del tamaño, sin dientes de sierra
+pyrUp|twice the size|o dobro do tamanho|el doble del tamaño
+integral|sums from the corner: the sum of any box in 4 steps|somas desde o canto: a soma de qualquer caixa em 4 contas|sumas desde la esquina: la suma de cualquier caja en 4 cuentas
+findContours|`[contours, tree]`: the borders of each white shape, with the holes|`[contornos, árvore]`: as bordas de cada forma branca, com os buracos|`[contornos, árbol]`: los bordes de cada forma blanca, con los agujeros
+connectedComponents|`[how many, labels]`: a number for each separate shape|`[quantas, rótulos]`: um número para cada forma separada|`[cuántas, etiquetas]`: un número para cada forma separada
+connectedComponentsWithStats|the same, with box, area and center|o mesmo, com caixa, área e centro|lo mismo, con caja, área y centro
+floodFill|paint from a dot to the borders|pinta de um ponto até as bordas|pinta desde un punto hasta los bordes
+contourArea|area|área|área
+arcLength|length of the border|comprimento da borda|longitud del borde
+boundingRect|`[x, y, width, height]`|`[x, y, largura, altura]`|`[x, y, ancho, alto]`
+approxPolyDP|the same shape with fewer points|a mesma forma com menos pontos|la misma forma con menos puntos
+convexHull|the elastic band around the points|o elástico em volta dos pontos|la goma elástica alrededor de los puntos
+isContourConvex|does it have no dents?|ela não tem reentrâncias?|¿no tiene entrantes?
+minAreaRect|the smallest turned box: `[center, size, angle]`|a menor caixa girada: `[centro, tamanho, ângulo]`|la menor caja girada: `[centro, tamaño, ángulo]`
+boxPoints|the 4 corners of that box|os 4 cantos dessa caixa|las 4 esquinas de esa caja
+minEnclosingCircle|`[center, radius]`|`[centro, raio]`|`[centro, radio]`
+pointPolygonTest|inside, outside or on the border, or the distance|dentro, fora ou na borda, ou a distância|dentro, fuera o en el borde, o la distancia
+moments|area, center and inclination of a shape|área, centro e inclinação de uma forma|área, centro e inclinación de una forma
+HuMoments|7 numbers that do not change when the shape turns or grows|7 números que não mudam quando a forma gira ou cresce|7 números que no cambian cuando la forma gira o crece
+matchShapes|how different two shapes are; 0 is equal|quanto duas formas são diferentes; 0 é igual|cuánto difieren dos formas; 0 es igual
+fitLine|the line that passes closest to the points|a reta que passa mais perto dos pontos|la recta que pasa más cerca de los puntos
+matchTemplate|how much each place looks like a smaller picture|quanto cada lugar se parece com uma imagem menor|cuánto se parece cada lugar a una imagen más pequeña
+HoughLines|straight lines: `[distance, angle]`|retas: `[distância, ângulo]`|rectas: `[distancia, ángulo]`
+HoughLinesP|pieces of lines: `[x1, y1, x2, y2]`|pedaços de retas: `[x1, y1, x2, y2]`|trozos de rectas: `[x1, y1, x2, y2]`
+HoughCircles|circles: `[x, y, radius]`|círculos: `[x, y, raio]`|círculos: `[x, y, radio]`
+cornerHarris|how much of a corner each dot is|quanto cada ponto é um canto|cuánto de esquina tiene cada punto
+cornerMinEigenVal|the same, by Shi and Tomasi|o mesmo, de Shi e Tomasi|lo mismo, de Shi y Tomasi
+goodFeaturesToTrack|the best corners to follow|os melhores cantos para seguir|las mejores esquinas para seguir
+FAST|corners, very fast, for video|cantos, muito depressa, para vídeo|esquinas, muy rápido, para video
+ORB_create|finds and describes corners: `detectAndCompute(img)`|acha e descreve cantos: `detectAndCompute(img)`|halla y describe esquinas: `detectAndCompute(img)`
+ORB|the class of `ORB_create`|a classe de `ORB_create`|la clase de `ORB_create`
+BFMatcher|pairs of corners that look alike in two pictures|pares de cantos parecidos em duas imagens|pares de esquinas parecidas en dos imágenes
+findHomography|`[matrix, which points fit]` between two photos of a flat thing; `RANSAC` ignores the wrong pairs|`[matriz, quais pontos servem]` entre duas fotos de algo plano; `RANSAC` ignora os pares errados|`[matriz, qué puntos sirven]` entre dos fotos de algo plano; `RANSAC` ignora los pares equivocados
+calcOpticalFlowPyrLK|where each point went from one frame to the next|para onde cada ponto foi de um quadro ao seguinte|a dónde fue cada punto de un cuadro al siguiente
+BackgroundSubtractor|the class of `createBackgroundSubtractor`|a classe de `createBackgroundSubtractor`|la clase de `createBackgroundSubtractor`
+createBackgroundSubtractor|what moves in front of a still camera: `apply(frame)`|o que se move na frente de uma câmera parada: `apply(frame)`|lo que se mueve ante una cámara quieta: `apply(frame)`
+kmeans|rows into `k` groups|linhas em `k` grupos|filas en `k` grupos
+posterize|only the `k` main colors|só as `k` cores principais|solo los `k` colores principales
+line|a line|uma linha|una línea
+arrowedLine|an arrow|uma seta|una flecha
+rectangle|a box; `thickness: -1` fills it|uma caixa; `thickness: -1` pinta por dentro|una caja; `thickness: -1` la rellena
+circle|a circle|um círculo|un círculo
+ellipse|an ellipse, or a slice of it|uma elipse, ou uma fatia dela|una elipse, o una porción de ella
+ellipse2Poly|the points of an ellipse|os pontos de uma elipse|los puntos de una elipse
+polylines|lines that join points|linhas que ligam pontos|líneas que unen puntos
+fillPoly|paint the inside of shapes|pinta o interior de formas|pinta el interior de formas
+fillConvexPoly|the same, for one shape|o mesmo, para uma forma|lo mismo, para una forma
+drawContours|draw what `findContours` found; -1 is all|desenha o que `findContours` achou; -1 são todos|dibuja lo que halló `findContours`; -1 son todos
+drawMarker|a cross, a star, a diamond, a square|uma cruz, uma estrela, um losango, um quadrado|una cruz, una estrella, un rombo, un cuadrado
+putText|write; accents work|escreve; os acentos funcionam|escribe; los acentos funcionan
+getTextSize|`[[width, height], what goes below the line]`|`[[largura, altura], o que passa da linha]`|`[[ancho, alto], lo que baja de la línea]`
+applyColorMap|a map of heat: `COLORMAP_JET`, `COLORMAP_HOT`, `COLORMAP_VIRIDIS`|um mapa de calor: `COLORMAP_JET`, `COLORMAP_HOT`, `COLORMAP_VIRIDIS`|un mapa de calor: `COLORMAP_JET`, `COLORMAP_HOT`, `COLORMAP_VIRIDIS`
+QRCodeDetector|QR codes in photos: `detectAndDecode(img)`, `detectAndDecodeMulti(img)`|QR codes em fotos: `detectAndDecode(img)`, `detectAndDecodeMulti(img)`|códigos QR en fotos: `detectAndDecode(img)`, `detectAndDecodeMulti(img)`
+find_page|the 4 corners of a sheet of paper in a photo, or `nil`|os 4 cantos de uma folha de papel em uma foto, ou `nil`|las 4 esquinas de una hoja de papel en una foto, o `nil`
+straighten|the sheet as if it was seen from above|a folha como se fosse vista de cima|la hoja como si se viera desde arriba
+
+@jpeg|Open and save JPEG pictures.|Abrir e gravar imagens JPEG.|Abrir y guardar imágenes JPEG.
+is_jpeg|is it the start of a JPEG file?|é o começo de um arquivo JPEG?|¿es el comienzo de un archivo JPEG?
+decode|`{width, height, data}` with 4 numbers for each dot; `turn` obeys the camera position|`{width, height, data}` com 4 números para cada ponto; `turn` obedece à posição da câmera|`{width, height, data}` con 4 números para cada punto; `turn` obedece a la posición de la cámara
+encode|the bytes of a file; `quality` from 1 to 100|os bytes de um arquivo; `quality` de 1 a 100|los bytes de un archivo; `quality` de 1 a 100
 
 @hearing|Notes, claps, and words and noises that you teach. A sound is a list of samples, with `rate` samples per second.|Notas, palmas, e palavras e barulhos que você ensina. Um som é uma lista de amostras, com `rate` amostras por segundo.|Notas, palmadas, y palabras y ruidos que tú enseñas. Un sonido es una lista de muestras, con `rate` muestras por segundo.
 loudness|how loud a sound is|quão alto é um som|qué tan fuerte es un sonido
@@ -476,6 +626,8 @@ topics|learns to sort texts into subjects: `learn(text, name)`, `guess(text)`, `
 Topics|the class of `topics`|a classe de `topics`|la clase de `topics`
 chat|a bot that answers what you taught: `learn(question, answer)`, `answer(text)`|um robô de conversa que responde o que você ensinou: `learn(question, answer)`, `answer(text)`|un bot que responde lo que le enseñaste: `learn(question, answer)`, `answer(text)`
 Chat|the class of `chat`|a classe de `chat`|la clase de `chat`
+notes|your documents: `add(title, text)`, `search(question)` and `ask(question)`, which gives the sentence that answers|os seus documentos: `add(title, text)`, `search(question)` e `ask(question)`, que dá a frase que responde|tus documentos: `add(title, text)`, `search(question)` y `ask(question)`, que da la frase que responde
+Notes|the class of `notes`|a classe de `notes`|la clase de `notes`
 shorten|a long text in `n` sentences|um texto longo em `n` frases|un texto largo en `n` frases
 
 @agents|Characters that learn by playing.|Personagens que aprendem jogando.|Personajes que aprenden jugando.
@@ -642,6 +794,7 @@ create|a QR code from a text or bytes; `level` is how much can be dirty: `"L"`, 
 wifi|the content of a code that joins a Wi-Fi network|o conteúdo de um código que entra em uma rede Wi-Fi|el contenido de un código que entra en una red Wi-Fi
 contact|the content of a contact card|o conteúdo de um cartão de contato|el contenido de una tarjeta de contacto
 pix|the content of a Pix code, the Brazilian payment|o conteúdo de um código Pix ("copia e cola")|el contenido de un código Pix, el pago brasileño
+read|what rows of 0 and 1 say: `{text, bytes, version, level, mask, fixed}`, or `nil`; for photos, use `vellocv.QRCodeDetector`|o que linhas de 0 e 1 dizem: `{text, bytes, version, level, mask, fixed}`, ou `nil`; para fotos, use `vellocv.QRCodeDetector`|lo que dicen filas de 0 y 1: `{text, bytes, version, level, mask, fixed}`, o `nil`; para fotos, usa `vellocv.QRCodeDetector`
 
 @frame|Tables of data: read, filter, group, join and summarize.|Tabelas de dados: ler, filtrar, agrupar, juntar e resumir.|Tablas de datos: leer, filtrar, agrupar, unir y resumir.
 Frame|a table: `where`, `select`, `drop`, `rename`, `with_column`, `sort`, `group`, `pivot`, `join`, `describe`, `head`, `unique`, `drop_empty`, `fill_empty`, `rows`, `column`, `to_csv`, `to_html`, `save`|uma tabela: `where`, `select`, `drop`, `rename`, `with_column`, `sort`, `group`, `pivot`, `join`, `describe`, `head`, `unique`, `drop_empty`, `fill_empty`, `rows`, `column`, `to_csv`, `to_html`, `save`|una tabla: `where`, `select`, `drop`, `rename`, `with_column`, `sort`, `group`, `pivot`, `join`, `describe`, `head`, `unique`, `drop_empty`, `fill_empty`, `rows`, `column`, `to_csv`, `to_html`, `save`

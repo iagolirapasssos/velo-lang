@@ -1,0 +1,42 @@
+# Computer vision without installing anything: draws a picture, finds the shapes, reads the text and the QR code.
+# The same program works with a photo: let scene = cv.imread("photo.jpg")
+use vellocv as cv
+use ocr
+use qrcode
+
+# A table with colored pieces, a label and a QR code, seen from the side
+let table = cv.full([480, 640, 3], [235, 240, 240])
+cv.circle(table, [110, 110], 55, [40, 40, 210], -1, cv.LINE_AA)
+cv.rectangle(table, [210, 60], [330, 160], [190, 110, 30], -1)
+cv.fillPoly(table, [[[460, 55], [530, 165], [390, 165]]], [60, 150, 40])
+cv.putText(table, "Lote 2027-A: 37 peças", [40, 270], cv.FONT_HERSHEY_SIMPLEX, 1, [30, 30, 30], 2, cv.LINE_AA)
+cv.putText(table, "Preço: R$ 1.250,90", [40, 320], cv.FONT_HERSHEY_SIMPLEX, 1, [30, 30, 30], 2, cv.LINE_AA)
+for y, row in qrcode.create("https://iagolirapasssos.github.io/velo-lang/").rows {
+  for x, dark in row { if dark == 1 { cv.rectangle(table, [470 + x * 5, 300 + y * 5, 5, 5], [20, 20, 20], -1) } }
+}
+let corners = [[0, 0], [639, 0], [639, 479], [0, 479]]
+let seen = [[70, 50], [700, 90], [670, 560], [40, 520]]
+let scene = cv.warpPerspective(table, cv.getPerspectiveTransform(corners, seen), [760, 620], cv.INTER_LINEAR, cv.BORDER_CONSTANT, [60, 70, 80])
+
+# 1. The sheet, as if it was seen from above
+let page = cv.straighten(scene)
+print("the sheet has {page.cols} x {page.rows} dots")
+
+# 2. The shapes: what has a strong color is not paper
+let saturation = cv.split(cv.cvtColor(page, cv.COLOR_BGR2HSV))[1]
+let mask = cv.threshold(saturation, 90, 255, cv.THRESH_BINARY)[1]
+let [contours, tree] = cv.findContours(cv.morphologyEx(mask, cv.MORPH_OPEN, cv.getStructuringElement(cv.MORPH_ELLIPSE, 5)), cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE)
+for c in contours.filter(c => cv.contourArea(c) > 500).sorted(key: c => cv.boundingRect(c)[0]) {
+  let sides = len(cv.approxPolyDP(c, 0.03 * cv.arcLength(c, true), true))
+  let name = match sides {
+    3 => "triangle"
+    4 => "rectangle"
+    _ => "circle"
+  }
+  let [b, g, r] = cv.mean(page, cv.drawContours(cv.zeros([page.rows, page.cols]), [c], 0, 255, -1))
+  print("{name}: {round(cv.contourArea(c))} dots, color rgb({round(r)}, {round(g)}, {round(b)})")
+}
+
+# 3. The text and the code
+for l in ocr.read(page).lines { if l.sure > 0.85 and len(l.text) > 5 { print("text:", l.text) } }
+print("code:", cv.QRCodeDetector().detectAndDecode(scene)[0])

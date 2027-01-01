@@ -6,6 +6,8 @@ use "./vision" as vision
 use "./hearing" as hearing
 use "./language" as language
 use "./agents" as agents
+use "./ocr" as ocr
+use vellocv as cv
 
 let roll = learn.dice(5)
 let rows = []
@@ -259,4 +261,24 @@ test.run("evolution finds a brain for XOR", fn() {
 })
 test.run("thinking ahead wins and does not lose at tic-tac-toe", fn() {
   test.equal([agents.tic_tac_toe(["X", "X", "", "O", "O", "", "", "", ""], "X"), agents.tic_tac_toe(["O", "O", "", "X", "", "", "", "", ""], "X")], [2, 2])
+})
+test.run("ocr reads accents, numbers and prices; turned, upside down and light over dark", fn() {
+  let p = cv.full([420, 760], 255)
+  let want = ["VelloScript 2027: visão computacional", "Total: R$ 1.234,56 em 12/03/2026", "Não há ninguém às 08:45, José."]
+  for i, l in want { cv.putText(p, l, [40, 110 + i * 70], 0, 1, 0, 2, cv.LINE_AA) }
+  # a few wrong letters are accepted: this is a network
+  let near = text => test.ok(language.alike(text.replace(RegExp("\\s+", "g"), " "), want.join(" ")) > 0.93)
+  let r = ocr.read(p)
+  near(r.text)
+  test.equal(r.lines.length, 3)
+  test.ok(r.sure > 0.9)
+  let b = r.lines[1].box
+  test.ok(abs(b[0] - 40) < 15 and b[1] > 130 and b[1] + b[3] < 205)
+  let turned = ocr.read(cv.warpAffine(p, cv.getRotationMatrix2D([380, 210], 9, 0.85), [760, 420], 1, 0, 255))
+  near(turned.text)
+  test.close(turned.angle, -9, 0.5)
+  near(ocr.read(cv.bitwise_not(cv.rotate(p, cv.ROTATE_180))).text)
+  near(ocr.read(cv.to_rgba(cv.cvtColor(p, cv.COLOR_GRAY2BGR))).text)
+  test.equal(ocr.read(cv.full([200, 200], 255)).text, "")
+  test.throws(() => ocr.read([1, 2]))
 })

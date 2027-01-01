@@ -80,6 +80,21 @@ for (let c = 0; c < N; c++) {
     if ((ea && ea.message) !== (eb && eb.message) || !same(ra, rb) || !same(A, B)) { bad++; if (bad < 4) { console.log("DIFFERENT: program", c, "input", k, ra, rb, ea?.message, eb?.message); for (let q = 0; q < 5; q++) if (!same(A[q], B[q])) { const z = [...A[q]].findIndex((x, i) => !same(x, B[q][i])); console.log("list", q, "item", z, A[q][z], B[q][z]); } console.log(src); } break; }
   }
 }
+// In a browser the first calls run in JavaScript. The @native functions that they call have to stay there too: one trip to
+// WebAssembly for each of those calls would copy the whole list every time (reading a page of text never ended)
+{
+  const res = compile("@native\nfn one(a: [float], i: int) -> float { return a[i] * 2 }\n@native\nfn all(a: [float]) -> float {\n  var s = 0.0\n  for i in 0..len(a) { s += one(a, i) }\n  return s\n}\n@native\nfn heavy(a: [float]) -> float {\n  var s = 0.0\n  for k in 0..3000 { for i in 0..len(a) { s += a[i] / (k + 1) } }\n  return s\n}\nglobalThis.nested = [all, heavy]\n");
+  const P = NativeModule.prototype, load0 = P.load, measure0 = P.measure; let trips = 0;
+  P.load = function () { load0.call(this); this.best = false; };
+  P.measure = function (...a) { trips++; return measure0.apply(this, a); };
+  new Function(`return (() => {${res.code.replace(/^export /gm, "")}})()`)();
+  const [all, heavy] = globalThis.nested, xs = new Float64Array(20000).fill(1.5);
+  const first = all(xs), early = trips;
+  heavy(xs); heavy(xs); heavy(xs);
+  const ok = first === 60000 && early === 0 && trips > 0;
+  P.load = load0; P.measure = measure0;
+  if (!ok) { bad++; console.log("FAIL nested @native functions in a browser", first, early, trips); } else console.log("ok   nested @native functions in a browser, and heavy ones go to WebAssembly sooner");
+}
 // enough of them have to run to the end in WebAssembly and use SIMD, or this would test nothing
 if (ran < cmp * 0.3 || simd < N * 0.1 || refused) { console.log(`only ${ran} of ${cmp} calls in WebAssembly, ${simd} programs with SIMD, ${refused} refused`); bad++; }
 console.log(`${bad ? "FAIL" : "ok  "} ${N} random @native programs, ${cmp} calls (${ran} in WebAssembly to the end), ${bad} different`);

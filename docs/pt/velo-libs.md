@@ -1,4 +1,4 @@
-<!-- translated from docs/velo-libs.md, sha256 9abe672ac4222b94 -->
+<!-- translated from docs/velo-libs.md, sha256 ab4cc6a11a094fb5 -->
 
 # Bibliotecas escritas em VelloScript
 
@@ -15,11 +15,13 @@ Além dos módulos padrão, a VelloScript vem com bibliotecas escritas na própr
 | `velloquantum` | circuitos quânticos, simulação do vetor de estado, Grover, QFT, teletransporte | [Qiskit](https://github.com/Qiskit/qiskit), da IBM e da comunidade Qiskit |
 | `vellogame` | jogos 2D: superfícies, desenho, sprites, colisões, teclado e mouse, laço do jogo | [pygame](https://www.pygame.org), de Pete Shinners e da comunidade pygame |
 | `vellomobile` | [aplicativos para Android e iPhone](mobile.html): `velo mobile` e os plugins | [Capacitor](https://github.com/ionic-team/capacitor), da equipe do Ionic (Drifty Co.) |
-| `learn` | árvores, florestas, exemplos mais parecidos, regressão logística, grupos, relatórios | |
+| `learn` | árvores, florestas, exemplos mais parecidos, gradient boosting, regressão logística e linear, grupos, relatórios | |
 | `neural` | redes neurais pequenas para imagens, sons e números | |
 | `vision` | movimento, cores, gestos e desenhos | |
+| `vellocv` | [visão computacional](vision.html) com os nomes do OpenCV: filtros, contornos, perspectiva, QR codes, desenho | nomes e resultados do [OpenCV](https://opencv.org) |
+| `ocr` | [texto em imagens](vision.html): digitalizações, capturas de tela e fotos | |
 | `hearing` | notas, palmas, palavras e barulhos que você ensina | |
-| `language` | sentimentos, idioma, robô de conversa, resumos (en, pt, es) | |
+| `language` | sentimentos, idioma, robô de conversa, resumos, respostas a partir dos seus documentos (en, pt, es) | |
 | `agents` | personagens que aprendem jogando: recompensas, evolução, pensar à frente | |
 | `validate` | e-mail, URL, CPF, CNPJ (também o novo com letras, a partir de julho de 2026), CEP, telefones, esquemas | |
 | `fraction` | frações exatas | |
@@ -32,6 +34,7 @@ Além dos módulos padrão, a VelloScript vem com bibliotecas escritas na própr
 | `latex` | [LaTeX](latex.html): fórmulas, química, unidades e documentos, como MathML e HTML | |
 | `pdf` | [PDF](pdf.html): abrir, mostrar, editar, preencher e criar arquivos | |
 | `png` | abrir, desenhar e gravar imagens PNG | |
+| `jpeg` | abrir e gravar imagens JPEG | ITU-T T.81 |
 | `charts` | gráficos de barras, linhas, área, pontos, histograma e pizza em SVG, no claro e no escuro | |
 | `frame` | tabelas de dados: CSV, filtros, grupos, junções, tabelas dinâmicas, estatísticas | |
 | `symbolic` | álgebra exata: simplificar, derivadas, integrais, equações, LaTeX | |
@@ -156,7 +159,7 @@ Tudo o que ela cobre, os arquivos e os testes: [libs/tightbinding](https://githu
 
 ## IA sem internet: `learn`, `neural`, `vision`, `hearing`, `language`, `agents`
 
-Estas seis rodam no computador, no celular ou no navegador, e nunca enviam nada. Elas completam o módulo padrão [`ai`](ai.html).
+Estas seis rodam no computador, no celular ou no navegador, e nunca enviam nada. A [`ocr`](vision.html), que lê texto em imagens, está na mesma pasta. Elas completam o módulo padrão [`ai`](ai.html).
 
 ```velo
 use learn

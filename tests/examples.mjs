@@ -37,6 +37,11 @@ for (const f of fs.readdirSync(path.join(root, "examples")).filter((f) => f.ends
   if (failed) { bad++; console.log("FAIL", f, "\n" + r.stdout.slice(-500) + r.stderr.slice(-800)); }
   else console.log("ok  ", f);
 }
+// the guide of computer vision shows the same program
+{
+  const text = (...f) => fs.readFileSync(path.join(root, ...f), "utf8").replace(/\r\n/g, "\n").trimEnd(), p = text("examples", "28_computer_vision.velo");
+  for (const l of ["", "pt", "es"]) if (!text("docs", l, "vision.md").includes("\n" + p + "\n```")) { bad++; console.log("FAIL", "28_computer_vision.velo is not the same in docs/vision.md", l); }
+}
 // Python and C++ together: the guide shows these same files, and they run where their libraries are installed
 {
   const dir = path.join(root, "examples", "python-cpp"), text = (f) => fs.readFileSync(f, "utf8").replace(/\r\n/g, "\n").trimEnd();
