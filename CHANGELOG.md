@@ -1,5 +1,9 @@
 # Changes
 
+## Next version
+
+- In the interactive editor (`velo`), Ctrl+C typed just as `input()` showed its question closed the editor. Now it only stops the program, as it should.
+
 ## 1.11.1
 
 - [How to cite VelloScript](docs/citing.md): ready citations in ABNT, APA, IEEE and BibTeX, in three languages, and the ORCID of the author.

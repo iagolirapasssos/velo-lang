@@ -5,6 +5,7 @@ export const R = {
   out: (s) => { if (typeof process !== "undefined" && process.stdout) { try { process.stdout.write(s); } catch (e) { if (e.code === "EPIPE") process.exit(0); throw e; } } else console.log(s.replace(/\n$/, "")); },
   err: (s) => (typeof process !== "undefined" && process.stderr ? process.stderr.write(s) : console.error(s)),
   readLine: null, // set by host
+  beforeRead: null, // set by the interactive editor
   node: null, // { fs, path, os, child_process, crypto, url, module } set by the CLI
   argv: [],
   lang: "en",

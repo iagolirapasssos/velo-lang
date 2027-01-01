@@ -738,7 +738,7 @@ async function interactive() {
     return value;
   };
   const showError = (e, src) => { if (e instanceof VeloError) process.stderr.write(formatError(e, e.src || src, color)); else reportRuntimeError(e); };
-  return repl({ run, showError, setReadLine: (f) => { RT.R.readLine = f; }, repr, version: VERSION, color: { cyan, dim } });
+  return repl({ run, showError, setReadLine: (f, before) => { RT.R.readLine = f; RT.R.beforeRead = before; }, repr, version: VERSION, color: { cyan, dim } });
 }
 // velo < program.velo, or another program | velo: run what comes in, as python does
 async function runInput() {
