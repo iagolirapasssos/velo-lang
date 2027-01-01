@@ -1,9 +1,10 @@
 # libs/science — research tools for VelloScript
 
-Five libraries for real scientific work, with the numerical core they all share:
+Six libraries for real scientific work, with the numerical core they all share:
 
 | `use` | What is in it |
 |---|---|
+| `linalg` | systems, LU, QR, Cholesky, SVD, eigenvalues, pseudo-inverse and exponential of matrices, with SIMD loops |
 | `velloscience` | special functions, linear algebra, integration, ODEs (RK45 and BDF), curve fitting, splines, FFT, nine distributions, the usual statistical tests |
 | `physics` | mechanics, orbits, relativity, quantum mechanics, statistical mechanics, electromagnetism, waves, uncertainty propagation |
 | `chemistry` | the 118 elements, formulas and molar masses, balancing reactions, thermodynamics, acids and bases, kinetics and enzymes |

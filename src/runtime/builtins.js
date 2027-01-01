@@ -1,5 +1,6 @@
 // Built-in functions available everywhere, plus friendly methods on lists and strings.
-import { R, rt, str, repr, typeOf, isType, toList, iter, entries, eq, Range, popNamed, isPlainObject, fmt, add, newMap, mapFrom, mapMerge, veloMaps, parseJson, pairs, keepPairs, order, numArg, firstObject } from "./core.js";
+import { next as nextRandom } from "./std/rng.js";
+import { R, rt, str, repr, reprExact, typeOf, isType, toList, iter, entries, eq, Range, popNamed, isPlainObject, fmt, add, newMap, mapFrom, mapMerge, veloMaps, parseJson, pairs, keepPairs, order, numArg, firstObject } from "./core.js";
 
 function truthy(x) {
   if (x === null || x === undefined || x === false || x === 0 || x === "") return false;
@@ -19,7 +20,12 @@ function len(x) {
   return 0;
 }
 function cmp(a, b) {
-  if (typeof a === "number" && typeof b === "number") return a - b;
+  if (typeof a === "number" && typeof b === "number") {
+    const d = a - b;
+    if (d === d) return d;
+    // nan goes after every number, so it does not spoil the order of the others; inf - inf is nan too
+    return a === b ? 0 : a !== a ? (b !== b ? 0 : 1) : -1;
+  }
   if (typeof a === "string" && typeof b === "string") return a < b ? -1 : a > b ? 1 : 0;
   if (Array.isArray(a) && Array.isArray(b)) {
     for (let i = 0; i < Math.min(a.length, b.length); i++) { const c = cmp(a[i], b[i]); if (c) return c; }
@@ -37,6 +43,20 @@ function sortedImpl(xs, opts = {}) {
   const key = opts.key || ((x) => x);
   const out = toList(xs).slice().sort((a, b) => cmp(key(a), key(b)));
   return opts.reverse ? out.reverse() : out;
+}
+
+// min and max. With a nan among the numbers the answer is nan, wherever it is; with a key, items whose key is nan are passed over
+function best(a, way) {
+  const o = popNamed(a), xs = a.length === 1 ? toList(a[0]) : a, key = o.key;
+  if (!xs.length) return [].reduce(() => 0);
+  let m = xs[0], km = key ? key(m) : m;
+  if (!key && km !== km) return m;
+  for (let i = 1; i < xs.length; i++) {
+    const x = xs[i], k = key ? key(x) : x;
+    if (k !== k) { if (key) continue; return k; }
+    if (km !== km || (way < 0 ? cmp(k, km) < 0 : cmp(k, km) > 0)) { m = x; km = k; }
+  }
+  return m;
 }
 
 function readLine(prompt = "") {
@@ -70,7 +90,7 @@ export const b = {
   input(prompt = "") { return readLine(prompt); },
   len,
   str: (x = "") => str(x),
-  repr: (x) => repr(x),
+  repr: (x) => reprExact(x),
   int(x, base = 10) {
     if (typeof x === "number") return Math.trunc(x);
     if (typeof x === "boolean") return x ? 1 : 0;
@@ -89,7 +109,7 @@ export const b = {
   bigint(x) { if (typeof x === "bigint") return x; if (typeof x === "number" && !Number.isInteger(x)) throw new TypeError(rt("bigintWhole", repr(x))); if (typeof x === "number" && !Number.isSafeInteger(x)) throw new RangeError(rt("intTooBig", "bigint", String(x))); return BigInt(typeof x === "string" ? x.trim() : x); },
   float(x) {
     const n = Number(typeof x === "string" ? x.trim().replace(/_/g, "") : x);
-    if (Number.isNaN(n) && !(typeof x === "string" && /nan/i.test(x))) throw new TypeError(`float(${repr(x)}): not a number`);
+    if (Number.isNaN(n) && !(typeof x === "number" || (typeof x === "string" && /^[-+]?nan$/i.test(x.trim())))) throw new TypeError(`float(${repr(x)}): not a number`);
     return n;
   },
   num(x) { return b.float(x); },
@@ -110,8 +130,8 @@ export const b = {
   set: (x) => new Set(x === undefined ? [] : iter(x)),
   freeze: (x) => Object.freeze(x),
   abs: (x) => (typeof x === "number" ? Math.abs(x) : typeof x === "bigint" ? (x < 0n ? -x : x) : Math.abs(numArg("abs", x))),
-  min(...a) { const o = popNamed(a); const xs = a.length === 1 ? toList(a[0]) : a; return xs.reduce((m, x) => (cmp(o.key ? o.key(x) : x, o.key ? o.key(m) : m) < 0 ? x : m)); },
-  max(...a) { const o = popNamed(a); const xs = a.length === 1 ? toList(a[0]) : a; return xs.reduce((m, x) => (cmp(o.key ? o.key(x) : x, o.key ? o.key(m) : m) > 0 ? x : m)); },
+  min(...a) { return best(a, -1); },
+  max(...a) { return best(a, 1); },
   sum(xs, start = 0) {
     let s = start;
     for (const x of iter(xs)) {
@@ -157,7 +177,7 @@ export const b = {
   bin: (n) => (n < 0 ? "-0b" + (-n).toString(2) : "0b" + n.toString(2)),
   exit(code = 0) { if (typeof process !== "undefined" && process.exit) process.exit(code); throw new Error(`exit(${code})`); },
   now: () => Date.now(),
-  rand: () => Math.random(),
+  rand: () => nextRandom(),
   // the very same value: two equal lists are == but not same
   same: (a, b2) => Object.is(a ?? null, b2 ?? null),
   isnil: (x) => x === null || x === undefined,
@@ -244,7 +264,7 @@ export function installMethods() {
     sort_by(f) { return this.sort((x, y) => cmp(f(x), f(y))); },
     reversed() { return this.slice().reverse(); },
     unique() { const out = []; for (const x of this) if (!out.some((y) => eq(x, y))) out.push(x); return out; },
-    shuffled() { const a = this.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; },
+    shuffled() { const a = this.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(nextRandom() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; },
     chunk(n) { if (!(n >= 1) || !Number.isInteger(n)) throw new RangeError(rt("chunkSize", n)); const out = []; for (let i = 0; i < this.length; i += n) out.push(this.slice(i, i + n)); return out; },
     take(n) { return this.slice(0, n); },
     skip(n) { return this.slice(n); },

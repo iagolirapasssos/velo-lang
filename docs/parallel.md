@@ -61,6 +61,8 @@ let curve = await parallel.map(fn(T) = ph.ising_2d(32, T, 400).magnetization,
 
 Your own files work the same way on this computer. On a cluster only VelloScript's own libraries do, because the other computers do not have the files of your program; a function that uses one of your files on a cluster says so instead of failing somewhere else.
 
+Random numbers need nothing special: after `random.seed(n)` in the program, each item of `parallel.map` gets its own numbers, the same in every run and with any number of cores. See [Reliable research](research.html).
+
 ## Splitting a range of numbers: `parallel.ranges`
 
 Most number crunching is a loop from `start` to `end`. `parallel.ranges(start, end, f, ...args)` cuts that range into one part per worker. Each worker runs `f(part_start, part_end, ...args)` and returns one value. You get the list of those values:

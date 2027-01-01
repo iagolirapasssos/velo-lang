@@ -7,7 +7,7 @@ println|lo mismo que `print`
 input|muestra la pregunta y lee una línea que la persona escribe, como texto
 len|cuántos elementos, letras o claves tiene un valor
 str|el valor como texto
-repr|el valor tal como lo escribirías en el código: los textos llevan comillas
+repr|el valor tal como lo escribirías en el código: los textos llevan comillas, y los números todos sus dígitos (`print` muestra 15)
 int|un número entero a partir de un texto o de un número decimal, que pierde los decimales; también en otras bases: `int("ff", 16)`
 bigint|un número entero exacto de cualquier tamaño
 float|un número a partir de un texto
@@ -59,7 +59,7 @@ hex|el número en base 16: `"0xff"`
 bin|el número en base 2: `"0b101"`
 exit|termina el programa
 now|la hora actual, en milisegundos desde 1970
-rand|un número aleatorio desde 0 hasta antes de 1
+rand|un número aleatorio desde 0 hasta antes de 1; también sigue `random.seed`
 isnil|si el valor es `nil`
 is_int|si es un número entero
 is_float|si es un número con decimales
@@ -332,7 +332,7 @@ is_leap|si el año tiene 366 días
 days_in_month|cuántos días tiene el mes
 
 @random Números aleatorios, sorteos, mezclar, semillas.
-seed|empieza desde un número fijo, para tener los mismos resultados en cada ejecución
+seed|empieza desde un número o texto fijo, para tener los mismos resultados en cada ejecución, también dentro de `parallel`
 float|un número decimal desde `a` hasta antes de `b`
 int|un número entero de `a` a `b`, con los dos incluidos
 choice|un elemento de la lista
@@ -341,6 +341,7 @@ sample|`k` elementos diferentes
 bool|`true` con esa probabilidad
 gauss|un número de la distribución normal (campana de Gauss)
 string|letras y dígitos aleatorios; para contraseñas y secretos usa `crypto.token`
+generator|números propios, que nada más en el programa cambia: `float`, `int`, `bool`, `gauss`, `exponential`, `gamma`, `beta`, `poisson`, `binomial`, `choice`, `shuffle`, `sample`, `floats(n)`, `gausses(n)`, y `state()` y `restore(state)` para parar y seguir
 
 @regex Expresiones regulares.
 compile|prepara un patrón para usarlo muchas veces
@@ -487,6 +488,8 @@ sum|suma los números
 min|el menor
 max|el mayor
 range|el mayor menos el menor
+clean|los valores sin `nil` ni `nan`; con dos listas, `[xs, ys]` con los pares en que existen los dos
+summary|`{count, missing, mean, stdev, min, q1, median, q3, max}` de los valores que existen; `stdev` es la de una muestra
 
 @test Pruebas unitarias. Un programa con una prueba que falló termina con el código de salida 1, así que `velo test` y las herramientas de CI ven el fallo.
 run|ejecuta una prueba: pasa cuando `f` termina sin error
