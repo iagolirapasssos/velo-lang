@@ -1,4 +1,4 @@
-<!-- translated from docs/interop.md, sha256 1dd35ef4c3429fbf -->
+<!-- translated from docs/interop.md, sha256 926e43f26f3e92a7 -->
 
 # Interoperabilidade: JavaScript, Python e C++
 
@@ -91,6 +91,8 @@ print(sorted_text.words())
 ```
 
 Quando o bloco é usado como valor, o que ele imprime é o valor (um texto). Se o código tiver `int main()`, ele é usado como o programa inteiro. `velo run main.cpp` compila e roda um arquivo C++. Defina a variável de ambiente `CXX` para escolher o compilador.
+
+Programas completos que usam os dois juntos: [Python e C++ no mesmo programa](python-and-cpp.html).
 
 ## O que "compatível" quer dizer
 

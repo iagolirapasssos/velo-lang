@@ -90,6 +90,8 @@ print(sorted_text.words())
 
 When the block is used as a value, its printed output is the value (a string). If the code contains `int main()`, it is used as the whole program. `velo run main.cpp` compiles and runs a C++ file. Set the `CXX` environment variable to choose a compiler.
 
+Complete programs that use the two together: [Python and C++ in the same program](python-and-cpp.html).
+
 ## What "compatible" means
 
 VelloScript does not reinterpret JavaScript, Python or C++ syntax as VelloScript. Each language keeps its own syntax and runs with its own engine (the JavaScript engine inside VelloScript, your Python, your C++ compiler), and VelloScript connects them: same command to run them, values passed between them, and libraries usable from VelloScript code. This keeps every language's programs working exactly as their authors expect.

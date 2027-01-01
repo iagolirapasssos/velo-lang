@@ -37,6 +37,23 @@ for (const f of fs.readdirSync(path.join(root, "examples")).filter((f) => f.ends
   if (failed) { bad++; console.log("FAIL", f, "\n" + r.stdout.slice(-500) + r.stderr.slice(-800)); }
   else console.log("ok  ", f);
 }
+// Python and C++ together: the guide shows these same files, and they run where their libraries are installed
+{
+  const dir = path.join(root, "examples", "python-cpp"), text = (f) => fs.readFileSync(f, "utf8").replace(/\r\n/g, "\n").trimEnd();
+  const pages = ["", "pt", "es"].map((l) => text(path.join(root, "docs", l, "python-and-cpp.md")));
+  const files = [path.join(root, "examples", "27_python_and_cpp.velo"), ...fs.readdirSync(dir).map((f) => path.join(dir, f))];
+  for (const f of files) if (pages.some((p) => !p.includes("\n" + text(f) + "\n```"))) { bad++; console.log("FAIL", path.basename(f), "is not the same in docs/python-and-cpp.md"); }
+  const has = (c, a, input) => spawnSync(c, a, { input }).status === 0;
+  const needs = { "spring.velo": ["numpy", "matplotlib"], "image.velo": ["numpy", "matplotlib"], "sensors.velo": ["pandas"] };
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "velo-python-cpp-"));
+  for (const [f, libs] of Object.entries(needs)) {
+    if (!has("g++", ["--version"]) || !has("python3", ["-c", "import " + libs.join(", ")]) || (f === "sensors.velo" && !has("g++", ["-E", "-x", "c++", "-"], "#include <sqlite3.h>\n"))) { console.log("skip", f, "(a library is not installed)"); continue; }
+    const r = spawnSync(process.execPath, [cli, "run", path.join(dir, f)], { cwd: tmp, encoding: "utf8", env: { ...env, ...(f === "sensors.velo" ? { VELO_CXXFLAGS: "-lsqlite3" } : {}) }, timeout: 120000 });
+    const right = { "spring.velo": /found: 2\.01\d Hz/, "image.velo": /^50 million points[\s\S]*after 0\.0\d/, "sensors.velo": /(.*hottest at 1[456]:00\n){3}/ }[f];
+    if (r.status !== 0 || !right.test(r.stdout)) { bad++; console.log("FAIL", f, "\n" + r.stdout + r.stderr); } else console.log("ok  ", f);
+  }
+  fs.rmSync(tmp, { recursive: true, force: true });
+}
 // velo bench: compares the benchmark example with the same program in other languages
 {
   const others = ["primes.js", "primes.py", "primes.cpp"].map((f) => path.join(root, "examples", "benchmark", f));

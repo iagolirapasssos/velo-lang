@@ -1,0 +1,30 @@
+# C++ and Python in the same program: C++ throws the dice, Python checks if they are fair.
+# Needs g++ or clang++, and Python 3. Nothing else to install. (web: no)
+let throws = 1_000_000
+
+# 1. C++ does the heavy loop. What it prints is the value of the block
+let text = extern cpp(throws) {
+  #include <random>
+  int main() {
+    mt19937 dice(42);
+    vector<long long> count(13, 0);
+    for (long long i = 0; i < throws; i++) count[dice() % 6 + 1 + dice() % 6 + 1]++;
+    for (int sum = 2; sum <= 12; sum++) cout << count[sum] << " ";
+  }
+}
+let counts = [int(x) for x in text.words()]
+
+# 2. Python gets the list and gives back a map
+let answer = extern py(counts, throws) {
+  from fractions import Fraction
+  chance = [Fraction(6 - abs(s - 7), 36) for s in range(2, 13)]
+  expected = [float(c * throws) for c in chance]
+  chi2 = sum((n - e) ** 2 / e for n, e in zip(counts, expected))
+  result = {"chance": [str(c) for c in chance], "expected": expected, "chi2": chi2}
+}
+
+# 3. VelloScript shows the two together
+for i, n in counts.entries() {
+  print("{i + 2:>3}  {n:>7}  expected {answer["expected"][i]:>9.1f}  ({answer["chance"][i]})")
+}
+print("chi-square {answer["chi2"]:.2f}:", answer["chi2"] < 18.31 ? "the dice look fair" : "the dice look loaded")

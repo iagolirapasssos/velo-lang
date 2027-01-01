@@ -1,0 +1,52 @@
+# A spring that slows down: C++ solves the motion, NumPy finds its frequency, Matplotlib draws it.
+# pip install numpy matplotlib
+let mass = 0.5
+let stiffness = 80.0
+let friction = 0.4
+let step = 0.001
+let steps = 20000
+
+# C++: Runge-Kutta, 20 seconds of motion, one position for every 10 steps
+let text = extern cpp(mass, stiffness, friction, step, steps) {
+  auto pull = [&](double x, double v) { return (-stiffness * x - friction * v) / mass; };
+  double x = 1, v = 0;
+  cout << setprecision(12);
+  for (int i = 0; i < steps; i++) {
+    if (i % 10 == 0) cout << x << " ";
+    double x1 = v, v1 = pull(x, v);
+    double x2 = v + step / 2 * v1, v2 = pull(x + step / 2 * x1, v + step / 2 * v1);
+    double x3 = v + step / 2 * v2, v3 = pull(x + step / 2 * x2, v + step / 2 * v2);
+    double x4 = v + step * v3, v4 = pull(x + step * x3, v + step * v3);
+    x += step / 6 * (x1 + 2 * x2 + 2 * x3 + x4);
+    v += step / 6 * (v1 + 2 * v2 + 2 * v3 + v4);
+  }
+}
+let positions = [float(x) for x in text.words()]
+let dt = step * 10
+
+# Python: the strongest frequency of the signal, and a graph in a file
+let found = extern py(positions, dt) {
+  import numpy as np
+  import matplotlib
+  matplotlib.use("Agg")  # no window, only the file
+  import matplotlib.pyplot as plt
+
+  x = np.array(positions)
+  size = 2 ** 18  # more points than the signal: a finer frequency
+  strength = np.abs(np.fft.rfft(x, size))
+  frequency = np.fft.rfftfreq(size, dt)[strength.argmax()]
+
+  plt.figure(figsize=(8, 3))
+  plt.plot(np.arange(len(x)) * dt, x)
+  plt.xlabel("time (s)")
+  plt.ylabel("position (m)")
+  plt.tight_layout()
+  plt.savefig("spring.png", dpi=120)
+  result = float(frequency)
+}
+
+# VelloScript: the exact answer, to compare
+let exact = sqrt(stiffness / mass - (friction / (2 * mass)) ** 2) / (2 * pi)
+print("frequency found: {found:.3f} Hz")
+print("exact answer:    {exact:.3f} Hz")
+print("graph: spring.png")
