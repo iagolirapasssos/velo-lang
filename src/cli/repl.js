@@ -116,7 +116,7 @@ export async function repl(session) {
   const out = (s) => process.stdout.write(s);
   out(cyan(t("replHello", session.version)) + "\n");
   const known = {};
-  if (tty && process.platform !== "win32") session.setReadLine(readKeyboard);
+  if (tty && process.platform !== "win32") session.setReadLine(readKeyboard, () => process.stdin.setRawMode(true));
   const history = tty ? historyStore() : { lines: [], add() {} };
   const rl = readline.createInterface({
     input: process.stdin, output: process.stdout, terminal: tty, prompt: PROMPT,

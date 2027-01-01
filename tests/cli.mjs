@@ -93,6 +93,8 @@ if (process.platform !== "win32") {
   check("velo opens the editor: Tab, input(), Ctrl+C, pasted text and exit", a.missing === null && a.code === 0, JSON.stringify(a));
   const b = term([[P, "\x1b[A"], ["exit", "\x1b[A"], ["f(77)", "\x15"], [P, "\x04"]]);
   check("the up arrow brings lines of another day, and Ctrl+D leaves", b.missing === null && b.code === 0, JSON.stringify(b));
+  const c = term([[P, 'input("again? ")\r'], ["again? ", "\x03"], ["Stopped", ""], [P, "exit\r"]]);
+  check("input() is ready for Ctrl+C when its question shows", c.missing === null && c.lines[1] === false, JSON.stringify(c));
 }
 // 6. velo update
 {

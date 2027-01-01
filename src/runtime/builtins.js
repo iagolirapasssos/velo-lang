@@ -60,6 +60,7 @@ function best(a, way) {
 }
 
 function readLine(prompt = "") {
+  R.beforeRead?.(); // the keyboard is ready before the question shows, so a key typed right then is not lost
   if (prompt) R.out(prompt);
   if (R.readLine) return R.readLine();
   if (typeof window !== "undefined" && window.prompt) return window.prompt(prompt) ?? "";

@@ -2,6 +2,7 @@
 
 ## Next version
 
+- In the interactive editor (`velo`), Ctrl+C typed just as `input()` showed its question closed the editor. Now it only stops the program, as it should.
 - **`@native` in pages**: a function that calls another `@native` one could be thousands of times slower in the browser in its first calls, because the lists were copied in each inner call. Fixed; and heavy functions now go to WebAssembly after the first slow call, and not after ten.
 - **`vellocv`: computer vision with the names of OpenCV**, without installing anything: more than 130 functions, compared with OpenCV 5.0 in almost 300 cases. It opens photos, finds borders, shapes, circles and corners, follows movement, straightens a sheet of paper, reads QR codes in photos and draws (with accents). It is slower than OpenCV, and [the page](docs/vision.md) says how much.
 - **`ocr` reads printed text** in scans, screenshots and photos, in Portuguese, English and Spanish, with columns, inclined pages and light letters over dark. The network was trained for VelloScript and runs on the device.
