@@ -1,4 +1,4 @@
-<!-- translated from docs/functions.md, sha256 490655c3a8a518f3 -->
+<!-- translated from docs/functions.md, sha256 ad2a2654209eb963 -->
 
 # Funciones
 
@@ -99,6 +99,8 @@ fn logged(f) = fn(...args) {
 @logged
 fn add(a, b) = a + b
 ```
+
+Un decorador del propio lenguaje, `@native`, compila una función de números a WebAssembly: mira [Funciones nativas](native.html).
 
 ## Revisión de tipos
 

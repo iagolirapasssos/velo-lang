@@ -22,6 +22,7 @@
 
 **New**
 
+- **`@native fn`** compiles a function on numbers and lists of numbers to WebAssembly, with SIMD where it cannot change the result. In 9 programs it took on average 1.2 times the time of C++ `-O2`; the ordinary function took 4.8 times. The results and the errors are the same as without it. See [Native functions](docs/native.md).
 - **`linalg`**: LU, QR, Cholesky, SVD, eigenvalues of any matrix, pseudo-inverse, rank, condition number and matrix exponential. `matmul`, `solve`, `inv`, `det` and `eigh` of `velloscience` use its blocked SIMD loops for matrices of 24 rows or more. With 800 rows, `eigh` went from 27 s to 0.7 s, and `matmul` from 1.6 s to 0.1 s.
 - **`random.generator(seed, stream)`**: independent sequences with 128 bits of state, seven distributions, and a state that can be saved.
 - `velloscience.bootstrap` and `permutation_test`, `stats.clean` and `stats.summary`.
