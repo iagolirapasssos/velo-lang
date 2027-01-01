@@ -6,23 +6,17 @@ Put the version that you used in the place of 1.11.0, and its year: `velo --vers
 
 ## ABNT
 
-```
-PASSOS, Francisco Iago Lira. VelloScript. Versão 1.11.0. [S. l.: s. n.], 2027. Linguagem de programação. Disponível em: https://github.com/iagolirapasssos/velo-lang. Acesso em: 1 jan. 2027.
-```
+> PASSOS, Francisco Iago Lira. **VelloScript**. Versão 1.11.0. [*S. l.*: *s. n.*], 2027. Linguagem de programação. Disponível em: https://github.com/iagolirapasssos/velo-lang. Acesso em: 1 jan. 2027.
 
-Change the date after "Acesso em" to the day when you opened the page. In ABNT the title, VelloScript, is in bold or italics.
+Change the date after "Acesso em" to the day when you opened the page.
 
 ## APA
 
-```
-Passos, F. I. L. (2027). VelloScript (Version 1.11.0) [Programming language]. https://github.com/iagolirapasssos/velo-lang
-```
+> Passos, F. I. L. (2027). *VelloScript* (Version 1.11.0) [Programming language]. https://github.com/iagolirapasssos/velo-lang
 
 ## IEEE
 
-```
-F. I. L. Passos, VelloScript. (2027). Version 1.11.0. [Online]. Available: https://github.com/iagolirapasssos/velo-lang
-```
+> F. I. L. Passos, *VelloScript*. (2027). Version 1.11.0. [Online]. Available: https://github.com/iagolirapasssos/velo-lang
 
 ## BibTeX
 

@@ -1,4 +1,4 @@
-<!-- translated from docs/citing.md, sha256 7d9de899a18d94b1 -->
+<!-- translated from docs/citing.md, sha256 d98de8def7349240 -->
 
 # Cómo citar VelloScript
 
@@ -8,23 +8,17 @@ En lugar de 1.11.0, pon la versión que usaste, con su año: `velo --version` la
 
 ## ABNT
 
-```
-PASSOS, Francisco Iago Lira. VelloScript. Versão 1.11.0. [S. l.: s. n.], 2027. Linguagem de programação. Disponível em: https://github.com/iagolirapasssos/velo-lang. Acesso em: 1 jan. 2027.
-```
+> PASSOS, Francisco Iago Lira. **VelloScript**. Versão 1.11.0. [*S. l.*: *s. n.*], 2027. Linguagem de programação. Disponível em: https://github.com/iagolirapasssos/velo-lang. Acesso em: 1 jan. 2027.
 
-Cambia la fecha que va después de "Acesso em" por el día en que abriste la página. En ABNT, la norma de Brasil, el título, VelloScript, va en negrita o cursiva.
+Cambia la fecha que va después de "Acesso em" por el día en que abriste la página. ABNT es la norma de Brasil.
 
 ## APA
 
-```
-Passos, F. I. L. (2027). VelloScript (Version 1.11.0) [Programming language]. https://github.com/iagolirapasssos/velo-lang
-```
+> Passos, F. I. L. (2027). *VelloScript* (Version 1.11.0) [Programming language]. https://github.com/iagolirapasssos/velo-lang
 
 ## IEEE
 
-```
-F. I. L. Passos, VelloScript. (2027). Version 1.11.0. [Online]. Available: https://github.com/iagolirapasssos/velo-lang
-```
+> F. I. L. Passos, *VelloScript*. (2027). Version 1.11.0. [Online]. Available: https://github.com/iagolirapasssos/velo-lang
 
 ## BibTeX
 
