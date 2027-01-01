@@ -25,7 +25,7 @@ It comes with the VelloScript compiler inside, so you can write and run VelloScr
 
 VelloScript Studio carries its own copy of the VelloScript compiler. Every new version of VelloScript publishes new installers, and VelloScript Studio tells you when one is available.
 
-All versions are on the [releases page](https://github.com/iagolirapasssos/velo-lang/releases?q=studio) (tags `studio-v...`).
+The newest version is also on the [releases page](https://github.com/iagolirapasssos/velo-lang/releases?q=studio), with the tag `studio-v...`. Of the versions after 1.0.41, only the newest is kept.
 
 **First start:**
 
@@ -98,7 +98,7 @@ New interface texts are written in English with `t("...")` and get their Portugu
 
 ### Releasing a new version
 
-Change `"version"` in `studio/package.json` (for example with `npm version minor` inside `studio/`) and push to `main`. The **VelloScript Studio** workflow tests the app, builds the installers on Windows, Linux and macOS, and publishes the release `studio-vX.Y.Z`. It also updates the release `studio-latest`, which the download links above point to.
+Change `"version"` in `studio/package.json` (for example with `npm version minor` inside `studio/`) and push to `main`. The **VelloScript Studio** workflow tests the app, builds the installers on Windows, Linux and macOS, and puts them in two releases that already exist: the newest `studio-v...`, whose tag changes to the new version, and `studio-latest`, which the download links above point to. No new release is made, because Zenodo gives a permanent DOI to each one, and those are for VelloScript, the language.
 
 ## License
 

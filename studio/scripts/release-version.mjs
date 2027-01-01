@@ -1,6 +1,6 @@
 // Decides whether the VelloScript Studio workflow publishes new installers, and with which version.
 // VelloScript Studio carries its own copy of the VelloScript compiler, so a new VelloScript means new installers too:
-//   - studio/package.json has a version that was never released  -> release that version
+//   - studio/package.json has a version newer than the newest release -> release that version
 //   - the newest release carries an older VelloScript than this commit     -> release the next patch version
 // Prints version=..., velo=... and release=true|false (for $GITHUB_OUTPUT). Reads releases with the gh CLI.
 import fs from "node:fs";
@@ -29,7 +29,7 @@ try {
 let version = studioVersion, release = false;
 const latest = releases[0];
 if (process.env.FORCE === "true") release = true;
-if (!releases.some((r) => r.version === studioVersion)) release = true;
+if (!latest || cmp(studioVersion, latest.version) > 0) release = true;
 else if (latest && latest.velo !== veloVersion) {
   const [a, b, c] = latest.version.split(".").map(Number);
   version = `${a}.${b}.${c + 1}`;
@@ -37,4 +37,5 @@ else if (latest && latest.velo !== veloVersion) {
   release = true;
 }
 if (release && latest && cmp(version, latest.version) < 0) version = latest.version.replace(/\d+$/, (n) => String(+n + 1));
+if (!release && latest) version = latest.version; // what the web version shows
 console.log(`version=${version}\nvelo=${veloVersion}\nrelease=${release}`);
