@@ -44,19 +44,25 @@ for (const lang of TRANSLATIONS) for (const page of ORDER) {
 }
 console.log(`${same} translated pages match the English ones`);
 
-// the citations have the version and the author of the package
+// The citations. Each version has its own DOI, and Zenodo gives it only after the release: until then the pages go on citing
+// the version before, with the DOI that belongs to it. The version and the DOI are always the same in every page.
 {
   const { version, author } = JSON.parse(fs.readFileSync(path.join(docs, "..", "package.json"), "utf8"));
   const read = (f) => fs.readFileSync(path.join(docs, "..", f), "utf8");
-  const cff = read("CITATION.cff"), year = /date-released: "(\d{4})/.exec(cff)?.[1], doi = /value: (10\.\S+)/.exec(cff)?.[1];
-  for (const f of ["CITATION.cff", "README.md", "docs/citing.md", "docs/pt/citing.md", "docs/es/citing.md"]) {
+  const cff = read("CITATION.cff"), cffDoi = /value: (10\.\S+)/.exec(cff)?.[1];
+  if (/^version: (.+)$/m.exec(cff)?.[1] !== version) fail(`CITATION.cff should have the version ${version}: Zenodo copies it`);
+  const year = /\((\d{4})\)\. \*VelloScript\*/.exec(read("README.md"))?.[1], seen = new Set(), dois = new Set();
+  for (const f of ["README.md", "docs/citing.md", "docs/pt/citing.md", "docs/es/citing.md"]) {
     const text = read(f);
-    const versions = f === "CITATION.cff" ? [...text.matchAll(/^version: (.+)$/gm)].map((m) => m[1]) : f === "README.md" ? [...text.matchAll(/\(Version (\d+\.\d+\.\d+)\)/g)].map((m) => m[1]) : text.match(/\d+\.\d+\.\d+/g) ?? [];
-    if (!versions.length || versions.some((v) => v !== version)) fail(`${f}: the citation should have the version ${version}`);
-    if (!text.includes(year)) fail(`${f}: the citation should have the year ${year}`);
-    if (!doi || !text.includes(doi) || [...text.matchAll(/10\.5281\/zenodo\.\d+/g)].some((m) => m[0] !== doi)) fail(`${f}: the DOI should be the one of CITATION.cff, ${doi}`);
+    const versions = f === "README.md" ? [...text.matchAll(/\(Version (\d+\.\d+\.\d+)\)/g)].map((m) => m[1]) : text.match(/\d+\.\d+\.\d+/g) ?? [];
+    const found = [...text.matchAll(/10\.5281\/zenodo\.\d+/g)].map((m) => m[0]);
+    if (!versions.length || !found.length) fail(`${f}: the citation should have a version and a DOI`);
+    versions.forEach((x) => seen.add(x)); found.forEach((x) => dois.add(x));
+    if (!year || !text.includes(year)) fail(`${f}: the citation should have the year ${year}`);
     if (f.startsWith("docs/") && !text.includes(author)) fail(`${f}: the author should be ${author}`);
   }
+  if (seen.size !== 1 || dois.size !== 1) fail(`the citations should have one version and one DOI: ${[...seen, ...dois].join(", ")}`);
+  if (cffDoi && (!dois.has(cffDoi) || !seen.has(version))) fail("the DOI of CITATION.cff should be the one of the pages, for the same version");
 }
 reportStale();
 process.exit(bad ? 1 : 0);
