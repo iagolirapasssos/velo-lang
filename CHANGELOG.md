@@ -1,5 +1,11 @@
 # Changes
 
+## 1.11.1
+
+- [How to cite VelloScript](docs/citing.md): ready citations in ABNT, APA, IEEE and BibTeX, in three languages, and the ORCID of the author.
+- The npm package says who the author is.
+- No change to the language or to the libraries. It is the first version made to have a DOI from Zenodo.
+
 ## 1.11.0
 
 **Changes that can alter the results of old programs**
