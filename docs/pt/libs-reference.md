@@ -5,6 +5,7 @@ Todas as funções, classes e valores das [bibliotecas escritas em VelloScript](
 | Biblioteca | Para que serve |
 |---|---|
 | [`velloscience`](#velloscience) | Métodos numéricos para ciência, com base no SciPy. |
+| [`linalg`](#linalg) | Álgebra linear com listas de linhas: sistemas, decomposições, autovalores, a exponencial de uma matriz. |
 | [`physics`](#physics) | Física: constantes, mecânica, órbitas, relatividade, mecânica quântica e estatística, eletromagnetismo, ondas. |
 | [`chemistry`](#chemistry) | Química: elementos, fórmulas, reações, termodinâmica, ácidos e bases, cinética. |
 | [`biology`](#biology) | Biologia: sequências, proteínas, alinhamento, árvores, populações, expressão gênica, redes. |
@@ -97,7 +98,7 @@ use velloscience
 | `velloscience.trapezoid(y, x)` | a área sob pontos medidos |
 | `velloscience.OdeResult` | o que `solve_ivp` devolve: `t`, `y`, `success`, `message`, `last()` e `series(i)` |
 | `velloscience.solve_ivp(f, t_span, y0, method = "RK45", t_eval = nil, rtol = 1e-3, atol = 1e-6, max_step = inf, jac = nil)` | resolve a equação diferencial `y' = f(t, y)`: `"RK45"` para problemas comuns, `"BDF"` para os rígidos |
-| `velloscience.curve_fit(f, xs, ys, p0, sigma = nil, maxiter = 500)` | os parâmetros que aproximam mais uma curva dos pontos: `{params, errors, cov, chi2, success}` |
+| `velloscience.curve_fit(f, xs, ys, p0, sigma = nil, maxiter = 5000)` | os parâmetros que aproximam mais uma curva dos pontos: `{params, errors, cov, chi2, success}` |
 | `velloscience.cubic_spline(x, y, bc = "not-a-knot")` | uma função suave que passa pelos pontos |
 | `velloscience.fft(re, im = nil)` | a transformada discreta de Fourier: `{re, im}` |
 | `velloscience.ifft(re, im)` | a transformada inversa |
@@ -124,6 +125,39 @@ use velloscience
 | `velloscience.linregress(x, y)` | a reta mais próxima dos pontos, com a correlação e o valor-p |
 | `velloscience.pearsonr(x, y)` | correlação, e o valor-p dela |
 | `velloscience.spearmanr(x, y)` | correlação das posições, e o valor-p dela |
+| `velloscience.bootstrap(data, f, samples = 9999, level = 0.95, seed = 1)` | o intervalo de qualquer estatística, sorteando amostras dos próprios dados: `{value, low, high, stderr}` |
+| `velloscience.permutation_test(a, b, f = nil, samples = 9999, seed = 1)` | com que frequência só o acaso dá uma diferença deste tamanho entre dois grupos: `{statistic, pvalue}` |
+
+## linalg
+
+Álgebra linear com listas de linhas: sistemas, decomposições, autovalores, a exponencial de uma matriz.
+
+```velo
+use linalg
+```
+
+| Como usar | O que faz |
+|---|---|
+| `linalg.use_simd(on = true)` | liga ou desliga os laços SIMD; os resultados são iguais até os últimos dígitos |
+| `linalg.matmul(a, b)` | multiplicação de matrizes |
+| `linalg.matvec(a, v)` | uma matriz vezes uma lista de números |
+| `linalg.transpose(a)` | as linhas como colunas |
+| `linalg.identity(n)` | a matriz identidade |
+| `linalg.solve(a, b)` | o `x` de `a x = b`; `b` pode ser uma matriz com uma coluna para cada sistema |
+| `linalg.inv(a)` | inversa de uma matriz |
+| `linalg.det(a)` | determinante |
+| `linalg.lu(a)` | dois triângulos e a ordem das linhas: `{l, u, perm}` |
+| `linalg.cholesky(a)` | o triângulo `l` com `l l^T = a`, para uma matriz definida positiva |
+| `linalg.qr(a)` | colunas perpendiculares e um triângulo: `{q, r}` |
+| `linalg.lstsq(a, b)` | a solução de mínimos quadrados; a mais curta quando há muitas |
+| `linalg.svd(a)` | valores singulares, a partir do maior: `{u, s, vt}` |
+| `linalg.pinv(a, rtol = nil)` | a inversa no sentido dos mínimos quadrados, para qualquer matriz |
+| `linalg.rank(a, rtol = nil)` | quantas linhas são independentes |
+| `linalg.cond(a)` | quanto um erro nos dados pode crescer em `solve` |
+| `linalg.norm(a, kind = "fro")` | o tamanho de uma matriz ou vetor: `"fro"`, 1, 2 ou `inf` |
+| `linalg.eigh(a)` | autovalores e autovetores de uma matriz simétrica: `{values, vectors}` |
+| `linalg.eig(a)` | o mesmo para qualquer matriz quadrada, com resultados complexos: `{values, imag, vectors, vectors_imag}` |
+| `linalg.expm(a)` | a exponencial de uma matriz |
 
 ## physics
 

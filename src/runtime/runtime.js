@@ -2,6 +2,7 @@
 import * as core from "./core.js";
 import { b, installMethods, truthy, cmp } from "./builtins.js";
 import * as interop from "./interop.js";
+import { task as rngTask } from "./std/rng.js";
 import { STD } from "./std/index.js";
 
 export const VERSION = "1.10.1";
@@ -27,5 +28,5 @@ export function createRuntime(host = {}) {
   globalThis.__velo = v;
   return v;
 }
-export { R, b, STD };
+export { R, b, STD, rngTask };
 export { installPq, pqReady, pqWait } from "./std/pq-load.js";

@@ -265,7 +265,10 @@ pub fn from_rows(rows) {
 # numbers as numbers; "007" and codes with many digits stay as text
 fn _value(s) {
   if s == "" or s == nil { return nil }
-  return s is str and regex.test(r"^-?(0|[1-9]\d{0,14})(\.\d{1,15})?([eE][+\-]?\d{1,3})?$", s) ? Number(s) : s
+  # nan, inf and -inf the way VelloScript writes them
+  if s == "nan" { return nan }
+  if s == "inf" or s == "-inf" { return s == "inf" ? inf : -inf }
+  return s is str and regex.test(r"^-?(0|[1-9]\d{0,14})(\.\d+)?([eE][+\-]?\d{1,3})?$", s) ? Number(s) : s
 }
 pub fn parse_csv(source: str, sep: str = ",") {
   let table = csv.parse(source, {sep: sep, header: false}).filter(r => not (len(r) == 0 or (len(r) == 1 and (r[0] == "" or r[0] == nil))))

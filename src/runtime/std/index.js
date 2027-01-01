@@ -1,4 +1,5 @@
 // The VelloScript standard library. Each entry is a module: `use math`, `use text`, ...
+import * as rng from "./rng.js";
 import { R, rt, str, repr, typeOf, toList, iter, eq, isPlainObject, fmt, named, Named, newMap, mapFrom, mapMerge, veloMaps, parseJson, pairs } from "../core.js";
 import { b, cmp, truthy } from "../builtins.js";
 import { ai } from "./ai.js";
@@ -113,6 +114,8 @@ function csvParse(textIn, opts = {}) {
 // number, or spaces around it would be lost or changed by Number()
 const autoNum = (v) => {
   if (v === undefined || v === null) return "";
+  // nan, inf and -inf the way VelloScript writes them
+  if (v === "nan") return NaN; if (v === "inf") return Infinity; if (v === "-inf") return -Infinity;
   if (!/^-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?$/.test(v)) return v;
   const n = Number(v);
   if (/^-?\d+$/.test(v) && !Number.isSafeInteger(n)) return v;
@@ -120,7 +123,9 @@ const autoNum = (v) => {
 };
 function csvStringify(rows, opts = {}) {
   const sep = opts.sep || ",";
-  const esc = (v) => { const s = str(v); return /[",\n\r]/.test(s) || s.includes(sep) ? `"${s.replace(/"/g, '""')}"` : s; };
+  // a number goes with all its digits (print shows 15): what is read back is the same number
+  const cell = (v) => (typeof v === "number" ? (opts.digits ? String(Number(v.toPrecision(opts.digits))) : v !== v ? "nan" : String(v).replace("Infinity", "inf")) : str(v));
+  const esc = (v) => { const s = cell(v); return /[",\n\r]/.test(s) || s.includes(sep) ? `"${s.replace(/"/g, '""')}"` : s; };
   if (rows.length && !Array.isArray(rows[0])) {
     const head = Object.keys(rows[0]);
     return [head.map(esc).join(sep), ...rows.map((r) => head.map((h) => esc(r[h])).join(sep))].join("\n");
@@ -180,15 +185,19 @@ const date = {
 };
 
 // ---------------- random ----------------
-let seed = null;
-function rnd() { if (seed === null) return Math.random(); seed = (seed + 0x6d2b79f5) | 0; let x = Math.imul(seed ^ (seed >>> 15), 1 | seed); x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x; return ((x ^ (x >>> 14)) >>> 0) / 4294967296; }
+// the generators are in rng.js; rand() and list.shuffled() follow random.seed too
+const rnd = rng.next;
+const rkit = rng.kit(rnd, toList);
 const random = {
-  seed: (s) => { seed = s | 0; }, float: (a = 0, c = 1) => a + rnd() * (c - a), int: (a, c) => a + Math.floor(rnd() * (c - a + 1)),
+  seed: (s) => { rng.seed(s); }, float: (a = 0, c = 1) => a + rnd() * (c - a),
+  // one number has 32 random bits after random.seed: a wider range takes two, so no value is left out
+  int: (a, c) => { const n = c - a + 1; return a + Math.floor(n > 4294967296 ? ((Math.floor(rnd() * 4194304) * 2147483648 + Math.floor(rnd() * 2147483648)) / 9007199254740992) * n : rnd() * n); },
   choice: (xs) => { const a = toList(xs); return a[Math.floor(rnd() * a.length)]; },
-  shuffle: (xs) => { const a = toList(xs).slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; },
+  shuffle: (xs) => rkit.shuffle(xs),
   sample: (xs, k) => random.shuffle(xs).slice(0, k), bool: (p = 0.5) => rnd() < p,
   gauss: (mu = 0, sigma = 1) => mu + sigma * Math.sqrt(-2 * Math.log(1 - rnd())) * Math.cos(2 * Math.PI * rnd()),
   string: (n = 8, chars = "abcdefghijklmnopqrstuvwxyz0123456789") => Array.from({ length: n }, () => chars[Math.floor(rnd() * chars.length)]).join(""),
+  generator: (s = null, stream = 0) => new rng.Generator(s === null ? rng.strong("free", ...globalThis.crypto.getRandomValues(new Uint32Array(4))) : rng.strong("generator", s, stream), toList),
 };
 
 // ---------------- regex ----------------
@@ -442,48 +451,60 @@ class Vec {
   to_str() { return `Vec(${this.c.map(str).join(", ")})`; }
 }
 const vector = { Vec: (...c) => new Vec(...c), of: (...c) => new Vec(...c), zero: (n = 2) => new Vec(new Array(n).fill(0)), dot: (a, c) => a.dot(c), cross: (a, c) => a.cross(c) };
+const rowsOf = (o) => (o instanceof Mat ? o.rows : o);
+// LU with row pivots. A pivot at the level of the rounding error of its column means there is no inverse.
+function luOf(rows) {
+  const n = rows.length, a = rows.map((r) => Float64Array.from(r)), p = Array.from({ length: n }, (_, i) => i); let sign = 1;
+  if (!n || a.some((r) => r.length !== n)) throw new TypeError(rt("matSquare"));
+  const most = Array.from({ length: n }, (_, j) => a.reduce((m, r) => Math.max(m, Math.abs(r[j])), 0));
+  for (let i = 0; i < n; i++) {
+    let q = i; for (let k = i + 1; k < n; k++) if (Math.abs(a[k][i]) > Math.abs(a[q][i])) q = k;
+    if (Math.abs(a[q][i]) <= n * 2.220446049250313e-16 * most[i]) return null;
+    if (q !== i) { [a[q], a[i]] = [a[i], a[q]]; [p[q], p[i]] = [p[i], p[q]]; sign = -sign; }
+    const ri = a[i];
+    for (let k = i + 1; k < n; k++) { const rk = a[k], f = rk[i] / ri[i]; rk[i] = f; if (f !== 0) for (let j = i + 1; j < n; j++) rk[j] -= f * ri[j]; }
+  }
+  return { a, p, sign, n };
+}
+function luSolve({ a, p, n }, v) {
+  const x = Array.from(p, (i) => Number(v[i]));
+  for (let i = 0; i < n; i++) { const r = a[i]; let s = x[i]; for (let k = 0; k < i; k++) s -= r[k] * x[k]; x[i] = s; }
+  for (let i = n - 1; i >= 0; i--) { const r = a[i]; let s = x[i]; for (let k = i + 1; k < n; k++) s -= r[k] * x[k]; x[i] = s / r[i]; }
+  return x;
+}
 class Mat {
-  constructor(rows) { this.rows = rows.map((r) => r.slice()); }
+  constructor(rows) { this.rows = rowsOf(rows).map((r) => r.slice()); }
   get n() { return this.rows.length; } get m() { return this.rows[0]?.length || 0; }
-  op_add(o) { return new Mat(this.rows.map((r, i) => r.map((v, j) => v + o.rows[i][j]))); }
-  op_sub(o) { return new Mat(this.rows.map((r, i) => r.map((v, j) => v - o.rows[i][j]))); }
+  same(o, op) { const b2 = rowsOf(o); if (b2.length !== this.n || (b2[0]?.length || 0) !== this.m) throw new TypeError(rt("matShape", `${this.n}x${this.m}`, op, `${b2.length}x${b2[0]?.length || 0}`)); return b2; }
+  op_add(o) { const c = this.same(o, "+"); return new Mat(this.rows.map((r, i) => r.map((v, j) => v + c[i][j]))); }
+  op_sub(o) { const c = this.same(o, "-"); return new Mat(this.rows.map((r, i) => r.map((v, j) => v - c[i][j]))); }
   op_mul(o) {
     if (typeof o === "number") return new Mat(this.rows.map((r) => r.map((v) => v * o)));
-    return new Mat(this.rows.map((r) => o.rows[0].map((_, j) => r.reduce((s, v, k) => s + v * o.rows[k][j], 0))));
+    const c = rowsOf(o), m = c[0]?.length || 0;
+    if (c.length !== this.m) throw new TypeError(rt("matShape", `${this.n}x${this.m}`, "*", `${c.length}x${m}`));
+    return new Mat(this.rows.map((r) => { const out = new Array(m).fill(0); for (let k = 0; k < r.length; k++) { const f = r[k], ck = c[k]; for (let j = 0; j < m; j++) out[j] += f * ck[j]; } return out; }));
   }
   op_eq(o) { return o instanceof Mat && eq(this.rows, o.rows); }
   op_index(i) { return this.rows[i]; }
-  t() { return new Mat(this.rows[0].map((_, j) => this.rows.map((r) => r[j]))); }
-  det() {
-    const a = this.rows.map((r) => r.slice()); const n = a.length; let d = 1;
-    for (let i = 0; i < n; i++) {
-      let p = i; for (let k = i + 1; k < n; k++) if (Math.abs(a[k][i]) > Math.abs(a[p][i])) p = k;
-      if (Math.abs(a[p][i]) < 1e-12) return 0;
-      if (p !== i) { [a[p], a[i]] = [a[i], a[p]]; d = -d; }
-      d *= a[i][i];
-      for (let k = i + 1; k < n; k++) { const f = a[k][i] / a[i][i]; for (let j = i; j < n; j++) a[k][j] -= f * a[i][j]; }
-    }
-    return d;
-  }
+  t() { return new Mat((this.rows[0] || []).map((_, j) => this.rows.map((r) => r[j]))); }
+  det() { const f = luOf(this.rows); if (!f) return 0; let d = f.sign; for (let i = 0; i < f.n; i++) d *= f.a[i][i]; return d; }
   inverse() {
-    const n = this.n, a = this.rows.map((r, i) => [...r, ...Array.from({ length: n }, (_, j) => (i === j ? 1 : 0))]);
-    for (let i = 0; i < n; i++) {
-      let p = i; for (let k = i + 1; k < n; k++) if (Math.abs(a[k][i]) > Math.abs(a[p][i])) p = k;
-      [a[p], a[i]] = [a[i], a[p]];
-      const v = a[i][i]; if (Math.abs(v) < 1e-12) throw new Error("Matrix is not invertible");
-      for (let j = 0; j < 2 * n; j++) a[i][j] /= v;
-      for (let k = 0; k < n; k++) if (k !== i) { const f = a[k][i]; for (let j = 0; j < 2 * n; j++) a[k][j] -= f * a[i][j]; }
-    }
-    return new Mat(a.map((r) => r.slice(n)));
+    const f = luOf(this.rows); if (!f) throw new Error(rt("matSingular"));
+    const cols = Array.from({ length: f.n }, (_, j) => luSolve(f, Array.from({ length: f.n }, (_2, i) => (i === j ? 1 : 0))));
+    return new Mat(cols.map((_, i) => cols.map((c) => c[i])));
   }
-  solve(bv) { const inv = this.inverse(); return inv.rows.map((r) => r.reduce((s, v, i) => s + v * bv[i], 0)); }
+  solve(bv) {
+    if (bv.length !== this.n) throw new TypeError(rt("matShape", `${this.n}x${this.m}`, "solve", `${bv.length}x1`));
+    const f = luOf(this.rows); if (!f) throw new Error(rt("matSingular")); return luSolve(f, bv);
+  }
   to_list() { return this.rows.map((r) => r.slice()); }
-  to_str() { return "Mat[" + this.rows.map((r) => "[" + r.map(str).join(", ") + "]").join(", ") + "]"; }
+  to_str() { return "Mat[" + this.rows.map((r) => "[" + r.map((v) => str(v)).join(", ") + "]").join(", ") + "]"; }
 }
+const matOf = (m) => (m instanceof Mat ? m : new Mat(m));
 const matrix = {
   of: (rows) => new Mat(rows), Mat: (rows) => new Mat(rows), zeros: (n, m = n) => new Mat(Array.from({ length: n }, () => new Array(m).fill(0))),
   identity: (n) => new Mat(Array.from({ length: n }, (_, i) => Array.from({ length: n }, (_, j) => (i === j ? 1 : 0)))),
-  det: (m) => m.det(), inverse: (m) => m.inverse(), transpose: (m) => m.t(), solve: (m, bv) => m.solve(bv),
+  det: (m) => matOf(m).det(), inverse: (m) => matOf(m).inverse(), transpose: (m) => matOf(m).t(), solve: (m, bv) => matOf(m).solve(bv),
 };
 const geometry = {
   distance: (x1, y1, x2, y2) => Math.hypot(x2 - x1, y2 - y1), circle_area: (r) => Math.PI * r * r, circle_perimeter: (r) => 2 * Math.PI * r,
@@ -502,17 +523,36 @@ function nums(xs, fn) {
   if (a.some((x) => typeof x === "bigint")) a = a.map(Number);
   return a;
 }
+// values in order; nil when one of them is nan: no middle or largest value can be told then
+const ranked = (xs, fn) => { const a = nums(xs, fn).slice(); if (a.some((x) => x !== x)) return null; return a.sort((p, q) => p - q); };
+const quantile = (a, p) => { const k = (a.length - 1) * (p / 100), f = Math.floor(k), c = Math.ceil(k); return f === c ? a[f] : a[f] + (a[c] - a[f]) * (k - f); };
+const paired = (xs, ys, fn) => { const a = nums(xs, fn), c = nums(ys, fn); if (a.length !== c.length) throw new TypeError(rt("sameLength", "stats." + fn, a.length, c.length)); return [a, c]; };
+const missing = (x) => x === null || x === undefined || x !== x;
 const stats = {
-  mean: (xs) => { const a = nums(xs, "mean"); return a.reduce((s, x) => s + x, 0) / a.length; },
-  median: (xs) => { const a = nums(xs, "median").slice().sort((p, q) => p - q), n = a.length; return n % 2 ? a[(n - 1) / 2] : (a[n / 2 - 1] + a[n / 2]) / 2; },
+  // the second pass takes back what the first one lost to rounding
+  mean: (xs) => { const a = nums(xs, "mean"), m = a.reduce((s, x) => s + x, 0) / a.length; return Number.isFinite(m) ? m + a.reduce((s, x) => s + (x - m), 0) / a.length : m; },
+  median: (xs) => { const a = ranked(xs, "median"); if (!a) return NaN; const n = a.length; return n % 2 ? a[(n - 1) / 2] : (a[n / 2 - 1] + a[n / 2]) / 2; },
   mode: (xs) => { const c = new Map(); let best = null, bn = 0; for (const x of iter(xs)) { const n = (c.get(x) || 0) + 1; c.set(x, n); if (n > bn) { bn = n; best = x; } } return best; },
   variance: (xs, sample = false) => { const a = nums(xs, "variance"), m = stats.mean(a); return a.reduce((s, x) => s + (x - m) ** 2, 0) / (a.length - (sample ? 1 : 0)); },
   stdev: (xs, sample = false) => Math.sqrt(stats.variance(xs, sample)),
-  percentile: (xs, p) => { const a = nums(xs, "percentile").slice().sort((q, r) => q - r); const k = (a.length - 1) * (p / 100), f = Math.floor(k), c = Math.ceil(k); return f === c ? a[f] : a[f] + (a[c] - a[f]) * (k - f); },
-  correlation: (xs, ys) => { const a = nums(xs, "correlation"), c = nums(ys, "correlation"), ma = stats.mean(a), mc = stats.mean(c); let n = 0, da = 0, dc = 0; for (let i = 0; i < a.length; i++) { n += (a[i] - ma) * (c[i] - mc); da += (a[i] - ma) ** 2; dc += (c[i] - mc) ** 2; } return n / Math.sqrt(da * dc); },
-  linear_regression: (xs, ys) => { const a = nums(xs, "linear_regression"), c = nums(ys, "linear_regression"), ma = stats.mean(a), mc = stats.mean(c); let n = 0, d = 0; for (let i = 0; i < a.length; i++) { n += (a[i] - ma) * (c[i] - mc); d += (a[i] - ma) ** 2; } const slope = n / d; return { slope, intercept: mc - slope * ma }; },
+  percentile: (xs, p) => { if (!(p >= 0 && p <= 100)) throw new RangeError(rt("percentRange", p)); const a = ranked(xs, "percentile"); return a ? quantile(a, p) : NaN; },
+  correlation: (xs, ys) => { const [a, c] = paired(xs, ys, "correlation"), ma = stats.mean(a), mc = stats.mean(c); let n = 0, da = 0, dc = 0; for (let i = 0; i < a.length; i++) { n += (a[i] - ma) * (c[i] - mc); da += (a[i] - ma) ** 2; dc += (c[i] - mc) ** 2; } return n / Math.sqrt(da * dc); },
+  linear_regression: (xs, ys) => { const [a, c] = paired(xs, ys, "linear_regression"), ma = stats.mean(a), mc = stats.mean(c); let n = 0, d = 0; for (let i = 0; i < a.length; i++) { n += (a[i] - ma) * (c[i] - mc); d += (a[i] - ma) ** 2; } const slope = n / d; return { slope, intercept: mc - slope * ma }; },
+  // the data that was measured, without nil and nan; with two lists, the pairs in which both were
+  clean: (xs, ys) => {
+    if (ys === undefined) return toList(xs).filter((x) => !missing(x));
+    const a = toList(xs), c = toList(ys); if (a.length !== c.length) throw new TypeError(rt("sameLength", "stats.clean", a.length, c.length));
+    const keep = a.map((x, i) => !missing(x) && !missing(c[i])); return [a.filter((_, i) => keep[i]), c.filter((_, i) => keep[i])];
+  },
+  summary: (xs) => { const all = toList(xs), a = ranked(all.filter((x) => !missing(x)), "summary"), n = a.length, q = (p) => (n ? quantile(a, p) : NaN); return { count: n, missing: all.length - n, mean: stats.mean(a), stdev: stats.stdev(a, true), min: q(0), q1: q(25), median: q(50), q3: q(75), max: q(100) }; },
   sum: b.sum, min: b.min, max: b.max, range: (xs) => b.max(xs) - b.min(xs),
-  histogram: (xs, bins = 10) => { const a = nums(xs, "histogram"), lo = Math.min(...a), hi = Math.max(...a), w = (hi - lo) / bins || 1, h = new Array(bins).fill(0); for (const x of a) h[Math.min(bins - 1, Math.floor((x - lo) / w))]++; return h; },
+  histogram: (xs, bins = 10) => {
+    const a = nums(xs, "histogram"); let lo = Infinity, hi = -Infinity;
+    for (const x of a) { if (!Number.isFinite(x)) throw new RangeError(rt("histFinite")); if (x < lo) lo = x; if (x > hi) hi = x; }
+    const w = (hi - lo) / bins || 1, h = new Array(bins).fill(0);
+    for (const x of a) h[Math.min(bins - 1, Math.floor((x - lo) / w))]++;
+    return h;
+  },
 };
 
 // ---------------- test ----------------

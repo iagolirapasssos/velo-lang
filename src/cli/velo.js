@@ -85,6 +85,31 @@ function compileLibs(specs, outDir, root) {
 // The libraries written in VelloScript (libs/ in the repository). Inside the velo executable they are
 // not real files, so their sources are written once to a temporary folder.
 let libRootCache = null;
+// The libraries in libs/ do not change between runs, and compiling the larger ones takes longer than most programs: the
+// result is kept in a folder only this user can open. The name holds a hash of the source, of the options and of the
+// compiler itself, so another version, or a compiler that is being changed, never reads it.
+let compilerMark = null, libCache = null;
+function compileLib(src, o) {
+  const plain = () => compile(src, o);
+  if (process.env.VELO_NO_CACHE) return plain();
+  let file;
+  try {
+    if (compilerMark === null) {
+      const h = crypto.createHash("sha256").update(VERSION);
+      const dir = url.fileURLToPath(new URL("../compiler/", import.meta.url));
+      if (fs.existsSync(dir)) for (const f of fs.readdirSync(dir).sort()) if (f.endsWith(".js")) h.update(f).update(fs.readFileSync(path.join(dir, f)));
+      compilerMark = h.digest("hex");
+      libCache = privateDir({ fs, path, os }, "velo-lib-cache");
+    }
+    file = path.join(libCache, crypto.createHash("sha256").update(JSON.stringify([compilerMark, o, src])).digest("hex") + ".json");
+    const kept = JSON.parse(fs.readFileSync(file, "utf8"));
+    if (typeof kept.code === "string" && Array.isArray(kept.deps) && Array.isArray(kept.uses)) return kept;
+  } catch { /* not there yet, or no folder for it */ }
+  const { code, map, deps, uses } = plain();
+  const res = { code, map, deps, uses };
+  if (file) try { writeAtomic({ fs }, file, JSON.stringify(res)); } catch { /* the program runs without it */ }
+  return res;
+}
 async function libRoot() {
   if (libRootCache) return libRootCache;
   const here = path.resolve(url.fileURLToPath(new URL("../../libs/", import.meta.url)));
@@ -167,7 +192,8 @@ function compileProject(entry, outDir, opts = {}) {
     const rel = lib ? path.join("velo-libs", lib) : path.relative(root, asked);
     let res;
     try {
-      res = compile(src, { file: lib ? "libs/" + lib : relCwd(file), checks: opts.checks !== false, srcUrl: url.pathToFileURL(file).href, libPath: lib || undefined, ...(own && own.ast ? { ast: own.ast, modules: own.record.load } : {}) });
+      const o = { file: lib ? "libs/" + lib : relCwd(file), checks: opts.checks !== false, srcUrl: url.pathToFileURL(file).href, libPath: lib || undefined };
+      res = lib ? compileLib(src, o) : compile(src, { ...o, ...(own && own.ast ? { ast: own.ast, modules: own.record.load } : {}) });
     } catch (e) {
       if (e instanceof VeloError) { e.src = src; }
       throw e;
@@ -545,6 +571,7 @@ async function workerServer(flags) {
           for (const x of m.mods) if (x) x.base = null;
           RT.STD.parallel.__mods(m.mods);
         }
+        RT.STD.parallel.__rng(m.rng);
         const value = m.kind === "map" ? await pool.map(m.src, m.items || []) : await pool.ranges(m.start, m.end, m.src, ...(m.args || []));
         if (Array.isArray(m.mods) && m.mods.length) RT.STD.parallel.__mods(null);
         send(res, 200, { ok: true, value });

@@ -754,6 +754,16 @@ await timed("DFT: the empty space of a slanted cell stands at right angles to th
   let f = tb.dft_files({model: "graphene-pz", kspace: {mesh: [4, 1, 1], shift: [1, 0, 0]}}, s, {program: "siesta"}).files[0].text
   test.ok(f.includes("     4   0   0   0.5"))
 })
+await timed("DFT: the total energies of eminus 3.3, with the same cell, cutoff and pseudopotentials", async fn() {
+  # tb.check_program writes the program that gave these numbers, run with etol=1e-10; energies in eV, cutoff 500 eV
+  let shapes = {H2: [["H", 0.0, 0.0, 0.0], ["H", 0.75, 0.0, 0.0]], N2: [["N", 0.0, 0.0, 0.0], ["N", 1.1, 0.0, 0.0]],
+    CH4: [["C", 0.0, 0.0, 0.0], ["H", 0.629, 0.629, 0.629], ["H", -0.629, -0.629, 0.629], ["H", -0.629, 0.629, -0.629], ["H", 0.629, -0.629, -0.629]]}
+  for x in [["H2", "lda", -30.967164], ["H2", "pbe", -31.715964], ["N2", "lda", -525.867494], ["N2", "pbe", -526.651226], ["CH4", "pbe", -216.918057]] {
+    let s = {atoms: shapes[x[0]], cell: [[8, 0, 0], [0, 8, 0], [0, 0, 8]], pbc: [false, false, false]}
+    let r = await tb.study({method: "dft", structure: s, dft: {cutoff: 500, vacuum: 4, functional: x[1]}, study: QUICK}, tb.local_pool())
+    close("{x[0]} {x[1]}", r.dft.energy.total, x[2], 0.01)
+  }
+})
 await timed("DFT alone: a molecule relaxes, and its paper is written", async fn() {
   let h2 = {atoms: [["H", 0.0, 0.0, 0.0], ["H", 0.85, 0.0, 0.0]], cell: [[8, 0, 0], [0, 8, 0], [0, 0, 8]], pbc: [false, false, false]}
   let r = await tb.study({method: "dft", structure: h2, dft: {cutoff: 800, vacuum: 5, relax: true, fmax: 0.05}, study: QUICK}, tb.local_pool())

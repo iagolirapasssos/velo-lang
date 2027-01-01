@@ -1,5 +1,33 @@
 # Changes
 
+## Next version
+
+**Changes that can alter the results of old programs**
+
+- **`nan` in the data is never ignored in silence.** `sorted` puts it after the numbers (it used to spoil the order of the others), and `min`, `max`, `stats.median`, `stats.percentile`, `rankdata`, `spearmanr`, `mannwhitneyu` and `kruskal` answer `nan`. Before, `spearmanr([1, nan, 2, 4], [3, 4, 5, 7])` said that the correlation was 1 with p = 0. `stats.clean` takes the missing values out.
+- **CSV files keep every digit of a number**: `csv.stringify`, `csv.write` and `frame.save` cut them at 15. `repr(x)` shows them all too; `print` and `str` still show 15. `nan`, `inf` and `-inf` in a CSV are read back as numbers.
+- **`random.seed` reaches the tasks of `parallel`**: each item gets its own numbers, the same in every run and with any number of cores. A seed set inside a task no longer passes to the tasks that run after it on the same worker, so set it in the program, not with `pool.each`. `rand()` and `list.shuffled()` follow the seed as well. Seeds that are text, have decimals or do not fit in 32 bits used to be cut (every text was seed 0); each one now has its own sequence.
+- `stats.correlation` and `stats.linear_regression` refuse lists of different sizes, `stats.percentile` a `p` outside 0 to 100, and `stats.histogram` a `nan`.
+
+**Fixed**
+
+- Student's t lost the tail with many degrees of freedom: t = 10 with 1000 degrees gave p = 0 instead of 1.67e-22, in `ttest_ind`, `pearsonr` and `linregress` too.
+- `isf` of a distribution keeps the digits of a small probability: `norm().isf(1e-20)` gave `inf`.
+- `binom(...).pmf` and `poisson(...).pmf` have about 13 right digits also for large numbers (they had 9).
+- `stats.histogram` works with lists of any size; it stopped with more than about 125,000 values.
+- `matrix`: a matrix with small numbers, such as 1e-13, is no longer called singular; `matrix.solve`, `det` and `inverse` accept plain lists; sizes that do not fit are an error.
+- `curve_fit` goes on for up to 5000 steps and explains how it ended in `message`: 50 of the 52 nonlinear tests of NIST reach the certified values, before it was 46.
+- `solve_ivp` gives the same steps in Node.js 20, 22 and 24.
+- `biology.fdr_bh` and `bonferroni` do not count a p-value that is `nan` as a test.
+
+**New**
+
+- **`linalg`**: LU, QR, Cholesky, SVD, eigenvalues of any matrix, pseudo-inverse, rank, condition number and matrix exponential. `matmul`, `solve`, `inv`, `det` and `eigh` of `velloscience` use its blocked SIMD loops for matrices of 24 rows or more. With 800 rows, `eigh` went from 27 s to 0.7 s, and `matmul` from 1.6 s to 0.1 s.
+- **`random.generator(seed, stream)`**: independent sequences with 128 bits of state, seven distributions, and a state that can be saved.
+- `velloscience.bootstrap` and `permutation_test`, `stats.clean` and `stats.summary`.
+- Programs that use the larger libraries start faster: `velo run` keeps the compiled libraries in a private temporary folder (`use velloscience` goes from about 0.22 s to 0.08 s after the first run). `VELO_NO_CACHE=1` turns it off.
+- [Reliable research](docs/research.md): missing data, seeds, digits and versions, what was checked and what was not. `CITATION.cff` says how to cite VelloScript.
+
 ## 1.10.1
 
 - **Files that use each other are an error with a clear message.** When `a.velo` uses `b.velo` and `b.velo` uses `a.velo`, directly or through more files, each waited for the other and the program ended without printing anything. Now `velo run` and `velo build` stop before the program starts, with the whole circle and the line that closes it. New guide, with four ways to undo a circle: [docs/circular-modules.md](docs/circular-modules.md).

@@ -1,4 +1,4 @@
-<!-- translated from docs/index.md, sha256 9096c28756ea3ac8 -->
+<!-- translated from docs/index.md, sha256 2395b1e5622b8524 -->
 
 # Documentação da VelloScript
 
@@ -54,9 +54,10 @@ print(greet("world"))
 27. [Criptografia pós-quântica: ML-KEM, ML-DSA, SLH-DSA](post-quantum.html)
 28. [Bibliotecas escritas em VelloScript: jogos, aplicativos de celular, circuitos quânticos, ciência e mais](velo-libs.html)
 29. [Referência das bibliotecas da VelloScript](libs-reference.html)
-30. [Criar executáveis](executables.html)
-31. [Deixar os programas mais rápidos](optimizing.html)
-32. [Linha de comando (CLI)](cli.html)
-33. [Como o compilador funciona](compiler.html)
-34. [Especificação da linguagem](spec.html)
-35. [Resumo da linguagem](cheatsheet.html)
+30. [Pesquisa confiável](research.html)
+31. [Criar executáveis](executables.html)
+32. [Deixar os programas mais rápidos](optimizing.html)
+33. [Linha de comando (CLI)](cli.html)
+34. [Como o compilador funciona](compiler.html)
+35. [Especificação da linguagem](spec.html)
+36. [Resumo da linguagem](cheatsheet.html)

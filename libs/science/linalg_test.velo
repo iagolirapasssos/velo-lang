@@ -1,0 +1,92 @@
+# linalg_test.velo - each decomposition is multiplied back, with and without SIMD, and a few values come from SciPy 1.18.1.
+use test
+use random
+use "./linalg" as la
+use "./velloscience" as sp
+
+fn far(x, y) { var m = 0.0
+  for i, r in x { for j, v in r { m = Math.max(m, Math.abs(v - y[i][j])) } }
+  return m }
+fn close(x, y, tol: float, what: str) { let d = far(x, y)
+  test.ok(d <= tol, "{what}: {d}") }
+let g = random.generator(11)
+fn some(m, n) = [g.gausses(n) for _ in 0..m]
+fn diagonal(s) = [[i == j ? v : 0.0 for j in 0..len(s)] for i, v in s]
+
+for on in [true, false] {
+  test.run("multiplied back, SIMD {on}", fn() {
+    la.use_simd(on)
+    for n in [1, 2, 5, 17, 33, 70] {
+      let a = some(n, n)
+      let one = la.identity(n)
+      close(la.matmul(a, la.inv(a)), one, 1e-8, "inv {n}")
+      let f = la.lu(a)
+      close(la.matmul(f.l, f.u), f.perm.map(i => a[i]), 1e-12, "lu {n}")
+      let x = g.gausses(n)
+      close([la.solve(a, la.matvec(a, x))], [x], 1e-8, "solve {n}")
+      let s = a.map((r, i) => r.map((v, j) => v + a[j][i]))
+      let e = la.eigh(s)
+      close(la.matmul(s, e.vectors), la.matmul(e.vectors, diagonal(e.values)), 1e-10, "eigh {n}")
+      let z = la.eig(a)
+      # a (v + i w) = (x + i y)(v + i w)
+      close(la.matmul(a, z.vectors), z.vectors.map((r, i) => r.map((v, k) => v * z.values[k] - z.vectors_imag[i][k] * z.imag[k])), 1e-10, "eig {n}")
+      close(la.matmul(a, z.vectors_imag), z.vectors.map((r, i) => r.map((v, k) => v * z.imag[k] + z.vectors_imag[i][k] * z.values[k])), 1e-10, "eig, imaginary part {n}")
+      let p = la.matmul(a, la.transpose(a))
+      let l = la.cholesky(p)
+      close(la.matmul(l, la.transpose(l)), p, 1e-11, "cholesky {n}")
+    }
+    for size in [[1, 1], [7, 3], [3, 7], [40, 12], [12, 40]] {
+      let a = some(size[0], size[1])
+      let k = Math.min(size[0], size[1])
+      let r = la.svd(a)
+      close(la.matmul(la.matmul(r.u, diagonal(r.s)), r.vt), a, 1e-12, "svd {size}")
+      close(la.matmul(la.transpose(r.u), r.u), la.identity(k), 1e-12, "u {size}")
+      let q = la.qr(a)
+      close(la.matmul(q.q, q.r), a, 1e-12, "qr {size}")
+      close(la.matmul(la.matmul(a, la.pinv(a)), a), a, 1e-11, "pinv {size}")
+      test.equal(la.rank(a), k)
+    }
+  })
+}
+la.use_simd(true)
+
+test.run("values of SciPy", fn() {
+  let a = [[2.0, -1, 0.5, 3], [1, 4, -2, 0], [0.5, 2, 1, -1], [-3, 1, 2, 2]]
+  close([la.svd(a).s], [[5.076251063231173, 4.207382062047179, 3.584855098926393, 1.7828138564385998]], 1e-13, "singular values")
+  close(la.expm(a), [[-1.246306399906559, 16.130981828818918, -0.2935915184648821, 3.366883462449278], [-1.5920619856021925, 27.69920252915279, -14.36802191789799, 10.551950743040676], [3.3551151439036415, 16.36150646798601, -4.153561353566762, 7.4394744937196045], [0.8713053748948753, 18.602139926074557, -12.716333218447424, 1.1289619383086922]], 1e-11, "expm")
+  let e = la.eig(a)
+  let got = sorted([[e.values[k], e.imag[k]] for k in 0..4])
+  close(got, [[1.662594725875124, -3.7347762556059076], [1.662594725875124, 3.7347762556059076], [2.8374052741248774, -0.34137403636153346], [2.8374052741248774, 0.34137403636153346]], 1e-12, "eigenvalues")
+  test.ok(Math.abs(la.det(a) - 136.5) < 1e-12, "det")
+  test.ok(Math.abs(la.cond(a) - 2.847325336236526) < 1e-12, "cond")
+})
+
+test.run("matrices with nothing in them, without an inverse, or not a matrix", fn() {
+  test.throws(() => la.solve([[1.0, 2.0], [0.0, 0.0]], [1.0, 2.0]))
+  test.throws(() => la.solve([[1.0, 2.0]], [1.0]))
+  test.throws(() => la.matmul([[1.0, 2.0]], [[1.0, 2.0]]))
+  test.throws(() => la.matmul([[1.0, 2.0], [3.0]], [[1.0], [2.0]]))
+  test.throws(() => la.cholesky([[1.0, 2.0], [2.0, 1.0]]))
+  test.throws(() => la.eig([[1.0, nan], [2.0, 1.0]]))
+  test.equal(la.det([[1.0, 2.0], [2.0, 4.0]]), 0)
+  test.equal(la.rank([[1.0, 2.0], [2.0, 4.0]]), 1)
+  test.equal(la.svd([[0.0, 0.0], [0.0, 0.0]]).s, [0, 0])
+  close([la.lstsq([[1.0, 1.0], [1.0, 1.0]], [2.0, 2.0])], [[1.0, 1.0]], 1e-14, "the shortest of many answers")
+  # numbers far from 1
+  let tiny = [[3e-160, 1e-160], [1e-160, 2e-160]]
+  close([la.solve(tiny, [4e-160, 3e-160])], [[1.0, 1.0]], 1e-14, "tiny")
+  close([la.svd([[3e160, 0.0], [0.0, 4e160]]).s.map(v => v / 1e160)], [[4.0, 3.0]], 1e-14, "huge")
+})
+
+test.run("velloscience uses the same loops for large matrices", fn() {
+  let a = some(40, 40)
+  let s = a.map((r, i) => r.map((v, j) => v + a[j][i]))
+  close(sp.matmul(a, sp.inv(a)), la.identity(40), 1e-9, "matmul and inv")
+  let e = sp.eigh(s)
+  close(sp.matmul(s, e.vectors), sp.matmul(e.vectors, diagonal(e.values)), 1e-10, "eigh")
+  let b = g.gausses(40)
+  close([la.matvec(a, sp.solve(a, b))], [b], 1e-9, "solve")
+  test.ok(Math.abs(sp.det(a) / la.det(a) - 1) < 1e-12, "det")
+})
+
+test.summary()

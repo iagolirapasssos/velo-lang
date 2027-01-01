@@ -32,7 +32,7 @@ export const VELO_LIBS = {
   charts: "advanced/charts.velo", qrcode: "advanced/qrcode.velo", frame: "advanced/frame.velo", symbolic: "advanced/symbolic.velo",
   solver: "advanced/solver.velo", robotics: "advanced/robotics.velo", search: "advanced/search.velo", zip: "advanced/zip.velo", png: "advanced/png.velo", latex: "latex/latex.velo", pdf: "pdf/pdf.velo",
   // science (libs/science): research tools transcribed from SciPy, Biopython, lifelines and chempy
-  velloscience: "science/velloscience.velo", physics: "science/physics.velo", chemistry: "science/chemistry.velo",
+  velloscience: "science/velloscience.velo", linalg: "science/linalg.velo", physics: "science/physics.velo", chemistry: "science/chemistry.velo",
   biology: "science/biology.velo", medicine: "science/medicine.velo",
   // materials (libs/tightbinding): the tight-binding method, from the bands to phonons
   tightbinding: "tightbinding/tightbinding.velo",

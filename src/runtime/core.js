@@ -47,6 +47,12 @@ const RT = {
   clusterLocalMod: ["another computer does not have the files of this program, so a function sent to a cluster cannot use '{0}': send what it needs as arguments, or use one of VelloScript's own libraries", "outro computador não tem os arquivos deste programa, então uma função enviada ao cluster não pode usar '{0}': envie o que ela precisa como argumentos, ou use uma biblioteca da própria VelloScript", "otra computadora no tiene los archivos de este programa, así que una función enviada al cluster no puede usar '{0}': envía lo que necesita como argumentos, o usa una biblioteca de la propia VelloScript"],
   parallelOutside: ["'{0}' is not known inside the worker: a function sent to parallel can use its parameters, the standard modules and the modules the file brings in with use, so pass '{0}' as an argument", "'{0}' não existe dentro do worker: uma função enviada ao parallel pode usar os seus parâmetros, os módulos padrão e os módulos que o arquivo traz com use, então passe '{0}' como argumento", "'{0}' no existe dentro del worker: una función enviada a parallel puede usar sus parámetros, los módulos estándar y los módulos que el archivo trae con use, así que pasa '{0}' como argumento"],
   parallelWorkerExit: ["A parallel worker stopped unexpectedly (exit code {0}); the pool was closed", "Um worker do parallel parou de repente (código {0}); o pool foi fechado", "Un worker de parallel se detuvo de repente (código {0}); el pool se cerró"],
+  sameLength: ["{0} needs two lists of the same size, and these have {1} and {2} values", "{0} precisa de duas listas do mesmo tamanho, e estas têm {1} e {2} valores", "{0} necesita dos listas del mismo tamaño, y estas tienen {1} y {2} valores"],
+  percentRange: ["stats.percentile() needs p from 0 to 100, not {0}", "stats.percentile() precisa de p entre 0 e 100, não {0}", "stats.percentile() necesita p entre 0 y 100, no {0}"],
+  histFinite: ["stats.histogram() cannot place nan or inf in a slice: take them out first with stats.clean(xs)", "stats.histogram() não tem fatia para nan ou inf: tire-os antes com stats.clean(xs)", "stats.histogram() no tiene porción para nan o inf: quítalos antes con stats.clean(xs)"],
+  matSquare: ["This operation needs a square matrix, with rows of the same size", "Esta operação precisa de uma matriz quadrada, com linhas do mesmo tamanho", "Esta operación necesita una matriz cuadrada, con filas del mismo tamaño"],
+  matSingular: ["Matrix is not invertible", "A matriz não tem inversa", "La matriz no tiene inversa"],
+  matShape: ["These sizes do not fit: {0} {1} {2}", "Estes tamanhos não combinam: {0} {1} {2}", "Estos tamaños no encajan: {0} {1} {2}"],
   sumText: ["sum() adds numbers. To join texts use join(list, \"\") or list.join(\"\")", "sum() soma números. Para juntar textos use join(lista, \"\") ou lista.join(\"\")", "sum() suma números. Para unir textos use join(lista, \"\") o lista.join(\"\")"],
   parallelClosed: ["The pool was closed before this task finished", "O pool foi fechado antes desta tarefa terminar", "El pool se cerró antes de que terminara esta tarea"],
   parallelNoRuntime: ["parallel could not find the VelloScript runtime for its workers; run the program with velo run", "parallel não encontrou o runtime da VelloScript para os workers; rode o programa com velo run", "parallel no encontró el runtime de VelloScript para sus workers; ejecuta el programa con velo run"],
@@ -266,11 +272,14 @@ export function repr(x, depth = 0, seen) {
   if (typeof x === "string") return JSON.stringify(x);
   return str(x, depth, seen);
 }
+// repr(x) of a program: numbers with all their digits, inside lists and maps too (print shows 15)
+let allDigits = false;
+export function reprExact(x) { const was = allDigits; allDigits = true; try { return repr(x); } finally { allDigits = was; } }
 export function fmtNum(n) {
   if (Number.isInteger(n)) return String(n);
   if (!isFinite(n)) return n > 0 ? "inf" : n < 0 ? "-inf" : "nan";
   const s = String(n);
-  if (s.includes("e")) return s;
+  if (allDigits || s.includes("e")) return s;
   // trim floating point noise like 0.30000000000000004
   const r = Number(n.toPrecision(15));
   return String(r);

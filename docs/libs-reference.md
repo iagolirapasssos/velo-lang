@@ -5,6 +5,7 @@ Every function, class and value of the [libraries written in VelloScript](velo-l
 | Library | What it is for |
 |---|---|
 | [`velloscience`](#velloscience) | Numerical methods for science, after SciPy. |
+| [`linalg`](#linalg) | Linear algebra on lists of rows: systems, decompositions, eigenvalues, the exponential of a matrix. |
 | [`physics`](#physics) | Physics: constants, mechanics, orbits, relativity, quantum and statistical mechanics, electromagnetism, waves. |
 | [`chemistry`](#chemistry) | Chemistry: elements, formulas, reactions, thermodynamics, acids and bases, kinetics. |
 | [`biology`](#biology) | Biology: sequences, proteins, alignment, trees, populations, gene expression, networks. |
@@ -97,7 +98,7 @@ use velloscience
 | `velloscience.trapezoid(y, x)` | the area under measured points |
 | `velloscience.OdeResult` | what `solve_ivp` gives: `t`, `y`, `success`, `message`, `last()` and `series(i)` |
 | `velloscience.solve_ivp(f, t_span, y0, method = "RK45", t_eval = nil, rtol = 1e-3, atol = 1e-6, max_step = inf, jac = nil)` | solve the differential equation `y' = f(t, y)`: `"RK45"` for ordinary problems, `"BDF"` for stiff ones |
-| `velloscience.curve_fit(f, xs, ys, p0, sigma = nil, maxiter = 500)` | the parameters that bring a curve closest to the points: `{params, errors, cov, chi2, success}` |
+| `velloscience.curve_fit(f, xs, ys, p0, sigma = nil, maxiter = 5000)` | the parameters that bring a curve closest to the points: `{params, errors, cov, chi2, success}` |
 | `velloscience.cubic_spline(x, y, bc = "not-a-knot")` | a smooth function that passes through the points |
 | `velloscience.fft(re, im = nil)` | the discrete Fourier transform: `{re, im}` |
 | `velloscience.ifft(re, im)` | the inverse transform |
@@ -124,6 +125,39 @@ use velloscience
 | `velloscience.linregress(x, y)` | the line closest to the points, with its correlation and p-value |
 | `velloscience.pearsonr(x, y)` | correlation, and its p-value |
 | `velloscience.spearmanr(x, y)` | correlation of the ranks, and its p-value |
+| `velloscience.bootstrap(data, f, samples = 9999, level = 0.95, seed = 1)` | the interval of any statistic, by drawing samples out of the data: `{value, low, high, stderr}` |
+| `velloscience.permutation_test(a, b, f = nil, samples = 9999, seed = 1)` | how often chance alone gives a difference this large between two groups: `{statistic, pvalue}` |
+
+## linalg
+
+Linear algebra on lists of rows: systems, decompositions, eigenvalues, the exponential of a matrix.
+
+```velo
+use linalg
+```
+
+| How to use it | What it does |
+|---|---|
+| `linalg.use_simd(on = true)` | turn the SIMD loops on or off; the results agree to the last few digits |
+| `linalg.matmul(a, b)` | matrix multiplication |
+| `linalg.matvec(a, v)` | a matrix times a list of numbers |
+| `linalg.transpose(a)` | the rows as columns |
+| `linalg.identity(n)` | the identity matrix |
+| `linalg.solve(a, b)` | the `x` of `a x = b`; `b` can be a matrix with one column for each system |
+| `linalg.inv(a)` | inverse of a matrix |
+| `linalg.det(a)` | determinant |
+| `linalg.lu(a)` | two triangles and the order of the rows: `{l, u, perm}` |
+| `linalg.cholesky(a)` | the triangle `l` with `l l^T = a`, for a positive definite matrix |
+| `linalg.qr(a)` | perpendicular columns and a triangle: `{q, r}` |
+| `linalg.lstsq(a, b)` | the least squares solution; the shortest one when there are many |
+| `linalg.svd(a)` | singular values, from the largest: `{u, s, vt}` |
+| `linalg.pinv(a, rtol = nil)` | the inverse in the sense of least squares, for any matrix |
+| `linalg.rank(a, rtol = nil)` | how many rows are independent |
+| `linalg.cond(a)` | how much an error in the data can grow in `solve` |
+| `linalg.norm(a, kind = "fro")` | the size of a matrix or vector: `"fro"`, 1, 2 or `inf` |
+| `linalg.eigh(a)` | eigenvalues and eigenvectors of a symmetric matrix: `{values, vectors}` |
+| `linalg.eig(a)` | the same for any square matrix, with complex results: `{values, imag, vectors, vectors_imag}` |
+| `linalg.expm(a)` | the exponential of a matrix |
 
 ## physics
 

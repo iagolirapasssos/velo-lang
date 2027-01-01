@@ -827,11 +827,12 @@ pub fn tajima_d(sequences) {
 # 8. Gene expression: which genes differ between groups
 # ============================================================================
 # Benjamini-Hochberg: adjusted p-values that keep the share of false discoveries below q
+# A p-value that is nan stays nan and does not count as a test, as in p.adjust of R.
 pub fn fdr_bh(pvalues) {
-  let n = len(pvalues)
-  need(n > 0, "fdr_bh needs at least one p-value")
-  let ord = sorted([i for i in 0..n], i => pvalues[i])
-  let out = [0.0 for _ in 0..n]
+  need(len(pvalues) > 0, "fdr_bh needs at least one p-value")
+  let ord = sorted([i for i in 0..len(pvalues) if pvalues[i] == pvalues[i]], i => pvalues[i])
+  let n = len(ord)
+  let out = [nan for _ in pvalues]
   var prev = 1.0
   for k in n - 1..=0 step -1 {
     let i = ord[k]
@@ -840,7 +841,8 @@ pub fn fdr_bh(pvalues) {
   }
   return out
 }
-pub fn bonferroni(pvalues) = pvalues.map(p => Math.min(1.0, p * len(pvalues)))
+pub fn bonferroni(pvalues) { let n = len(pvalues.filter(p => p == p))
+  return pvalues.map(p => Math.min(1.0, p * n)) }
 pub class DiffExpression {
   gene: str = ""
   mean_a: float = 0.0
