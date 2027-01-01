@@ -1,6 +1,6 @@
 # How to cite VelloScript
 
-If you use VelloScript in an article, a thesis, a class, a news story or any other publication, please cite it. The author is **Francisco Iago Lira Passos**.
+If you use VelloScript in an article, a thesis, a class, a news story or any other publication, please cite it. The author is **Francisco Iago Lira Passos** ([ORCID 0009-0005-8585-4375](https://orcid.org/0009-0005-8585-4375)).
 
 Put the version that you used in the place of 1.11.0, and its year: `velo --version` shows it, and the [list of releases](https://github.com/iagolirapasssos/velo-lang/releases) has the dates.
 

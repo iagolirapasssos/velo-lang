@@ -11,4 +11,5 @@ url: "https://iagolirapasssos.github.io/velo-lang/"
 authors:
   - family-names: "Passos"
     given-names: "Francisco Iago Lira"
+    orcid: "https://orcid.org/0009-0005-8585-4375"
 keywords: [programming language, compiler, scientific computing, education]
