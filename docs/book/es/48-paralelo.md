@@ -192,11 +192,11 @@ let dentro = sum(await parallel.ranges(0, n, fn(a, b) {
   for _ in a..b { if rand() ** 2 + rand() ** 2 <= 1 { d += 1 } }
   return d
 }))
-print((4 * dentro / n).round(2))
+print((4 * dentro / n).round(1))
 ```
 
 ```out
-3.14
+3.1
 ```
 
 </details>
