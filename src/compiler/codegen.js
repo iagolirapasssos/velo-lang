@@ -462,7 +462,10 @@ export class CodeGen {
     if (e.type === "Paren") return this.cond(e.expr);
     const code = this.expr(e);
     if (e.type === "Bool" || this.infer(e) === "bool" || this.infer(e) === "num") return code;
-    return `__v.truthy(${code})`;
+    if (this.containsAwait(e)) return `__v.truthy(${code})`;
+    // true and false are known right here; only other values ask the helper
+    const x = e.type === "Name" && /^[A-Za-z_$][\w$]*$/.test(code) ? code : this.fresh("i");
+    return `(${x === code ? x : `(${x} = ${code})`} === true || (${x} !== false && __v.truthy(${x})))`;
   }
 
   // Type of an expression when it can be known at compile time: "num", "str", "bool" or null.
@@ -1101,6 +1104,7 @@ export class CodeGen {
   forStmt(s) {
     const it = s.iter;
     const names = s.names;
+    let closing = "}";
     this.ctx.loops++;
     if (it.type === "Range" && names.length === 1) {
       const v = this.id(names[0]);
@@ -1125,7 +1129,13 @@ export class CodeGen {
       // zip(...), enumerate(...) and items(...) give pairs: `for a, b in zip(xs, ys)` takes the two values of each pair
       const pairs = it.type === "Call" && ((it.callee.type === "Name" && ["zip", "enumerate", "items"].includes(it.callee.name) && !this.ctx.scope.lookup(it.callee.name)) ||
         (it.callee.type === "Member" && it.callee.obj.type === "Name" && ["lists", "maps"].includes(it.callee.obj.name) && ["zip", "enumerate", "items", "to_pairs"].includes(it.callee.prop)));
-      this.emit(`for (let [${names.map((n) => this.id(n)).join(", ")}] of ${pairs ? `__v.iter(${this.expr(it)})` : `__v.entries(${this.expr(it)})`}) {`);
+      if (!pairs && names.length === 2) {
+        const e = this.fresh("e"), j = this.fresh("j"), p = this.fresh("p");
+        this.emit(`const ${e} = __v.each(${this.expr(it)});`);
+        this.emit(`try { for (let ${j} = 0; ${e}.it === null ? ${j} < ${e}.v.length : ${e}.next(); ${j}++) {`);
+        this.emit(`  const ${p} = ${e}.it === null ? ${j} : 0; let ${this.id(names[0])} = ${e}.k === null ? ${p} : ${e}.k[${p}], ${this.id(names[1])} = ${e}.v[${p}];`);
+        closing = `} } finally { ${e}.close(); }`;
+      } else this.emit(`for (let [${names.map((n) => this.id(n)).join(", ")}] of ${pairs ? `__v.iter(${this.expr(it)})` : `__v.entries(${this.expr(it)})`}) {`);
     }
     this.ind++;
     const numeric = it.type === "Range" && names.length === 1 && this.infer(it.start) === "num" && (!s.step || this.infer(s.step) === "num");
@@ -1135,7 +1145,7 @@ export class CodeGen {
     });
     this.ind--;
     this.ctx.loops--;
-    this.emit("}");
+    this.emit(closing);
   }
 
   assign(s) {
@@ -1679,6 +1689,11 @@ export class CodeGen {
         if (e.callee.type === "Super") return `super.init(${this.callArgs(e.args)})`;
         const direct = this.directNew(e, info);
         if (direct) return direct;
+        // len(xs) of a list is its length
+        if (e.callee.type === "Name" && e.callee.name === "len" && (!info || info.kind === "global") && e.args.length === 1 && e.args[0].type === "Name" && !e.optional) {
+          const a = this.expr(e.args[0]);
+          if (/^[A-Za-z_$][\w$]*$/.test(a)) return `(Array.isArray(${a}) ? ${a}.length : ${callee}(${a}))`;
+        }
         // sqrt(x), abs(x)... of a number the compiler knows: plain Math; otherwise the builtin, which explains sqrt(nil)
         if (e.callee.type === "Name" && (!info || info.kind === "global") && ["sqrt", "floor", "ceil", "abs", "sign"].includes(e.callee.name) && e.args.length === 1 && ["num", "fnum"].includes(this.infer(e.args[0])) && e.args[0].type !== "Spread" && e.args[0].type !== "NamedArg") {
           return `Math.${e.callee.name}(${this.expr(e.args[0])})`;
@@ -1871,14 +1886,23 @@ export class CodeGen {
           return call(a, b);
         }
       case "//": return `__v.idiv(${a}, ${b})`;
-      case "%": return R.type === "Num" && R.value > 0 && L.type !== "Str" ? `__v.mod(${a}, ${b})` : `__v.mod(${a}, ${b})`;
+      case "%": {
+        if (!(R.type === "Num" && R.value > 0) || L.type === "Str" || L.type === "Template") return `__v.mod(${a}, ${b})`;
+        const x = L.type === "Name" && /^[A-Za-z_$][\w$]*$/.test(a) ? a : this.fresh("i"), t = this.fresh("i");
+        return `(${x === a ? "" : `${x} = ${a}, `}typeof ${x} === "number" ? (${t} = ${x} % ${b}) < 0 ? ${t} + ${b} : ${t} : __v.mod(${x}, ${b}))`;
+      }
       case "==": case "!=": {
         const neg = op === "!=";
         if (R.type === "Nil" || L.type === "Nil") return `(${a} ${neg ? "!=" : "=="} ${b})`;
         // strict comparison is right only when neither side can be an object with op_eq
         const prim = (t) => t === "num" || t === "str" || t === "bool";
         if ((this.isLit(L) && prim(tb)) || (this.isLit(R) && prim(ta)) || (this.isLit(L) && this.isLit(R))) return `(${a} ${neg ? "!==" : "==="} ${b})`;
-        return `${neg ? "!" : ""}__v.eq(${a}, ${b})`;
+        // the same value, or two different ones of a simple type: known right here. Lists, maps and objects are compared by eq
+        const plain = (x, code) => x.type === "Num" || x.type === "Str" && /^"/.test(code) || x.type === "Bool" || (x.type === "Name" && /^[A-Za-z_$][\w$]*$/.test(code));
+        if (this.containsAwait(e)) return `${neg ? "!" : ""}__v.eq(${a}, ${b})`;
+        const both = plain(L, a) && plain(R, b), x = both || this.isLit(L) ? a : this.fresh("i"), y = both || this.isLit(R) ? b : this.fresh("i");
+        const pre = [x === a ? "" : `${x} = ${a}`, y === b ? "" : `${y} = ${b}`].filter(Boolean).map((z) => z + ", ").join("");
+        return `${neg ? "!" : ""}(${pre}${x} === ${y} || ((typeof ${x} !== typeof ${y} || typeof ${x} === "object") && __v.eq(${x}, ${y})))`;
       }
       // and/or give one of their values, chosen by VelloScript truthiness (empty lists and maps are false)
       case "and": case "&&": case "or": case "||": {

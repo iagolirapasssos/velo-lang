@@ -170,9 +170,11 @@ const auto_ = typeof process !== "undefined" && process.env ? process.env.VELO_A
 export function loop(key, code, names, [params, rand, outs]) {
   if (loops.has(key)) return;
   const m = new NativeModule(code, names, [["loop", params, "", rand]]);
-  m.outs = outs; m.spent = 0;
+  m.outs = outs; m.spent = 0; m.made = [key, code, names, [params, rand, outs]];
   loops.set(key, m);
 }
+// the loops of a function that goes to another thread (parallel): what loop() needs there
+export const loopsOf = (src) => [...new Set([...src.matchAll(/__v\d*\.auto\("(\w+)"/g)].map((x) => x[1]))].filter((k) => loops.has(k)).map((k) => loops.get(k).made);
 export const num = (x) => (typeof x === "number" ? x : 0);
 export const many = (x) => (x > 0 ? x : 0);
 export function size(x, rows) {
@@ -192,7 +194,6 @@ export function auto(key, work, args) {
     m.load();
     if (m.state !== 1) return null;
   }
-  if (!m.best && !must && f.calls++ < 2) return null;
   const out = new Float64Array(m.outs);
   if (m.outs) args.push(out);
   const plan = m.measure(f, args);

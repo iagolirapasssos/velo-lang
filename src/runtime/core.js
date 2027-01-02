@@ -646,6 +646,22 @@ export function* entries(x) {
     else yield [i++, v];
   }
 }
+// for i, x in xs: lists and maps are read by position, with no pair made for each item; the rest goes through entries()
+class Each {
+  constructor(k, v, it) { this.k = k; this.v = v; this.it = it; }
+  next() {
+    const n = this.it.next();
+    if (n.done) { this.it = null; this.v = []; return false; }
+    this.k = [n.value[0]]; this.v = [n.value[1]];
+    return true;
+  }
+  close() { const it = this.it; if (it !== null) { this.it = null; it.return(); } }
+}
+export function each(x) {
+  if (Array.isArray(x) && !x[PAIRS]) return new Each(null, x, null);
+  if (isPlainObject(x)) return new Each(Object.keys(x), Object.values(x), null);
+  return new Each(null, [], entries(x));
+}
 export function* stepIter(x, step) {
   let i = 0;
   for (const v of iter(x)) { if (i % step === 0) yield v; i++; }
