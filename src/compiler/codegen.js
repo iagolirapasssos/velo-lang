@@ -1556,6 +1556,7 @@ export class CodeGen {
   }
   isLit(e) { return e.type === "Num" || e.type === "Str" || e.type === "Bool" || e.type === "Nil"; }
 
+  // one short method per kind of expression: a small frame here allows deeper expressions
   expr(e) {
     switch (e.type) {
       case "Num":
@@ -1565,23 +1566,8 @@ export class CodeGen {
       case "Str": return JSON.stringify(e.value);
       case "Bool": return String(e.value);
       case "Nil": return "null";
-      case "Template": {
-        let s = "`";
-        for (const p of e.parts) {
-          if (typeof p === "string") s += p.replace(/[`\\]/g, (c) => "\\" + c).replace(/\$\{/g, "\\${");
-          else s += p.spec ? `\${__v.fmt(${this.expr(p.expr)}, ${JSON.stringify(p.spec)})}` : `\${__v.str(${this.expr(p.expr)})}`;
-        }
-        return s + "`";
-      }
-      case "Name": {
-        const v = this.resolve(e.name, e);
-        if (e.name === "pi" && v.kind === "global") return "Math.PI";
-        if (e.name === "inf" && v.kind === "global") return "Infinity";
-        if (e.name === "nan" && v.kind === "global") return "NaN";
-
-        if (v.kind === "global" && BUILTINS.includes(e.name)) return `__v.b.${e.name}`;
-        return this.id(e.name);
-      }
+      case "Template": return this.template(e);
+      case "Name": return this.nameExpr(e);
       case "Self":
         if (!this.ctx.cls && !this.ctx.inMethod) this.err(t("selfOutside"), e);
         return "this";
@@ -1590,121 +1576,23 @@ export class CodeGen {
         return "super";
       case "Paren": return `(${this.expr(e.expr)})`;
       case "List": return `[${e.items.map((x) => this.expr(x)).join(", ")}]`;
-      case "Map": {
-        const parts = e.entries.map((en) => {
-          if (en.spread) return `...${this.expr(en.spread)}`;
-          // "__proto__" as a written key must be a key, not the prototype: [..] makes it one
-          const k = en.key.type === "Str" ? (en.key.value === "__proto__" ? `["__proto__"]` : JSON.stringify(en.key.value)) : en.key.type === "Computed" ? `[${this.expr(en.key.expr)}]` : `[${this.expr(en.key)}]`;
-          return `${k}: ${this.expr(en.value)}`;
-        });
-        // maps have no prototype: "constructor" is an ordinary key and JSON cannot pollute other maps
-        return `({ __proto__: __v.MAP_PROTO${parts.length ? ", " + parts.join(", ") : ""} })`;
-      }
+      case "Map": return this.mapExpr(e);
       case "Raw": return e.code; // JavaScript that the compiler already wrote
       case "Spread": return `...${this.expr(e.arg)}`;
       case "Range": return `__v.range(${this.expr(e.start)}, ${this.expr(e.end)}, ${e.inclusive})`;
-      case "Comprehension": {
-        const saved = this.ctx.scope;
-        this.ctx.scope = new Scope(saved, "block");
-        for (const n of e.names) this.ctx.scope.vars.set(n, { kind: "let" });
-        if (e.names.length === 1 && e.iter.type === "Range" && this.infer(e.iter.start) === "num") this.ctx.scope.vars.get(e.names[0]).t = "num";
-        const params = e.names.length === 1 ? this.id(e.names[0]) : `[${e.names.map((n) => this.id(n)).join(", ")}]`;
-        const iter = this.expr(e.iter);
-        const src = e.names.length === 1 ? `__v.iter(${iter})` : `__v.entries(${iter})`;
-        const body = this.expr(e.expr);
-        const cond = e.cond ? this.cond(e.cond) : null; // VelloScript truthiness: an empty list or text counts as false
-        this.ctx.scope = saved;
-        // await inside: build the list in an async loop, one item after the other
-        if (this.containsAwait(e)) return `(await (async () => { const __r = []; for (const ${params} of ${src}) ${cond ? `if (${cond}) ` : ""}__r.push(${body}); return __r; })())`;
-        // a single loop that builds the list: faster than filter + map
-        if (e.names.length === 1 && e.iter.type === "Range" && this.infer(e.iter.start) === "num") {
-          const v = this.id(e.names[0]);
-          if (!cond && ["Num", "Bool", "Nil"].includes(e.expr.type)) {
-            // [false for _ in 0..n]: one fill instead of a push per item
-            const count = e.iter.inclusive ? `Math.floor(__e - __s) + 1` : `Math.ceil(__e - __s)`;
-            return `((__s, __e) => new Array(Math.max(0, ${count})).fill(${body}))(${this.expr(e.iter.start)}, ${this.expr(e.iter.end)})`;
-          }
-          return `(() => { const __r = []; for (let ${v} = ${this.expr(e.iter.start)}, __e = ${this.expr(e.iter.end)}; ${v} ${e.iter.inclusive ? "<=" : "<"} __e; ${v}++) ${cond ? `if (${cond}) ` : ""}__r.push(${body}); return __r; })()`;
-        }
-        return `(() => { const __r = []; for (const ${params} of ${src}) ${cond ? `if (${cond}) ` : ""}__r.push(${body}); return __r; })()`;
-      }
-      case "Unary": {
-        const a = this.expr(e.arg);
-        if (e.op === "not") return this.infer(e.arg) === "bool" ? `!(${a})` : `!__v.truthy(${a})`;
-        // -x of a value that may not be a number: the helper explains instead of giving NaN or -0
-        if (e.op === "-" && !["num", "fnum"].includes(this.infer(e.arg)) && e.arg.type !== "Num") return `__v.neg(${a})`;
-        if (e.op === "~" && !["num", "fnum"].includes(this.infer(e.arg)) && e.arg.type !== "Num") return `__v.bnot(${a})`;
-        return `(${e.op}${a})`;
-      }
+      case "Comprehension": return this.comprehension(e);
+      case "Unary": return this.unary(e);
       case "Await":
         if (!this.ctx.isAsync && this.ctx.fn && !this.ctx.fn.iife) this.err(t("awaitOutside"), e);
         return `(await ${this.expr(e.arg)})`;
-      case "UseExpr": {
-        // a module loaded on demand: a promise with its pub names
-        const spec = JSON.stringify(e.source);
-        if (e.lang === "js") return this.opts.target === "esm" ? `import(${spec}).then(__v.unwrapJs)` : `__v.importJs(${spec})`;
-        let src = e.source;
-        if (!/\.vell?o$/.test(src)) src += ".velo";
-        if (this.opts.libPath) this.err(t("useValue"), e);
-        this.deps.push(src);
-        if (this.opts.target === "esm") return `import(${JSON.stringify(src)})`;
-        return `__v.importVelo(${JSON.stringify(src)}, ${this.opts.target === "web" ? "null" : "import.meta.url"})`;
-      }
+      case "UseExpr": return this.useExpr(e);
       case "Yield":
         if (!this.ctx.gen || this.ctx.exprBlock) this.err(t("yieldOutside"), e);
         return `(yield ${e.arg ? this.expr(e.arg) : ""})`;
       case "Binary": return this.binary(e);
       case "Cond": return `(${this.cond(e.test)} ? ${this.expr(e.cons)} : ${this.expr(e.alt)})`;
-      case "Pipe": {
-        const r = e.right;
-        const l = this.expr(e.left);
-        if (r.type === "Call") {
-          const rest = this.callArgs(r.args);
-          const at = this.callAt(r.callee, `${l}${rest ? ", " + rest : ""}`);
-          if (at) return at;
-          const callee = this.expr(r.callee);
-          return `${callee}(${l}${rest ? ", " + rest : ""})`;
-        }
-        return this.callAt(r, l) || `${this.expr(r)}(${l})`;
-      }
-      case "Call": {
-        let info = null;
-        if (e.callee.type === "Name") info = this.ctx.scope.lookup(e.callee.name);
-        // xs.sort() orders a list like sorted(xs), and xs.sort(x => x.v) by a key; xs.sort((a, b) => ...) compares
-        if (e.callee.type === "Member" && e.callee.prop === "sort" && !e.callee.optional && !e.optional && e.args.length < 2 && !e.args.some((a) => a.type === "NamedArg" || a.type === "Spread")) return `__v.sortIn(${[e.callee.obj, ...e.args].map((a) => this.expr(a)).join(", ")})`;
-        const at = e.optional ? null : this.callAt(e.callee, () => this.callArgs(e.args));
-        if (at) return at;
-        const callee = this.expr(e.callee);
-        if (e.callee.type === "Name" && info === null && ["sleep", "fetch_json", "fetch_text"].includes(e.callee.name) && (this.ctx.isAsync || !this.ctx.fn)) {
-          return `(await ${callee}(${this.callArgs(e.args)}))`;
-        }
-        if (e.callee.type === "Name" && (!info || info.kind === "global") && JS_CTORS.has(e.callee.name)) return `new ${callee}(${this.callArgs(e.args)})`;
-        // calls into Python modules can be async (in the browser); wait for them automatically
-        let root = e.callee;
-        while (root.type === "Member") root = root.obj;
-        if (root.type === "Name" && (this.ctx.isAsync || !this.ctx.fn)) {
-          const rv = this.ctx.scope.lookup(root.name);
-          if (rv && rv.py) return `(await ${callee}(${this.callArgs(e.args)}))`;
-        }
-        if (e.callee.type === "Super") return `super.init(${this.callArgs(e.args)})`;
-        const direct = this.directNew(e, info);
-        if (direct) return direct;
-        // len(xs) of a list is its length
-        if (e.callee.type === "Name" && e.callee.name === "len" && (!info || info.kind === "global") && e.args.length === 1 && e.args[0].type === "Name" && !e.optional) {
-          const a = this.expr(e.args[0]);
-          if (/^[A-Za-z_$][\w$]*$/.test(a)) return `(Array.isArray(${a}) ? ${a}.length : ${callee}(${a}))`;
-        }
-        // sqrt(x), abs(x)... of a number the compiler knows: plain Math; otherwise the builtin, which explains sqrt(nil)
-        if (e.callee.type === "Name" && (!info || info.kind === "global") && ["sqrt", "floor", "ceil", "abs", "sign"].includes(e.callee.name) && e.args.length === 1 && ["num", "fnum"].includes(this.infer(e.args[0])) && e.args[0].type !== "Spread" && e.args[0].type !== "NamedArg") {
-          return `Math.${e.callee.name}(${this.expr(e.args[0])})`;
-        }
-        if (e.callee.type === "Name" && e.callee.name === "str" && (!info || info.kind === "global") && e.args.length === 1 && e.args[0].type !== "NamedArg" && e.args[0].type !== "Spread" && this.infer(e.args[0]) === "num") {
-          // str(i) of a whole number is plain JavaScript; other numbers keep VelloScript's formatting (inf, nan, 0.1 + 0.2)
-          const t = this.fresh("i");
-          return `(Number.isInteger(${t} = ${this.expr(e.args[0])}) ? "" + ${t} : ${callee}(${t}))`;
-        }
-        return `${callee}${e.optional ? "?." : ""}(${this.callArgs(e.args, info && info.kind === "fn" ? info : null)})`;
-      }
+      case "Pipe": return this.pipe(e);
+      case "Call": return this.callExpr(e);
       case "Member":
         // 5.abs() works; 5.x is a mistake (a number has no fields), and plain 5.x would not even be valid JavaScript
         if (e.obj.type === "Num") {
@@ -1712,51 +1600,174 @@ export class CodeGen {
           return `(${this.expr(e.obj)})${this.prop(e.prop)}`;
         }
         return `${this.expr(e.obj)}${e.optional ? "?" : ""}${e.optional ? (/^\d+$/.test(e.prop) ? `.[${e.prop}]` : `.${e.prop}`) : this.prop(e.prop)}`;
-      case "Index": {
-        const o = this.expr(e.obj);
-        if (e.optional) return `${o}?.[${this.expr(e.index)}]`;
-        if (this.simpleIndex(e.index)) return `${o}[${this.expr(e.index)}]`;
-        const ix = this.expr(e.index);
-        if (e.obj.type === "Name" && (e.index.type === "Name" || (e.index.type === "Num" && e.index.value >= 0)) && this.infer(e.index) === "num") {
-          // inline bounds check, falls back to the full version for maps and negative indexes
-          return `((${ix} >>> 0) === ${ix} && ${ix} < ${o}.length ? ${o}[${ix}] : __v.idx(${o}, ${ix}))`;
-        }
-        if (e.obj.type === "Name" && this.pureNum(e.index)) {
-          // a small sum like s[row + x]: compute it once into the index check
-          const t = this.fresh("i");
-          return `((${t} = ${ix}) >>> 0 === ${t} && ${t} < ${o}.length ? ${o}[${t}] : __v.idx(${o}, ${t}))`;
-        }
-        const it = this.infer(e.index);
-        if (it !== "str" && e.index.type !== "Str" && !this.containsAwait(e)) {
-          // u[i][j]: the list is read first and then the index, once each
-          const simple = (x, code) => (x.type === "Name" && /^[A-Za-z_$][\w$]*$/.test(code));
-          const ot = simple(e.obj, o) && this.calm(e.index) ? o : this.fresh("i"), kt = e.index.type === "Num" || (ot === o || this.calm(e.obj)) && simple(e.index, ix) ? ix : this.fresh("i");
-          const pre = [ot === o ? "" : `${ot} = ${o}`, kt === ix ? "" : `${kt} = ${ix}`].filter(Boolean).join(", ");
-          return `(${pre ? pre + ", " : ""}(${kt} >>> 0) === ${kt} && Array.isArray(${ot}) && ${kt} < ${ot}.length ? ${ot}[${kt}] : __v.idx(${ot}, ${kt}))`;
-        }
-        return `__v.idx(${o}, ${ix})`;
-      }
+      case "Index": return this.indexExpr(e);
       case "Slice": return `__v.slice(${this.expr(e.obj)}, ${e.start ? this.expr(e.start) : "null"}, ${e.end ? this.expr(e.end) : "null"}, ${e.step ? this.expr(e.step) : "null"})`;
       case "Lambda": return this.lambda(e);
-      case "IfExpr": {
-        if (!this.containsAwait(e) && e.cons.body.length === 1 && e.alt.body.length === 1 && e.cons.body[0].type === "ExprStmt" && e.alt.body[0].type === "ExprStmt") {
-          return `(${this.cond(e.test)} ? ${this.expr(e.cons.body[0].expr)} : ${this.expr(e.alt.body[0].expr)})`;
-        }
-        return this.iife(e, () => {
-          this.emit(`if (${this.cond(e.test)}) {`);
-          this.ind++; this.valueBlock(e.cons); this.ind--;
-          this.emit("} else {");
-          this.ind++; this.valueBlock(e.alt); this.ind--;
-          this.emit("}");
-          this.emit("return null;");
-        });
-      }
+      case "IfExpr": return this.ifExpr(e);
       case "New": return `new ${this.expr(e.callee)}(${this.callArgs(e.args)})`;
       case "Match": return this.matchExpr(e);
       case "Extern": return this.externExpr(e);
       case "NamedArg": this.err(t("expectedExpr", e.name), e);
     }
     this.err(`Unsupported expression ${e.type}`, e);
+  }
+  template(e) {
+    let s = "`";
+    for (const p of e.parts) {
+      if (typeof p === "string") s += p.replace(/[`\\]/g, (c) => "\\" + c).replace(/\$\{/g, "\\${");
+      else s += p.spec ? `\${__v.fmt(${this.expr(p.expr)}, ${JSON.stringify(p.spec)})}` : `\${__v.str(${this.expr(p.expr)})}`;
+    }
+    return s + "`";
+  }
+  nameExpr(e) {
+    const v = this.resolve(e.name, e);
+    if (e.name === "pi" && v.kind === "global") return "Math.PI";
+    if (e.name === "inf" && v.kind === "global") return "Infinity";
+    if (e.name === "nan" && v.kind === "global") return "NaN";
+
+    if (v.kind === "global" && BUILTINS.includes(e.name)) return `__v.b.${e.name}`;
+    return this.id(e.name);
+  }
+  mapExpr(e) {
+    const parts = e.entries.map((en) => {
+      if (en.spread) return `...${this.expr(en.spread)}`;
+      // "__proto__" as a written key must be a key, not the prototype: [..] makes it one
+      const k = en.key.type === "Str" ? (en.key.value === "__proto__" ? `["__proto__"]` : JSON.stringify(en.key.value)) : en.key.type === "Computed" ? `[${this.expr(en.key.expr)}]` : `[${this.expr(en.key)}]`;
+      return `${k}: ${this.expr(en.value)}`;
+    });
+    // maps have no prototype: "constructor" is an ordinary key and JSON cannot pollute other maps
+    return `({ __proto__: __v.MAP_PROTO${parts.length ? ", " + parts.join(", ") : ""} })`;
+  }
+  comprehension(e) {
+    const saved = this.ctx.scope;
+    this.ctx.scope = new Scope(saved, "block");
+    for (const n of e.names) this.ctx.scope.vars.set(n, { kind: "let" });
+    if (e.names.length === 1 && e.iter.type === "Range" && this.infer(e.iter.start) === "num") this.ctx.scope.vars.get(e.names[0]).t = "num";
+    const params = e.names.length === 1 ? this.id(e.names[0]) : `[${e.names.map((n) => this.id(n)).join(", ")}]`;
+    const iter = this.expr(e.iter);
+    const src = e.names.length === 1 ? `__v.iter(${iter})` : `__v.entries(${iter})`;
+    const body = this.expr(e.expr);
+    const cond = e.cond ? this.cond(e.cond) : null; // VelloScript truthiness: an empty list or text counts as false
+    this.ctx.scope = saved;
+    // await inside: build the list in an async loop, one item after the other
+    if (this.containsAwait(e)) return `(await (async () => { const __r = []; for (const ${params} of ${src}) ${cond ? `if (${cond}) ` : ""}__r.push(${body}); return __r; })())`;
+    // a single loop that builds the list: faster than filter + map
+    if (e.names.length === 1 && e.iter.type === "Range" && this.infer(e.iter.start) === "num") {
+      const v = this.id(e.names[0]);
+      if (!cond && ["Num", "Bool", "Nil"].includes(e.expr.type)) {
+        // [false for _ in 0..n]: one fill instead of a push per item
+        const count = e.iter.inclusive ? `Math.floor(__e - __s) + 1` : `Math.ceil(__e - __s)`;
+        return `((__s, __e) => new Array(Math.max(0, ${count})).fill(${body}))(${this.expr(e.iter.start)}, ${this.expr(e.iter.end)})`;
+      }
+      return `(() => { const __r = []; for (let ${v} = ${this.expr(e.iter.start)}, __e = ${this.expr(e.iter.end)}; ${v} ${e.iter.inclusive ? "<=" : "<"} __e; ${v}++) ${cond ? `if (${cond}) ` : ""}__r.push(${body}); return __r; })()`;
+    }
+    return `(() => { const __r = []; for (const ${params} of ${src}) ${cond ? `if (${cond}) ` : ""}__r.push(${body}); return __r; })()`;
+  }
+  unary(e) {
+    const a = this.expr(e.arg);
+    if (e.op === "not") return this.infer(e.arg) === "bool" ? `!(${a})` : `!__v.truthy(${a})`;
+    // -x of a value that may not be a number: the helper explains instead of giving NaN or -0
+    if (e.op === "-" && !["num", "fnum"].includes(this.infer(e.arg)) && e.arg.type !== "Num") return `__v.neg(${a})`;
+    if (e.op === "~" && !["num", "fnum"].includes(this.infer(e.arg)) && e.arg.type !== "Num") return `__v.bnot(${a})`;
+    return `(${e.op}${a})`;
+  }
+  useExpr(e) {
+    // a module loaded on demand: a promise with its pub names
+    const spec = JSON.stringify(e.source);
+    if (e.lang === "js") return this.opts.target === "esm" ? `import(${spec}).then(__v.unwrapJs)` : `__v.importJs(${spec})`;
+    let src = e.source;
+    if (!/\.vell?o$/.test(src)) src += ".velo";
+    if (this.opts.libPath) this.err(t("useValue"), e);
+    this.deps.push(src);
+    if (this.opts.target === "esm") return `import(${JSON.stringify(src)})`;
+    return `__v.importVelo(${JSON.stringify(src)}, ${this.opts.target === "web" ? "null" : "import.meta.url"})`;
+  }
+  pipe(e) {
+    const r = e.right;
+    const l = this.expr(e.left);
+    if (r.type === "Call") {
+      const rest = this.callArgs(r.args);
+      const at = this.callAt(r.callee, `${l}${rest ? ", " + rest : ""}`);
+      if (at) return at;
+      const callee = this.expr(r.callee);
+      return `${callee}(${l}${rest ? ", " + rest : ""})`;
+    }
+    return this.callAt(r, l) || `${this.expr(r)}(${l})`;
+  }
+  callExpr(e) {
+    let info = null;
+    if (e.callee.type === "Name") info = this.ctx.scope.lookup(e.callee.name);
+    // xs.sort() orders a list like sorted(xs), and xs.sort(x => x.v) by a key; xs.sort((a, b) => ...) compares
+    if (e.callee.type === "Member" && e.callee.prop === "sort" && !e.callee.optional && !e.optional && e.args.length < 2 && !e.args.some((a) => a.type === "NamedArg" || a.type === "Spread")) return `__v.sortIn(${[e.callee.obj, ...e.args].map((a) => this.expr(a)).join(", ")})`;
+    const at = e.optional ? null : this.callAt(e.callee, () => this.callArgs(e.args));
+    if (at) return at;
+    const callee = this.expr(e.callee);
+    if (e.callee.type === "Name" && info === null && ["sleep", "fetch_json", "fetch_text"].includes(e.callee.name) && (this.ctx.isAsync || !this.ctx.fn)) {
+      return `(await ${callee}(${this.callArgs(e.args)}))`;
+    }
+    if (e.callee.type === "Name" && (!info || info.kind === "global") && JS_CTORS.has(e.callee.name)) return `new ${callee}(${this.callArgs(e.args)})`;
+    // calls into Python modules can be async (in the browser); wait for them automatically
+    let root = e.callee;
+    while (root.type === "Member") root = root.obj;
+    if (root.type === "Name" && (this.ctx.isAsync || !this.ctx.fn)) {
+      const rv = this.ctx.scope.lookup(root.name);
+      if (rv && rv.py) return `(await ${callee}(${this.callArgs(e.args)}))`;
+    }
+    if (e.callee.type === "Super") return `super.init(${this.callArgs(e.args)})`;
+    const direct = this.directNew(e, info);
+    if (direct) return direct;
+    // len(xs) of a list is its length
+    if (e.callee.type === "Name" && e.callee.name === "len" && (!info || info.kind === "global") && e.args.length === 1 && e.args[0].type === "Name" && !e.optional) {
+      const a = this.expr(e.args[0]);
+      if (/^[A-Za-z_$][\w$]*$/.test(a)) return `(Array.isArray(${a}) ? ${a}.length : ${callee}(${a}))`;
+    }
+    // sqrt(x), abs(x)... of a number the compiler knows: plain Math; otherwise the builtin, which explains sqrt(nil)
+    if (e.callee.type === "Name" && (!info || info.kind === "global") && ["sqrt", "floor", "ceil", "abs", "sign"].includes(e.callee.name) && e.args.length === 1 && ["num", "fnum"].includes(this.infer(e.args[0])) && e.args[0].type !== "Spread" && e.args[0].type !== "NamedArg") {
+      return `Math.${e.callee.name}(${this.expr(e.args[0])})`;
+    }
+    if (e.callee.type === "Name" && e.callee.name === "str" && (!info || info.kind === "global") && e.args.length === 1 && e.args[0].type !== "NamedArg" && e.args[0].type !== "Spread" && this.infer(e.args[0]) === "num") {
+      // str(i) of a whole number is plain JavaScript; other numbers keep VelloScript's formatting (inf, nan, 0.1 + 0.2)
+      const t = this.fresh("i");
+      return `(Number.isInteger(${t} = ${this.expr(e.args[0])}) ? "" + ${t} : ${callee}(${t}))`;
+    }
+    return `${callee}${e.optional ? "?." : ""}(${this.callArgs(e.args, info && info.kind === "fn" ? info : null)})`;
+  }
+  indexExpr(e) {
+    const o = this.expr(e.obj);
+    if (e.optional) return `${o}?.[${this.expr(e.index)}]`;
+    if (this.simpleIndex(e.index)) return `${o}[${this.expr(e.index)}]`;
+    const ix = this.expr(e.index);
+    if (e.obj.type === "Name" && (e.index.type === "Name" || (e.index.type === "Num" && e.index.value >= 0)) && this.infer(e.index) === "num") {
+      // inline bounds check, falls back to the full version for maps and negative indexes
+      return `((${ix} >>> 0) === ${ix} && ${ix} < ${o}.length ? ${o}[${ix}] : __v.idx(${o}, ${ix}))`;
+    }
+    if (e.obj.type === "Name" && this.pureNum(e.index)) {
+      // a small sum like s[row + x]: compute it once into the index check
+      const t = this.fresh("i");
+      return `((${t} = ${ix}) >>> 0 === ${t} && ${t} < ${o}.length ? ${o}[${t}] : __v.idx(${o}, ${t}))`;
+    }
+    const it = this.infer(e.index);
+    if (it !== "str" && e.index.type !== "Str" && !this.containsAwait(e)) {
+      // u[i][j]: the list is read first and then the index, once each
+      const simple = (x, code) => (x.type === "Name" && /^[A-Za-z_$][\w$]*$/.test(code));
+      const ot = simple(e.obj, o) && this.calm(e.index) ? o : this.fresh("i"), kt = e.index.type === "Num" || (ot === o || this.calm(e.obj)) && simple(e.index, ix) ? ix : this.fresh("i");
+      const pre = [ot === o ? "" : `${ot} = ${o}`, kt === ix ? "" : `${kt} = ${ix}`].filter(Boolean).join(", ");
+      return `(${pre ? pre + ", " : ""}(${kt} >>> 0) === ${kt} && Array.isArray(${ot}) && ${kt} < ${ot}.length ? ${ot}[${kt}] : __v.idx(${ot}, ${kt}))`;
+    }
+    return `__v.idx(${o}, ${ix})`;
+  }
+  ifExpr(e) {
+    if (!this.containsAwait(e) && e.cons.body.length === 1 && e.alt.body.length === 1 && e.cons.body[0].type === "ExprStmt" && e.alt.body[0].type === "ExprStmt") {
+      return `(${this.cond(e.test)} ? ${this.expr(e.cons.body[0].expr)} : ${this.expr(e.alt.body[0].expr)})`;
+    }
+    return this.iife(e, () => {
+      this.emit(`if (${this.cond(e.test)}) {`);
+      this.ind++; this.valueBlock(e.cons); this.ind--;
+      this.emit("} else {");
+      this.ind++; this.valueBlock(e.alt); this.ind--;
+      this.emit("}");
+      this.emit("return null;");
+    });
   }
   // reading it changes nothing, so it does not matter when it is read
   calm(e) {
