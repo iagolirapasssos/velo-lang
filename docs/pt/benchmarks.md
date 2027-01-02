@@ -6,7 +6,7 @@ O que deixa a VelloScript rápida, quanto cada programa ganha, onde ela ainda pe
 
 ## Resumo
 
-- Um laço sobre números, escrito do jeito comum, levou em média 1,45 vez o tempo do C++ compilado com `-O2`, em 9 programas. Na 1.11.0 levava 5 vezes. Desde a 1.13.0 o compilador faz uma versão em WebAssembly desses laços [sem ninguém pedir](native.html#laços-que-não-precisam-de-marca).
+- Um laço sobre números, escrito do jeito comum, levou em média 1,45 vez o tempo do C++ compilado com `-O2`, em 9 programas. Na 1.11.0 levava 5 vezes. Desde a 1.13.0 o compilador faz uma versão em WebAssembly desses laços [sem ninguém pedir](native.html#loops-that-need-no-mark).
 - Uma função marcada com [`@native`](native.html) levou 1,24 vez, e o JavaScript escrito à mão, 2,3 vezes.
 - Entre os programas muda muito: de um tempo igual ao do C++, ou menor, nos que usam listas e números inteiros, até 3 a 5 vezes o tempo no recursivo e no modelo de Ising.
 - O C++ com ordem de usar tudo o que o processador tem (`-O3 -march=native -ffast-math`) continua mais rápido na maioria deles, até 6 vezes.
