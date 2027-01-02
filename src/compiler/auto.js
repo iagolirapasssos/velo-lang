@@ -162,13 +162,13 @@ class Auto extends Native {
     }
     for (const f of fns) for (const p of f.params) {
       if (p.ann) continue;
-      const o = of(p), ann = p.info && p.info.ann ? p.info.ann : p.info && p.info.hoisted && p.info.hoisted.ann;
+      const o = of(p), ann = p.info && (p.info.ann || (p.info.hoisted && p.info.hoisted.ann) || p.info.full);
       let one = o.whole ? "int" : o.bool || (o.truth && !o.math) ? "bool" : "float";
       if (o.bool && (o.math || o.whole)) no();
       // var k = 0, or var s = 0.0, where the variable begins
       const first = p.info && p.info.hoisted && p.info.hoisted.type === "VarDecl" && p.info.hoisted.value;
       if (o.level === 0 && one === "float" && p.assigned && first && first.type === "Num" && !first.float && Number.isInteger(first.value)) p.maybe = one = "int";
-      if (ann) { const t = ann.kind === "name" && !ann.optional ? { int: "int", float: "float", num: "float", bool: "bool" }[ann.name] : null; if (t && o.level === 0) one = t; if (o.level === 1 && ann.kind === "list" && ann.of && ann.of.kind === "name") one = { int: "int", float: "float", num: "float", bool: "bool" }[ann.of.name] || one; }
+      if (ann) { const t = ann.kind === "name" && !ann.optional ? { int: "int", float: "float", num: "float", bool: "bool" }[ann.name] : null; if (t && o.level === 0) { one = t; if (!p.info.full) p.ann = t; } if (o.level === 1 && ann.kind === "list" && ann.of && ann.of.kind === "name") one = { int: "int", float: "float", num: "float", bool: "bool" }[ann.of.name] || one; }
       if (p.info && p.info.pann) { const t = { int: "int", float: "float", num: "float", bool: "bool" }[p.info.pann]; if (o.level === 0) { if (!t) no(); one = t; } }
       if (p.info && o.level === 0 && (p.info.t === "str" || p.info.t === "bool" && one !== "bool")) no();
       p.ty = o.level === 2 ? { mat: one } : o.level === 1 ? { arr: one } : one;

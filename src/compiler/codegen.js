@@ -780,7 +780,7 @@ export class CodeGen {
     this.lines = []; this.map = []; this.ind = 1;
     let head;
     this.withScope("fn", (sc) => {
-      for (const p of f.params || []) sc.vars.set(p.name, { kind: "var", pann: p.ann && p.ann.kind === "name" && !p.ann.optional ? p.ann.name : null });
+      for (const p of f.params || []) sc.vars.set(p.name, { kind: "var", pann: p.ann && p.ann.kind === "name" && !p.ann.optional ? p.ann.name : null, full: p.ann });
       for (const p of f.params || []) if (!p.rest) sc.vars.get(p.name).t = this.settle(p.name, annType(p.ann));
       // a parameter typed [int] or [float]: its items are numbers (checked when read, like typed fields)
       for (const p of f.params || []) {
@@ -1205,7 +1205,18 @@ export class CodeGen {
       if (binop && !(plain(tg.obj) && plain(tg.index))) {
         // xs[f()] += 1: the list and the index are worked out once, so f() runs only once
         const ot = this.fresh("o"), it = this.fresh("k");
+        if (["+", "-", "*", "/"].includes(binop)) {
+          const xt = this.fresh("x"), yt = this.fresh("y");
+          this.emit(`{ const ${ot} = ${o}, ${it} = ${i}; if ((${it} >>> 0) === ${it} && Array.isArray(${ot}) && ${it} < ${ot}.length) { const ${xt} = ${ot}[${it}], ${yt} = ${value}; ${ot}[${it}] = typeof ${xt} === "number" && typeof ${yt} === "number" ? ${xt} ${binop} ${yt} : ${this.binop(binop, xt, yt)}; } else { const ${xt} = __v.idx(${ot}, ${it}), ${yt} = ${value}; __v.setIdx(${ot}, ${it}, ${this.binop(binop, xt, yt)}); } }`);
+          return;
+        }
         this.emit(`{ const ${ot} = ${o}, ${it} = ${i}; __v.setIdx(${ot}, ${it}, ${this.binop(binop, `__v.idx(${ot}, ${it})`, value)}); }`);
+        return;
+      }
+      if (!binop && this.infer(tg.index) !== "str" && tg.index.type !== "Str") {
+        // w[i][j] = v: a list is changed right here; maps, negative indexes and new items use the full version
+        const ot = this.fresh("o"), it = this.fresh("k"), vt = this.fresh("x");
+        this.emit(`{ const ${ot} = ${o}, ${it} = ${i}, ${vt} = ${value}; if ((${it} >>> 0) === ${it} && Array.isArray(${ot}) && ${it} < ${ot}.length) ${ot}[${it}] = ${vt}; else __v.setIdx(${ot}, ${it}, ${vt}); }`);
         return;
       }
       const rhs = binop ? this.binop(binop, `__v.idx(${o}, ${i})`, value) : value;
@@ -1238,7 +1249,7 @@ export class CodeGen {
       this.emit(vt === "str" || (tt === "num" && vt === "num") ? `${lv} += ${value};` : `${lv} += __v.str(${value});`);
       return;
     }
-    if (["+", "-", "*"].includes(binop) && tg.type === "Name" && (tt === null || tt === "num") && (vt === null || vt === "num") && !["Str", "Template", "List", "Map"].includes(s.value.type)) {
+    if (["+", "-", "*"].includes(binop) && tg.type === "Name" && (tt === null || tt === "num") && (vt === null || vt === "num" || vt === "fnum") && !["Str", "Template", "List", "Map"].includes(s.value.type)) {
       // t += m[k] with types not known: plain math when both are numbers at run time
       const y = this.fresh("y");
       const helper = binop === "+" ? "add" : binop === "-" ? "sub" : "mul";
@@ -1698,6 +1709,14 @@ export class CodeGen {
           const t = this.fresh("i");
           return `((${t} = ${ix}) >>> 0 === ${t} && ${t} < ${o}.length ? ${o}[${t}] : __v.idx(${o}, ${t}))`;
         }
+        const it = this.infer(e.index);
+        if (it !== "str" && e.index.type !== "Str" && !this.containsAwait(e)) {
+          // u[i][j]: the list is read first and then the index, once each
+          const simple = (x, code) => (x.type === "Name" && /^[A-Za-z_$][\w$]*$/.test(code));
+          const ot = simple(e.obj, o) && this.calm(e.index) ? o : this.fresh("i"), kt = e.index.type === "Num" || (ot === o || this.calm(e.obj)) && simple(e.index, ix) ? ix : this.fresh("i");
+          const pre = [ot === o ? "" : `${ot} = ${o}`, kt === ix ? "" : `${kt} = ${ix}`].filter(Boolean).join(", ");
+          return `(${pre ? pre + ", " : ""}(${kt} >>> 0) === ${kt} && Array.isArray(${ot}) && ${kt} < ${ot}.length ? ${ot}[${kt}] : __v.idx(${ot}, ${kt}))`;
+        }
         return `__v.idx(${o}, ${ix})`;
       }
       case "Slice": return `__v.slice(${this.expr(e.obj)}, ${e.start ? this.expr(e.start) : "null"}, ${e.end ? this.expr(e.end) : "null"}, ${e.step ? this.expr(e.step) : "null"})`;
@@ -1721,6 +1740,12 @@ export class CodeGen {
       case "NamedArg": this.err(t("expectedExpr", e.name), e);
     }
     this.err(`Unsupported expression ${e.type}`, e);
+  }
+  // reading it changes nothing, so it does not matter when it is read
+  calm(e) {
+    if (["Num", "Name", "Str", "Bool", "Nil", "Self"].includes(e.type)) return true;
+    if (e.type === "Paren") return this.calm(e.expr);
+    return e.type === "Binary" && ["+", "-", "*"].includes(e.op) && this.pureNum(e);
   }
   // an expression that is safe and cheap to read twice
   // arithmetic on names and numbers only: no calls, so it can be computed twice
@@ -1778,7 +1803,11 @@ export class CodeGen {
         case "&": case "|": case "^": case "<<": case ">>": case ">>>": return `(${a} ${op} ${b})`;
         case "//": return `Math.floor(${a} / ${b})`;
         case "%": {
-          if (!(R.type === "Num" && R.value > 0)) return `__v.mod(${a}, ${b})`;
+          if (!(R.type === "Num" && R.value > 0)) {
+            if (!this.calm(R)) return `__v.mod(${a}, ${b})`;
+            const t = this.fresh("i");
+            return `(${b} > 0 ? (${t} = ${a} % ${b}) < 0 ? ${t} + ${b} : ${t} : __v.mod(${a}, ${b}))`;
+          }
           // result is never negative (like Python): one division, and a fix only when a % b < 0
           if (L.type === "Name" || L.type === "Num") return `(${a} % ${b} < 0 ? ${a} % ${b} + ${b} : ${a} % ${b})`;
           const t = this.fresh("i");
@@ -1831,6 +1860,12 @@ export class CodeGen {
             return `(${tests} ? ${a} ${op} ${b} : ${call(a, b)})`;
           }
           if (ta === "str" && tb === "str" && cmpName) return `(${a} ${op} ${b})`;
+          if (cmpName && ta !== "str" && tb !== "str" && !this.containsAwait(e)) {
+            const x = L.type === "Num" ? a : this.fresh("i"), y = R.type === "Num" ? b : this.fresh("i");
+            const pre = [x === a ? "" : `${x} = ${a}`, y === b ? "" : `${y} = ${b}`].filter(Boolean).join(", ");
+            const tests = [ta === "num" ? null : `typeof ${x} === "number"`, tb === "num" ? null : `typeof ${y} === "number"`].filter(Boolean).join(" && ");
+            return `(${pre}, ${tests} ? ${x} ${op} ${y} : ${call(x, y)})`;
+          }
           return call(a, b);
         }
       case "//": return `__v.idiv(${a}, ${b})`;
