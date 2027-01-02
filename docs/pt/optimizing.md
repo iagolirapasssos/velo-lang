@@ -1,4 +1,4 @@
-<!-- translated from docs/optimizing.md, sha256 b472db2110ebbefe -->
+<!-- translated from docs/optimizing.md, sha256 cd8ce3b27b362884 -->
 
 # Deixar os programas mais rápidos
 

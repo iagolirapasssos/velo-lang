@@ -1,4 +1,4 @@
-<!-- translated from docs/benchmarks.md, sha256 a18312891c84ab03 -->
+<!-- translated from docs/benchmarks.md, sha256 644250fbe3771cfc -->
 
 # Optimizaciones y mediciones de velocidad
 

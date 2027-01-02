@@ -1,4 +1,4 @@
-<!-- translated from docs/native.md, sha256 e0e3356cd2e15de8 -->
+<!-- translated from docs/native.md, sha256 70355eadae5ed010 -->
 
 # Funciones nativas: `@native`
 
