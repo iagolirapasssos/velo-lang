@@ -1,0 +1,17 @@
+fn matmul(a, b) {
+  let n = len(a)
+  let m = len(b[0])
+  let out = [[0.0 for _ in 0..m] for _ in 0..n]
+  for i in 0..n {
+    for j in 0..m {
+      var s = 0
+      for k in 0..len(b) { s += a[i][k] * b[k][j] }
+      out[i][j] = s
+    }
+  }
+  return out
+}
+let a = [[(i * j) % 7 / 3 for j in 0..300] for i in 0..300]
+let t = performance.now()
+let c = matmul(a, a)
+print(c[17][29], performance.now() - t)

@@ -1,0 +1,12 @@
+fn sort(xs) {
+  let n = len(xs)
+  for i in 0..n {
+    for j in 0..n - 1 - i {
+      if xs[j] > xs[j + 1] { [xs[j], xs[j + 1]] = [xs[j + 1], xs[j]] }
+    }
+  }
+  return xs
+}
+let xs = [(i * 7919) % 10007 for i in 0..6000]
+let t = performance.now()
+print(sort(xs)[1234], performance.now() - t)

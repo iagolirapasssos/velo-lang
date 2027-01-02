@@ -27,6 +27,31 @@ También se crea una versión común de la función. La de WebAssembly trabaja e
 
 Las pruebas del proyecto comparan las dos versiones de cientos de funciones aleatorias, dígito por dígito.
 
+## Bucles que no necesitan marca
+
+Desde la 1.13.0, los bucles `for` y `while` sobre números y listas de números obtienen solos una versión en WebAssembly, en cualquier lugar del programa: fuera de funciones, en funciones y en métodos, y sin tipos escritos. Este programa no necesita `@native`:
+
+```velo
+fn matmul(a, b) {
+  let out = [[0.0 for _ in b[0]] for _ in a]
+  for i in 0..len(a) {
+    for j in 0..len(b[0]) {
+      var s = 0
+      for k in 0..len(b) { s += a[i][k] * b[k][j] }
+      out[i][j] = s
+    }
+  }
+  return out
+}
+print(matmul([[1, 2], [3, 4]], [[5, 6], [7, 8]]))
+```
+
+El compilador deduce los tipos por el uso de cada variable, y los valores se comprueban antes de que empiece el bucle. La versión en WebAssembly solo se ejecuta cuando hay trabajo suficiente para pagar la copia de las listas; si no, y siempre que algo no es lo esperado, se ejecuta el bucle común. Los resultados y los errores son los mismos, y el orden de las sumas nunca cambia.
+
+Un bucle sigue en JavaScript cuando tiene textos, mapas, `print`, `return`, elementos nuevos en una lista o llamadas a funciones que hacen esas cosas. Marca la función con `@native` cuando quieras estar seguro: el compilador dice qué no cabe. También es la manera de permitir sumas en otro orden y de acelerar funciones sin bucle, como una recursiva.
+
+`VELO_AUTO=0 velo run program.velo` apaga estos bucles, para comparar el tiempo.
+
 ## Qué puede usar
 
 - Parámetros y resultado con tipo: `int`, `float`, `bool`, `[int]`, `[float]` y, como parámetro, `[[float]]` y `[[int]]` (filas del mismo tamaño). `Float64Array` sirve como `[float]`.
@@ -59,22 +84,22 @@ Milisegundos, Node.js 22 y g++ 13 en un ordenador Linux x64. Otros ordenadores d
 
 | Programa | C++ `-O2` | C++ rápido | JavaScript | VelloScript | con `@native` |
 |---|---|---|---|---|---|
-| conjunto de Mandelbrot | 210 | 219 | 222 | 212 | 228 |
-| `fib(38)` recursivo | 92 | 87 | 392 | 456 | 294 |
-| 5 cuerpos y gravedad | 102 | 107 | 186 | 234 | 211 |
-| matrices 500 x 500 | 55 | 26 | 183 | 346 | 40 |
-| calor en una cuadrícula, listas de listas | 96 | 63 | 495 | 5381 | 96 |
-| modelo de Ising | 229 | 203 | 479 | 1344 | 681 |
-| integral de sin y exp | 199 | 43 | 249 | 238 | 269 |
-| producto escalar, `reorder: true` | 236 | 61 | 365 | 2164 | 88 |
-| Collatz, números enteros | 216 | 220 | 1455 | 1719 | 207 |
+| conjunto de Mandelbrot | 209 | 225 | 224 | 229 | 225 |
+| `fib(38)` recursivo | 91 | 71 | 307 | 465 | 293 |
+| 5 cuerpos y gravedad | 104 | 111 | 166 | 201 | 204 |
+| matrices 500 x 500 | 60 | 29 | 186 | 46 | 43 |
+| calor en una cuadrícula, listas de listas | 102 | 63 | 459 | 101 | 98 |
+| modelo de Ising | 214 | 203 | 415 | 615 | 571 |
+| integral de sin y exp | 198 | 44 | 248 | 219 | 259 |
+| producto escalar, `reorder: true` | 197 | 49 | 293 | 262 | 88 |
+| Collatz, números enteros | 221 | 227 | 1454 | 177 | 204 |
 
-De media, `@native` tardó 1,25 veces el tiempo de C++ `-O2`, y la función común, 5 veces. Ayuda más con listas y números enteros, y poco donde el programa ya eran cuentas simples con pocas variables. Cómo se midió cada número, más sobre cada programa y los propios programas: [Optimizaciones y mediciones de velocidad](benchmarks.html).
+De media, `@native` tardó 1,24 veces el tiempo de C++ `-O2`, y la función común, 1,45 veces. Ayuda más con listas y números enteros, y poco donde el programa ya eran cuentas simples con pocas variables. Cómo se midió cada número, más sobre cada programa y los propios programas: [Optimizaciones y mediciones de velocidad](benchmarks.html).
 
 ## Cuándo no ayuda
 
 - **Funciones cortas que reciben listas largas.** Las listas se copian al entrar, y al volver cuando cambian. Leer un elemento de una lista con un millón es más lento que antes. `Float64Array` se copia mucho más rápido que una lista.
 - **Funciones que siempre se detienen a medias**, como una que lee después del final de la lista o cuyos enteros pasan de 2^53. Después de 8 veces seguidas solo se usa la versión común.
-- **Las primeras llamadas en un navegador.** Los navegadores compilan WebAssembly de forma rápida y poco optimizada al principio, así que las 10 primeras llamadas usan la versión común. Una función que se llama una sola vez, y tarda mucho, no gana nada ahí.
+- **Las primeras llamadas en un navegador.** Los navegadores compilan WebAssembly de forma rápida y poco optimizada al principio, así que las 10 primeras llamadas de una función corta usan la versión común. Después de una llamada que tarda mucho, las siguientes ya van a WebAssembly.
 
 `VELO_NATIVE=0 velo run program.velo` ejecuta solo las versiones comunes, para comparar el tiempo.

@@ -1,0 +1,21 @@
+class World {
+  fn init(n) {
+    self.n = n
+    self.x = [i * 1.5 for i in 0..n]
+    self.v = [0.0 for i in 0..n]
+  }
+  fn step(times, dt) {
+    for _ in 0..times {
+      for i in 0..self.n {
+        var f = 0
+        for j in 0..self.n { if i != j { f += (self.x[j] - self.x[i]) / (abs(self.x[j] - self.x[i]) + 1) } }
+        self.v[i] += f * dt
+      }
+      for i in 0..self.n { self.x[i] += self.v[i] * dt }
+    }
+  }
+}
+let w = World(300)
+let t = performance.now()
+w.step(100, 0.01)
+print(w.x[7], performance.now() - t)

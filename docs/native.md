@@ -25,6 +25,31 @@ An ordinary version of the function is made too. The WebAssembly one works on a 
 
 The tests of the project compare the two versions of hundreds of random functions, digit by digit.
 
+## Loops that need no mark
+
+Since 1.13.0, `for` and `while` loops over numbers and lists of numbers get a WebAssembly version by themselves, anywhere in the program: outside functions, in functions and in methods, and with no types written. This program does not need `@native`:
+
+```velo
+fn matmul(a, b) {
+  let out = [[0.0 for _ in b[0]] for _ in a]
+  for i in 0..len(a) {
+    for j in 0..len(b[0]) {
+      var s = 0
+      for k in 0..len(b) { s += a[i][k] * b[k][j] }
+      out[i][j] = s
+    }
+  }
+  return out
+}
+print(matmul([[1, 2], [3, 4]], [[5, 6], [7, 8]]))
+```
+
+The compiler guesses the types from how each variable is used, and the values are checked before the loop starts. The WebAssembly version runs only when there is enough work to pay for copying the lists; otherwise, and whenever something is not what was expected, the ordinary loop runs. The results and the errors are the same, and the order of the sums never changes.
+
+A loop stays in JavaScript when it has text, maps, `print`, `return`, new items in a list, or calls to functions that do these things. Mark a function with `@native` when you want to be sure: the compiler then says what does not fit. It is also the way to allow sums in another order, and to speed up functions with no loop, such as a recursive one.
+
+`VELO_AUTO=0 velo run program.velo` turns these loops off, to compare the time.
+
 ## What it can use
 
 - Parameters and result with a type: `int`, `float`, `bool`, `[int]`, `[float]` and, as a parameter, `[[float]]` and `[[int]]` (rows of the same size). `Float64Array` works as a `[float]`.
@@ -57,22 +82,22 @@ Milliseconds, Node.js 22 and g++ 13 on a Linux x64 computer. Other computers giv
 
 | Program | C++ `-O2` | C++ fast | JavaScript | VelloScript | with `@native` |
 |---|---|---|---|---|---|
-| Mandelbrot set | 210 | 219 | 222 | 212 | 228 |
-| recursive `fib(38)` | 92 | 87 | 392 | 456 | 294 |
-| 5 bodies and gravity | 102 | 107 | 186 | 234 | 211 |
-| 500 x 500 matrices | 55 | 26 | 183 | 346 | 40 |
-| heat on a grid, lists of lists | 96 | 63 | 495 | 5381 | 96 |
-| Ising model | 229 | 203 | 479 | 1344 | 681 |
-| integral of sin and exp | 199 | 43 | 249 | 238 | 269 |
-| dot product, `reorder: true` | 236 | 61 | 365 | 2164 | 88 |
-| Collatz, whole numbers | 216 | 220 | 1455 | 1719 | 207 |
+| Mandelbrot set | 209 | 225 | 224 | 229 | 225 |
+| recursive `fib(38)` | 91 | 71 | 307 | 465 | 293 |
+| 5 bodies and gravity | 104 | 111 | 166 | 201 | 204 |
+| 500 x 500 matrices | 60 | 29 | 186 | 46 | 43 |
+| heat on a grid, lists of lists | 102 | 63 | 459 | 101 | 98 |
+| Ising model | 214 | 203 | 415 | 615 | 571 |
+| integral of sin and exp | 198 | 44 | 248 | 219 | 259 |
+| dot product, `reorder: true` | 197 | 49 | 293 | 262 | 88 |
+| Collatz, whole numbers | 221 | 227 | 1454 | 177 | 204 |
 
-On average `@native` took 1.25 times the time of C++ `-O2`, and the ordinary function 5 times. It helps most with lists and whole numbers, and little where the program already was simple math on a few variables. How each number was measured, more about each program, and the programs themselves: [Optimizations and benchmarks](benchmarks.html).
+On average `@native` took 1.24 times the time of C++ `-O2`, and the ordinary function 1.45 times. It helps most with lists and whole numbers, and little where the program already was simple math on a few variables. How each number was measured, more about each program, and the programs themselves: [Optimizations and benchmarks](benchmarks.html).
 
 ## When it does not help
 
 - **Short functions that get long lists.** The lists are copied in, and back when they change. Reading one item of a list with a million is slower than before. `Float64Array` is copied much faster than a list.
 - **Functions that always stop half way**, as one that reads past the end of the list, or whose whole numbers pass 2^53. After 8 times in a row only the ordinary version is used.
-- **The first calls in a browser.** Browsers compile WebAssembly quickly and badly at first, so the first 10 calls use the ordinary version. A function that is called once, and takes long, gains nothing there.
+- **The first calls in a browser.** Browsers compile WebAssembly quickly and badly at first, so the first 10 calls of a short function use the ordinary version. After one call that takes long, the next ones go to WebAssembly.
 
 `VELO_NATIVE=0 velo run program.velo` runs only the ordinary versions, to compare the time.

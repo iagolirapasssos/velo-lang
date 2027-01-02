@@ -1,0 +1,19 @@
+let t = performance.now()
+let n = 5000000
+let prime = [true for _ in 0..n + 1]
+prime[0] = false
+prime[1] = false
+var i = 2
+while i * i <= n {
+  if prime[i] {
+    var j = i * i
+    while j <= n {
+      prime[j] = false
+      j += i
+    }
+  }
+  i += 1
+}
+var count = 0
+for p in prime { if p { count += 1 } }
+print(count, performance.now() - t)

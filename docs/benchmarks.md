@@ -4,8 +4,9 @@ What makes VelloScript fast, how much each program gains, where it still loses, 
 
 ## Summary
 
-- A function marked [`@native`](native.html) took on average 1.25 times the time of C++ compiled with `-O2`, in 9 programs. The same function without the mark took 5 times, and JavaScript written by hand 2.5 times.
-- Between programs it changes a lot: from about the same time as C++, or less, in the ones with lists and whole numbers, to about 3 times the time in the recursive one and in the Ising model.
+- A loop over numbers, written the ordinary way, took on average 1.45 times the time of C++ compiled with `-O2`, in 9 programs. In 1.11.0 it took 5 times. Since 1.13.0 the compiler makes a WebAssembly version of these loops [without being asked](native.html#loops-that-need-no-mark).
+- A function marked [`@native`](native.html) took 1.24 times, and JavaScript written by hand, 2.3 times.
+- Between programs it changes a lot: from about the same time as C++, or less, in the ones with lists and whole numbers, to 3 to 5 times the time in the recursive one and in the Ising model.
 - C++ told to use everything the processor has (`-O3 -march=native -ffast-math`) is still faster in most of them, up to 6 times.
 - In the `velloscience` library, eigenvalues of an 800 x 800 matrix went from 39 s to 0.7 s. NumPy does it in 0.12 s.
 
@@ -15,24 +16,41 @@ Milliseconds; less is better.
 
 | Program | C++ `-O2` | C++ fast | JavaScript | VelloScript | with `@native` |
 |---|---|---|---|---|---|
-| Mandelbrot set | 210 | 219 | 222 | 212 | 228 |
-| recursive `fib(38)` | 92 | 87 | 392 | 456 | 294 |
-| 5 bodies and gravity | 102 | 107 | 186 | 234 | 211 |
-| 500 x 500 matrices | 55 | 26 | 183 | 346 | 40 |
-| heat on a grid, lists of lists | 96 | 63 | 495 | 5381 | 96 |
-| Ising model | 229 | 203 | 479 | 1344 | 681 |
-| integral of sin and exp | 199 | 43 | 249 | 238 | 269 |
-| dot product, `reorder: true` | 236 | 61 | 365 | 2164 | 88 |
-| Collatz, whole numbers | 216 | 220 | 1455 | 1719 | 207 |
+| Mandelbrot set | 209 | 225 | 224 | 229 | 225 |
+| recursive `fib(38)` | 91 | 71 | 307 | 465 | 293 |
+| 5 bodies and gravity | 104 | 111 | 166 | 201 | 204 |
+| 500 x 500 matrices | 60 | 29 | 186 | 46 | 43 |
+| heat on a grid, lists of lists | 102 | 63 | 459 | 101 | 98 |
+| Ising model | 214 | 203 | 415 | 615 | 571 |
+| integral of sin and exp | 198 | 44 | 248 | 219 | 259 |
+| dot product, `reorder: true` | 197 | 49 | 293 | 262 | 88 |
+| Collatz, whole numbers | 221 | 227 | 1454 | 177 | 204 |
 
 *C++ fast* is `-O3 -march=native -ffast-math`, which may change the last digits of the results. The other versions gave the same results.
 
 How to read it:
 
-- **Heat, matrices, dot product and Collatz** gain the most. In the first three, the ordinary version checks each index in every step; `@native` checks most of them once, before the loop, and works on two numbers at a time. Collatz gains from real whole numbers: JavaScript works out the remainders with floats.
-- **Mandelbrot, the integral and the 5 bodies** gain little or nothing. They are math on a few variables, which JavaScript already compiles well, and `sin` and `exp` are the same functions in both versions. In the integral, `@native` was a little slower.
-- **Fibonacci and Ising** stay at about 3 times the time of C++: one is only function calls, and the other jumps around a list with indexes and random numbers that cannot be known before the loop.
-- **The dot product** is faster than C++ `-O2` because `reorder: true` allows the sum in another order, which C++ only does when asked. The fast C++ is ahead again.
+- **Heat, matrices and Collatz** gain the most, with or without `@native`. The checks of each index are made once, before the loop, and simple loops work on two numbers at a time. Collatz gains from real whole numbers: JavaScript works out the remainders with floats.
+- **Mandelbrot, the integral and the 5 bodies** gain little or nothing. They are math on a few variables, which JavaScript already compiles well, and `sin` and `exp` are the same functions in every version.
+- **Fibonacci** is only function calls, with no loop, so the ordinary version stays in JavaScript. **Ising** jumps around a list with indexes and random numbers that cannot be known before the loop: here JavaScript written by hand is still faster.
+- **The dot product** with `reorder: true` is faster than C++ `-O2` because it allows the sum in another order, which C++ only does when asked. The ordinary loop never changes the order, so it keeps the same last digits.
+
+## Everyday programs
+
+Milliseconds of programs written as a beginner would, with no types and no `@native`. They are in [`bench/everyday`](https://github.com/iagolirapasssos/velo-lang/tree/main/bench/everyday).
+
+| Program | 1.12.0 | 1.13.0 |
+|---|---|---|
+| product of 300 x 300 matrices, lists of lists | 278 | 74 |
+| game of life, 400 x 400, 100 steps | 2453 | 454 |
+| 300 bodies in a class, 100 steps | 312 | 42 |
+| longest common part of two lists of 3,000 items | 363 | 286 |
+| sum of the primes up to a million | 352 | 134 |
+| pi with 20 million points, outside any function | 710 | 303 |
+| bubble sort of 6,000 numbers | 127 | 85 |
+| sieve of primes up to 5 million | 131 | 148 |
+
+The sieve does not gain: it is one simple pass over a long list, and copying the list costs as much as the loop. Text, maps, objects and sorting were already close to JavaScript written by hand; what was behind now is too: `for i, x in xs` went from 13 ms to 1 ms for 300,000 items, and a queue of 200,000 steps, from 15 ms to 3 ms.
 
 ## Matrices
 
@@ -74,8 +92,8 @@ In the libraries:
 
 ## How it was measured
 
-- A virtual machine with 2 cores of an Intel Xeon at 2.1 GHz, Linux x64, Node.js 22.24, g++ 13.3, on January 1, 2027, with the code of version 1.11.0.
-- Nine programs: each process runs the work 3 times and keeps the best. The table has the middle of 7 processes, with the versions taking turns. Between the fastest and the slowest of the 7 there was usually less than 15%, and up to 28%.
+- A virtual machine with 2 cores of an Intel Xeon at 2.1 GHz, Linux x64, Node.js 22.24, g++ 13.3, on January 1, 2027, with the code of version 1.13.0. The tables of matrices are from 1.11.0.
+- Nine programs: each process runs the work 3 times and keeps the best. The table has the middle of 7 processes, with the versions taking turns. This machine is shared, and between the fastest and the slowest of the 7 the difference was often 20% or more. The everyday programs: the middle of 5.
 - Matrices: the middle of 5 runs. Start: the middle of 11.
 - The averages are geometric means of the time divided by the one of C++ `-O2`.
 - The time to compile is not included. C++ compiles before; VelloScript and JavaScript warm up in the first of the 3 runs.
