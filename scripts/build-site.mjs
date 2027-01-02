@@ -216,7 +216,7 @@ for (const [name, { links, lang, page: p }] of Object.entries(written)) for (con
   const [f, hash] = to.split("#");
   const target = path.posix.join(path.posix.dirname("docs/" + name), f || path.posix.basename(p) + ".html");
   const known = target.startsWith("docs/") ? written[target.slice(5)] : undefined;
-  if (known ? hash && !known.ids.includes(hash) : !["playground.html", "index.html", "css.html", "studio/index.html", "velo.js", "downloads/velo-web-example.zip"].includes(target)) broken.push(`docs/${lang === "en" ? "" : lang + "/"}${p}.md: ${to}`);
+  if (known ? hash && !known.ids.includes(hash) : !["playground.html", "index.html", "css.html", "studio/index.html", "velo.js", "downloads/velo-web-example.zip", "examples/document-reader.html"].includes(target)) broken.push(`docs/${lang === "en" ? "" : lang + "/"}${p}.md: ${to}`);
 }
 if (broken.length) { console.error("links that go nowhere:\n  " + broken.join("\n  ")); process.exit(1); }
 reportStale();
@@ -234,6 +234,9 @@ for (const f of ["index.html", "README.txt"]) fs.copyFileSync(path.join(root, "e
 fs.copyFileSync(path.join(root, "web/assets/velo.js"), path.join(out, "downloads", "velo-web-example", "velo.js"));
 fs.copyFileSync(path.join(root, "web/assets/velo-libs.json"), path.join(out, "downloads", "velo-web-example", "velo-libs.json"));
 fs.copyFileSync(path.join(root, "web/assets/velo-pq.mjs"), path.join(out, "downloads", "velo-web-example", "velo-pq.mjs"));
+// the complete page of docs/web.md, working
+fs.mkdirSync(path.join(out, "examples"), { recursive: true });
+fs.copyFileSync(path.join(root, "examples/web/document-reader.html"), path.join(out, "examples/document-reader.html"));
 const { spawnSync } = await import("node:child_process");
 const z = spawnSync("zip", ["-qr", "../velo-web-example.zip", "."], { cwd: path.join(out, "downloads", "velo-web-example") });
 if (z.status !== 0) console.log("zip is not installed: the example folder is published without a .zip");

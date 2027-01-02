@@ -7,7 +7,7 @@
   <a href="https://github.com/iagolirapasssos/velo-lang/releases/latest">Download</a> ·
   <a href="studio/README.md">VelloScript Studio (editor)</a>
 </p>
-<p align="center"><a href="https://doi.org/10.5281/zenodo.25882354"><img src="https://zenodo.org/badge/DOI/10.5281/zenodo.25882354.svg" alt="DOI 10.5281/zenodo.25882354"></a></p>
+<p align="center"><a href="https://doi.org/10.5281/zenodo.25888130"><img src="https://zenodo.org/badge/DOI/10.5281/zenodo.25888130.svg" alt="DOI 10.5281/zenodo.25888130"></a></p>
 <p align="center"><a href="https://buy.stripe.com/14A8wO2Efb9teHd2JK04802"><img src=".github/donate.svg" width="236" height="48" alt="Donate with Stripe"></a></p>
 
 <p align="center"><img src="web/assets/readme-demo.gif" width="720" alt="A VelloScript program subtracts a number from a text, VelloScript stops with a clear message, the code is fixed with int(), and the program prints 8"></p>
@@ -121,7 +121,7 @@ Releases: change the version with `npm version patch` (or minor/major) and push 
 
 If you use VelloScript in an article or any other publication, please cite it, with the version you used:
 
-> Passos, F. I. L. (2027). *VelloScript* (Version 1.12.0) [Programming language]. Zenodo. https://doi.org/10.5281/zenodo.25882354
+> Passos, F. I. L. (2027). *VelloScript* (Version 1.13.0) [Programming language]. Zenodo. https://doi.org/10.5281/zenodo.25888130
 
 The author is Francisco Iago Lira Passos ([ORCID 0009-0005-8585-4375](https://orcid.org/0009-0005-8585-4375)).
 
