@@ -1,4 +1,4 @@
-<!-- translated from docs/web.md, sha256 480b5d821b7d3a04 -->
+<!-- translated from docs/web.md, sha256 886c80839eff8c01 -->
 
 # Páginas web en VelloScript (velo.js)
 
@@ -69,6 +69,197 @@ Para cambiar la página, edita el archivo y recárgala. Para ponerla en internet
 - El número de la dirección es la versión. Una versión publicada nunca cambia, así que tu página sigue funcionando igual. Para usar una VelloScript más nueva, cambia el número.
 - Las [bibliotecas](velo-libs.html) también funcionan: con `use velloquantum` o `use vellogame`, velo.js las busca en la misma dirección.
 - La página necesita internet para buscar `velo.js`. Para una página que funcione sin ella, descarga el archivo como se muestra más abajo.
+
+## Una página completa: VelloCSS, visión por computadora y OCR
+
+Esta página lee el texto de una foto. [Ábrela funcionando](../examples/document-reader.html), elige una imagen o pulsa "Try with an example". Cada parte hace una cosa:
+
+- **VelloCSS** se ocupa del aspecto: barra, tarjetas, botones, pestañas y colores claros y oscuros, sin nada de CSS tuyo.
+- **`vellocv`**, con los nombres de OpenCV, encuentra la hoja, la endereza, lee el código QR, muestra los bordes y dibuja las cajas.
+- **`ocr`** lee las líneas y dice cuánta certeza tiene.
+
+Guárdala como `index.html` y ábrela con dos clics:
+
+```html
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Document reader</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/velo-lang@1.13.0/web/vello.css">
+  <script src="https://cdn.jsdelivr.net/npm/velo-lang@1.13.0/web/velo.js"></script>
+</head>
+<body>
+  <header class="vl-bar"><strong>Document reader</strong><span class="vl-badge vl-success vl-soft">The photo stays in your device</span></header>
+
+  <main class="vl-wrap vl-stack py-6">
+    <section class="vl-card vl-stack">
+      <div class="vl-field">
+        <label for="file">Photo, scan or screenshot</label>
+        <input class="vl-input" id="file" type="file" accept="image/*">
+      </div>
+      <label class="vl-switch"><input type="checkbox" id="sheet" checked> Find the sheet of paper and straighten it</label>
+      <div class="vl-row"><button class="vl-btn" id="sample" disabled>Try with an example</button></div>
+      <p class="text-muted" id="status" role="status">Loading the libraries...</p>
+    </section>
+
+    <div class="grid gap-4 md:cols-2" id="result" hidden>
+      <section class="vl-card vl-stack">
+        <div class="vl-choices" id="views" role="radiogroup" aria-label="What to see">
+          <label><input type="radio" name="view" value="lines" checked> Lines</label>
+          <label><input type="radio" name="view" value="photo"> Photo</label>
+          <label><input type="radio" name="view" value="ink"> Ink</label>
+          <label><input type="radio" name="view" value="edges"> Edges</label>
+        </div>
+        <canvas class="w-full rounded border" id="view" role="img" aria-label="The picture that was read"></canvas>
+      </section>
+
+      <section class="vl-card vl-stack">
+        <div class="vl-row gap-6">
+          <dl class="vl-stat"><dt>Lines</dt><dd id="count">0</dd></dl>
+          <dl class="vl-stat"><dt>Sure</dt><dd id="sure">0%</dd></dl>
+          <dl class="vl-stat"><dt>Time</dt><dd id="time">0 s</dd></dl>
+        </div>
+        <div class="vl-field">
+          <label for="text">Text</label>
+          <textarea class="vl-input" id="text" rows="12"></textarea>
+        </div>
+        <div class="vl-alert vl-info vl-soft break-words" id="code" hidden></div>
+        <div class="vl-row"><button class="vl-btn vl-soft" id="copy">Copy the text</button></div>
+      </section>
+    </div>
+  </main>
+
+  <script type="text/velo">
+    use dom
+    use vellocv as cv
+    use ocr
+    use qrcode
+
+    var photo = nil   # la foto tal como llegó
+    var page = nil    # la hoja, enderezada
+    var lines = []    # lo que ocr encontró en la hoja
+
+    # Pone una imagen de vellocv en el canvas
+    fn show(img) {
+      let pic = cv.to_rgba(img)
+      let canvas = dom.get("#view")
+      canvas.width = pic.width
+      canvas.height = pic.height
+      canvas.getContext("2d").putImageData(ImageData(pic.data, pic.width, pic.height), 0, 0)
+    }
+
+    fn draw() {
+      let view = dom.get("input[name=view]:checked").value
+      if view == "photo" { return show(photo) }
+      if view == "lines" {
+        let marked = page.copy()
+        for l in lines {
+          let [x, y, w, h] = l.box
+          cv.rectangle(marked, [x - 8, y - 5, w + 16, h + 10], [200, 110, 20], 2)   # el color es azul, verde, rojo
+        }
+        return show(marked)
+      }
+      let gray = cv.GaussianBlur(cv.cvtColor(page, cv.COLOR_BGR2GRAY), [3, 3], 0)
+      if view == "edges" { return show(cv.Canny(gray, 60, 160)) }
+      show(cv.adaptiveThreshold(gray, 255, cv.ADAPTIVE_THRESH_GAUSSIAN_C, cv.THRESH_BINARY, 31, 12))
+    }
+
+    async fn read() {
+      dom.text("#status", "Reading...")
+      dom.get("#sample").disabled = true
+      await sleep(0.05)   # deja que la página muestre el mensaje antes del trabajo pesado
+      try {
+        let start = performance.now()
+        page = dom.get("#sheet").checked ? cv.straighten(photo) : photo
+        let [link, corners] = cv.QRCodeDetector().detectAndDecode(page)
+        let clean = page.copy()
+        if link != "" { cv.fillPoly(clean, [corners], [255, 255, 255]) }   # cubre el código QR: sus cuadritos no son letras
+        let found = ocr.read(clean)
+        lines = found.lines
+        dom.get("#text").value = found.text
+        dom.text("#count", str(len(lines)))
+        dom.text("#sure", "{round(found.sure * 100)}%")
+        dom.text("#time", "{(performance.now() - start) / 1000:.1f} s")
+        dom.text("#code", "QR code: {link}")
+        dom.get("#code").hidden = link == ""
+        dom.get("#result").hidden = false
+        draw()
+        dom.text("#status", len(lines) > 0 ? "Done. Check the text before you use it." : "No text was found.")
+      } catch e {
+        dom.text("#status", "This picture could not be read: {e.message}")
+      }
+      dom.get("#sample").disabled = false
+    }
+
+    # Una imagen del navegador (un archivo, un canvas) como imagen de vellocv, con 1600 puntos como máximo en cada lado
+    fn take(source) {
+      let k = min(1, 1600 / max(source.width, source.height))
+      let canvas = dom.create("canvas")
+      canvas.width = round(source.width * k)
+      canvas.height = round(source.height * k)
+      let pen = canvas.getContext("2d")
+      pen.drawImage(source, 0, 0, canvas.width, canvas.height)
+      return cv.from_rgba(pen.getImageData(0, 0, canvas.width, canvas.height))
+    }
+
+    async fn open_file() {
+      let file = dom.get("#file").files[0]
+      if file == nil { return }
+      try { photo = take(await window.createImageBitmap(file)) }
+      catch e { return dom.text("#status", "This file is not a picture that the browser opens.") }
+      await read()
+    }
+
+    # Un ejemplo: una hoja con texto y un código QR, vista de lado sobre una mesa oscura
+    async fn example() {
+      let canvas = dom.create("canvas")
+      canvas.width = 900
+      canvas.height = 640
+      let pen = canvas.getContext("2d")
+      pen.fillStyle = "#fbfaf5"
+      pen.fillRect(0, 0, 900, 640)
+      pen.fillStyle = "#222"
+      pen.font = "bold 44px Georgia, serif"
+      pen.fillText("Robotics workshop", 60, 100)
+      pen.font = "28px Georgia, serif"
+      let text = ["Saturday, 9 a.m., room 12", "Bring your notebook and a cable.", "", "Motors: 4", "Wheels: 4", "Sensors: 2", "Total: R$ 318,50"]
+      for i, line in text { pen.fillText(line, 60, 170 + i * 58) }
+      for y, row in qrcode.create("https://iagolirapasssos.github.io/velo-lang/").rows {
+        for x, dark in row { if dark == 1 { pen.fillRect(610 + x * 7, 330 + y * 7, 7, 7) } }
+      }
+      let corners = [[0, 0], [899, 0], [899, 639], [0, 639]]
+      let seen = [[90, 70], [960, 120], [910, 760], [50, 690]]
+      let how = cv.getPerspectiveTransform(corners, seen)
+      photo = cv.warpPerspective(take(canvas), how, [1020, 820], cv.INTER_LINEAR, cv.BORDER_CONSTANT, [70, 60, 50])
+      await read()
+    }
+
+    async fn copy() {
+      await navigator.clipboard.writeText(dom.value("#text"))
+      dom.text("#copy", "Copied")
+      await sleep(1.5)
+      dom.text("#copy", "Copy the text")
+    }
+
+    dom.on("#file", "change", fn(e) { open_file() })
+    dom.on("#sheet", "change", fn(e) { if photo != nil { read() } })
+    dom.on("#views", "change", fn(e) { draw() })
+    dom.on("#sample", "click", fn(e) { example() })
+    dom.on("#copy", "click", fn(e) { copy() })
+    dom.get("#sample").disabled = false
+    dom.text("#status", "Choose a picture. On a phone, you can take the photo now.")
+  </script>
+</body>
+</html>
+```
+
+- Las imágenes se leen en el dispositivo y no van a ningún lugar. Internet solo hace falta para traer la hoja de estilos, `velo.js` y las bibliotecas.
+- En tu página, `cv.from_rgba` lleva los puntos de un canvas a `vellocv`, y `cv.to_rgba` los trae de vuelta. Así llega allí cualquier imagen que el navegador abre.
+- La lectura detiene la página un momento: en una computadora, unos 2 segundos en este ejemplo. Por eso el mensaje va antes, seguido de `await sleep(0.05)`.
+- `ocr` lee letras impresas, no letra a mano, y se equivoca en las pequeñas o borrosas. Apaga "Find the sheet" para capturas de pantalla. La página [Visión por computadora y OCR](vision.html) tiene las otras funciones.
+- Para poner la página en español, cambia los textos entre comillas y los del HTML.
 
 ## Cómo conseguirlo
 

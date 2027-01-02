@@ -25,6 +25,13 @@ for (const lang of LANGS) {
   console.log(`${n - wrong}/${n} doc examples compile (${lang})`);
 }
 
+// the complete page of docs/web.md is the one that the site opens, and its program compiles
+{
+  const page = fs.readFileSync(path.join(docs, "../examples/web/document-reader.html"), "utf8").replace(/\r\n/g, "\n");
+  if (!fs.readFileSync(path.join(docs, "web.md"), "utf8").replace(/\r\n/g, "\n").includes("```html\n" + page + "```\n")) fail("docs/web.md and examples/web/document-reader.html are not the same");
+  try { compile(/<script type="text\/velo">\n([\s\S]*?)<\/script>/.exec(page)[1], { target: "web" }); } catch (e) { fail("examples/web/document-reader.html: " + e.message); }
+}
+
 // every page of the folder is in the menu, and the other way round
 for (const f of fs.readdirSync(docs).filter((f) => f.endsWith(".md"))) if (!ORDER.includes(f.slice(0, -3))) fail(`docs/${f} is not in ORDER (scripts/docs-i18n.mjs)`);
 for (const p of ORDER) if (readPage(p) === null) fail(`docs/${p}.md does not exist`);
