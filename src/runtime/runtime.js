@@ -6,7 +6,7 @@ import { task as rngTask } from "./std/rng.js";
 import { NativeModule, loop, auto, num, many, size } from "./native.js";
 import { STD } from "./std/index.js";
 
-export const VERSION = "1.12.0";
+export const VERSION = "1.13.0";
 const { R } = core;
 
 export function std(name) {
