@@ -1,7 +1,8 @@
 // VelloScript code generator: checks the AST and compiles it to fast, modern JavaScript.
 import { VeloError } from "./lexer.js";
 import { t } from "./i18n.js";
-import { compileNative } from "./native.js";
+import { compileNative, Native } from "./native.js";
+import { compileLoop } from "./auto.js";
 import { BUILTINS, STD_MODULES, JS_GLOBALS, TYPE_NAMES, JS_RESERVED, VELO_LIBS } from "./names.js";
 
 // JavaScript classes that can be a type: fn f(d: Date)
@@ -223,9 +224,11 @@ export class CodeGen {
       this.map.splice(1, 0, ...this.typeRefLines.map(() => this.map[0] || 1));
       return { code: this.lines.join("\n") + "\n", map: this.map, deps: this.deps, uses: this.uses, declared: Object.fromEntries(declared) };
     }
+    this.program = program;
     this.prepareNative(program);
     this.stmts(program.body);
     this.declareTemps();
+    if (this.autoLines) { this.lines.splice(1, 0, ...this.autoLines.values()); this.map.splice(1, 0, ...[...this.autoLines].map(() => 1)); }
     if (this.nativeLines) { this.lines.splice(1, 0, ...this.nativeLines.map((x) => x[0])); this.map.splice(1, 0, ...this.nativeLines.map((x) => x[1])); }
     if (this.typeRefLines.length) { this.lines.splice(1, 0, ...this.typeRefLines); this.map.splice(1, 0, ...this.typeRefLines.map(() => this.map[0] || 1)); }
     // the names other files can use from this one (pub), so t.Nada can be an error when the program is compiled
@@ -390,12 +393,14 @@ export class CodeGen {
         return;
       }
       case "While": {
-        this.emit(`while (${this.cond(s.test)}) {`);
-        this.ind++; this.ctx.loops++; this.blockBody(s.body); this.ctx.loops--; this.ind--;
-        this.emit("}");
+        this.autoLoop(s, () => {
+          this.emit(`while (${this.cond(s.test)}) {`);
+          this.ind++; this.ctx.loops++; this.blockBody(s.body); this.ctx.loops--; this.ind--;
+          this.emit("}");
+        });
         return;
       }
-      case "For": return this.forStmt(s);
+      case "For": return this.autoLoop(s, () => this.forStmt(s));
       case "Return":
         if (!this.ctx.fn) this.err(t("returnOutside"), s);
         // an if or match used as a value is compiled to its own small function, so return would leave only that
@@ -1065,6 +1070,32 @@ export class CodeGen {
     } else this.emit(`import * as ${this.id(defName)} from ${from};`);
   }
 
+  // a loop over numbers also gets a WebAssembly version, used when there is much to do (see auto.js)
+  autoLoop(s, plain) {
+    if (this.opts.repl || this.opts.auto === false || this.inAuto) return plain();
+    if (!this.autoTop) this.autoTop = new Native(this.program, [], { file: this.opts.file, useNames: (u) => this.useNames(u) }).top;
+    const cls = this.ctx.cls;
+    const res = compileLoop(s, {
+      scope: this.ctx.scope, topScope: this.topScope, top: this.autoTop, id: (n) => this.id(n), useNames: (u) => this.useNames(u),
+      // a field of this class that is surely a plain one: no getter can run
+      field: (prop) => (cls && cls.methods && !cls.parent && !cls.methods.some((m) => m.name === prop) && !(cls.accessors || []).some((m) => m.name === prop) ? this.expr({ type: "Member", obj: { type: "Self" }, prop, line: s.line, col: s.col }) : null),
+    });
+    if (!res) return plain();
+    let text = "";
+    for (let i = 0; i < res.bytes.length; i += 4096) text += String.fromCharCode(...res.bytes.slice(i, i + 4096));
+    // the same loop has the same name in every file, and a function sent to another thread does not need the module there
+    let h1 = 0x811c9dc5, h2 = 0x1234567;
+    const all = text + JSON.stringify([res.imports, res.spec]);
+    for (let i = 0; i < all.length; i++) { const c = all.charCodeAt(i); h1 = Math.imul(h1 ^ c, 0x01000193); h2 = Math.imul(h2 ^ c, 0x5bd1e995) ^ (h2 >>> 13); }
+    const key = JSON.stringify((h1 >>> 0).toString(36) + (h2 >>> 0).toString(36));
+    (this.autoLines ||= new Map()).set(key, `__v.loop(${key}, ${JSON.stringify(btoa(text))}, ${JSON.stringify(res.imports)}, ${JSON.stringify(res.spec)});`);
+    const w = this.fresh("w"), o = this.fresh("o");
+    this.emit(`{ let ${w} = ${res.cost}, ${o} = null;`);
+    this.emit(`if (${w} > 20000 && (${o} = __v.auto(${key}, ${w}, [${res.args.join(", ")}])) !== null) {${res.outs.map(([v, ty], i) => ` ${v} = ${o}[${i}]${ty === "bool" ? " !== 0" : ""};`).join("")} } else {`);
+    this.ind++; this.inAuto = true;
+    try { plain(); } finally { this.ind--; this.inAuto = false; }
+    this.emit("} }");
+  }
   forStmt(s) {
     const it = s.iter;
     const names = s.names;

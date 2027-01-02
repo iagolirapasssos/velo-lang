@@ -176,7 +176,7 @@ print(counts["constructor"], counts["toString"])
 //    crypto.encrypt works in pages too
 {
   const plain = path.join(tmp, "page", "dist");
-  check("pages without crypto.pq get no velo-pq.mjs and a small runtime", !fs.existsSync(path.join(plain, "velo-pq.mjs")) && fs.statSync(path.join(plain, "velo-runtime.mjs")).size < 200000 && !/ml_kem|ML-KEM|x-wing/i.test(fs.readFileSync(path.join(plain, "velo-runtime.mjs"), "utf8")), String(fs.statSync(path.join(plain, "velo-runtime.mjs")).size));
+  check("pages without crypto.pq get no velo-pq.mjs and a small runtime", !fs.existsSync(path.join(plain, "velo-pq.mjs")) && fs.statSync(path.join(plain, "velo-runtime.mjs")).size < 210000 && !/ml_kem|ML-KEM|x-wing/i.test(fs.readFileSync(path.join(plain, "velo-runtime.mjs"), "utf8")), String(fs.statSync(path.join(plain, "velo-runtime.mjs")).size));
   const d = path.join(tmp, "pqpage");
   fs.mkdirSync(d);
   fs.writeFileSync(path.join(d, "main.velo"), `use crypto
