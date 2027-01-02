@@ -1,4 +1,4 @@
-<!-- translated from docs/web.md, sha256 886c80839eff8c01 -->
+<!-- translated from docs/web.md, sha256 2e51f2509c1777e6 -->
 
 # Páginas web em VelloScript (velo.js)
 
@@ -260,6 +260,23 @@ Salve como `index.html` e abra com dois cliques:
 - A leitura para a página por um momento: num computador, cerca de 2 segundos neste exemplo. Por isso a mensagem vem antes, seguida de `await sleep(0.05)`.
 - A `ocr` lê letras impressas, não letra de mão, e erra nas pequenas ou borradas. Desligue "Find the sheet" para capturas de tela. A página [Visão computacional e OCR](vision.html) tem as outras funções.
 - Para deixar a página em português, troque os textos entre aspas e os do HTML.
+
+## Uma página para baixar: seis jogos
+
+[vello-arcade.zip](../downloads/vello-arcade.zip) (1,3 MB) é uma página inteira escrita em VelloScript, com seis jogos. Descompacte e abra `index.html` com dois cliques: não precisa instalar nada nem ter internet. Você também pode [jogar aqui](../examples/arcade.html).
+
+| Jogo | O que o código mostra |
+|---|---|
+| Cobra | `enum`, `match`, uma função geradora com `yield`, conjuntos |
+| Tijolos | classes com herança, vetores com operadores, grupos de sprites da `vellogame` |
+| Quatro em linha | o computador pensa nas próximas jogadas, com `@native` em WebAssembly |
+| 2048 | listas de listas, compreensões, desfazer, só `dom` e CSS |
+| Campo minado | conjuntos, uma fila, botões que leitores de tela entendem |
+| Estrada 3D | objetos, luzes, névoa e câmera com `g3d` |
+
+A página também tem recordes que ficam para a próxima visita, sons, pausa, três idiomas, cores claras e escuras, e funciona com dedo, mouse e teclado. O programa fica num lugar só, `index.html`, em partes numeradas e com comentários: mude uma cor, uma velocidade ou uma fase dos Tijolos, salve e recarregue.
+
+Para colocar na internet, envie a pasta para qualquer hospedagem de páginas.
 
 ## Como conseguir
 

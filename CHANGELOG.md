@@ -1,5 +1,11 @@
 # Changes
 
+## Next version
+
+- Pages that use `vellogame` and the other libraries now open with two clicks, without a server: `velo.js` reads `velo-libs.js`, and `velo build --web` writes it.
+- `vellogame.quit()` takes the screen of the game out of the page.
+- A page with six games to download, and a document reader, in the [guide for web pages](docs/web.md).
+
 ## 1.13.0
 
 - **Loops over numbers go to WebAssembly by themselves.** `for` and `while` over numbers and lists of numbers, anywhere in the program, with no types and no `@native`. In the 9 programs measured against C++ `-O2`, ordinary VelloScript went from 5 times the time to 1.45 times; [the page](docs/benchmarks.md) has each one, also the ones that gain nothing. The results, the errors and the order of the sums are the same. `VELO_AUTO=0` turns it off.

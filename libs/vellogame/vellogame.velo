@@ -1880,6 +1880,8 @@ pub fn init() {
 pub fn quit() {
   _is_initialized = false
   event.clear()
+  # takes the screen out of the page, and stops listening to the keyboard
+  if display._close != nil { display._close() }
 }
 
 pub fn get_init() -> bool = _is_initialized

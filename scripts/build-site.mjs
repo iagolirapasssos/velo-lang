@@ -216,7 +216,7 @@ for (const [name, { links, lang, page: p }] of Object.entries(written)) for (con
   const [f, hash] = to.split("#");
   const target = path.posix.join(path.posix.dirname("docs/" + name), f || path.posix.basename(p) + ".html");
   const known = target.startsWith("docs/") ? written[target.slice(5)] : undefined;
-  if (known ? hash && !known.ids.includes(hash) : !["playground.html", "index.html", "css.html", "studio/index.html", "velo.js", "downloads/velo-web-example.zip", "examples/document-reader.html"].includes(target)) broken.push(`docs/${lang === "en" ? "" : lang + "/"}${p}.md: ${to}`);
+  if (known ? hash && !known.ids.includes(hash) : !["playground.html", "index.html", "css.html", "studio/index.html", "velo.js", "downloads/velo-web-example.zip", "examples/document-reader.html", "examples/arcade.html", "downloads/vello-arcade.zip"].includes(target)) broken.push(`docs/${lang === "en" ? "" : lang + "/"}${p}.md: ${to}`);
 }
 if (broken.length) { console.error("links that go nowhere:\n  " + broken.join("\n  ")); process.exit(1); }
 reportStale();
@@ -237,9 +237,20 @@ fs.copyFileSync(path.join(root, "web/assets/velo-pq.mjs"), path.join(out, "downl
 // the complete page of docs/web.md, working
 fs.mkdirSync(path.join(out, "examples"), { recursive: true });
 fs.copyFileSync(path.join(root, "examples/web/document-reader.html"), path.join(out, "examples/document-reader.html"));
+// the page with six games: working in the site, and as a folder to download that works with two clicks
+const libsJs = "globalThis.VELO_LIBS = " + fs.readFileSync(path.join(root, "web/assets/velo-libs.json"), "utf8") + ";\n";
+const arcade = path.join(out, "downloads", "vello-arcade");
+fs.mkdirSync(arcade, { recursive: true });
+for (const f of ["index.html", "README.txt"]) fs.copyFileSync(path.join(root, "examples/web/games", f), path.join(arcade, f));
+fs.copyFileSync(path.join(root, "web/assets/velo.js"), path.join(arcade, "velo.js"));
+fs.copyFileSync(path.join(root, "web/vello.css"), path.join(arcade, "vello.css"));
+for (const folder of [arcade, path.join(out, "downloads", "velo-web-example")]) fs.writeFileSync(path.join(folder, "velo-libs.js"), libsJs);
+fs.writeFileSync(path.join(out, "examples/arcade.html"), fs.readFileSync(path.join(root, "examples/web/games/index.html"), "utf8").replace('href="vello.css"', 'href="../vello.css"').replace('src="velo.js"', `src="../velo.js?v=${VERSION}"`));
 const { spawnSync } = await import("node:child_process");
-const z = spawnSync("zip", ["-qr", "../velo-web-example.zip", "."], { cwd: path.join(out, "downloads", "velo-web-example") });
-if (z.status !== 0) console.log("zip is not installed: the example folder is published without a .zip");
+for (const name of ["velo-web-example", "vello-arcade"]) {
+  const z = spawnSync("zip", ["-qr", `../${name}.zip`, "."], { cwd: path.join(out, "downloads", name) });
+  if (z.status !== 0) console.log(`zip is not installed: the folder ${name} is published without a .zip`);
+}
 // files that must be at the root of the site exactly as they are, such as the one that proves to Google who owns it
 fs.cpSync(path.join(root, "web/root"), out, { recursive: true });
 fs.writeFileSync(path.join(out, ".nojekyll"), "");
