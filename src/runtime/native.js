@@ -111,7 +111,7 @@ export class NativeModule {
       if (kind === "b") { if (typeof x !== "boolean") return null; values.push(x ? 1 : 0); continue; }
       const write = p[1] === "!", plain = Array.isArray(x);
       if (!plain && !(ArrayBuffer.isView(x) && x.length !== undefined && typeof x[0] !== "bigint" && x.buffer instanceof ArrayBuffer && (kind === "F" || kind === "I"))) return null;
-      if (kind === "F" || kind === "I") {
+      if (kind === "F" || kind === "I" || kind === "B") {
         if (write && (plain ? Object.isFrozen(x) : !(x instanceof Float64Array))) return null;
         if (seen) {
           // the same list twice is one list; two blocks over the same bytes are left to JavaScript
@@ -121,36 +121,102 @@ export class NativeModule {
         }
         const c = { kind, x, at: top, n: x.length, write };
         if (seen) seen.set(x, c);
-        lists.push(c); values.push(top, x.length); top += x.length * 8;
+        lists.push(c); values.push(top, x.length); top += kind === "B" ? (x.length + 7) & -8 : x.length * 8;
       } else {
         const rows = x.length, cols = rows ? (Array.isArray(x[0]) || x[0] instanceof Float64Array ? x[0].length : -1) : 0;
         if (cols < 0) return null;
+        // the same table twice is one table: matmul(a, a)
+        const same = seen && seen.get(x);
+        if (same) { if (same.kind !== kind) return null; same.write = same.write || write; values.push(same.at, rows, cols); continue; }
         for (let r = 0; r < rows; r++) {
           const row = x[r];
           if (!(Array.isArray(row) || row instanceof Float64Array) || row.length !== cols || (write && Array.isArray(row) && Object.isFrozen(row))) return null;
           if (seen) { if (seen.has(row)) return null; seen.set(row, true); if (!Array.isArray(row)) { if (seen.has(row.buffer) || !(row.buffer instanceof ArrayBuffer)) return null; seen.set(row.buffer, true); } }
         }
-        if (seen) { if (seen.has(x)) return null; seen.set(x, true); }
-        lists.push({ kind, x, at: top, n: cols, write }); values.push(top, rows, cols); top += rows * cols * 8;
+        const c = { kind, x, at: top, n: cols, write };
+        if (seen) seen.set(x, c);
+        lists.push(c); values.push(top, rows, cols); top += kind === "N" ? (rows * cols + 7) & -8 : rows * cols * 8;
       }
     }
     return top > 2 ** 31 ? null : { values, lists, top };
   }
   copyIn(plan) {
     const H = this.heap;
-    const put = (x, at, n, whole) => {
-      if (!whole && x instanceof Float64Array) { H.set(x, at); return true; }
+    const put = (x, at, n, kind) => {
+      if (kind === "F" && x instanceof Float64Array) { H.set(x, at); return true; }
+      if (kind === "B") { const H1 = new Uint8Array(H.buffer, at, n); for (let i = 0; i < n; i++) { const v = x[i]; if (typeof v !== "boolean") return false; H1[i] = v ? 1 : 0; } return true; }
+      const whole = kind === "I";
       for (let i = 0; i < n; i++) { const v = x[i]; if (typeof v !== "number" || (whole && (!Number.isSafeInteger(v) || (v === 0 && 1 / v < 0)))) return false; H[at + i] = v; }
       return true;
     };
     for (const c of plan.lists) {
-      if (c.kind === "F" || c.kind === "I") { if (!put(c.x, c.at / 8, c.n, c.kind === "I")) return false; } else for (let r = 0; r < c.x.length; r++) if (!put(c.x[r], c.at / 8 + r * c.n, c.n, c.kind === "J")) return false;
+      const unit = c.kind === "B" || c.kind === "N" ? 1 : 8;
+      if ("FIB".includes(c.kind)) { if (!put(c.x, c.at / unit, c.n, c.kind)) return false; } else for (let r = 0; r < c.x.length; r++) if (!put(c.x[r], c.at / unit + r * c.n, c.n, c.kind === "J" ? "I" : c.kind === "N" ? "B" : "F")) return false;
     }
     return true;
   }
   copyOut(c) {
     const H = this.heap;
-    const take = (x, at, n) => { if (x instanceof Float64Array) x.set(H.subarray(at, at + n)); else for (let i = 0; i < n; i++) x[i] = H[at + i]; };
-    if (c.kind === "F" || c.kind === "I") take(c.x, c.at / 8, c.n); else for (let r = 0; r < c.x.length; r++) take(c.x[r], c.at / 8 + r * c.n, c.n);
+    const bool = c.kind === "B" || c.kind === "N", unit = bool ? 1 : 8, H1 = bool && new Uint8Array(H.buffer);
+    const take = (x, at, n) => { if (x instanceof Float64Array) x.set(H.subarray(at, at + n)); else if (bool) for (let i = 0; i < n; i++) x[i] = H1[at + i] !== 0; else for (let i = 0; i < n; i++) x[i] = H[at + i]; };
+    if ("FIB".includes(c.kind)) take(c.x, c.at / unit, c.n); else for (let r = 0; r < c.x.length; r++) take(c.x[r], c.at / unit + r * c.n, c.n);
   }
+}
+
+// ---------- loops that the compiler also made in WebAssembly, without being asked (src/compiler/auto.js) ----------
+const loops = new Map();
+// VELO_AUTO=0 runs only the JavaScript loops; VELO_AUTO=must is for tests: the others run whenever they can
+const auto_ = typeof process !== "undefined" && process.env ? process.env.VELO_AUTO : undefined;
+export function loop(key, code, names, [params, rand, outs]) {
+  if (loops.has(key)) return;
+  const m = new NativeModule(code, names, [["loop", params, "", rand]]);
+  m.outs = outs; m.spent = 0; m.made = [key, code, names, [params, rand, outs]];
+  loops.set(key, m);
+}
+// the loops of a function that goes to another thread (parallel): what loop() needs there
+export const loopsOf = (src) => [...new Set([...src.matchAll(/__v\d*\.auto\("(\w+)"/g)].map((x) => x[1]))].filter((k) => loops.has(k)).map((k) => loops.get(k).made);
+export const num = (x) => (typeof x === "number" ? x : 0);
+export const many = (x) => (x > 0 ? x : 0);
+export function size(x, rows) {
+  while (rows-- > 0) { if (!Array.isArray(x)) return 0; x = x[0]; }
+  return Array.isArray(x) || ArrayBuffer.isView(x) ? x.length : 0;
+}
+// work: about how many operations the loop does. Gives the values of the variables that it changed, or null: the loop in
+// JavaScript has to run
+export function auto(key, work, args) {
+  const m = loops.get(key);
+  if (m === undefined || auto_ === "0" || deep > 0) return null;
+  const f = m.fns[0], must = auto_ === "must";
+  if (f.off) return null;
+  if (m.state !== 1) {
+    // making the WebAssembly takes a few milliseconds: only for loops that take longer than that, in one time or in many
+    if (m.state === 2 || ((m.spent += work) < 3e6 && !must)) return null;
+    m.load();
+    if (m.state !== 1) return null;
+  }
+  const out = new Float64Array(m.outs);
+  if (m.outs) args.push(out);
+  const plan = m.measure(f, args);
+  if (plan === null) { if (++f.stops >= 4) f.off = true; return null; }
+  // the lists are copied in and out: there has to be more to do than that
+  if (!must && work < plan.top / 8 * 4) return null;
+  const before = f.rand ? rng.state() : null;
+  try {
+    const need = Math.ceil((plan.top - m.memory.buffer.byteLength) / 65536);
+    if (need > 0) m.memory.grow(need);
+    if (m.heap.buffer !== m.memory.buffer) m.heap = new Float64Array(m.memory.buffer);
+    if (!m.copyIn(plan)) { if (++f.stops >= 4) f.off = true; return null; }
+    m.top.value = plan.top;
+    f.run(...plan.values);
+  } catch (err) {
+    if (f.rand) rng.restore(before);
+    if (!(err instanceof WebAssembly.RuntimeError) && !(err instanceof RangeError)) throw err;
+    m.top.value = 16;
+    if (++f.stops >= 2 && !must) f.off = true; // JavaScript does it from the start each time: do not lose that time again
+    return null;
+  }
+  if (m.heap.buffer !== m.memory.buffer) m.heap = new Float64Array(m.memory.buffer);
+  for (const c of plan.lists) if (c.write) m.copyOut(c);
+  if (m.memory.buffer.byteLength > PLAIN * 64) m.start();
+  return out;
 }

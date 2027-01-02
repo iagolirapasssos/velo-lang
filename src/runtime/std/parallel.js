@@ -7,6 +7,7 @@
 //
 // A function sent to workers must be self-contained: it can use its parameters, the standard
 // modules (math, random, ...) and functions defined inside it, but not variables from outside.
+import { loopsOf } from "../native.js";
 import { R, rt, Named, veloMaps, toWire, fromWire, modsOf } from "../core.js";
 // only data with an enum in it is converted, and the worker only undoes what was converted
 function wireMsg(msg, id) { const w = toWire(msg); return w === msg ? { ...msg, id } : { ...w, id, wire: true }; }
@@ -161,7 +162,7 @@ class Pool {
     const parts = splitList(list, this.size);
     const first = firsts(parts, r.first);
     const mods = modsFor(src);
-    const results = await Promise.all(parts.map((p, i) => this.send(i, { kind: "map", src, items: p, mods, rng: { base: r.base, first: first[i] } })));
+    const results = await Promise.all(parts.map((p, i) => this.send(i, { kind: "map", src, loops: loopsOf(src), items: p, mods, rng: { base: r.base, first: first[i] } })));
     return results.flat();
   }
   // split start..end among the workers: each one runs f(part_start, part_end, ...args) and gives one result
@@ -172,7 +173,7 @@ class Pool {
     const src = sourceOf(f);
     await this.start();
     const mods = modsFor(src);
-    return Promise.all(parts.map(([a, b], i) => this.send(i, { kind: "ranges", src, start: a, end: b, args, mods, rng: { base: r.base, first: r.first + a } })));
+    return Promise.all(parts.map(([a, b], i) => this.send(i, { kind: "ranges", src, loops: loopsOf(src), start: a, end: b, args, mods, rng: { base: r.base, first: r.first + a } })));
   }
   // run f(worker_number, workers, ...args) once on every worker
   async each(f, ...args) {
@@ -181,7 +182,7 @@ class Pool {
     const src = sourceOf(f);
     await this.start();
     const mods = modsFor(src);
-    return Promise.all(this.workers.map((_, i) => this.send(i, { kind: "ranges", src, start: i, end: this.size, args, mods, rng: { base: r.base, first: r.first + i } })));
+    return Promise.all(this.workers.map((_, i) => this.send(i, { kind: "ranges", src, loops: loopsOf(src), start: i, end: this.size, args, mods, rng: { base: r.base, first: r.first + i } })));
   }
   failAll(e) {
     const waiting = [...this.pending.values()];

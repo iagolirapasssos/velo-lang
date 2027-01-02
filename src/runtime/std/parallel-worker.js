@@ -35,6 +35,7 @@ const make = async (src, mods) => {
 };
 parentPort.on("message", async (m) => {
   try {
+    for (const l of m.loops || []) v.loop(...l);
     const f = await make(m.src, m.mods);
     if (m.wire && v.fromWire) m = v.fromWire(m);
     let value;

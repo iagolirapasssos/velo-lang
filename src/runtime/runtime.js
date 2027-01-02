@@ -3,7 +3,7 @@ import * as core from "./core.js";
 import { b, installMethods, truthy, cmp } from "./builtins.js";
 import * as interop from "./interop.js";
 import { task as rngTask } from "./std/rng.js";
-import { NativeModule } from "./native.js";
+import { NativeModule, loop, auto, num, many, size } from "./native.js";
 import { STD } from "./std/index.js";
 
 export const VERSION = "1.12.0";
@@ -25,7 +25,7 @@ export function createRuntime(host = {}) {
     Object.defineProperty(globalThis, "crypto", { value: host.node.crypto.webcrypto, configurable: true, writable: true });
   }
   const and = (a, fb) => (truthy(a) ? fb() : a), or = (a, fb) => (truthy(a) ? a : fb());
-  const v = { ...core, ...interop, b, std, truthy, cmp, and, or, R, VERSION, STD, native: (code, names, specs) => new NativeModule(code, names, specs) };
+  const v = { ...core, ...interop, b, std, truthy, cmp, and, or, R, VERSION, STD, loop, auto, num, many, size, native: (code, names, specs) => new NativeModule(code, names, specs) };
   globalThis.__velo = v;
   return v;
 }

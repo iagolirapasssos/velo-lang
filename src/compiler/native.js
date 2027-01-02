@@ -30,10 +30,17 @@ const VELO_MATH1 = ["sin", "cos", "tan", "asin", "acos", "atan", "sinh", "cosh",
 const OWN = { sqrt: 0x9f, abs: 0x99, floor: 0x9c, ceil: 0x9b, trunc: 0x9d };
 const OWNV = { sqrt: [0xef, 1], abs: [0xec, 1], floor: [0x75], ceil: [0x74], trunc: [0x7a] };
 
-const isNum = (x) => x === "int" || x === "float";
-const walk = (n, f) => { if (!n || typeof n !== "object") return; if (Array.isArray(n)) { for (const x of n) walk(x, f); return; } if (n.k) f(n); for (const key in n) if (key !== "at" && key !== "v" && key !== "fn" && typeof n[key] === "object") walk(n[key], f); };
+export const isNum = (x) => x === "int" || x === "float";
+// every part of a tree that can have other parts inside
+const PARTS = ["a", "b", "c", "e", "rhs", "arr", "i", "x", "n", "args", "body"];
+export const walk = (n, f) => {
+  if (!n || typeof n !== "object") return;
+  if (Array.isArray(n)) { for (let i = 0; i < n.length; i++) walk(n[i], f); return; }
+  if (n.k) { f(n); if (n.k === "var" || n.k === "num") return; }
+  for (let i = 0; i < PARTS.length; i++) { const x = n[PARTS[i]]; if (x !== null && typeof x === "object") walk(x, f); }
+};
 
-class Native {
+export class Native {
   constructor(program, decls, opts) {
     this.file = opts.file;
     this.libPath = opts.libPath;
@@ -291,13 +298,16 @@ class Native {
       if (isNum(v.ty) && isNum(ty)) { if (v.ty !== "float") { v.ty = "float"; changed = true; } return; }
       this.err(at, "nativeMix", v.name);
     };
-    const visit = (list) => walk(list, (n) => {
+    // only these say something about the type of a variable
+    const tell = [];
+    walk(f.body, (n) => { if (n.k === "decl" || n.k === "set" || n.k === "for" || n.k === "each" || (n.k === "make" && n.v)) tell.push(n); });
+    const visit = () => tell.forEach((n) => {
       if (n.k === "decl" || n.k === "set") join(n.v, this.ty(n.e), n.at);
       else if (n.k === "for") { const ty = this.ty(n.a); join(n.v, ty === "int" && !Number.isInteger(n.step) ? "float" : ty, n.at); }
       else if (n.k === "make" && n.v) join(n.v, this.ty(n.a), n.at);
       else if (n.k === "each") { if (n.ix) join(n.ix, "int", n.at); const a = this.ty(n.arr); if (a) join(n.v, a.arr ? a.arr : a.mat ? { arr: a.mat } : this.err(n.at, "nativeList"), n.at); }
     });
-    for (let round = 0; changed && round < 50; round++) { changed = false; visit(f.body); }
+    for (let round = 0; changed && round < 50; round++) { changed = false; visit(); }
     for (const v of f.vars) {
       if (!v.ty) this.err(f.decl, "nativeMix", v.name);
       if (typeof v.ty === "object" && v.assigned) this.err(f.decl, "nativeAlias", v.name);
@@ -334,7 +344,7 @@ class Native {
   // ---------- 3. code ----------
   gen(f) {
     this.f = f;
-    this.code = []; this.locals = []; this.depth = 0; this.loops = [];
+    this.code = []; this.locals = []; this.depth = 0; this.loops = []; this.rows = null;
     let at = 0;
     const slots = (ty) => (typeof ty === "string" ? [wasmType[ty]] : ty.mat ? [I32, I64, I64] : [I32, I64]);
     f.wparams = f.params.flatMap((p) => slots(p.ty));
@@ -588,6 +598,7 @@ class Native {
     switch (n.k) {
       case "bool": this.op(...i32(n.x ? 1 : 0)); return;
       case "var": this.get(n.v.l); return;
+      case "idx": this.address(n.arr, n.i); this.op(0x2d, 0, 0); return; // a list of bool has one byte for each item
       case "not": this.cond(n.a); this.op(0x45); return;
       case "cmp": this.compare(n); return;
       case "and": case "or":
@@ -648,7 +659,7 @@ class Native {
       if (n.arr.k !== "var") this.err(at, "nativeList");
       const m = n.arr.v.l, r = this.local(I64);
       this.int(n.i); this.set(r); this.inside(r, m + 1);
-      this.get(m); this.get(r); this.get(m + 2); this.op(0x7e, 0xa7, ...i32(3), 0x74, 0x6a); this.get(m + 2);
+      this.get(m); this.get(r); this.get(m + 2); this.op(0x7e, 0xa7, ...this.shift(this.ty(n)), 0x6a); this.get(m + 2);
       return;
     }
     if (n.k === "make") { this.make(n); return; }
@@ -666,12 +677,39 @@ class Native {
     const ty = this.ty(arr);
     if (!ty || !ty.arr) this.err(arr.at, "nativeList");
     let p, len;
-    if (arr.k === "var") { p = arr.v.l; len = p + 1; } else { p = this.local(I32); len = this.local(I64); this.list(arr, arr.at); this.set(len); this.set(p); }
+    const row = arr.k === "idx" && this.rows && this.rows.get(this.key(arr));
+    if (arr.k === "var") { p = arr.v.l; len = p + 1; } else if (row) { p = row.p; len = row.len; } else { p = this.local(I32); len = this.local(I64); this.list(arr, arr.at); this.set(len); this.set(p); }
     const l = this.local(I64);
     // no check of the size: an index inside the list is small, and so was every step that led to it
     this.raw(i); this.set(l); this.inside(l, len);
-    this.get(p); this.get(l); this.op(0xa7, ...i32(3), 0x74, 0x6a);
+    this.get(p); this.get(l); this.op(0xa7, ...this.shift(ty), 0x6a);
   }
+  key(n) { return JSON.stringify(n, (k, x) => (k === "at" ? undefined : k === "v" ? "v" + x.l : k === "fn" ? x.name : x)); }
+  // the rows m[i] that are the same during a whole loop: where each one is, worked out once. A row that does not exist gets
+  // the size 0, so the loop stops only if it really uses it. Gives what there was before, for the end of the loop
+  keepRows(body, v) {
+    const before = this.rows, changes = new Set(v ? [v] : []);
+    if (body.some((x) => { let n = 0; walk(x, (m) => { if (["for", "while", "each"].includes(m.k)) n++; }); return n; })) return before;
+    walk(body, (n) => { if (n.k === "set" || n.k === "decl") changes.add(n.v); if (n.k === "make" && n.v) changes.add(n.v); });
+    const still = (n) => { let ok = this.ty(n) === "int"; walk(n, (m) => { if (!["num", "var", "bin", "neg"].includes(m.k) || (m.k === "bin" && !["+", "-", "*"].includes(m.op)) || (m.k === "var" && (changes.has(m.v) || m.v.ty !== "int"))) ok = false; }); return ok; };
+    const rows = new Map(before || []);
+    walk(body, (n) => {
+      if (n.k !== "idx" && n.k !== "store") return;
+      const a = n.arr;
+      if (a.k !== "idx" || a.arr.k !== "var" || changes.has(a.arr.v) || !(this.ty(a.arr) || {}).mat || !still(a.i)) return;
+      const k = this.key(a);
+      if (rows.has(k)) return;
+      const m = a.arr.v.l, p = this.local(I32), len = this.local(I64), i = this.local(I64);
+      this.raw(a.i); this.tee(i); this.get(i); this.get(m + 1); this.op(0x7c, 0x20, ...leb(i), ...i64(0), 0x59, 0x1b); this.set(i);
+      this.get(m); this.get(i); this.get(m + 2); this.op(0x7e, 0xa7, ...this.shift(this.ty(a)), 0x6a); this.set(p);
+      this.get(m + 2); this.op(...i64(0)); this.get(i); this.get(m + 1); this.op(0x54, 0x1b); this.set(len);
+      rows.set(k, { p, len });
+    });
+    this.rows = rows;
+    return before;
+  }
+  // how far an item is from the start of its list: 8 bytes for each number, and 1 for each bool
+  shift(ty) { return ty.arr === "bool" ? [] : [...i32(3), 0x74]; }
   make(n) {
     const count = this.local(I64), p = this.local(I32), end = this.local(I32);
     let a = null;
@@ -723,6 +761,7 @@ class Native {
         const ty = this.ty(s.arr);
         if (!ty || !ty.arr) this.err(s.at, "nativeList");
         this.address(s.arr, s.i);
+        if (ty.arr === "bool") { if (s.op) this.err(s.at, "nativeMix", s.op); this.bool(s.e); this.op(0x3a, 0, 0); return; }
         if (!s.op) { this.store(s.e, ty.arr); this.op(0x39, 3, 0); return; }
         // the item is read before the value is worked out
         const p = this.local(I32); this.tee(p); this.get(p); this.op(0x2b, 3, 0);
@@ -740,9 +779,11 @@ class Native {
         // the test is written twice, before the loop and at its end: one jump less each time around
         const always = s.c.k === "bool" && s.c.x, brk = this.open(0x02);
         if (!always) this.unless(s.c, brk);
+        const kept = this.keepRows([...s.body, s.c], null);
         const top = this.open(0x03), cont = this.open(0x02);
         this.loops.push({ brk, cont }); this.block_(s.body); this.loops.pop();
         this.close(); if (always) this.br(top); else this.when(s.c, top);
+        this.rows = kept;
         this.close(); this.close(); return;
       }
       case "for": this.forLoop(s); return;
@@ -755,8 +796,8 @@ class Native {
         const brk = this.open(0x02); this.get(i); this.get(len); this.op(0x59); this.br(brk, true);
         const top = this.open(0x03), cont = this.open(0x02);
         if (s.ix) { s.ix.rng = [0, 2 ** 28]; if (s.ix.assigned) this.err(s.at, "nativeStmt"); this.get(i); this.set(s.ix.l); }
-        if (cols !== null) { this.get(p); this.get(i); this.get(cols); this.op(0x7e, 0xa7, ...i32(3), 0x74, 0x6a); this.set(s.v.l); this.get(cols); this.set(s.v.l + 1); }
-        else { this.get(p); this.get(i); this.op(0xa7, ...i32(3), 0x74, 0x6a, 0x2b, 3, 0); if (aty.arr === "int" && s.v.ty === "int") this.op(0xb0); this.set(s.v.l); }
+        if (cols !== null) { this.get(p); this.get(i); this.get(cols); this.op(0x7e, 0xa7, ...this.shift({ arr: aty.mat }), 0x6a); this.set(s.v.l); this.get(cols); this.set(s.v.l + 1); }
+        else { this.get(p); this.get(i); this.op(0xa7, ...this.shift(aty), 0x6a, ...(aty.arr === "bool" ? [0x2d, 0, 0] : [0x2b, 3, 0])); if (aty.arr === "int" && s.v.ty === "int") this.op(0xb0); this.set(s.v.l); }
         this.loops.push({ brk, cont }); this.block_(s.body); this.loops.pop();
         this.close();
         this.get(i); this.op(...i64(1), 0x7c); this.tee(i); this.get(len); this.op(0x53); this.br(top, true);
@@ -800,6 +841,7 @@ class Native {
       else { if (isInt) this.op(0xb9); this.get(end); this.op(up ? (s.inc ? 0x65 : 0x63) : s.inc ? 0x66 : 0x64); }
     };
     const inner = !s.body.some((x) => ["for", "while", "each"].includes(x.k));
+    const kept = this.keepRows(s.body, v);
     if (endInt && s.step === 1 && inner && !v.assigned) this.vector(s, end);
     const brk = this.open(0x02); go(); this.op(0x45); this.br(brk, true);
     const top = this.open(0x03), cont = this.open(0x02);
@@ -809,6 +851,7 @@ class Native {
     if (isInt) { this.op(...i64(s.step), 0x7c); this.exact((v.assigned ? -MAX : v.rng[0]) + Math.min(0, s.step), (v.assigned ? MAX : v.rng[1]) + Math.max(0, s.step)); } else this.op(...f64(s.step), 0xa0);
     this.set(v.l); go(); this.br(top, true);
     this.close(); this.close();
+    this.rows = kept;
   }
 
   // ---------- SIMD: a loop over floats, several items at a time ----------
@@ -958,11 +1001,15 @@ class Native {
   }
 
   // ---------- the module ----------
-  compile() {
+  prepare() {
     const fns = [...this.fns.values()];
     for (const f of fns) this.signature(f);
     for (const f of fns) this.build(f);
     for (const f of fns) this.types(f);
+    return fns;
+  }
+  compile() {
+    const fns = this.prepare();
     // the parameters each function changes, itself or through the ones it calls
     for (const f of fns) f.writes = new Set();
     for (let changed = true; changed;) {
@@ -1021,7 +1068,7 @@ class Native {
       fns: fns.map((f) => ({
         name: f.name, decl: f.decl, simd: f.simd || 0,
         // i, f, b: int, float, bool; F, I: a list; M, J: a list of lists; in capitals with ! when the function changes it
-        params: f.params.map((p) => (typeof p.ty === "string" ? p.ty[0] : (p.ty.arr ? (p.ty.arr === "int" ? "I" : "F") : p.ty.mat === "int" ? "J" : "M") + (f.writes.has(p) ? "!" : ""))),
+        params: f.params.map((p) => (typeof p.ty === "string" ? p.ty[0] : (p.ty.arr ? ({ int: "I", float: "F", bool: "B" }[p.ty.arr]) : { int: "J", float: "M", bool: "N" }[p.ty.mat]) + (f.writes.has(p) ? "!" : ""))),
         ret: !f.ret ? "" : typeof f.ret === "string" ? f.ret[0] : f.retList ? (f.ret.arr === "int" ? "L" : "L") : "A", rand: !!f.rand,
       })),
     };

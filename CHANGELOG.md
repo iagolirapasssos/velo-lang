@@ -1,5 +1,13 @@
 # Changes
 
+## Next version
+
+- **Loops over numbers go to WebAssembly by themselves.** `for` and `while` over numbers and lists of numbers, anywhere in the program, with no types and no `@native`. In the 9 programs measured against C++ `-O2`, ordinary VelloScript went from 5 times the time to 1.45 times; [the page](docs/benchmarks.md) has each one, also the ones that gain nothing. The results, the errors and the order of the sums are the same. `VELO_AUTO=0` turns it off.
+- **Faster ordinary code**: lists of lists, comparisons, `==`, `%`, conditions, `len`, `min` and `max` of two values, `for i, x in xs`, `for k, v in map` and queues.
+- `parallel` also sends these loops ready to the other cores.
+- `@native` accepts the same matrix twice, and lists of `bool` take 8 times less memory there.
+- The compiler reads the source 2 to 3 times faster. The total time to compile changes little, because it now also prepares the loops.
+
 ## 1.12.0
 
 - In the interactive editor (`velo`), Ctrl+C typed just as `input()` showed its question closed the editor. Now it only stops the program, as it should.

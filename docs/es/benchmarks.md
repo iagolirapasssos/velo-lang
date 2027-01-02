@@ -1,4 +1,4 @@
-<!-- translated from docs/benchmarks.md, sha256 a18312891c84ab03 -->
+<!-- translated from docs/benchmarks.md, sha256 644250fbe3771cfc -->
 
 # Optimizaciones y mediciones de velocidad
 
@@ -6,8 +6,9 @@ Qué hace rápido a VelloScript, cuánto gana cada programa, dónde todavía pie
 
 ## Resumen
 
-- Una función marcada con [`@native`](native.html) tardó de media 1,25 veces el tiempo de C++ compilado con `-O2`, en 9 programas. La misma función sin la marca tardó 5 veces, y el JavaScript escrito a mano, 2,5 veces.
-- Entre programas cambia mucho: desde un tiempo igual al de C++, o menor, en los que usan listas y números enteros, hasta unas 3 veces el tiempo en el recursivo y en el modelo de Ising.
+- Un bucle sobre números, escrito de la manera común, tardó de media 1,45 veces el tiempo de C++ compilado con `-O2`, en 9 programas. En la 1.11.0 tardaba 5 veces. Desde la 1.13.0 el compilador hace una versión en WebAssembly de esos bucles [sin que nadie lo pida](native.html#bucles-que-no-necesitan-marca).
+- Una función marcada con [`@native`](native.html) tardó 1,24 veces, y el JavaScript escrito a mano, 2,3 veces.
+- Entre programas cambia mucho: desde un tiempo igual al de C++, o menor, en los que usan listas y números enteros, hasta 3 a 5 veces el tiempo en el recursivo y en el modelo de Ising.
 - C++ con la orden de usar todo lo que tiene el procesador (`-O3 -march=native -ffast-math`) sigue siendo más rápido en la mayoría, hasta 6 veces.
 - En la biblioteca `velloscience`, los autovalores de una matriz de 800 x 800 pasaron de 39 s a 0,7 s. NumPy lo hace en 0,12 s.
 
@@ -17,24 +18,41 @@ Milisegundos; menos es mejor.
 
 | Programa | C++ `-O2` | C++ rápido | JavaScript | VelloScript | con `@native` |
 |---|---|---|---|---|---|
-| conjunto de Mandelbrot | 210 | 219 | 222 | 212 | 228 |
-| `fib(38)` recursivo | 92 | 87 | 392 | 456 | 294 |
-| 5 cuerpos y gravedad | 102 | 107 | 186 | 234 | 211 |
-| matrices 500 x 500 | 55 | 26 | 183 | 346 | 40 |
-| calor en una cuadrícula, listas de listas | 96 | 63 | 495 | 5381 | 96 |
-| modelo de Ising | 229 | 203 | 479 | 1344 | 681 |
-| integral de sin y exp | 199 | 43 | 249 | 238 | 269 |
-| producto escalar, `reorder: true` | 236 | 61 | 365 | 2164 | 88 |
-| Collatz, números enteros | 216 | 220 | 1455 | 1719 | 207 |
+| conjunto de Mandelbrot | 209 | 225 | 224 | 229 | 225 |
+| `fib(38)` recursivo | 91 | 71 | 307 | 465 | 293 |
+| 5 cuerpos y gravedad | 104 | 111 | 166 | 201 | 204 |
+| matrices 500 x 500 | 60 | 29 | 186 | 46 | 43 |
+| calor en una cuadrícula, listas de listas | 102 | 63 | 459 | 101 | 98 |
+| modelo de Ising | 214 | 203 | 415 | 615 | 571 |
+| integral de sin y exp | 198 | 44 | 248 | 219 | 259 |
+| producto escalar, `reorder: true` | 197 | 49 | 293 | 262 | 88 |
+| Collatz, números enteros | 221 | 227 | 1454 | 177 | 204 |
 
 *C++ rápido* es `-O3 -march=native -ffast-math`, que puede cambiar los últimos dígitos de los resultados. Las otras versiones dieron los mismos resultados.
 
 Cómo leer la tabla:
 
-- **Calor, matrices, producto escalar y Collatz** son los que más ganan. En los tres primeros, la versión común comprueba cada índice en todos los pasos; `@native` comprueba la mayoría una sola vez, antes del bucle, y trabaja con dos números a la vez. Collatz gana con los enteros de verdad: JavaScript calcula los restos con números con decimales.
-- **Mandelbrot, la integral y los 5 cuerpos** ganan poco o nada. Son cuentas con pocas variables, que JavaScript ya compila bien, y `sin` y `exp` son las mismas funciones en las dos versiones. En la integral, `@native` fue un poco más lento.
-- **Fibonacci e Ising** se quedan en unas 3 veces el tiempo de C++: uno es solo llamadas a funciones, y el otro salta por la lista con índices y números al azar que no se pueden conocer antes del bucle.
-- **El producto escalar** es más rápido que C++ `-O2` porque `reorder: true` permite sumar en otro orden, algo que C++ solo hace cuando se le pide. El C++ rápido vuelve a ir por delante.
+- **Calor, matrices y Collatz** son los que más ganan, con o sin `@native`. La comprobación de los índices se hace una sola vez, antes del bucle, y los bucles simples trabajan con dos números a la vez. Collatz gana con los enteros de verdad: JavaScript calcula los restos con números con decimales.
+- **Mandelbrot, la integral y los 5 cuerpos** ganan poco o nada. Son cuentas con pocas variables, que JavaScript ya compila bien, y `sin` y `exp` son las mismas funciones en todas las versiones.
+- **Fibonacci** es solo llamadas a funciones, sin bucle, así que la versión común sigue en JavaScript. **Ising** salta por la lista con índices y números al azar que no se pueden conocer antes del bucle: aquí el JavaScript escrito a mano todavía es más rápido.
+- **El producto escalar** con `reorder: true` es más rápido que C++ `-O2` porque permite sumar en otro orden, algo que C++ solo hace cuando se le pide. El bucle común nunca cambia el orden, así que mantiene los mismos últimos dígitos.
+
+## Programas de todos los días
+
+Milisegundos de programas escritos como lo haría un principiante, sin tipos y sin `@native`. Están en [`bench/everyday`](https://github.com/iagolirapasssos/velo-lang/tree/main/bench/everyday).
+
+| Programa | 1.12.0 | 1.13.0 |
+|---|---|---|
+| producto de matrices de 300 x 300, listas de listas | 278 | 74 |
+| juego de la vida, 400 x 400, 100 pasos | 2453 | 454 |
+| 300 cuerpos en una clase, 100 pasos | 312 | 42 |
+| mayor parte común de dos listas de 3.000 elementos | 363 | 286 |
+| suma de los primos hasta un millón | 352 | 134 |
+| pi con 20 millones de puntos, fuera de toda función | 710 | 303 |
+| ordenación de burbuja de 6.000 números | 127 | 85 |
+| criba de los primos hasta 5 millones | 131 | 148 |
+
+La criba no gana: es una pasada simple por una lista larga, y copiar la lista cuesta tanto como el bucle. Textos, mapas, objetos y ordenación ya estaban cerca del JavaScript escrito a mano; lo que estaba atrás ahora también lo está: `for i, x in xs` pasó de 13 ms a 1 ms con 300.000 elementos, y una cola de 200.000 pasos, de 15 ms a 3 ms.
 
 ## Matrices
 
@@ -76,8 +94,8 @@ En las bibliotecas:
 
 ## Cómo se midió
 
-- Una máquina virtual con 2 núcleos de un Intel Xeon de 2,1 GHz, Linux x64, Node.js 22.24, g++ 13.3, el 1 de enero de 2027, con el código de la versión 1.11.0.
-- Nueve programas: cada proceso hace el trabajo 3 veces y se queda con la mejor. La tabla tiene el valor central de 7 procesos, con las versiones por turnos. Entre el más rápido y el más lento de los 7 hubo por lo general menos de un 15% de diferencia, y como mucho un 28%.
+- Una máquina virtual con 2 núcleos de un Intel Xeon de 2,1 GHz, Linux x64, Node.js 22.24, g++ 13.3, el 1 de enero de 2027, con el código de la versión 1.13.0. Las tablas de matrices son de la 1.11.0.
+- Nueve programas: cada proceso hace el trabajo 3 veces y se queda con la mejor. La tabla tiene el valor central de 7 procesos, con las versiones por turnos. Esta máquina es compartida, y entre el más rápido y el más lento de los 7 la diferencia pasó del 20% varias veces. Los programas de todos los días: el valor central de 5.
 - Matrices: el valor central de 5 ejecuciones. Arranque: el central de 11.
 - Las medias son geométricas, del tiempo dividido por el de C++ `-O2`.
 - El tiempo de compilar no se incluye. C++ compila antes; VelloScript y JavaScript se calientan en la primera de las 3 ejecuciones.

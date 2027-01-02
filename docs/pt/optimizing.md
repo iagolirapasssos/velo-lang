@@ -1,4 +1,4 @@
-<!-- translated from docs/optimizing.md, sha256 b472db2110ebbefe -->
+<!-- translated from docs/optimizing.md, sha256 cd8ce3b27b362884 -->
 
 # Deixar os programas mais rápidos
 
@@ -83,7 +83,7 @@ velo build app.velo --exe --release
 
 ## 5. Passe a parte pesada para C++
 
-Antes, experimente [`@native`](native.html) em cima da função: com números e listas de números, ela muitas vezes chega perto do C++ sem sair da VelloScript.
+Laços sobre números e listas de números já vão [sozinhos](native.html#laços-que-não-precisam-de-marca) para WebAssembly. Marque a função com [`@native`](native.html) para ter certeza disso, ou quando ela não tem laço: muitas vezes chega perto do C++ sem sair da VelloScript.
 
 Para contas pesadas com muitos dados, escreva só aquela parte em C++. C++ compila para código de máquina e é a mais rápida das linguagens com que a VelloScript trabalha. O C++ compilado fica em cache, então só compila uma vez:
 
@@ -105,4 +105,4 @@ Veja [Usar bibliotecas de outras linguagens](libraries.html#c) para arquivos C++
 
 ## Quão rápida é a VelloScript?
 
-A VelloScript compila para JavaScript que roda no motor V8, que transforma o código mais usado em código de máquina. Com tipos, a maioria dos programas leva mais ou menos o mesmo tempo que o JavaScript escrito à mão. Laços com listas podem levar de 2 a 11 vezes esse tempo, por causa da conferência de cada índice; [`@native`](native.html) tira a maior parte desse custo. As medições estão em [Otimizações e medições de velocidade](benchmarks.html). Veja a tabela em [Como o compilador funciona](compiler.html#speed).
+A VelloScript compila para JavaScript que roda no motor V8, que transforma o código mais usado em código de máquina. Com tipos, a maioria dos programas leva mais ou menos o mesmo tempo que o JavaScript escrito à mão. Laços longos sobre números vão [sozinhos](native.html#laços-que-não-precisam-de-marca) para WebAssembly, e em geral são mais rápidos que isso. As medições estão em [Otimizações e medições de velocidade](benchmarks.html). Veja a tabela em [Como o compilador funciona](compiler.html#speed).

@@ -1,0 +1,70 @@
+fn time(name, f) {
+  var best = inf
+  for _ in 0..5 {
+    let t = performance.now()
+    f()
+    best = min(best, performance.now() - t)
+  }
+  print("{name}\t{best:.1f}")
+}
+fn fib(n) { if n < 2 { return n }
+  return fib(n - 1) + fib(n - 2) }
+class Item { fn init(name, n) { self.name = name
+    self.n = n }
+  fn twice() { return self.n * 2 } }
+let words = ["w" + str(i * 7919 % 50021) for i in 0..200000]
+let nums = [(i * 7919) % 1000003 for i in 0..300000]
+let items = [Item("a" + str(i), (i * 31) % 1009) for i in 0..200000]
+let text = words.join(" ")
+time("fib", () => fib(30))
+time("sorted", () => sorted(nums))
+time("sort_by", () => items.sort_by(x => x.n))
+time("sort_key", () => sorted(items, key: x => x.n))
+time("count_map", fn() { var m = {}
+  for w in words { m[w] = (m[w] ?? 0) + 1 } })
+time("map_filter", () => nums.map(x => x * 2).filter(x => x % 3 == 0).reduce((a, b) => a + b, 0))
+time("for_in", fn() { var s = 0
+  for x in nums { if x % 2 == 0 { s += x } } })
+time("comprehension", () => [x * x for x in nums if x % 3 == 1])
+time("method", fn() { var s = 0
+  for it in items { s += it.twice() } })
+time("split_join", () => text.split(" ").map(w => w.upper()).join("-"))
+time("template", fn() { let out = []
+  for i in 0..200000 { out.push("item {i}: {i * 2}") } })
+time("chars", fn() { var n = 0
+  for c in text { if c == "w" { n += 1 } } })
+time("enumerate", fn() { var s = 0
+  for i, x in nums { s += i * x } })
+time("items", fn() { var s = 0
+  let m = {a: 1, b: 2, c: 3}
+  for _ in 0..50000 { for k, v in m { s += v } } })
+time("match", fn() { var s = 0
+  for x in nums { s += match x % 4 { 0 => 1
+    1 => 2
+    _ => 3 } } })
+time("set_in", fn() { let st = set(nums)
+  var n = 0
+  for x in nums { if x + 1 in st { n += 1 } } })
+time("queue", fn() { let q = [0]
+  var seen = 0
+  while len(q) > 0 and seen < 200000 { let x = q.pop()
+    seen += 1
+    q.push(x + 1)
+    if x % 2 == 0 { q.push(x) } } })
+time("equals", fn() { var n = 0
+  for i in 0..200000 { if words[i] == words[i // 2] { n += 1 } } })
+time("closure", fn() { let add = n => x => x + n
+  let f = add(3)
+  var s = 0
+  for i in 0..1000000 { s = f(s) } })
+time("strbuild", fn() { var s = ""
+  for i in 0..300000 { s += "x" } })
+time("json", () => JSON.parse(JSON.stringify(items)))
+time("try", fn() { var n = 0
+  for i in 0..100000 { try { if i % 10 == 0 { throw Error("x") } } catch e { n += 1 } } })
+time("default_args", fn() { fn g(a, b = 2, c = 3) = a + b + c
+  var s = 0
+  for i in 0..500000 { s += g(i) } })
+time("named_args", fn() { fn g(a, b = 2, c = 3) = a + b + c
+  var s = 0
+  for i in 0..500000 { s += g(i, c: 4) } })

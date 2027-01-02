@@ -81,7 +81,7 @@ velo build app.velo --exe --release
 
 ## 5. Move the hot part to C++
 
-First try [`@native`](native.html) above the function: with numbers and lists of numbers it often comes close to C++, without leaving VelloScript.
+Loops over numbers and lists of numbers already go to WebAssembly [by themselves](native.html#loops-that-need-no-mark). Mark the function with [`@native`](native.html) to be sure of it, or when it has no loop: it often comes close to C++, without leaving VelloScript.
 
 For heavy math on large data, write that one part in C++. C++ compiles to machine code and is the fastest of the languages VelloScript works with. Compiled C++ is kept in a cache, so it compiles only once:
 
@@ -103,4 +103,4 @@ See [Using libraries from other languages](libraries.html#c) for C++ files and c
 
 ## How fast is VelloScript?
 
-VelloScript compiles to JavaScript that runs on the V8 engine, which turns hot code into machine code. With types, most programs take about the same time as hand-written JavaScript. Loops over lists can take 2 to 11 times as long, because of the checks of each index; [`@native`](native.html) takes most of that cost away. [Optimizations and benchmarks](benchmarks.html) has the measurements. See the table in [How the compiler works](compiler.html#speed).
+VelloScript compiles to JavaScript that runs on the V8 engine, which turns hot code into machine code. With types, most programs take about the same time as hand-written JavaScript. Long loops over numbers go to WebAssembly [by themselves](native.html#loops-that-need-no-mark), and are usually faster than that. [Optimizations and benchmarks](benchmarks.html) has the measurements. See the table in [How the compiler works](compiler.html#speed).

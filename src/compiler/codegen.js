@@ -1,7 +1,8 @@
 // VelloScript code generator: checks the AST and compiles it to fast, modern JavaScript.
 import { VeloError } from "./lexer.js";
 import { t } from "./i18n.js";
-import { compileNative } from "./native.js";
+import { compileNative, Native } from "./native.js";
+import { compileLoop } from "./auto.js";
 import { BUILTINS, STD_MODULES, JS_GLOBALS, TYPE_NAMES, JS_RESERVED, VELO_LIBS } from "./names.js";
 
 // JavaScript classes that can be a type: fn f(d: Date)
@@ -93,6 +94,8 @@ function annType(ann) {
   if (ann.name === "bool") return "bool";
   return null;
 }
+// nodes with nothing inside: a walk over the tree does not need to look at them
+const LEAF = { __proto__: null, Name: true, Num: true, Str: true, Bool: true, Nil: true, Self: true, Break: true, Continue: true };
 function collectAssigns(program) {
   const m = new Map();
   // m.decls: the values of `let` and `var` declarations of each plain name; m.bound: names that something else
@@ -103,8 +106,8 @@ function collectAssigns(program) {
   const add = (name, rec) => { if (!m.has(name)) m.set(name, []); m.get(name).push(rec); };
   const bindNames = (x) => { if (!x) return; if (typeof x === "string") { m.bound.add(x); return; } if (Array.isArray(x)) { x.forEach(bindNames); return; } if (typeof x === "object") { if (x.type === "Name") m.bound.add(x.name); else if (x.name && typeof x.name === "string" && !x.type) m.bound.add(x.name); for (const k in x) if (k !== "line" && k !== "col" && typeof x[k] === "object") bindNames(x[k]); } };
   const walk = (n) => {
-    if (!n || typeof n !== "object") return;
-    if (Array.isArray(n)) { n.forEach(walk); return; }
+    if (!n || typeof n !== "object" || LEAF[n.type]) return;
+    if (Array.isArray(n)) { for (let i = 0; i < n.length; i++) walk(n[i]); return; }
     if (n.type === "VarDecl") {
       if (n.target.type === "Name") { if (!m.decls.has(n.target.name)) m.decls.set(n.target.name, []); m.decls.get(n.target.name).push(n); }
       else bindNames(n.target);
@@ -132,8 +135,8 @@ function collectFieldTypes(program) {
   const types = new Map(), bad = new Set();
   const litT = (v) => (!v ? null : v.type === "Num" || (v.type === "Unary" && v.op === "-" && v.arg.type === "Num") ? "num" : v.type === "Str" || v.type === "Template" ? "str" : v.type === "Bool" ? "bool" : null);
   const walk = (n) => {
-    if (!n || typeof n !== "object") return;
-    if (Array.isArray(n)) { n.forEach(walk); return; }
+    if (!n || typeof n !== "object" || LEAF[n.type]) return;
+    if (Array.isArray(n)) { for (let i = 0; i < n.length; i++) walk(n[i]); return; }
     if (n.type === "ClassDecl") {
       for (const f of n.fields) {
         const t = annType(f.ann);
@@ -223,9 +226,11 @@ export class CodeGen {
       this.map.splice(1, 0, ...this.typeRefLines.map(() => this.map[0] || 1));
       return { code: this.lines.join("\n") + "\n", map: this.map, deps: this.deps, uses: this.uses, declared: Object.fromEntries(declared) };
     }
+    this.program = program;
     this.prepareNative(program);
     this.stmts(program.body);
     this.declareTemps();
+    if (this.autoLines) { this.lines.splice(1, 0, ...this.autoLines.values()); this.map.splice(1, 0, ...[...this.autoLines].map(() => 1)); }
     if (this.nativeLines) { this.lines.splice(1, 0, ...this.nativeLines.map((x) => x[0])); this.map.splice(1, 0, ...this.nativeLines.map((x) => x[1])); }
     if (this.typeRefLines.length) { this.lines.splice(1, 0, ...this.typeRefLines); this.map.splice(1, 0, ...this.typeRefLines.map(() => this.map[0] || 1)); }
     // the names other files can use from this one (pub), so t.Nada can be an error when the program is compiled
@@ -390,12 +395,14 @@ export class CodeGen {
         return;
       }
       case "While": {
-        this.emit(`while (${this.cond(s.test)}) {`);
-        this.ind++; this.ctx.loops++; this.blockBody(s.body); this.ctx.loops--; this.ind--;
-        this.emit("}");
+        this.autoLoop(s, () => {
+          this.emit(`while (${this.cond(s.test)}) {`);
+          this.ind++; this.ctx.loops++; this.blockBody(s.body); this.ctx.loops--; this.ind--;
+          this.emit("}");
+        });
         return;
       }
-      case "For": return this.forStmt(s);
+      case "For": return this.autoLoop(s, () => this.forStmt(s));
       case "Return":
         if (!this.ctx.fn) this.err(t("returnOutside"), s);
         // an if or match used as a value is compiled to its own small function, so return would leave only that
@@ -455,7 +462,10 @@ export class CodeGen {
     if (e.type === "Paren") return this.cond(e.expr);
     const code = this.expr(e);
     if (e.type === "Bool" || this.infer(e) === "bool" || this.infer(e) === "num") return code;
-    return `__v.truthy(${code})`;
+    if (this.containsAwait(e)) return `__v.truthy(${code})`;
+    // true and false are known right here; only other values ask the helper
+    const x = e.type === "Name" && /^[A-Za-z_$][\w$]*$/.test(code) ? code : this.fresh("i");
+    return `(${x === code ? x : `(${x} = ${code})`} === true || (${x} !== false && __v.truthy(${x})))`;
   }
 
   // Type of an expression when it can be known at compile time: "num", "str", "bool" or null.
@@ -775,7 +785,7 @@ export class CodeGen {
     this.lines = []; this.map = []; this.ind = 1;
     let head;
     this.withScope("fn", (sc) => {
-      for (const p of f.params || []) sc.vars.set(p.name, { kind: "var", pann: p.ann && p.ann.kind === "name" && !p.ann.optional ? p.ann.name : null });
+      for (const p of f.params || []) sc.vars.set(p.name, { kind: "var", pann: p.ann && p.ann.kind === "name" && !p.ann.optional ? p.ann.name : null, full: p.ann });
       for (const p of f.params || []) if (!p.rest) sc.vars.get(p.name).t = this.settle(p.name, annType(p.ann));
       // a parameter typed [int] or [float]: its items are numbers (checked when read, like typed fields)
       for (const p of f.params || []) {
@@ -889,7 +899,7 @@ export class CodeGen {
   }
   // one walk before the code is written: misplaced ...xs, and the types of the fields of each class
   preWalk(x, allowed = false) {
-    if (!x || typeof x !== "object") return;
+    if (!x || typeof x !== "object" || LEAF[x.type]) return;
     if (Array.isArray(x)) { for (const y of x) this.preWalk(y, allowed); return; }
     if (x.type === "Spread" && !allowed) this.err(t("spreadPlace"), x);
     if (x.type === "ClassDecl") for (const f of x.fields) if (f.ann && !f.isStatic && f.ann.kind === "name" && !f.ann.optional) this.fieldSpecs.set(f.name, f.ann.name);
@@ -1065,9 +1075,36 @@ export class CodeGen {
     } else this.emit(`import * as ${this.id(defName)} from ${from};`);
   }
 
+  // a loop over numbers also gets a WebAssembly version, used when there is much to do (see auto.js)
+  autoLoop(s, plain) {
+    if (this.opts.repl || this.opts.auto === false || this.inAuto) return plain();
+    if (!this.autoTop) this.autoTop = new Native(this.program, [], { file: this.opts.file, useNames: (u) => this.useNames(u) }).top;
+    const cls = this.ctx.cls;
+    const res = compileLoop(s, {
+      scope: this.ctx.scope, topScope: this.topScope, top: this.autoTop, id: (n) => this.id(n), useNames: (u) => this.useNames(u),
+      // a field of this class that is surely a plain one: no getter can run
+      field: (prop) => (cls && cls.methods && !cls.parent && !cls.methods.some((m) => m.name === prop) && !(cls.accessors || []).some((m) => m.name === prop) ? this.expr({ type: "Member", obj: { type: "Self" }, prop, line: s.line, col: s.col }) : null),
+    });
+    if (!res) return plain();
+    let text = "";
+    for (let i = 0; i < res.bytes.length; i += 4096) text += String.fromCharCode(...res.bytes.slice(i, i + 4096));
+    // the same loop has the same name in every file, and a function sent to another thread does not need the module there
+    let h1 = 0x811c9dc5, h2 = 0x1234567;
+    const all = text + JSON.stringify([res.imports, res.spec]);
+    for (let i = 0; i < all.length; i++) { const c = all.charCodeAt(i); h1 = Math.imul(h1 ^ c, 0x01000193); h2 = Math.imul(h2 ^ c, 0x5bd1e995) ^ (h2 >>> 13); }
+    const key = JSON.stringify((h1 >>> 0).toString(36) + (h2 >>> 0).toString(36));
+    (this.autoLines ||= new Map()).set(key, `__v.loop(${key}, ${JSON.stringify(btoa(text))}, ${JSON.stringify(res.imports)}, ${JSON.stringify(res.spec)});`);
+    const w = this.fresh("w"), o = this.fresh("o");
+    this.emit(`{ let ${w} = ${res.cost}, ${o} = null;`);
+    this.emit(`if (${w} > 20000 && (${o} = __v.auto(${key}, ${w}, [${res.args.join(", ")}])) !== null) {${res.outs.map(([v, ty], i) => ` ${v} = ${o}[${i}]${ty === "bool" ? " !== 0" : ""};`).join("")} } else {`);
+    this.ind++; this.inAuto = true;
+    try { plain(); } finally { this.ind--; this.inAuto = false; }
+    this.emit("} }");
+  }
   forStmt(s) {
     const it = s.iter;
     const names = s.names;
+    let closing = "}";
     this.ctx.loops++;
     if (it.type === "Range" && names.length === 1) {
       const v = this.id(names[0]);
@@ -1092,7 +1129,13 @@ export class CodeGen {
       // zip(...), enumerate(...) and items(...) give pairs: `for a, b in zip(xs, ys)` takes the two values of each pair
       const pairs = it.type === "Call" && ((it.callee.type === "Name" && ["zip", "enumerate", "items"].includes(it.callee.name) && !this.ctx.scope.lookup(it.callee.name)) ||
         (it.callee.type === "Member" && it.callee.obj.type === "Name" && ["lists", "maps"].includes(it.callee.obj.name) && ["zip", "enumerate", "items", "to_pairs"].includes(it.callee.prop)));
-      this.emit(`for (let [${names.map((n) => this.id(n)).join(", ")}] of ${pairs ? `__v.iter(${this.expr(it)})` : `__v.entries(${this.expr(it)})`}) {`);
+      if (!pairs && names.length === 2) {
+        const e = this.fresh("e"), j = this.fresh("j"), p = this.fresh("p");
+        this.emit(`const ${e} = __v.each(${this.expr(it)});`);
+        this.emit(`try { for (let ${j} = 0; ${e}.it === null ? ${j} < ${e}.v.length : ${e}.next(); ${j}++) {`);
+        this.emit(`  const ${p} = ${e}.it === null ? ${j} : 0; let ${this.id(names[0])} = ${e}.k === null ? ${p} : ${e}.k[${p}], ${this.id(names[1])} = ${e}.v[${p}];`);
+        closing = `} } finally { ${e}.close(); }`;
+      } else this.emit(`for (let [${names.map((n) => this.id(n)).join(", ")}] of ${pairs ? `__v.iter(${this.expr(it)})` : `__v.entries(${this.expr(it)})`}) {`);
     }
     this.ind++;
     const numeric = it.type === "Range" && names.length === 1 && this.infer(it.start) === "num" && (!s.step || this.infer(s.step) === "num");
@@ -1102,7 +1145,7 @@ export class CodeGen {
     });
     this.ind--;
     this.ctx.loops--;
-    this.emit("}");
+    this.emit(closing);
   }
 
   assign(s) {
@@ -1174,7 +1217,18 @@ export class CodeGen {
       if (binop && !(plain(tg.obj) && plain(tg.index))) {
         // xs[f()] += 1: the list and the index are worked out once, so f() runs only once
         const ot = this.fresh("o"), it = this.fresh("k");
+        if (["+", "-", "*", "/"].includes(binop)) {
+          const xt = this.fresh("x"), yt = this.fresh("y");
+          this.emit(`{ const ${ot} = ${o}, ${it} = ${i}; if ((${it} >>> 0) === ${it} && Array.isArray(${ot}) && ${it} < ${ot}.length) { const ${xt} = ${ot}[${it}], ${yt} = ${value}; ${ot}[${it}] = typeof ${xt} === "number" && typeof ${yt} === "number" ? ${xt} ${binop} ${yt} : ${this.binop(binop, xt, yt)}; } else { const ${xt} = __v.idx(${ot}, ${it}), ${yt} = ${value}; __v.setIdx(${ot}, ${it}, ${this.binop(binop, xt, yt)}); } }`);
+          return;
+        }
         this.emit(`{ const ${ot} = ${o}, ${it} = ${i}; __v.setIdx(${ot}, ${it}, ${this.binop(binop, `__v.idx(${ot}, ${it})`, value)}); }`);
+        return;
+      }
+      if (!binop && this.infer(tg.index) !== "str" && tg.index.type !== "Str") {
+        // w[i][j] = v: a list is changed right here; maps, negative indexes and new items use the full version
+        const ot = this.fresh("o"), it = this.fresh("k"), vt = this.fresh("x");
+        this.emit(`{ const ${ot} = ${o}, ${it} = ${i}, ${vt} = ${value}; if ((${it} >>> 0) === ${it} && Array.isArray(${ot}) && ${it} < ${ot}.length) ${ot}[${it}] = ${vt}; else __v.setIdx(${ot}, ${it}, ${vt}); }`);
         return;
       }
       const rhs = binop ? this.binop(binop, `__v.idx(${o}, ${i})`, value) : value;
@@ -1207,7 +1261,7 @@ export class CodeGen {
       this.emit(vt === "str" || (tt === "num" && vt === "num") ? `${lv} += ${value};` : `${lv} += __v.str(${value});`);
       return;
     }
-    if (["+", "-", "*"].includes(binop) && tg.type === "Name" && (tt === null || tt === "num") && (vt === null || vt === "num") && !["Str", "Template", "List", "Map"].includes(s.value.type)) {
+    if (["+", "-", "*"].includes(binop) && tg.type === "Name" && (tt === null || tt === "num") && (vt === null || vt === "num" || vt === "fnum") && !["Str", "Template", "List", "Map"].includes(s.value.type)) {
       // t += m[k] with types not known: plain math when both are numbers at run time
       const y = this.fresh("y");
       const helper = binop === "+" ? "add" : binop === "-" ? "sub" : "mul";
@@ -1389,7 +1443,7 @@ export class CodeGen {
     let found = false;
     const walk = (n) => {
       if (!n || found || typeof n !== "object") return;
-      if (Array.isArray(n)) { n.forEach(walk); return; }
+      if (Array.isArray(n)) { for (let i = 0; i < n.length; i++) walk(n[i]); return; }
       if (n.type === "Await" || n.type === "Extern" || (n.type === "Use")) { found = true; return; }
       if (n.type === "Lambda" || n.type === "FnDecl") return;
       for (const k in n) if (k !== "line" && k !== "col") walk(n[k]);
@@ -1502,6 +1556,7 @@ export class CodeGen {
   }
   isLit(e) { return e.type === "Num" || e.type === "Str" || e.type === "Bool" || e.type === "Nil"; }
 
+  // one short method per kind of expression: a small frame here allows deeper expressions
   expr(e) {
     switch (e.type) {
       case "Num":
@@ -1511,23 +1566,8 @@ export class CodeGen {
       case "Str": return JSON.stringify(e.value);
       case "Bool": return String(e.value);
       case "Nil": return "null";
-      case "Template": {
-        let s = "`";
-        for (const p of e.parts) {
-          if (typeof p === "string") s += p.replace(/[`\\]/g, (c) => "\\" + c).replace(/\$\{/g, "\\${");
-          else s += p.spec ? `\${__v.fmt(${this.expr(p.expr)}, ${JSON.stringify(p.spec)})}` : `\${__v.str(${this.expr(p.expr)})}`;
-        }
-        return s + "`";
-      }
-      case "Name": {
-        const v = this.resolve(e.name, e);
-        if (e.name === "pi" && v.kind === "global") return "Math.PI";
-        if (e.name === "inf" && v.kind === "global") return "Infinity";
-        if (e.name === "nan" && v.kind === "global") return "NaN";
-
-        if (v.kind === "global" && BUILTINS.includes(e.name)) return `__v.b.${e.name}`;
-        return this.id(e.name);
-      }
+      case "Template": return this.template(e);
+      case "Name": return this.nameExpr(e);
       case "Self":
         if (!this.ctx.cls && !this.ctx.inMethod) this.err(t("selfOutside"), e);
         return "this";
@@ -1536,116 +1576,23 @@ export class CodeGen {
         return "super";
       case "Paren": return `(${this.expr(e.expr)})`;
       case "List": return `[${e.items.map((x) => this.expr(x)).join(", ")}]`;
-      case "Map": {
-        const parts = e.entries.map((en) => {
-          if (en.spread) return `...${this.expr(en.spread)}`;
-          // "__proto__" as a written key must be a key, not the prototype: [..] makes it one
-          const k = en.key.type === "Str" ? (en.key.value === "__proto__" ? `["__proto__"]` : JSON.stringify(en.key.value)) : en.key.type === "Computed" ? `[${this.expr(en.key.expr)}]` : `[${this.expr(en.key)}]`;
-          return `${k}: ${this.expr(en.value)}`;
-        });
-        // maps have no prototype: "constructor" is an ordinary key and JSON cannot pollute other maps
-        return `({ __proto__: __v.MAP_PROTO${parts.length ? ", " + parts.join(", ") : ""} })`;
-      }
+      case "Map": return this.mapExpr(e);
       case "Raw": return e.code; // JavaScript that the compiler already wrote
       case "Spread": return `...${this.expr(e.arg)}`;
       case "Range": return `__v.range(${this.expr(e.start)}, ${this.expr(e.end)}, ${e.inclusive})`;
-      case "Comprehension": {
-        const saved = this.ctx.scope;
-        this.ctx.scope = new Scope(saved, "block");
-        for (const n of e.names) this.ctx.scope.vars.set(n, { kind: "let" });
-        if (e.names.length === 1 && e.iter.type === "Range" && this.infer(e.iter.start) === "num") this.ctx.scope.vars.get(e.names[0]).t = "num";
-        const params = e.names.length === 1 ? this.id(e.names[0]) : `[${e.names.map((n) => this.id(n)).join(", ")}]`;
-        const iter = this.expr(e.iter);
-        const src = e.names.length === 1 ? `__v.iter(${iter})` : `__v.entries(${iter})`;
-        const body = this.expr(e.expr);
-        const cond = e.cond ? this.cond(e.cond) : null; // VelloScript truthiness: an empty list or text counts as false
-        this.ctx.scope = saved;
-        // await inside: build the list in an async loop, one item after the other
-        if (this.containsAwait(e)) return `(await (async () => { const __r = []; for (const ${params} of ${src}) ${cond ? `if (${cond}) ` : ""}__r.push(${body}); return __r; })())`;
-        // a single loop that builds the list: faster than filter + map
-        if (e.names.length === 1 && e.iter.type === "Range" && this.infer(e.iter.start) === "num") {
-          const v = this.id(e.names[0]);
-          if (!cond && ["Num", "Bool", "Nil"].includes(e.expr.type)) {
-            // [false for _ in 0..n]: one fill instead of a push per item
-            const count = e.iter.inclusive ? `Math.floor(__e - __s) + 1` : `Math.ceil(__e - __s)`;
-            return `((__s, __e) => new Array(Math.max(0, ${count})).fill(${body}))(${this.expr(e.iter.start)}, ${this.expr(e.iter.end)})`;
-          }
-          return `(() => { const __r = []; for (let ${v} = ${this.expr(e.iter.start)}, __e = ${this.expr(e.iter.end)}; ${v} ${e.iter.inclusive ? "<=" : "<"} __e; ${v}++) ${cond ? `if (${cond}) ` : ""}__r.push(${body}); return __r; })()`;
-        }
-        return `(() => { const __r = []; for (const ${params} of ${src}) ${cond ? `if (${cond}) ` : ""}__r.push(${body}); return __r; })()`;
-      }
-      case "Unary": {
-        const a = this.expr(e.arg);
-        if (e.op === "not") return this.infer(e.arg) === "bool" ? `!(${a})` : `!__v.truthy(${a})`;
-        // -x of a value that may not be a number: the helper explains instead of giving NaN or -0
-        if (e.op === "-" && !["num", "fnum"].includes(this.infer(e.arg)) && e.arg.type !== "Num") return `__v.neg(${a})`;
-        if (e.op === "~" && !["num", "fnum"].includes(this.infer(e.arg)) && e.arg.type !== "Num") return `__v.bnot(${a})`;
-        return `(${e.op}${a})`;
-      }
+      case "Comprehension": return this.comprehension(e);
+      case "Unary": return this.unary(e);
       case "Await":
         if (!this.ctx.isAsync && this.ctx.fn && !this.ctx.fn.iife) this.err(t("awaitOutside"), e);
         return `(await ${this.expr(e.arg)})`;
-      case "UseExpr": {
-        // a module loaded on demand: a promise with its pub names
-        const spec = JSON.stringify(e.source);
-        if (e.lang === "js") return this.opts.target === "esm" ? `import(${spec}).then(__v.unwrapJs)` : `__v.importJs(${spec})`;
-        let src = e.source;
-        if (!/\.vell?o$/.test(src)) src += ".velo";
-        if (this.opts.libPath) this.err(t("useValue"), e);
-        this.deps.push(src);
-        if (this.opts.target === "esm") return `import(${JSON.stringify(src)})`;
-        return `__v.importVelo(${JSON.stringify(src)}, ${this.opts.target === "web" ? "null" : "import.meta.url"})`;
-      }
+      case "UseExpr": return this.useExpr(e);
       case "Yield":
         if (!this.ctx.gen || this.ctx.exprBlock) this.err(t("yieldOutside"), e);
         return `(yield ${e.arg ? this.expr(e.arg) : ""})`;
       case "Binary": return this.binary(e);
       case "Cond": return `(${this.cond(e.test)} ? ${this.expr(e.cons)} : ${this.expr(e.alt)})`;
-      case "Pipe": {
-        const r = e.right;
-        const l = this.expr(e.left);
-        if (r.type === "Call") {
-          const rest = this.callArgs(r.args);
-          const at = this.callAt(r.callee, `${l}${rest ? ", " + rest : ""}`);
-          if (at) return at;
-          const callee = this.expr(r.callee);
-          return `${callee}(${l}${rest ? ", " + rest : ""})`;
-        }
-        return this.callAt(r, l) || `${this.expr(r)}(${l})`;
-      }
-      case "Call": {
-        let info = null;
-        if (e.callee.type === "Name") info = this.ctx.scope.lookup(e.callee.name);
-        // xs.sort() orders a list like sorted(xs), and xs.sort(x => x.v) by a key; xs.sort((a, b) => ...) compares
-        if (e.callee.type === "Member" && e.callee.prop === "sort" && !e.callee.optional && !e.optional && e.args.length < 2 && !e.args.some((a) => a.type === "NamedArg" || a.type === "Spread")) return `__v.sortIn(${[e.callee.obj, ...e.args].map((a) => this.expr(a)).join(", ")})`;
-        const at = e.optional ? null : this.callAt(e.callee, () => this.callArgs(e.args));
-        if (at) return at;
-        const callee = this.expr(e.callee);
-        if (e.callee.type === "Name" && info === null && ["sleep", "fetch_json", "fetch_text"].includes(e.callee.name) && (this.ctx.isAsync || !this.ctx.fn)) {
-          return `(await ${callee}(${this.callArgs(e.args)}))`;
-        }
-        if (e.callee.type === "Name" && (!info || info.kind === "global") && JS_CTORS.has(e.callee.name)) return `new ${callee}(${this.callArgs(e.args)})`;
-        // calls into Python modules can be async (in the browser); wait for them automatically
-        let root = e.callee;
-        while (root.type === "Member") root = root.obj;
-        if (root.type === "Name" && (this.ctx.isAsync || !this.ctx.fn)) {
-          const rv = this.ctx.scope.lookup(root.name);
-          if (rv && rv.py) return `(await ${callee}(${this.callArgs(e.args)}))`;
-        }
-        if (e.callee.type === "Super") return `super.init(${this.callArgs(e.args)})`;
-        const direct = this.directNew(e, info);
-        if (direct) return direct;
-        // sqrt(x), abs(x)... of a number the compiler knows: plain Math; otherwise the builtin, which explains sqrt(nil)
-        if (e.callee.type === "Name" && (!info || info.kind === "global") && ["sqrt", "floor", "ceil", "abs", "sign"].includes(e.callee.name) && e.args.length === 1 && ["num", "fnum"].includes(this.infer(e.args[0])) && e.args[0].type !== "Spread" && e.args[0].type !== "NamedArg") {
-          return `Math.${e.callee.name}(${this.expr(e.args[0])})`;
-        }
-        if (e.callee.type === "Name" && e.callee.name === "str" && (!info || info.kind === "global") && e.args.length === 1 && e.args[0].type !== "NamedArg" && e.args[0].type !== "Spread" && this.infer(e.args[0]) === "num") {
-          // str(i) of a whole number is plain JavaScript; other numbers keep VelloScript's formatting (inf, nan, 0.1 + 0.2)
-          const t = this.fresh("i");
-          return `(Number.isInteger(${t} = ${this.expr(e.args[0])}) ? "" + ${t} : ${callee}(${t}))`;
-        }
-        return `${callee}${e.optional ? "?." : ""}(${this.callArgs(e.args, info && info.kind === "fn" ? info : null)})`;
-      }
+      case "Pipe": return this.pipe(e);
+      case "Call": return this.callExpr(e);
       case "Member":
         // 5.abs() works; 5.x is a mistake (a number has no fields), and plain 5.x would not even be valid JavaScript
         if (e.obj.type === "Num") {
@@ -1653,43 +1600,180 @@ export class CodeGen {
           return `(${this.expr(e.obj)})${this.prop(e.prop)}`;
         }
         return `${this.expr(e.obj)}${e.optional ? "?" : ""}${e.optional ? (/^\d+$/.test(e.prop) ? `.[${e.prop}]` : `.${e.prop}`) : this.prop(e.prop)}`;
-      case "Index": {
-        const o = this.expr(e.obj);
-        if (e.optional) return `${o}?.[${this.expr(e.index)}]`;
-        if (this.simpleIndex(e.index)) return `${o}[${this.expr(e.index)}]`;
-        const ix = this.expr(e.index);
-        if (e.obj.type === "Name" && (e.index.type === "Name" || (e.index.type === "Num" && e.index.value >= 0)) && this.infer(e.index) === "num") {
-          // inline bounds check, falls back to the full version for maps and negative indexes
-          return `((${ix} >>> 0) === ${ix} && ${ix} < ${o}.length ? ${o}[${ix}] : __v.idx(${o}, ${ix}))`;
-        }
-        if (e.obj.type === "Name" && this.pureNum(e.index)) {
-          // a small sum like s[row + x]: compute it once into the index check
-          const t = this.fresh("i");
-          return `((${t} = ${ix}) >>> 0 === ${t} && ${t} < ${o}.length ? ${o}[${t}] : __v.idx(${o}, ${t}))`;
-        }
-        return `__v.idx(${o}, ${ix})`;
-      }
+      case "Index": return this.indexExpr(e);
       case "Slice": return `__v.slice(${this.expr(e.obj)}, ${e.start ? this.expr(e.start) : "null"}, ${e.end ? this.expr(e.end) : "null"}, ${e.step ? this.expr(e.step) : "null"})`;
       case "Lambda": return this.lambda(e);
-      case "IfExpr": {
-        if (!this.containsAwait(e) && e.cons.body.length === 1 && e.alt.body.length === 1 && e.cons.body[0].type === "ExprStmt" && e.alt.body[0].type === "ExprStmt") {
-          return `(${this.cond(e.test)} ? ${this.expr(e.cons.body[0].expr)} : ${this.expr(e.alt.body[0].expr)})`;
-        }
-        return this.iife(e, () => {
-          this.emit(`if (${this.cond(e.test)}) {`);
-          this.ind++; this.valueBlock(e.cons); this.ind--;
-          this.emit("} else {");
-          this.ind++; this.valueBlock(e.alt); this.ind--;
-          this.emit("}");
-          this.emit("return null;");
-        });
-      }
+      case "IfExpr": return this.ifExpr(e);
       case "New": return `new ${this.expr(e.callee)}(${this.callArgs(e.args)})`;
       case "Match": return this.matchExpr(e);
       case "Extern": return this.externExpr(e);
       case "NamedArg": this.err(t("expectedExpr", e.name), e);
     }
     this.err(`Unsupported expression ${e.type}`, e);
+  }
+  template(e) {
+    let s = "`";
+    for (const p of e.parts) {
+      if (typeof p === "string") s += p.replace(/[`\\]/g, (c) => "\\" + c).replace(/\$\{/g, "\\${");
+      else s += p.spec ? `\${__v.fmt(${this.expr(p.expr)}, ${JSON.stringify(p.spec)})}` : `\${__v.str(${this.expr(p.expr)})}`;
+    }
+    return s + "`";
+  }
+  nameExpr(e) {
+    const v = this.resolve(e.name, e);
+    if (e.name === "pi" && v.kind === "global") return "Math.PI";
+    if (e.name === "inf" && v.kind === "global") return "Infinity";
+    if (e.name === "nan" && v.kind === "global") return "NaN";
+
+    if (v.kind === "global" && BUILTINS.includes(e.name)) return `__v.b.${e.name}`;
+    return this.id(e.name);
+  }
+  mapExpr(e) {
+    const parts = e.entries.map((en) => {
+      if (en.spread) return `...${this.expr(en.spread)}`;
+      // "__proto__" as a written key must be a key, not the prototype: [..] makes it one
+      const k = en.key.type === "Str" ? (en.key.value === "__proto__" ? `["__proto__"]` : JSON.stringify(en.key.value)) : en.key.type === "Computed" ? `[${this.expr(en.key.expr)}]` : `[${this.expr(en.key)}]`;
+      return `${k}: ${this.expr(en.value)}`;
+    });
+    // maps have no prototype: "constructor" is an ordinary key and JSON cannot pollute other maps
+    return `({ __proto__: __v.MAP_PROTO${parts.length ? ", " + parts.join(", ") : ""} })`;
+  }
+  comprehension(e) {
+    const saved = this.ctx.scope;
+    this.ctx.scope = new Scope(saved, "block");
+    for (const n of e.names) this.ctx.scope.vars.set(n, { kind: "let" });
+    if (e.names.length === 1 && e.iter.type === "Range" && this.infer(e.iter.start) === "num") this.ctx.scope.vars.get(e.names[0]).t = "num";
+    const params = e.names.length === 1 ? this.id(e.names[0]) : `[${e.names.map((n) => this.id(n)).join(", ")}]`;
+    const iter = this.expr(e.iter);
+    const src = e.names.length === 1 ? `__v.iter(${iter})` : `__v.entries(${iter})`;
+    const body = this.expr(e.expr);
+    const cond = e.cond ? this.cond(e.cond) : null; // VelloScript truthiness: an empty list or text counts as false
+    this.ctx.scope = saved;
+    // await inside: build the list in an async loop, one item after the other
+    if (this.containsAwait(e)) return `(await (async () => { const __r = []; for (const ${params} of ${src}) ${cond ? `if (${cond}) ` : ""}__r.push(${body}); return __r; })())`;
+    // a single loop that builds the list: faster than filter + map
+    if (e.names.length === 1 && e.iter.type === "Range" && this.infer(e.iter.start) === "num") {
+      const v = this.id(e.names[0]);
+      if (!cond && ["Num", "Bool", "Nil"].includes(e.expr.type)) {
+        // [false for _ in 0..n]: one fill instead of a push per item
+        const count = e.iter.inclusive ? `Math.floor(__e - __s) + 1` : `Math.ceil(__e - __s)`;
+        return `((__s, __e) => new Array(Math.max(0, ${count})).fill(${body}))(${this.expr(e.iter.start)}, ${this.expr(e.iter.end)})`;
+      }
+      return `(() => { const __r = []; for (let ${v} = ${this.expr(e.iter.start)}, __e = ${this.expr(e.iter.end)}; ${v} ${e.iter.inclusive ? "<=" : "<"} __e; ${v}++) ${cond ? `if (${cond}) ` : ""}__r.push(${body}); return __r; })()`;
+    }
+    return `(() => { const __r = []; for (const ${params} of ${src}) ${cond ? `if (${cond}) ` : ""}__r.push(${body}); return __r; })()`;
+  }
+  unary(e) {
+    const a = this.expr(e.arg);
+    if (e.op === "not") return this.infer(e.arg) === "bool" ? `!(${a})` : `!__v.truthy(${a})`;
+    // -x of a value that may not be a number: the helper explains instead of giving NaN or -0
+    if (e.op === "-" && !["num", "fnum"].includes(this.infer(e.arg)) && e.arg.type !== "Num") return `__v.neg(${a})`;
+    if (e.op === "~" && !["num", "fnum"].includes(this.infer(e.arg)) && e.arg.type !== "Num") return `__v.bnot(${a})`;
+    return `(${e.op}${a})`;
+  }
+  useExpr(e) {
+    // a module loaded on demand: a promise with its pub names
+    const spec = JSON.stringify(e.source);
+    if (e.lang === "js") return this.opts.target === "esm" ? `import(${spec}).then(__v.unwrapJs)` : `__v.importJs(${spec})`;
+    let src = e.source;
+    if (!/\.vell?o$/.test(src)) src += ".velo";
+    if (this.opts.libPath) this.err(t("useValue"), e);
+    this.deps.push(src);
+    if (this.opts.target === "esm") return `import(${JSON.stringify(src)})`;
+    return `__v.importVelo(${JSON.stringify(src)}, ${this.opts.target === "web" ? "null" : "import.meta.url"})`;
+  }
+  pipe(e) {
+    const r = e.right;
+    const l = this.expr(e.left);
+    if (r.type === "Call") {
+      const rest = this.callArgs(r.args);
+      const at = this.callAt(r.callee, `${l}${rest ? ", " + rest : ""}`);
+      if (at) return at;
+      const callee = this.expr(r.callee);
+      return `${callee}(${l}${rest ? ", " + rest : ""})`;
+    }
+    return this.callAt(r, l) || `${this.expr(r)}(${l})`;
+  }
+  callExpr(e) {
+    let info = null;
+    if (e.callee.type === "Name") info = this.ctx.scope.lookup(e.callee.name);
+    // xs.sort() orders a list like sorted(xs), and xs.sort(x => x.v) by a key; xs.sort((a, b) => ...) compares
+    if (e.callee.type === "Member" && e.callee.prop === "sort" && !e.callee.optional && !e.optional && e.args.length < 2 && !e.args.some((a) => a.type === "NamedArg" || a.type === "Spread")) return `__v.sortIn(${[e.callee.obj, ...e.args].map((a) => this.expr(a)).join(", ")})`;
+    const at = e.optional ? null : this.callAt(e.callee, () => this.callArgs(e.args));
+    if (at) return at;
+    const callee = this.expr(e.callee);
+    if (e.callee.type === "Name" && info === null && ["sleep", "fetch_json", "fetch_text"].includes(e.callee.name) && (this.ctx.isAsync || !this.ctx.fn)) {
+      return `(await ${callee}(${this.callArgs(e.args)}))`;
+    }
+    if (e.callee.type === "Name" && (!info || info.kind === "global") && JS_CTORS.has(e.callee.name)) return `new ${callee}(${this.callArgs(e.args)})`;
+    // calls into Python modules can be async (in the browser); wait for them automatically
+    let root = e.callee;
+    while (root.type === "Member") root = root.obj;
+    if (root.type === "Name" && (this.ctx.isAsync || !this.ctx.fn)) {
+      const rv = this.ctx.scope.lookup(root.name);
+      if (rv && rv.py) return `(await ${callee}(${this.callArgs(e.args)}))`;
+    }
+    if (e.callee.type === "Super") return `super.init(${this.callArgs(e.args)})`;
+    const direct = this.directNew(e, info);
+    if (direct) return direct;
+    // len(xs) of a list is its length
+    if (e.callee.type === "Name" && e.callee.name === "len" && (!info || info.kind === "global") && e.args.length === 1 && e.args[0].type === "Name" && !e.optional) {
+      const a = this.expr(e.args[0]);
+      if (/^[A-Za-z_$][\w$]*$/.test(a)) return `(Array.isArray(${a}) ? ${a}.length : ${callee}(${a}))`;
+    }
+    // sqrt(x), abs(x)... of a number the compiler knows: plain Math; otherwise the builtin, which explains sqrt(nil)
+    if (e.callee.type === "Name" && (!info || info.kind === "global") && ["sqrt", "floor", "ceil", "abs", "sign"].includes(e.callee.name) && e.args.length === 1 && ["num", "fnum"].includes(this.infer(e.args[0])) && e.args[0].type !== "Spread" && e.args[0].type !== "NamedArg") {
+      return `Math.${e.callee.name}(${this.expr(e.args[0])})`;
+    }
+    if (e.callee.type === "Name" && e.callee.name === "str" && (!info || info.kind === "global") && e.args.length === 1 && e.args[0].type !== "NamedArg" && e.args[0].type !== "Spread" && this.infer(e.args[0]) === "num") {
+      // str(i) of a whole number is plain JavaScript; other numbers keep VelloScript's formatting (inf, nan, 0.1 + 0.2)
+      const t = this.fresh("i");
+      return `(Number.isInteger(${t} = ${this.expr(e.args[0])}) ? "" + ${t} : ${callee}(${t}))`;
+    }
+    return `${callee}${e.optional ? "?." : ""}(${this.callArgs(e.args, info && info.kind === "fn" ? info : null)})`;
+  }
+  indexExpr(e) {
+    const o = this.expr(e.obj);
+    if (e.optional) return `${o}?.[${this.expr(e.index)}]`;
+    if (this.simpleIndex(e.index)) return `${o}[${this.expr(e.index)}]`;
+    const ix = this.expr(e.index);
+    if (e.obj.type === "Name" && (e.index.type === "Name" || (e.index.type === "Num" && e.index.value >= 0)) && this.infer(e.index) === "num") {
+      // inline bounds check, falls back to the full version for maps and negative indexes
+      return `((${ix} >>> 0) === ${ix} && ${ix} < ${o}.length ? ${o}[${ix}] : __v.idx(${o}, ${ix}))`;
+    }
+    if (e.obj.type === "Name" && this.pureNum(e.index)) {
+      // a small sum like s[row + x]: compute it once into the index check
+      const t = this.fresh("i");
+      return `((${t} = ${ix}) >>> 0 === ${t} && ${t} < ${o}.length ? ${o}[${t}] : __v.idx(${o}, ${t}))`;
+    }
+    const it = this.infer(e.index);
+    if (it !== "str" && e.index.type !== "Str" && !this.containsAwait(e)) {
+      // u[i][j]: the list is read first and then the index, once each
+      const simple = (x, code) => (x.type === "Name" && /^[A-Za-z_$][\w$]*$/.test(code));
+      const ot = simple(e.obj, o) && this.calm(e.index) ? o : this.fresh("i"), kt = e.index.type === "Num" || (ot === o || this.calm(e.obj)) && simple(e.index, ix) ? ix : this.fresh("i");
+      const pre = [ot === o ? "" : `${ot} = ${o}`, kt === ix ? "" : `${kt} = ${ix}`].filter(Boolean).join(", ");
+      return `(${pre ? pre + ", " : ""}(${kt} >>> 0) === ${kt} && Array.isArray(${ot}) && ${kt} < ${ot}.length ? ${ot}[${kt}] : __v.idx(${ot}, ${kt}))`;
+    }
+    return `__v.idx(${o}, ${ix})`;
+  }
+  ifExpr(e) {
+    if (!this.containsAwait(e) && e.cons.body.length === 1 && e.alt.body.length === 1 && e.cons.body[0].type === "ExprStmt" && e.alt.body[0].type === "ExprStmt") {
+      return `(${this.cond(e.test)} ? ${this.expr(e.cons.body[0].expr)} : ${this.expr(e.alt.body[0].expr)})`;
+    }
+    return this.iife(e, () => {
+      this.emit(`if (${this.cond(e.test)}) {`);
+      this.ind++; this.valueBlock(e.cons); this.ind--;
+      this.emit("} else {");
+      this.ind++; this.valueBlock(e.alt); this.ind--;
+      this.emit("}");
+      this.emit("return null;");
+    });
+  }
+  // reading it changes nothing, so it does not matter when it is read
+  calm(e) {
+    if (["Num", "Name", "Str", "Bool", "Nil", "Self"].includes(e.type)) return true;
+    if (e.type === "Paren") return this.calm(e.expr);
+    return e.type === "Binary" && ["+", "-", "*"].includes(e.op) && this.pureNum(e);
   }
   // an expression that is safe and cheap to read twice
   // arithmetic on names and numbers only: no calls, so it can be computed twice
@@ -1747,7 +1831,11 @@ export class CodeGen {
         case "&": case "|": case "^": case "<<": case ">>": case ">>>": return `(${a} ${op} ${b})`;
         case "//": return `Math.floor(${a} / ${b})`;
         case "%": {
-          if (!(R.type === "Num" && R.value > 0)) return `__v.mod(${a}, ${b})`;
+          if (!(R.type === "Num" && R.value > 0)) {
+            if (!this.calm(R)) return `__v.mod(${a}, ${b})`;
+            const t = this.fresh("i");
+            return `(${b} > 0 ? (${t} = ${a} % ${b}) < 0 ? ${t} + ${b} : ${t} : __v.mod(${a}, ${b}))`;
+          }
           // result is never negative (like Python): one division, and a fix only when a % b < 0
           if (L.type === "Name" || L.type === "Num") return `(${a} % ${b} < 0 ? ${a} % ${b} + ${b} : ${a} % ${b})`;
           const t = this.fresh("i");
@@ -1800,17 +1888,32 @@ export class CodeGen {
             return `(${tests} ? ${a} ${op} ${b} : ${call(a, b)})`;
           }
           if (ta === "str" && tb === "str" && cmpName) return `(${a} ${op} ${b})`;
+          if (cmpName && ta !== "str" && tb !== "str" && !this.containsAwait(e)) {
+            const x = L.type === "Num" ? a : this.fresh("i"), y = R.type === "Num" ? b : this.fresh("i");
+            const pre = [x === a ? "" : `${x} = ${a}`, y === b ? "" : `${y} = ${b}`].filter(Boolean).join(", ");
+            const tests = [ta === "num" ? null : `typeof ${x} === "number"`, tb === "num" ? null : `typeof ${y} === "number"`].filter(Boolean).join(" && ");
+            return `(${pre}, ${tests} ? ${x} ${op} ${y} : ${call(x, y)})`;
+          }
           return call(a, b);
         }
       case "//": return `__v.idiv(${a}, ${b})`;
-      case "%": return R.type === "Num" && R.value > 0 && L.type !== "Str" ? `__v.mod(${a}, ${b})` : `__v.mod(${a}, ${b})`;
+      case "%": {
+        if (!(R.type === "Num" && R.value > 0) || L.type === "Str" || L.type === "Template") return `__v.mod(${a}, ${b})`;
+        const x = L.type === "Name" && /^[A-Za-z_$][\w$]*$/.test(a) ? a : this.fresh("i"), t = this.fresh("i");
+        return `(${x === a ? "" : `${x} = ${a}, `}typeof ${x} === "number" ? (${t} = ${x} % ${b}) < 0 ? ${t} + ${b} : ${t} : __v.mod(${x}, ${b}))`;
+      }
       case "==": case "!=": {
         const neg = op === "!=";
         if (R.type === "Nil" || L.type === "Nil") return `(${a} ${neg ? "!=" : "=="} ${b})`;
         // strict comparison is right only when neither side can be an object with op_eq
         const prim = (t) => t === "num" || t === "str" || t === "bool";
         if ((this.isLit(L) && prim(tb)) || (this.isLit(R) && prim(ta)) || (this.isLit(L) && this.isLit(R))) return `(${a} ${neg ? "!==" : "==="} ${b})`;
-        return `${neg ? "!" : ""}__v.eq(${a}, ${b})`;
+        // the same value, or two different ones of a simple type: known right here. Lists, maps and objects are compared by eq
+        const plain = (x, code) => x.type === "Num" || x.type === "Str" && /^"/.test(code) || x.type === "Bool" || (x.type === "Name" && /^[A-Za-z_$][\w$]*$/.test(code));
+        if (this.containsAwait(e)) return `${neg ? "!" : ""}__v.eq(${a}, ${b})`;
+        const both = plain(L, a) && plain(R, b), x = both || this.isLit(L) ? a : this.fresh("i"), y = both || this.isLit(R) ? b : this.fresh("i");
+        const pre = [x === a ? "" : `${x} = ${a}`, y === b ? "" : `${y} = ${b}`].filter(Boolean).map((z) => z + ", ").join("");
+        return `${neg ? "!" : ""}(${pre}${x} === ${y} || ((typeof ${x} !== typeof ${y} || typeof ${x} === "object") && __v.eq(${x}, ${y})))`;
       }
       // and/or give one of their values, chosen by VelloScript truthiness (empty lists and maps are false)
       case "and": case "&&": case "or": case "||": {

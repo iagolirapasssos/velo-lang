@@ -21,7 +21,7 @@
   },
   "scripts": {
     "bundle": "node scripts/bundle.mjs",
-    "test": "node scripts/bundle.mjs && node tests/run.mjs && node tests/unit.mjs && node tests/order.mjs && node tests/native.mjs && node tests/cli.mjs && node tests/docs.mjs && node scripts/book.mjs && node tests/examples.mjs && node tests/libs.mjs && node tests/css.mjs && node tests/security.mjs && node tests/ui.mjs && node tests/convert.mjs && node tests/vite.mjs",
+    "test": "node scripts/bundle.mjs && node tests/run.mjs && node tests/unit.mjs && node tests/order.mjs && node tests/native.mjs && node tests/auto.mjs && node tests/cli.mjs && node tests/docs.mjs && node scripts/book.mjs && node tests/examples.mjs && node tests/libs.mjs && node tests/css.mjs && node tests/security.mjs && node tests/ui.mjs && node tests/convert.mjs && node tests/vite.mjs",
     "site": "node scripts/bundle.mjs && node scripts/build-site.mjs",
     "velo": "node src/cli/velo.js",
     "build:exe": "node scripts/bundle.mjs && node scripts/build-exe.mjs"

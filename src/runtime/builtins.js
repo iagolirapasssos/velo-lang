@@ -131,8 +131,9 @@ export const b = {
   set: (x) => new Set(x === undefined ? [] : iter(x)),
   freeze: (x) => Object.freeze(x),
   abs: (x) => (typeof x === "number" ? Math.abs(x) : typeof x === "bigint" ? (x < 0n ? -x : x) : Math.abs(numArg("abs", x))),
-  min(...a) { return best(a, -1); },
-  max(...a) { return best(a, 1); },
+  // two numbers, the most common: the first nan, then the first of two equal values, as in best()
+  min(x, y, ...a) { return typeof x === "number" && typeof y === "number" && a.length === 0 ? (y < x || (y !== y && x === x) ? y : x) : best(y === undefined && arguments.length < 2 ? (arguments.length ? [x] : []) : [x, y, ...a], -1); },
+  max(x, y, ...a) { return typeof x === "number" && typeof y === "number" && a.length === 0 ? (y > x || (y !== y && x === x) ? y : x) : best(y === undefined && arguments.length < 2 ? (arguments.length ? [x] : []) : [x, y, ...a], 1); },
   sum(xs, start = 0) {
     let s = start;
     for (const x of iter(xs)) {

@@ -1,0 +1,15 @@
+fn lcs(a, b) {
+  let n = len(a)
+  let m = len(b)
+  let t = [[0 for _ in 0..m + 1] for _ in 0..n + 1]
+  for i in 1..n + 1 {
+    for j in 1..m + 1 {
+      if a[i - 1] == b[j - 1] { t[i][j] = t[i - 1][j - 1] + 1 } else { t[i][j] = max(t[i - 1][j], t[i][j - 1]) }
+    }
+  }
+  return t[n][m]
+}
+let a = [(i * 31) % 17 for i in 0..3000]
+let b = [(i * 37) % 19 for i in 0..3000]
+let t = performance.now()
+print(lcs(a, b), performance.now() - t)
