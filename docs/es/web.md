@@ -1,4 +1,4 @@
-<!-- translated from docs/web.md, sha256 886c80839eff8c01 -->
+<!-- translated from docs/web.md, sha256 2e51f2509c1777e6 -->
 
 # Páginas web en VelloScript (velo.js)
 
@@ -260,6 +260,23 @@ Guárdala como `index.html` y ábrela con dos clics:
 - La lectura detiene la página un momento: en una computadora, unos 2 segundos en este ejemplo. Por eso el mensaje va antes, seguido de `await sleep(0.05)`.
 - `ocr` lee letras impresas, no letra a mano, y se equivoca en las pequeñas o borrosas. Apaga "Find the sheet" para capturas de pantalla. La página [Visión por computadora y OCR](vision.html) tiene las otras funciones.
 - Para poner la página en español, cambia los textos entre comillas y los del HTML.
+
+## Una página para descargar: seis juegos
+
+[vello-arcade.zip](../downloads/vello-arcade.zip) (1,3 MB) es una página entera escrita en VelloScript, con seis juegos. Descomprímela y abre `index.html` con dos clics: no hay que instalar nada ni tener internet. También puedes [jugar aquí](../examples/arcade.html).
+
+| Juego | Lo que muestra el código |
+|---|---|
+| Serpiente | `enum`, `match`, una función generadora con `yield`, conjuntos |
+| Ladrillos | clases con herencia, vectores con operadores, grupos de sprites de `vellogame` |
+| Cuatro en línea | la computadora piensa las próximas jugadas, con `@native` en WebAssembly |
+| 2048 | listas de listas, comprensiones, deshacer, solo `dom` y CSS |
+| Buscaminas | conjuntos, una cola, botones que los lectores de pantalla entienden |
+| Carretera 3D | objetos, luces, niebla y cámara con `g3d` |
+
+La página también tiene récords que quedan para la próxima visita, sonidos, pausa, tres idiomas, colores claros y oscuros, y funciona con el dedo, el ratón y el teclado. El programa está en un solo lugar, `index.html`, en partes numeradas y con comentarios: cambia un color, una velocidad o una fase de Ladrillos, guarda y recarga.
+
+Para ponerla en internet, envía la carpeta a cualquier alojamiento web.
 
 ## Cómo conseguirlo
 

@@ -480,6 +480,8 @@ async function build(file, flags) {
     fs.writeFileSync(path.join(outDir, "index.html"), pageHtml(stemOf(file), src));
     fs.writeFileSync(path.join(outDir, "velo.js"), VELO_JS);
     fs.writeFileSync(path.join(outDir, "velo-libs.json"), JSON.stringify((await import("./runtime-source.gen.js")).LIB_SOURCES));
+    // the same libraries for a page opened with two clicks, which cannot read the .json
+    fs.writeFileSync(path.join(outDir, "velo-libs.js"), "globalThis.VELO_LIBS = " + JSON.stringify((await import("./runtime-source.gen.js")).LIB_SOURCES) + ";\n");
     fs.writeFileSync(path.join(outDir, "velo-pq.mjs"), (await import("./runtime-source.gen.js")).RUNTIME_PQ);
     process.stdout.write(green(t("compiled", 1, relCwd(outDir) || ".")) + dim("  (open index.html in a browser)") + "\n");
     return 0;

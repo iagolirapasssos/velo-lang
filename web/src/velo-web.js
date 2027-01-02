@@ -59,11 +59,21 @@ let pqUrl = (() => { try { return new URL("velo-pq.mjs?v=" + VERSION, import.met
 export function setPqUrl(u) { pqUrl = u; }
 export function setLibsUrl(u) { libsUrl = u; libSources = null; }
 export function setLibSources(obj) { libSources = Promise.resolve(obj); }
+const fromDisk = (url) => new Promise((done, fail) => {
+  const s = document.createElement("script");
+  s.src = url;
+  s.onload = () => (globalThis.VELO_LIBS ? done(globalThis.VELO_LIBS) : fail(new Error("empty file")));
+  s.onerror = () => fail(new Error("velo-libs.js is not there"));
+  document.head.append(s);
+});
 async function loadLib(p, release) {
   if (!libSources) {
     if (!libsUrl) throw new Error(`use: Velo libraries need velo-libs.json next to velo.js`);
-    libSources = fetch(libsUrl).then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
-      .catch((e) => { libSources = null; throw new Error(`use: could not load the Velo libraries from ${libsUrl} (${e.message}); put velo-libs.json next to velo.js`); });
+    // a page opened with two clicks cannot read a file next to it, but it can load a script: velo-libs.js has the same libraries
+    const script = () => fromDisk(libsUrl.replace("velo-libs.json", "velo-libs.js"));
+    libSources = libsUrl.startsWith("file:") ? script()
+      : fetch(libsUrl).then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); }).catch((e) => (typeof document === "undefined" ? Promise.reject(e) : script().catch(() => { throw e; })));
+    libSources = libSources.catch((e) => { libSources = null; throw new Error(`use: could not load the Velo libraries from ${libsUrl} (${e.message}); put velo-libs.js or velo-libs.json next to velo.js`); });
   }
   const src = (await libSources)[p];
   if (src === undefined) throw new Error(`use: library file ${p} is not in this build`);

@@ -1,0 +1,1261 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Vello Arcade</title>
+  <link rel="stylesheet" href="vello.css">
+  <script src="velo.js"></script>
+  <style>
+    /* VelloCSS does almost everything. Here are only the pieces of the games. */
+    .cover { display: block; width: 100%; image-rendering: pixelated; border-radius: .5rem; }
+    .game-card { text-align: start; cursor: pointer; color: inherit; font: inherit; }
+    .icon { width: 1.25em; height: 1.25em; fill: currentColor; flex: none; }
+    #play-area { display: grid; gap: 1.25rem; align-items: start; }
+    @media (min-width: 56rem) { #play-area { grid-template-columns: minmax(0, 1fr) 20rem; } }
+    #board { position: relative; width: 100%; max-width: 30rem; margin-inline: auto; }
+    #stage { min-width: 0; }
+    #stage > div { margin-block: 0 !important; }
+    #over { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: .75rem; text-align: center; background: rgb(8 12 18 / .66); color: #fff; border-radius: .75rem; z-index: 2; }
+    #over[hidden], [hidden] { display: none !important; }
+    /* 2048 */
+    .tiles { display: grid; grid-template-columns: repeat(4, 1fr); grid-template-rows: repeat(4, minmax(0, 1fr)); gap: 2.5%; padding: 2.5%; aspect-ratio: 1; background: #26323b; border-radius: .75rem; touch-action: none; }
+    .tile { display: grid; place-items: center; border-radius: .5rem; font-weight: 800; font-size: clamp(1.1rem, 7vw, 2.1rem); background: #35434e; color: #fff; }
+    .tile.new { animation: grow .16s ease-out; }
+    .tile.joined { animation: pop .18s ease-out; }
+    @keyframes grow { from { transform: scale(.4); opacity: .2; } }
+    @keyframes pop { 50% { transform: scale(1.12); } }
+    /* minefield */
+    .mines { display: grid; gap: 3px; touch-action: manipulation; }
+    .cell { aspect-ratio: 1; min-width: 0; min-height: 0; padding: 0; border: 0; border-radius: .25rem; background: #4b6a86; color: #fff; font: 800 clamp(.8rem, 4vw, 1.1rem) system-ui, sans-serif; display: grid; place-items: center; cursor: pointer; }
+    .cell:hover:not(.open) { background: #5d80a0; }
+    .cell.open { background: #dfe7ee; cursor: default; }
+    .cell.mine { background: #c7402d; }
+    @media (prefers-reduced-motion: reduce) { .tile { animation: none !important; } }
+  </style>
+</head>
+<body>
+  <!-- Icons: Material Symbols, by Google (Apache 2.0) -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+    <symbol id="i-sports_esports" viewBox="0 -960 960 960"><path d="M147.07-194.02q-41.18 0-64.23-28.13-23.06-28.13-16.82-75.28l47.76-334.53q8.03-55.06 51.53-94.66 43.49-39.6 98.93-39.6h432.52q55.44 0 98.93 39.6 43.5 39.6 51.53 94.66l46.76 334.53q6.24 47.39-17.01 75.4-23.25 28.01-63.68 28.01-24.01 0-41.2-7.86-17.2-7.86-28.92-19.58L640.6-324.02H319.63L217.07-221.46q-11.72 11.72-28.88 19.58-17.15 7.86-41.12 7.86Zm16.26-71.65 126.71-126.48H670.2l126.71 126.48q4.76 4.76 16.49 8.52 7.67 0 11.44-8.42 3.77-8.43 2.25-16.19l-48-339q-5-34.28-28.86-55.69-23.86-21.4-52.99-21.4h-434q-29.23 0-53.16 21.4-23.93 21.41-28.69 55.69l-48 339q-1.76 7.8 1.84 16.21 3.61 8.4 11.44 8.4 6.61 0 16.66-8.52ZM727.04-453.2q12-12 12-27.88 0-15.88-12-28t-28-12.12q-16 0-28 12.12t-12 28q0 15.88 12 27.88 12 12 28 12t28-12Zm-83.08-127.84q12-12 12-28t-12-28q-12-12-28-12t-28 12q-12 12-12 28t12 28q12 12 28 12t28-12ZM480.24-478Zm-180-42v48.45q0 11.12 6.95 18.12 6.95 7 17.88 7t18.05-7q7.12-7 7.12-18V-520h48.56q10.77 0 17.88-7 7.12-7 7.12-18t-7.12-18q-7.11-7-17.88-7h-48.56v-48.45q0-11.12-7.12-18.12-7.12-7-18.05-7t-17.88 7q-6.95 7-6.95 18V-570h-48.69q-11.12 0-18.12 7-7 7-7 18t7 18q7 7 18.12 7h48.69Z"/></symbol>
+    <symbol id="i-volume_up" viewBox="0 -960 960 960"><path d="M784.78-481q0-93.52-52.38-168.4-52.38-74.88-137.14-109.36-12.48-5.1-17.48-16.53-5-11.43.48-23.03 5.24-12.59 18.1-17.33 12.86-4.74 26.34.46Q724.17-773.43 785.79-683q61.62 90.44 61.62 201.96 0 111.52-61.62 202-61.62 90.47-163.09 132.23-13.48 5.2-26.34.46t-18.1-17.28q-5.48-11.56-.48-23.12t17.48-16.73q84.76-34.24 137.14-109.12 52.38-74.88 52.38-168.4ZM276.06-354.02H146.89q-14.91 0-24.61-9.7-9.69-9.69-9.69-24.37v-183.82q0-14.65 9.69-24.48 9.7-9.83 24.61-9.83h129.17l150.55-150.19q15.91-16.16 37.04-7.58t21.13 31.21v505.32q0 22.92-21.13 31.47-21.13 8.56-37.04-7.6L276.06-354.02ZM667.41-480q0 52.24-26.36 94.6-26.35 42.36-74.07 64.83-8.48 4.24-15.34-1-6.86-5.23-6.86-13.93v-290q0-8.7 6.86-13.82 6.86-5.11 15.34-.88 47.72 22.48 74.07 65.72 26.36 43.24 26.36 94.48Zm-251-162.74L306.52-537.85H180.96v115.7h125.56l109.89 105.89v-326.48ZM296.57-480Z"/></symbol>
+    <symbol id="i-volume_off" viewBox="0 -960 960 960"><path d="M682.43-182.98q-16.04 11.28-33.46 20.69-17.43 9.4-36.23 16.92-12.48 5.48-25.34.12t-17.86-18.08q-4.76-10.76.14-21.64 4.91-10.88 15.95-16.36 14.28-4.76 27.07-11.4 12.78-6.64 25.06-16.16L477.54-389.83v162.37q0 22.87-21.01 31.45-21.01 8.58-37.16-7.58l-150.2-150.43H139.65q-14.67 0-24.37-9.7-9.69-9.69-9.69-24.37v-183.82q0-14.68 9.69-24.49 9.7-9.82 24.37-9.82h122.18L64.74-804.26q-9.48-9.48-8.98-22.34t9.98-22.33q9.48-9.48 22.46-9.48 12.97 0 22.45 9.48l727.22 730.8q9.48 9.48 9.48 22.34t-9.48 22.33q-9.48 9.72-22.96 9.72t-22.95-9.72L682.43-182.98ZM777.78-481q0-92.76-52.38-168.02T588.26-758.76q-12.48-5-17.48-16.48t.48-23.19q5.24-12.48 18.1-17.22 12.86-4.74 26.34.5 101.23 41.48 162.97 131.57 61.74 90.1 61.74 202.58 0 38-7.5 74.76-7.5 36.76-23.26 71.52-8.24 17.72-20.22 21.46-11.97 3.74-23.45-1.38-11.48-5.12-17.34-15.1-5.86-9.98.14-21.69 14.76-29.53 21.76-62.29 7-32.76 7.24-67.28ZM581.74-629.43q38.24 24.19 58.46 64.21 20.21 40.02 20.21 85.22 0 7.28-.12 14.04-.12 6.76-1.64 14.05-1.76 11.19-12.19 14.55-10.44 3.36-19.39-5.84l-59.57-59.56q-5.48-5.48-7.72-11.32-2.24-5.83-2.24-12.55v-88.85q0-9.72 7.86-14.45 7.86-4.74 16.34.5Zm-201.98-62.5q-5.48-5.48-5.48-12.44 0-6.96 5.48-12.43l39.61-39.61q16.15-16.16 37.16-7.58 21.01 8.58 21.01 31.21v97.85q0 11.43-10.81 15.41-10.82 3.98-18.77-3.98l-68.2-68.43Zm29.41 380.67v-146.65l-79.69-79.94H173.72v115.7h124.56l110.89 110.89Zm-39.84-186.5Z"/></symbol>
+    <symbol id="i-arrow_back" viewBox="0 -960 960 960"><path d="m283.8-445.93 220.07 220.06q10.2 10.22 10.31 24 .12 13.78-10.07 24.08-10.2 10.33-24.07 10.21-13.87-.12-24.15-10.31l-278-278q-5.46-5.52-7.94-11.48-2.49-5.97-2.49-12.66t2.49-12.63q2.48-5.95 7.94-11.45l278.24-278.24q10.55-10.19 24.17-10.19 13.61 0 23.81 10.19 10.19 10.44 10.19 24.09 0 13.66-10.19 23.89L283.8-514.07h488.11q14.65 0 24.48 9.7t9.83 24.37q0 14.67-9.83 24.37-9.83 9.7-24.48 9.7H283.8Z"/></symbol>
+    <symbol id="i-replay" viewBox="0 -960 960 960"><path d="M337.11-101.3q-66.7-28.48-116.53-78.32-49.84-49.84-78.32-116.41-28.48-66.58-28.48-143.01 0-14.68 9.7-24.37 9.69-9.7 24.37-9.7 14.67 0 24.37 9.7 9.69 9.69 9.69 24.37 0 124.28 87.02 211.06Q355.96-141.2 480-141.2q124.04 0 211.07-86.9 87.02-86.9 87.02-210.94 0-124.29-84.52-211.07-84.53-86.78-208.81-86.78h-22l49.61 49.61q9.48 9.48 9.48 21.95 0 12.48-9.48 21.96t-22.08 9.36q-12.59-.12-22.07-9.6L362.74-749.09q-10.44-10.19-10.44-23.99 0-13.79 10.44-23.99l106.48-106.71q8.48-8.24 21.57-8.36 13.1-.12 21.58 8.36 8.48 8.48 8.36 21.69-.12 13.22-8.6 21.46l-55.37 55.37h23q76.44 0 143.13 28.48 66.7 28.48 116.53 78.31 49.84 49.84 78.32 116.42 28.48 66.57 28.48 142.89 0 76.31-28.48 143.01-28.48 66.69-78.32 116.53-49.83 49.84-116.53 78.32Q556.2-72.83 480-72.83q-76.2 0-142.89-28.47Z"/></symbol>
+    <symbol id="i-pause" viewBox="0 -960 960 960"><path d="M593.13-189q-28.2 0-48.29-20.08-20.08-20.09-20.08-48.29v-445.26q0-28.2 20.08-48.29Q564.93-771 593.13-771h109.5q28.2 0 48.29 20.08Q771-730.83 771-702.63v445.26q0 28.2-20.08 48.29Q730.83-189 702.63-189h-109.5Zm-335.76 0q-28.2 0-48.29-20.08Q189-229.17 189-257.37v-445.26q0-28.2 20.08-48.29Q229.17-771 257.37-771h109.5q28.2 0 48.29 20.08 20.08 20.09 20.08 48.29v445.26q0 28.2-20.08 48.29Q395.07-189 366.87-189h-109.5Zm335.76-68.37h109.5v-445.26h-109.5v445.26Zm-335.76 0h109.5v-445.26h-109.5v445.26Zm0-445.26v445.26-445.26Zm335.76 0v445.26-445.26Z"/></symbol>
+    <symbol id="i-play_arrow" viewBox="0 -960 960 960"><path d="M314.02-254.65v-456.7q0-15.91 10.21-25.11 10.22-9.19 23.75-9.19 4.53 0 9.16 1.12 4.62 1.12 9.31 3.58l359.29 229.6q7.84 5.48 11.87 12.44 4.04 6.95 4.04 15.91t-4.04 15.91q-4.03 6.96-11.87 12.44l-359.29 229.6q-4.69 2.46-9.32 3.46t-9.16 1q-13.56 0-23.75-9.02-10.2-9.02-10.2-25.04ZM382.15-483Zm0 166.93L644.93-483 382.15-649.93v333.86Z"/></symbol>
+    <symbol id="i-flag" viewBox="0 -960 960 960"><path d="M262.15-423.02v274.93q0 14.43-9.87 24.25t-24.37 9.82q-14.5 0-24.19-9.82-9.7-9.82-9.7-24.25v-623.82q0-14.43 9.82-24.37 9.82-9.94 24.25-9.94h292.58q11.94 0 21.38 7.7 9.45 7.69 11.69 19.89l13.28 58.41h204.89q14.43 0 24.37 9.94 9.94 9.94 9.94 24.37v313.82q0 14.43-9.94 24.25t-24.37 9.82H566.33q-11.94 0-21.38-7.08-9.45-7.07-11.69-19.27l-13.28-58.65H262.15Zm334.76 16.87h140.94v-245.7H536.43q-11.93 0-21.38-7.57-9.44-7.58-11.68-19.78l-13.28-58.65H262.15v246.7h288.42q11.93 0 21.38 7.07 9.44 7.08 11.68 19.28l13.28 58.65ZM500-572Z"/></symbol>
+    <symbol id="i-undo" viewBox="0 -960 960 960"><path d="M295.22-194.02q-14.68 0-24.37-9.7-9.7-9.69-9.7-24.37 0-14.67 9.7-24.37 9.69-9.69 24.37-9.69h277.61q67.84 0 116.43-45.78 48.59-45.79 48.59-112.99 0-67.21-48.59-113.11-48.59-45.9-116.43-45.9H283.8l86.31 86.3q10.19 10.43 10.19 23.99 0 13.55-10.19 23.75-10.2 10.43-23.87 10.43-13.67 0-23.87-10.43l-144.48-144q-5.48-5.48-7.96-11.44-2.47-5.95-2.47-12.67t2.47-12.67q2.48-5.96 7.96-11.44l144.48-144.24q10.2-10.19 23.87-10.19 13.67 0 23.87 10.19 10.19 10.44 10.19 23.99 0 13.56-10.19 23.75l-86.31 86.54h288.03q96.19 0 165.29 65.68 69.1 65.67 69.1 161.23 0 95.55-69.1 161.34-69.1 65.8-165.29 65.8H295.22Z"/></symbol>
+  </defs></svg>
+
+  <header class="vl-bar vl-sticky">
+    <a class="vl-brand inline-flex items-center gap-2" href="#"><svg class="icon" aria-hidden="true"><use href="#i-sports_esports"/></svg> Vello Arcade</a>
+    <div class="vl-row ms-auto">
+      <select class="vl-input w-auto" id="lang" aria-label="Language">
+        <option value="pt">Português</option><option value="en">English</option><option value="es">Español</option>
+      </select>
+      <button class="vl-btn vl-ghost vl-square" id="sound"><svg class="icon" aria-hidden="true"><use href="#i-volume_up"/></svg></button>
+    </div>
+  </header>
+
+  <main class="vl-wrap vl-stack py-6">
+    <section id="home" class="vl-stack">
+      <h1 data-t="title"></h1>
+      <p class="vl-lead" data-t="lead"></p>
+      <div class="grid gap-4 md:cols-3" id="cards"></div>
+    </section>
+
+    <section id="game" class="vl-stack" hidden>
+      <div class="vl-row"><a class="vl-btn vl-ghost" href="#"><svg class="icon" aria-hidden="true"><use href="#i-arrow_back"/></svg> <span data-t="back"></span></a><h1 class="text-2xl" id="name"></h1></div>
+      <div id="play-area">
+        <div id="board">
+          <div id="stage"></div>
+          <div id="over" hidden><strong class="text-3xl" id="over-title"></strong><span id="over-text"></span><button class="vl-btn vl-lg" id="again"></button></div>
+        </div>
+        <aside class="vl-stack">
+          <div class="vl-card vl-stack">
+            <div class="vl-row gap-6">
+              <dl class="vl-stat"><dt data-t="score"></dt><dd id="score">0</dd></dl>
+              <dl class="vl-stat"><dt data-t="best"></dt><dd id="best">0</dd></dl>
+            </div>
+            <p id="note" class="text-muted" role="status"></p>
+            <div class="vl-choices" id="levels" role="radiogroup" hidden></div>
+            <div class="vl-row">
+              <button class="vl-btn" id="restart"><svg class="icon" aria-hidden="true"><use href="#i-replay"/></svg> <span data-t="restart"></span></button>
+              <button class="vl-btn vl-soft" id="pause"><svg class="icon" aria-hidden="true"><use href="#i-pause"/></svg> <span></span></button>
+              <button class="vl-btn vl-soft" id="extra" hidden><svg class="icon" aria-hidden="true"><use href="#i-undo"/></svg> <span></span></button>
+            </div>
+          </div>
+          <div class="vl-card"><h2 class="text-lg" data-t="how"></h2><p id="how"></p></div>
+          <details class="vl-fold" open><summary data-t="inside"></summary><ul id="inside" class="px-8 pb-4"></ul></details>
+        </aside>
+      </div>
+    </section>
+  </main>
+
+<script type="text/velo" data-target="#stage">
+# Vello Arcade: six games in one page, all of them in VelloScript.
+#
+#  1. Texts in three languages         6. Bricks: sprites, vectors and particles
+#  2. Sounds and records               7. Four in a row: the computer thinks ahead (@native)
+#  3. Game and CanvasGame              8. 2048: lists of lists, without a canvas
+#  4. The pixel art of the covers      9. Minefield: sets and a queue
+#  5. Snake                           10. Road 3D: g3d
+#                                     11. The page that puts it all together
+use dom
+use json
+use math
+use random
+use g3d
+use vellogame as vg
+
+# ---------- 1. Texts in three languages ----------
+let TEXTS = {
+  pt: {
+    title: "Seis jogos, uma linguagem", lead: "Tudo nesta página foi escrito em VelloScript. Jogue, depois abra o index.html e mude o que quiser.",
+    back: "Todos os jogos", score: "Pontos", best: "Recorde", restart: "Recomeçar", pause: "Pausar", go_on: "Continuar", undo: "Desfazer",
+    how: "Como jogar", inside: "O que tem no código", again: "Jogar de novo", over: "Fim de jogo", won: "Você venceu!", tie: "Empate", paused: "Pausado",
+    record: "Novo recorde: #n", points: "#n pontos", sound: "Ligar ou desligar o som", flag: "Bandeira", closed: "fechada", mine: "mina", mines: "Minas", left: "Esquerda", right: "Direita",
+  },
+  en: {
+    title: "Six games, one language", lead: "Everything in this page was written in VelloScript. Play, then open index.html and change what you want.",
+    back: "All the games", score: "Points", best: "Record", restart: "Start again", pause: "Pause", go_on: "Go on", undo: "Undo",
+    how: "How to play", inside: "What is in the code", again: "Play again", over: "Game over", won: "You won!", tie: "Nobody won", paused: "Paused",
+    record: "New record: #n", points: "#n points", sound: "Turn the sound on or off", flag: "Flag", closed: "closed", mine: "mine", mines: "Mines", left: "Left", right: "Right",
+  },
+  es: {
+    title: "Seis juegos, un lenguaje", lead: "Todo en esta página fue escrito en VelloScript. Juega, después abre index.html y cambia lo que quieras.",
+    back: "Todos los juegos", score: "Puntos", best: "Récord", restart: "Empezar de nuevo", pause: "Pausar", go_on: "Seguir", undo: "Deshacer",
+    how: "Cómo jugar", inside: "Qué hay en el código", again: "Jugar otra vez", over: "Fin del juego", won: "¡Ganaste!", tie: "Empate", paused: "En pausa",
+    record: "Nuevo récord: #n", points: "#n puntos", sound: "Encender o apagar el sonido", flag: "Bandera", closed: "cerrada", mine: "mina", mines: "Minas", left: "Izquierda", right: "Derecha",
+  },
+}
+var lang = "en"
+fn t(name, n = "") = (TEXTS[lang][name] ?? name).replace("#n", str(n))
+
+# ---------- 2. Sounds and records ----------
+# The browser keeps them for the next visit. Some browsers refuse it in a page opened from the disk: then they last until it closes.
+fn load(name, other) {
+  try { return json.parse(localStorage.getItem("vello-arcade-" + name) ?? "null") ?? other } catch { return other }
+}
+fn save(name, value) { try { localStorage.setItem("vello-arcade-" + name, json.stringify(value)) } catch { } }
+
+var records = load("records", {})
+var muted = load("muted", false)
+let SOUNDS = {
+  eat: vg.mixer.Sound(620, 0.08, "square"), hit: vg.mixer.Sound(300, 0.05, "triangle"), good: vg.mixer.Sound(880, 0.14, "sine"),
+  bad: vg.mixer.Sound(110, 0.35, "sawtooth"), tap: vg.mixer.Sound(440, 0.04, "sine"),
+}
+fn play(name) { if not muted { SOUNDS[name].play() } }
+
+# ---------- 3. What every game has ----------
+class Game {
+  id = ""
+  color = "#0f7a5f"
+  cover = []
+  texts = {}        # {pt: {name, how, inside}, ...}
+  levels = []       # the names of the levels, if the game has them
+  level = 0
+  score = 0
+  alive = false
+  paused = false
+
+  get words() = self.texts[lang]
+  fn init() { self.setup() }
+  fn setup() {}
+  fn reset() {}          # a new match
+  fn open() {}           # makes what appears in the page
+  fn close() { self.alive = false }
+  fn key(k) {}           # a key was pressed
+  fn start() {
+    self.score = 0
+    self.paused = false
+    self.alive = true
+    self.reset()
+    show_panel()
+  }
+  fn gain(n) {
+    self.score += n
+    dom.text("#score", str(self.score))
+  }
+  fn end(title, sound = "bad") {
+    if not self.alive { return }
+    self.alive = false
+    play(sound)
+    let name = self.id + (len(self.levels) > 0 ? "-" + str(self.level) : "")
+    let record = self.score > (records[name] ?? 0)
+    if record {
+      records[name] = self.score
+      save("records", records)
+    }
+    show_over(title, record ? t("record", self.score) : t("points", self.score))
+  }
+}
+
+# A game drawn by vellogame: `step` moves the things and `paint` draws them
+class CanvasGame extends Game {
+  size = [420, 480]
+  buttons = []           # keys that appear as buttons on a phone
+  turn = 0
+  fn step(dt) {}
+  fn paint(screen) {}
+  fn event(e) {}
+  fn open() {
+    vg.event.clear()
+    vg.touch.pad(self.buttons)
+    vg.display.set_caption(self.words.name)
+    let screen = vg.display.set_mode(self.size)
+    self.turn += 1
+    let mine = self.turn
+    vg.run_loop(fn(dt) {
+      if current != self or self.turn != mine { return false }
+      for e in vg.event.get() {
+        if e.type == vg.WINDOWFOCUSLOST and self.alive { pause(true) }
+        if e.type == vg.KEYDOWN { press(e.key) }
+        if self.alive and not self.paused { self.event(e) }
+      }
+      if self.alive and not self.paused { self.step(dt) }
+      self.paint(screen)
+      return true
+    })
+  }
+}
+
+# ---------- 4. The covers: each letter is a dot ----------
+let INK = {
+  ".": nil, g: "#4cc38a", r: "#f0614f", o: "#f2994a", y: "#f5cf52", b: "#4f8fe8", c: "#4fd1d9", p: "#b07cf0", w: "#ffffff", k: "#11181c", s: "#8fb7d9", d: "#3b4a54",
+}
+fn draw_cover(canvas, rows, paper) {
+  canvas.width = len(rows[0])
+  canvas.height = len(rows)
+  let pen = canvas.getContext("2d")
+  pen.fillStyle = paper
+  pen.fillRect(0, 0, canvas.width, canvas.height)
+  for y, row in rows {
+    for x, letter in row {
+      let color = INK[letter]
+      if color != nil {
+        pen.fillStyle = color
+        pen.fillRect(x, y, 1, 1)
+      }
+    }
+  }
+}
+
+# ---------- 5. Snake ----------
+enum Way { Up, Right, Down, Left }
+
+class Snake extends CanvasGame {
+  cells = 20
+  body = []              # [x, y] of each piece, the head first
+  way = Way.Right
+  turns = []             # the next turns: two fast keys are not lost
+  food = [0, 0]
+  wait = 0.0
+
+  fn setup() {
+    self.id = "snake"
+    self.color = "#1f5f46"
+    self.size = [440, 440]
+    self.buttons = [vg.K_LEFT, vg.K_RIGHT, vg.K_UP, vg.K_DOWN]
+    self.cover = [
+      ".................",
+      ".ggggggggg.......",
+      ".g.......g....r..",
+      ".g.......g.......",
+      ".ggggg...ggggggw.",
+      ".....g...........",
+      ".....g...........",
+      ".....ggggggg.....",
+      "................."]
+    self.texts = {
+      pt: {name: "Cobra", how: "Use as setas, W A S D ou deslize o dedo. Coma as frutas e não bata na parede nem em você.", inside: ["enum e match para as direções", "função geradora (fn* e yield) para achar as casas vazias", "set para saber rápido onde a cobra está", "fila de viradas, para não perder teclas rápidas"]},
+      en: {name: "Snake", how: "Use the arrows, W A S D or slide your finger. Eat the fruit and do not hit the wall or yourself.", inside: ["enum and match for the directions", "a generator (fn* and yield) to find the empty cells", "a set to know quickly where the snake is", "a queue of turns, so that fast keys are not lost"]},
+      es: {name: "Serpiente", how: "Usa las flechas, W A S D o desliza el dedo. Come las frutas y no choques con la pared ni contigo.", inside: ["enum y match para las direcciones", "una función generadora (fn* y yield) para encontrar las casillas vacías", "un set para saber rápido dónde está la serpiente", "una cola de giros, para no perder teclas rápidas"]},
+    }
+  }
+
+  fn reset() {
+    self.body = [[x, 10] for x in [7, 6, 5, 4]]
+    self.way = Way.Right
+    self.turns = []
+    self.wait = 0.3
+    self.food = [14, 10]
+  }
+
+  fn* empty_cells() {
+    let busy = set(self.body.map(p => p[1] * self.cells + p[0]))
+    for y in 0..self.cells {
+      for x in 0..self.cells { if not (y * self.cells + x in busy) { yield [x, y] } }
+    }
+  }
+
+  fn key(k) {
+    let way = match k {
+      "ArrowUp" | "w" => Way.Up
+      "ArrowRight" | "d" => Way.Right
+      "ArrowDown" | "s" => Way.Down
+      "ArrowLeft" | "a" => Way.Left
+      _ => nil
+    }
+    self.turn_to(way)
+  }
+  fn turn_to(way) {
+    if way == nil or len(self.turns) >= 2 { return }
+    let last = len(self.turns) > 0 ? self.turns[-1] : self.way
+    if (way.value - last.value) % 2 != 0 { self.turns.push(way) }   # it cannot go back over itself
+  }
+  from = nil
+  fn event(e) {
+    if e.type == vg.MOUSEBUTTONDOWN { self.from = e.pos }
+    if e.type == vg.MOUSEMOTION and self.from != nil {
+      let [dx, dy] = [e.pos[0] - self.from[0], e.pos[1] - self.from[1]]
+      if max(abs(dx), abs(dy)) > 24 {
+        self.turn_to(abs(dx) > abs(dy) ? (dx > 0 ? Way.Right : Way.Left) : (dy > 0 ? Way.Down : Way.Up))
+        self.from = e.pos
+      }
+    }
+    if e.type == vg.MOUSEBUTTONUP { self.from = nil }
+  }
+
+  fn step(dt) {
+    self.wait -= dt
+    if self.wait > 0 { return }
+    self.wait += max(0.06, 0.15 - len(self.body) * 0.002)
+    if len(self.turns) > 0 { self.way = self.turns.shift() }
+    let [dx, dy] = match self.way {
+      Way.Up => [0, -1]
+      Way.Right => [1, 0]
+      Way.Down => [0, 1]
+      Way.Left => [-1, 0]
+    }
+    let head = [self.body[0][0] + dx, self.body[0][1] + dy]
+    let eats = head == self.food
+    let rest = eats ? self.body : self.body[:-1]       # the tail leaves its cell in the same step
+    let [x, y] = head
+    if x < 0 or y < 0 or x >= self.cells or y >= self.cells or rest.some(p => p == head) { return self.end(t("over")) }
+    self.body = [head, ...rest]
+    if eats {
+      play("eat")
+      self.gain(10)
+      let free = [...self.empty_cells()]
+      if len(free) == 0 { return self.end(t("won"), "good") }
+      self.food = random.choice(free)
+    }
+  }
+
+  fn paint(screen) {
+    let side = 440 / self.cells
+    screen.fill([16, 38, 31])
+    for y in 0..self.cells { for x in range(y % 2, self.cells, 2) { vg.draw.rect(screen, [19, 45, 36], [x * side, y * side, side, side]) } }
+    let [fx, fy] = self.food
+    vg.draw.circle(screen, [240, 97, 79], [(fx + 0.5) * side, (fy + 0.5) * side], side * 0.38)
+    for i, p in self.body {
+      let [x, y] = p
+      let fade = 1 - i / (len(self.body) + 6)
+      vg.draw.rect(screen, [40 + 60 * fade, 110 + 110 * fade, 80 + 70 * fade], [x * side + 1, y * side + 1, side - 2, side - 2], 0, 6)
+    }
+    let [hx, hy] = self.body[0]
+    for dx in [0.3, 0.7] { vg.draw.circle(screen, [10, 20, 16], [(hx + dx) * side, (hy + 0.4) * side], 2.5) }
+  }
+}
+
+# ---------- 6. Bricks ----------
+enum Gift { Wide, Balls, Life }
+
+class Brick extends vg.Sprite {
+  fn init(x, y, kind) {
+    super.init()
+    self.kind = kind
+    self.rect = vg.Rect(x, y, 46, 18)
+  }
+}
+# A small piece that flies when a brick breaks. Group.update moves all of them, and `kill` takes one out.
+class Spark extends vg.Sprite {
+  fn init(x, y, color) {
+    super.init()
+    self.pos = vg.Vector2(x, y)
+    self.speed = vg.Vector2(random.float(-120, 120), random.float(-160, 40))
+    self.color = color
+    self.life = random.float(0.3, 0.7)
+  }
+  fn update(dt) {
+    self.speed.y += 420 * dt
+    self.pos = self.pos + self.speed * dt
+    self.life -= dt
+    if self.life <= 0 { self.kill() }
+  }
+}
+
+class Bricks extends CanvasGame {
+  bricks = nil
+  sparks = nil
+  gifts = []
+  balls = []             # {pos, speed}
+  paddle = nil
+  lives = 3
+  stage = 0
+  wide = 0.0
+  ready = true           # the ball waits on the paddle
+  maps = [
+    ["rrrrrrrr", "oooooooo", "yyyyyyyy", "gggggggg"],
+    ["..bbbb..", ".bccccb.", "bcwwwwcb", ".bccccb.", "..bbbb.."],
+    ["r.o.y.g.", ".r.o.y.g", "r.o.y.g.", ".r.o.y.g", "pppppppp"],
+    ["p.pppp.p", "pp.cc.pp", "p.wccw.p", "pp.cc.pp", "p.pppp.p", "bbbbbbbb"]]
+
+  fn setup() {
+    self.id = "bricks"
+    self.color = "#6b2f4a"
+    self.buttons = [vg.K_LEFT, vg.K_RIGHT, vg.K_SPACE]
+    self.cover = [
+      ".................",
+      ".rrr.ooo.rrr.ooo.",
+      ".yyy.ggg.yyy.ggg.",
+      ".....bbb.....bbb.",
+      ".................",
+      "..........w......",
+      ".................",
+      ".....wwwwww......",
+      "................."]
+    self.texts = {
+      pt: {name: "Tijolos", how: "Mova a barra com o mouse, o dedo ou as setas. Clique ou aperte espaço para soltar a bola. Pegue as cápsulas: barra larga, mais bolas ou uma vida.", inside: ["herança: Brick e Spark são Sprites da vellogame", "Vector2 com operadores: pos + speed * dt", "Group para centenas de faíscas", "fases escritas como texto, uma letra por tijolo"]},
+      en: {name: "Bricks", how: "Move the bar with the mouse, your finger or the arrows. Click or press space to let the ball go. Catch the capsules: wide bar, more balls or a life.", inside: ["inheritance: Brick and Spark are Sprites of vellogame", "Vector2 with operators: pos + speed * dt", "a Group for hundreds of sparks", "stages written as text, one letter for each brick"]},
+      es: {name: "Ladrillos", how: "Mueve la barra con el ratón, el dedo o las flechas. Haz clic o pulsa espacio para soltar la bola. Atrapa las cápsulas: barra ancha, más bolas o una vida.", inside: ["herencia: Brick y Spark son Sprites de vellogame", "Vector2 con operadores: pos + speed * dt", "un Group para cientos de chispas", "fases escritas como texto, una letra por ladrillo"]},
+    }
+  }
+
+  fn reset() {
+    self.lives = 3
+    self.stage = 0
+    self.build()
+  }
+  fn build() {
+    self.bricks = vg.Group()
+    self.sparks = vg.Group()
+    for y, row in self.maps[self.stage % len(self.maps)] {
+      for x, letter in row { if letter != "." { self.bricks.add(Brick(12 + x * 50, 50 + y * 24, letter)) } }
+    }
+    self.serve()
+  }
+  fn serve() {
+    self.paddle = vg.Rect(170, 440, 80, 12)
+    self.wide = 0.0
+    self.gifts = []
+    self.balls = [{pos: vg.Vector2(210, 432), speed: vg.Vector2(0, 0)}]
+    self.ready = true
+    self.news()
+  }
+  fn news() { note("{["I", "II", "III", "IV"][self.stage % 4]}   x{self.lives}") }
+
+  fn launch() {
+    if not self.ready { return }
+    self.ready = false
+    self.balls[0].speed = vg.Vector2(random.float(-90, 90), -(260 + 20 * self.stage))
+    play("tap")
+  }
+  fn key(k) { if k == " " { self.launch() } }
+  fn event(e) {
+    if e.type == vg.MOUSEMOTION { self.paddle.x = e.pos[0] - self.paddle.w / 2 }
+    if e.type == vg.MOUSEBUTTONDOWN { self.launch() }
+  }
+
+  fn step(dt) {
+    let bar = self.paddle
+    let move = (vg.key.is_down(vg.K_RIGHT) ? 1 : 0) - (vg.key.is_down(vg.K_LEFT) ? 1 : 0)
+    self.wide = max(0, self.wide - dt)
+    let w = self.wide > 0 ? 130 : 80
+    if bar.w != w {
+      bar.x += (bar.w - w) / 2
+      bar.w = w
+    }
+    bar.x = clamp(bar.x + move * 380 * dt, 0, 420 - bar.w)
+    if self.ready { self.balls[0].pos = vg.Vector2(bar.x + bar.w / 2, 432) }
+    else { for b in self.balls { self.fly(b, dt) } }
+    self.balls = self.balls.filter(b => b.pos.y < 500)
+    for g in self.gifts { g.y += 110 * dt }
+    for g in self.gifts.filter(g => g.y > 432 and g.y < 456 and g.x > bar.x - 10 and g.x < bar.x + bar.w + 10) { self.take(g) }
+    self.gifts = self.gifts.filter(g => g.y < 490 and not g.taken)
+    self.sparks.update(dt)
+    if len(self.balls) == 0 {
+      self.lives -= 1
+      play("bad")
+      if self.lives == 0 { return self.end(t("over")) }
+      self.serve()
+    }
+    if self.bricks.len() == 0 {
+      self.stage += 1
+      self.gain(100)
+      play("good")
+      self.build()
+    }
+  }
+
+  # small steps, so that a fast ball never goes through a brick
+  fn fly(ball, dt) {
+    let steps = ceil(ball.speed.length() * dt / 5)
+    for _ in 0..steps {
+      ball.pos = ball.pos + ball.speed * (dt / steps)
+      let {pos as p, speed as v} = ball
+      if p.x < 7 { v.x = abs(v.x) }
+      if p.x > 413 { v.x = -abs(v.x) }
+      if p.y < 7 { v.y = abs(v.y) }
+      let bar = self.paddle
+      if v.y > 0 and p.y > bar.y - 7 and p.y < bar.y + 10 and p.x > bar.x - 6 and p.x < bar.x + bar.w + 6 {
+        # the place where it hits says where it goes
+        let angle = ((p.x - bar.x) / bar.w - 0.5) * 2.1
+        let speed = min(v.length() * 1.02, 470)
+        ball.speed = vg.Vector2(math.sin(angle) * speed, -math.cos(angle) * speed)
+        play("hit")
+        continue
+      }
+      let hit = self.bricks.sprites().find(b => p.x > b.rect.x - 6 and p.x < b.rect.x + b.rect.w + 6 and p.y > b.rect.y - 6 and p.y < b.rect.y + b.rect.h + 6)
+      if hit != nil {
+        let side = p.x < hit.rect.x or p.x > hit.rect.x + hit.rect.w
+        if side { v.x = p.x < hit.rect.x ? -abs(v.x) : abs(v.x) } else { v.y = p.y < hit.rect.y + 9 ? -abs(v.y) : abs(v.y) }
+        self.smash(hit)
+      }
+    }
+  }
+  fn smash(brick) {
+    brick.kill()
+    play("eat")
+    self.gain(5)
+    let [x, y] = [brick.rect.centerx(), brick.rect.centery()]
+    for _ in 0..9 { self.sparks.add(Spark(x, y, INK[brick.kind])) }
+    if random.bool(0.14) { self.gifts.push({x: x, y: y, kind: random.choice(Gift.values()), taken: false}) }
+  }
+  fn take(gift) {
+    gift.taken = true
+    play("good")
+    match gift.kind {
+      Gift.Wide => { self.wide = 12.0 }
+      Gift.Balls => {
+        for turn in [-0.5, 0.5] {
+          let b = self.balls[0]
+          if b != nil and not self.ready {
+            let [c, s] = [math.cos(turn), math.sin(turn)]
+            self.balls.push({pos: vg.Vector2(b.pos.x, b.pos.y), speed: vg.Vector2(b.speed.x * c - b.speed.y * s, b.speed.x * s + b.speed.y * c)})
+          }
+        }
+      }
+      Gift.Life => { self.lives += 1 }
+    }
+    self.news()
+  }
+
+  fn paint(screen) {
+    screen.fill([30, 18, 32])
+    for b in self.bricks.sprites() { vg.draw.rect(screen, INK[b.kind], b.rect, 0, 4) }
+    for s in self.sparks.sprites() { vg.draw.rect(screen, s.color, [s.pos.x - 2, s.pos.y - 2, 4, 4]) }
+    for g in self.gifts {
+      vg.draw.rect(screen, [255, 255, 255], [g.x - 15, g.y - 8, 30, 16], 0, 8)
+      vg.draw.rect(screen, match g.kind { Gift.Wide => INK.b
+        Gift.Balls => INK.o
+        Gift.Life => INK.r }, [g.x - 12, g.y - 5, 24, 10], 0, 5)
+    }
+    vg.draw.rect(screen, [245, 240, 235], self.paddle, 0, 6)
+    for b in self.balls { vg.draw.circle(screen, [255, 255, 255], b.pos, 7) }
+  }
+}
+
+# ---------- 7. Four in a row ----------
+# The board is a list of 42 numbers: 0 is empty, 1 the person, 2 the computer. Row 0 is the bottom.
+# @native: these functions become WebAssembly. The computer looks at many thousands of boards before each move.
+@native
+fn line_at(b: [int], at: int) -> bool {
+  let who = b[at]
+  for d in 0..4 {
+    let dx = d == 1 ? 0 : 1
+    let dy = d == 0 ? 0 : (d == 3 ? -1 : 1)
+    var n = 1
+    for side in 0..2 {
+      let s = side == 0 ? 1 : -1
+      var x = at % 7 + dx * s
+      var y = at // 7 + dy * s
+      while x >= 0 and x < 7 and y >= 0 and y < 6 {
+        if b[y * 7 + x] != who { break }
+        n += 1
+        x += dx * s
+        y += dy * s
+      }
+    }
+    if n >= 4 { return true }
+  }
+  return false
+}
+# how good the board is for `who`: each window of four cells with discs of only one side counts
+@native
+fn judge(b: [int], who: int) -> int {
+  var sum = 0
+  for y in 0..6 { for x in 0..7 { for d in 0..4 {
+    let dx = d == 1 ? 0 : 1
+    let dy = d == 0 ? 0 : (d == 3 ? -1 : 1)
+    let ex = x + 3 * dx
+    let ey = y + 3 * dy
+    if ex < 7 and ey >= 0 and ey < 6 {
+      var mine = 0
+      var other = 0
+      for k in 0..4 {
+        let v = b[(y + k * dy) * 7 + x + k * dx]
+        if v == who { mine += 1 } else if v != 0 { other += 1 }
+      }
+      if other == 0 { sum += mine * mine }
+      if mine == 0 { sum -= other * other }
+    }
+  } } }
+  return sum
+}
+# negamax with alpha-beta: the best that `who` can get, if the other side also plays its best
+@native
+fn think(b: [int], who: int, depth: int, low: int, high: int) -> int {
+  if depth == 0 { return judge(b, who) }
+  var best = -1000000
+  var from = low
+  for i in 0..7 {
+    let x = 3 + (i % 2 == 0 ? 1 : -1) * ((i + 1) // 2)     # the middle first: 3 2 4 1 5 0 6
+    if b[35 + x] != 0 { continue }
+    var at = x
+    while b[at] != 0 { at += 7 }
+    b[at] = who
+    let value = line_at(b, at) ? 100000 + depth : -think(b, 3 - who, depth - 1, -high, -from)
+    b[at] = 0
+    if value > best { best = value }
+    if best > from { from = best }
+    if from >= high { break }
+  }
+  return best == -1000000 ? 0 : best
+}
+
+class Four extends CanvasGame {
+  board = []
+  who = 1
+  falling = nil          # {x, y, to, who, speed}
+  thinking = 0.0
+  aim = 3
+  line = []
+  fn setup() {
+    self.id = "four"
+    self.color = "#22437c"
+    self.size = [420, 420]
+    self.levels = ["I", "II", "III"]
+    self.level = 1
+    self.cover = [
+      "bbbbbbbbbbbbbbbbb",
+      "b.b.b.b.b.b.b.b.b",
+      "bbbbbbbbbbbbbbbbb",
+      "b.b.b.b.b.b.b.b.b",
+      "bbbbbbbbbbbbbbbbb",
+      "b.b.bybrb.b.b.b.b",
+      "bbbbbbbbbbbbbbbbb",
+      "b.byb.brbybrbyb.b",
+      "bbbbbbbbbbbbbbbbb"]
+    self.texts = {
+      pt: {name: "Quatro em linha", how: "Clique na coluna, ou escolha com as setas e solte com espaço. Ganha quem fizer uma linha de quatro, também na diagonal. Há três níveis.", inside: ["o computador pensa com negamax e poda alfa-beta", "@native: a busca roda em WebAssembly", "busca recursiva que põe e tira peças da mesma lista", "animação da queda com aceleração"]},
+      en: {name: "Four in a row", how: "Click on the column, or choose with the arrows and drop with space. Who makes a line of four wins, also diagonally. There are three levels.", inside: ["the computer thinks with negamax and alpha-beta", "@native: the search runs in WebAssembly", "a recursive search that puts and takes discs in the same list", "a fall that accelerates"]},
+      es: {name: "Cuatro en línea", how: "Haz clic en la columna, o elige con las flechas y suelta con espacio. Gana quien haga una línea de cuatro, también en diagonal. Hay tres niveles.", inside: ["la computadora piensa con negamax y poda alfa-beta", "@native: la búsqueda corre en WebAssembly", "búsqueda recursiva que pone y quita fichas de la misma lista", "animación de caída con aceleración"]},
+    }
+  }
+  fn reset() {
+    self.board = [0 for _ in 0..42]
+    self.who = 1
+    self.falling = nil
+    self.line = []
+  }
+  fn free(x) {
+    let y = [...range(0, 6)].find(y => self.board[y * 7 + x] == 0)
+    return y ?? -1
+  }
+  fn drop(x) {
+    if self.falling != nil or x < 0 or x > 6 or self.free(x) < 0 { return }
+    self.falling = {x: x, y: -0.6, to: 5 - self.free(x), who: self.who, speed: 0.0}
+  }
+  fn key(k) {
+    match k {
+      "ArrowLeft" => { self.aim = max(0, self.aim - 1) }
+      "ArrowRight" => { self.aim = min(6, self.aim + 1) }
+      " " | "Enter" => { if self.who == 1 { self.drop(self.aim) } }
+      _ => {}
+    }
+  }
+  fn event(e) {
+    if e.type == vg.MOUSEMOTION { self.aim = clamp(int(e.pos[0] / 60), 0, 6) }
+    if e.type == vg.MOUSEBUTTONDOWN and self.who == 1 { self.drop(clamp(int(e.pos[0] / 60), 0, 6)) }
+  }
+  fn step(dt) {
+    let f = self.falling
+    if f != nil {
+      f.speed += 38 * dt
+      f.y += f.speed * dt
+      if f.y >= f.to { self.land(f) }
+    } else if self.who == 2 {
+      self.thinking -= dt
+      if self.thinking <= 0 { self.drop(self.choose()) }
+    }
+  }
+  fn land(f) {
+    self.falling = nil
+    play("hit")
+    let at = (5 - f.to) * 7 + f.x
+    self.board[at] = f.who
+    if line_at(self.board, at) {
+      self.line = self.winners(at)
+      if f.who == 1 { self.gain(100 * (self.level + 1) + len(self.board.filter(v => v == 0))) }
+      return f.who == 1 ? self.end(t("won"), "good") : self.end(t("over"))
+    }
+    if not (0 in self.board) { return self.end(t("tie")) }
+    self.who = 3 - f.who
+    self.thinking = 0.25
+  }
+  # the cells of the line, to mark them
+  fn winners(at) {
+    let who = self.board[at]
+    for [dx, dy] in [[1, 0], [0, 1], [1, 1], [1, -1]] {
+      let cells = [[at % 7 + k * dx, at // 7 + k * dy] for k in -3..4]
+      for i in 0..4 {
+        let four = cells[i:i + 4]
+        if four.every(c => c[0] >= 0 and c[0] < 7 and c[1] >= 0 and c[1] < 6 and self.board[c[1] * 7 + c[0]] == who) { return four }
+      }
+    }
+    return []
+  }
+  # the value of each column; among the best ones, any of them
+  fn choose() {
+    let depth = [1, 4, 8][self.level]
+    let b = self.board.copy()
+    let values = [[x, self.try_column(b, x, depth)] for x in 0..7 if self.free(x) >= 0]
+    let best = max(...values.map(v => v[1]))
+    let slack = self.level == 0 ? 6 : 0                       # the easy level accepts moves that are almost as good
+    return random.choice(values.filter(v => v[1] >= best - slack))[0]
+  }
+  fn try_column(b, x, depth) {
+    let at = self.free(x) * 7 + x
+    b[at] = 2
+    let value = line_at(b, at) ? 200000 : -think(b, 1, depth - 1, -1000000, 1000000)
+    b[at] = 0
+    return value
+  }
+  fn paint(screen) {
+    let side = 60
+    let paper = [15, 24, 44]
+    let colors = [paper, INK.y, INK.r]
+    screen.fill(paper)
+    if self.alive and self.who == 1 and self.falling == nil { vg.draw.circle(screen, INK.y, [(self.aim + 0.5) * side, 30], 22) }
+    vg.draw.rect(screen, [45, 92, 176], [0, 60, 420, 360], 0, 10)
+    for i, v in self.board { vg.draw.circle(screen, colors[v], [(i % 7 + 0.5) * side, (6.5 - i // 7) * side], 23) }
+    let f = self.falling
+    if f != nil { vg.draw.circle(screen, colors[f.who], [(f.x + 0.5) * side, (min(f.y, f.to) + 1.5) * side], 23) }
+    for [x, y] in self.line { vg.draw.circle(screen, [255, 255, 255], [(x + 0.5) * side, (6.5 - y) * side], 12, 5) }
+  }
+}
+
+# ---------- 8. 2048 ----------
+# One move to the left of one row: [2, 0, 2, 4] becomes [4, 4, 0, 0]
+fn slide(row) {
+  let full = row.filter(v => v > 0)
+  var [out, points, joined, i] = [[], 0, [], 0]
+  while i < len(full) {
+    if i + 1 < len(full) and full[i] == full[i + 1] {
+      joined.push(len(out))
+      out.push(full[i] * 2)
+      points += full[i] * 2
+      i += 2
+    } else {
+      out.push(full[i])
+      i += 1
+    }
+  }
+  while len(out) < 4 { out.push(0) }
+  return {row: out, points: points, joined: joined}
+}
+fn turn(m) = [[m[3 - y][x] for y in 0..4] for x in 0..4]          # the table turned to the right
+
+class Join extends Game {
+  grid = []
+  before = []            # the last boards, for Undo
+  from = nil
+  reached = false
+  shades = {"2": "#4a5d6a", "4": "#4f7480", "8": "#2f8f83", "16": "#2fa36b", "32": "#7fae3a", "64": "#c9a227", "128": "#dd8a2b", "256": "#e0692f", "512": "#d9483b", "1024": "#b93a78", "2048": "#7d4bd0"}
+  fn setup() {
+    self.id = "join"
+    self.color = "#3a4650"
+    self.cover = [
+      ".................",
+      ".ddd.ccc.ggg.yyy.",
+      ".ddd.ccc.ggg.yyy.",
+      ".ddd.ccc.ggg.yyy.",
+      ".................",
+      ".ddd.ddd.ooo.rrr.",
+      ".ddd.ddd.ooo.rrr.",
+      ".ddd.ddd.ooo.rrr.",
+      "................."]
+    self.texts = {
+      pt: {name: "2048", how: "Use as setas ou deslize o dedo: todas as peças andam juntas, e duas iguais viram uma. Chegue a 2048 e continue.", inside: ["listas de listas e compreensões", "uma só função para os quatro lados: gira a tabela, empurra e gira de volta", "desfazer com uma lista de tabelas antigas", "sem canvas: a biblioteca dom e animações CSS"]},
+      en: {name: "2048", how: "Use the arrows or slide your finger: all the tiles move together, and two equal ones become one. Get to 2048 and go on.", inside: ["lists of lists and comprehensions", "one function for the four sides: turn the table, push, and turn it back", "undo with a list of old tables", "no canvas: the dom library and CSS animations"]},
+      es: {name: "2048", how: "Usa las flechas o desliza el dedo: todas las fichas se mueven juntas, y dos iguales se vuelven una. Llega a 2048 y sigue.", inside: ["listas de listas y comprensiones", "una sola función para los cuatro lados: gira la tabla, empuja y gira de vuelta", "deshacer con una lista de tablas antiguas", "sin canvas: la biblioteca dom y animaciones CSS"]},
+    }
+  }
+  fn open() {
+    let box = dom.create("div", {class: "tiles", id: "tiles"})
+    dom.on(box, "pointerdown", fn(e) {
+      self.from = [e.clientX, e.clientY]
+      box.setPointerCapture(e.pointerId)
+    })
+    dom.on(box, "pointerup", fn(e) {
+      if self.from == nil { return }
+      let [dx, dy] = [e.clientX - self.from[0], e.clientY - self.from[1]]
+      self.from = nil
+      if max(abs(dx), abs(dy)) < 20 { return }
+      press(abs(dx) > abs(dy) ? (dx > 0 ? "ArrowRight" : "ArrowLeft") : (dy > 0 ? "ArrowDown" : "ArrowUp"))
+    })
+    dom.add("#stage", box)
+  }
+  fn reset() {
+    self.grid = [[0 for _ in 0..4] for _ in 0..4]
+    self.before = []
+    self.reached = false
+    self.add()
+    self.add()
+    self.show()
+  }
+  fn add() {
+    let empty = [[i % 4, i // 4] for i in 0..16 if self.grid[i // 4][i % 4] == 0]
+    let [x, y] = random.choice(empty)
+    self.grid[y][x] = random.bool(0.9) ? 2 : 4
+    return [x, y]
+  }
+  fn key(k) {
+    let turns = {ArrowLeft: 0, ArrowDown: 1, ArrowRight: 2, ArrowUp: 3}[k]
+    if turns == nil { return }
+    var m = self.grid
+    for _ in 0..turns { m = turn(m) }
+    let moved = m.map(row => slide(row))
+    var marks = moved.map(r => [x in r.joined for x in 0..4])
+    m = moved.map(r => r.row)
+    for _ in 0..(4 - turns) % 4 {
+      m = turn(m)
+      marks = turn(marks)
+    }
+    if m == self.grid { return }
+    self.before = [...self.before, {grid: self.grid, score: self.score}][-20:]
+    self.grid = m
+    let points = sum(moved.map(r => r.points))
+    play(points > 0 ? "eat" : "tap")
+    self.gain(points)
+    self.show(self.add(), marks)
+    if not self.reached and max(...m.flat()) >= 2048 {
+      self.reached = true
+      note(t("won"))
+      play("good")
+    }
+    if not self.can_move() { self.end(t("over")) }
+  }
+  # is there an empty cell, or two equal neighbors?
+  fn can_move() = [self.grid, turn(self.grid)].some(m => m.some(r => 0 in r or [...range(0, 3)].some(x => r[x] == r[x + 1])))
+  fn undo() {
+    if len(self.before) == 0 or not self.alive { return }
+    let old = self.before.pop()
+    self.grid = old.grid
+    self.gain(old.score - self.score)
+    self.show()
+  }
+  fn show(fresh = nil, marks = nil) {
+    let box = dom.html("#tiles", "")
+    for y, row in self.grid {
+      for x, v in row {
+        let tile = dom.create("div", {class: "tile"}, v > 0 ? str(v) : "")
+        if v > 0 { dom.css(tile, {background: self.shades[str(v)] ?? "#22262b"}) }
+        if fresh != nil and fresh == [x, y] { dom.add_class(tile, "new") }
+        if marks != nil and marks[y][x] { dom.add_class(tile, "joined") }
+        dom.add(box, tile)
+      }
+    }
+  }
+}
+
+# ---------- 9. Minefield ----------
+class Mines extends Game {
+  size = 9
+  many = 10
+  mines = set()
+  opened = set()
+  flags = set()
+  buttons = []
+  planting = false       # a click puts a flag, for who plays with a finger
+  began = 0.0
+  fn setup() {
+    self.id = "mines"
+    self.color = "#37536d"
+    self.levels = ["9 x 9", "11 x 11", "13 x 13"]
+    self.cover = [
+      ".................",
+      ".ss.ww.ww.ss.ss..",
+      ".ss.wb.wg.ss.ss..",
+      ".................",
+      ".ss.ss.wr.rr.ss..",
+      ".ss.ss.ww.rk.ss..",
+      ".................",
+      ".ss.ss.ss.ss.ss..",
+      ".ss.ss.ss.ss.ss.."]
+    self.texts = {
+      pt: {name: "Campo minado", how: "Abra todas as casas sem mina. O número diz quantas minas há em volta. Botão direito, ou o botão Bandeira, marca uma mina. A primeira casa nunca tem mina.", inside: ["set para minas, casas abertas e bandeiras", "uma fila abre de uma vez as casas vazias vizinhas", "botões de verdade, com nome para leitores de tela", "as minas só são sorteadas depois do primeiro clique"]},
+      en: {name: "Minefield", how: "Open all the cells with no mine. The number says how many mines are around it. The right button, or the Flag button, marks a mine. The first cell never has a mine.", inside: ["sets for the mines, the open cells and the flags", "a queue opens all the empty neighbors at once", "real buttons, with names for screen readers", "the mines are only chosen after the first click"]},
+      es: {name: "Buscaminas", how: "Abre todas las casillas sin mina. El número dice cuántas minas hay alrededor. El botón derecho, o el botón Bandera, marca una mina. La primera casilla nunca tiene mina.", inside: ["sets para las minas, las casillas abiertas y las banderas", "una cola abre de una vez las casillas vacías vecinas", "botones de verdad, con nombre para lectores de pantalla", "las minas se eligen solo después del primer clic"]},
+    }
+  }
+  fn reset() {
+    [self.size, self.many] = [[9, 10], [11, 20], [13, 32]][self.level]
+    self.mines = set()
+    self.opened = set()
+    self.flags = set()
+    self.planting = false
+    self.build()
+  }
+  fn build() {
+    dom.html("#stage", "")
+    let box = dom.create("div", {class: "mines"})
+    dom.css(box, {gridTemplateColumns: "repeat({self.size}, 1fr)"})
+    self.buttons = [dom.create("button", {class: "cell", type: "button"}) for _ in 0..self.size ** 2]
+    for i, b in self.buttons {
+      dom.on(b, "click", fn(e) { self.planting ? self.mark(i) : self.dig(i) })
+      dom.on(b, "contextmenu", fn(e) {
+        e.preventDefault()
+        self.mark(i)
+      })
+      dom.add(box, b)
+    }
+    dom.add("#stage", box)
+    self.show()
+  }
+  fn around(i) {
+    let [x, y, n] = [i % self.size, i // self.size, self.size]
+    let near = [[x + k % 3 - 1, y + k // 3 - 1] for k in 0..9 if k != 4]
+    return [p[1] * n + p[0] for p in near if p[0] in 0..n and p[1] in 0..n]
+  }
+  fn number(i) = len(self.around(i).filter(j => j in self.mines))
+  fn dig(i) {
+    if not self.alive or self.paused or i in self.flags or i in self.opened { return }
+    if self.mines.size == 0 {
+      let safe = set([i, ...self.around(i)])
+      self.mines = set(random.sample([...range(0, self.size ** 2)].filter(j => not (j in safe)), self.many))
+      self.began = performance.now()
+    }
+    if i in self.mines {
+      self.opened = set([...self.opened, ...self.mines])
+      self.show()
+      return self.end(t("over"))
+    }
+    let queue = [i]
+    var found = 0
+    while len(queue) > 0 {
+      let j = queue.pop()
+      if j in self.opened or j in self.flags { continue }
+      self.opened.add(j)
+      found += 1
+      if self.number(j) == 0 { queue.push(...self.around(j)) }
+    }
+    play("tap")
+    self.gain(found)
+    self.show()
+    if self.opened.size == self.size ** 2 - self.many {
+      let seconds = (performance.now() - self.began) / 1000
+      self.gain(max(0, round(300 * (self.level + 1) - seconds)))
+      self.end(t("won"), "good")
+    }
+  }
+  fn mark(i) {
+    if not self.alive or self.paused or i in self.opened { return }
+    if i in self.flags { self.flags.delete(i) } else { self.flags.add(i) }
+    play("hit")
+    self.show()
+  }
+  fn show() {
+    let inks = ["", "#1f5fbf", "#1c7a45", "#c0392b", "#5b3aa8", "#8a3b12", "#0f766e", "#111", "#555"]
+    for i, b in self.buttons {
+      let is_open = i in self.opened
+      let is_mine = is_open and i in self.mines
+      let n = is_open and not is_mine ? self.number(i) : 0
+      b.className = "cell" + (is_open ? " open" : "") + (is_mine ? " mine" : "")
+      b.style.color = is_mine or not is_open ? "#fff" : inks[n]
+      if i in self.flags and not is_open { dom.html(b, icon("flag")) } else { dom.text(b, is_mine ? "*" : (n > 0 ? str(n) : "")) }
+      let name = is_mine ? t("mine") : (is_open ? str(n) : (i in self.flags ? t("flag") : t("closed")))
+      dom.attr(b, "aria-label", "{i // self.size + 1}, {i % self.size + 1}: {name}")
+    }
+    note("{t("mines")}: {self.many - self.flags.size}")
+  }
+}
+
+# ---------- 10. Road 3D ----------
+class Road extends Game {
+  view = nil
+  scene = nil
+  car = nil
+  things = []            # {mesh, kind} : blocks to avoid and rings to take
+  lines = []
+  x = 0.0
+  speed = 14.0
+  far = 0.0
+  touch = 0
+  fn setup() {
+    self.id = "road"
+    self.color = "#1b2f5c"
+    self.cover = [
+      ".................",
+      "......yyyyy......",
+      ".....yyyyyyy.....",
+      "ppppppppppppppppp",
+      "bbbbbbb.w.bbbbbbb",
+      "bbbbbb..w..bbbbbb",
+      "bbbbb.r.....bbbbb",
+      "bbbb....w.c..bbbb",
+      "bbb.....w.ccc.bbb"]
+    self.texts = {
+      pt: {name: "Estrada 3D", how: "Setas ou A e D para desviar; no celular, segure de um lado ou do outro da tela. Pegue os anéis e fuja dos blocos. A velocidade aumenta sempre.", inside: ["g3d, a biblioteca 3D da própria VelloScript", "grupo de objetos: o carro é uma caixa, uma cabine e quatro rodas", "os mesmos blocos voltam ao começo, em vez de criar novos", "névoa, luzes e câmera que acompanha"]},
+      en: {name: "Road 3D", how: "Arrows or A and D to move; on a phone, hold one side of the screen or the other. Take the rings and avoid the blocks. The speed always grows.", inside: ["g3d, the 3D library of VelloScript itself", "a group of objects: the car is a box, a cabin and four wheels", "the same blocks go back to the start, instead of making new ones", "fog, lights and a camera that follows"]},
+      es: {name: "Carretera 3D", how: "Flechas o A y D para moverte; en el teléfono, mantén pulsado un lado u otro de la pantalla. Toma los anillos y esquiva los bloques. La velocidad siempre aumenta.", inside: ["g3d, la biblioteca 3D de la propia VelloScript", "un grupo de objetos: el coche es una caja, una cabina y cuatro ruedas", "los mismos bloques vuelven al comienzo, en vez de crear otros", "niebla, luces y una cámara que acompaña"]},
+    }
+  }
+  fn open() {
+    let scene = g3d.scene(background: "#16234a", fog: 0.018)
+    scene.add(g3d.light("ambient", intensity: 0.45), g3d.light("directional", direction: [-1, -3, -2], intensity: 0.9))
+    scene.add(g3d.plane(120, 200, color: "#24407c", shading: "lambert").at(0, -0.05, -70))
+    scene.add(g3d.plane(9, 200, color: "#1a1e2c", shading: "lambert").at(0, 0, -70))
+    self.lines = [g3d.box(0.18, 0.02, 2.4, color: "#f4f1de", shading: "basic").at(k % 2 == 0 ? -1.5 : 1.5, 0.02, -(k // 2) * 8) for k in 0..28]
+    scene.add(...self.lines)
+    let car = g3d.group()
+    car.add(g3d.box(1.3, 0.4, 2.2, color: "#e4572e").at(0, 0.45, 0), g3d.box(0.95, 0.38, 1.0, color: "#9fd8ee").at(0, 0.82, 0.1))
+    for wx in [-0.68, 0.68] { for wz in [-0.7, 0.7] {
+      let wheel = g3d.cylinder(0.28, 0.2, color: "#0b0d12").at(wx, 0.28, wz)
+      wheel.rotation.z = pi / 2
+      car.add(wheel)
+    } }
+    scene.add(car)
+    self.car = car
+    self.things = [...range(0, 16)].map(i => {
+      let ring = i % 3 == 0
+      let mesh = ring ? g3d.torus(0.55, 0.14, color: "#ffd166", emissive: "#5a4300") : g3d.box(1.7, 1.2, 1.2, color: ["#7c5cff", "#22b8cf", "#f06595"][i % 3])
+      return {mesh: mesh, ring: ring}
+    })
+    scene.add(...self.things.map(o => o.mesh))
+    self.scene = scene
+    let cam = g3d.camera(fov: 62, position: [0, 3.4, 6.5], target: [0, 0.8, -6])
+    self.view = g3d.view(scene, cam, parent: dom.get("#stage"), width: 480, height: 440)
+    let shape = self.view.element
+    dom.on(shape, "pointerdown", fn(e) {
+      shape.setPointerCapture(e.pointerId)
+      self.touch = e.offsetX > shape.clientWidth / 2 ? 1 : -1
+    })
+    for name in ["pointerup", "pointercancel"] { dom.on(shape, name, fn(e) { self.touch = 0 }) }
+    self.view.loop(fn(dt, time) {
+      if self.alive and not self.paused { self.step(dt) }
+      cam.position.x = self.x * 0.55
+      cam.target.x = self.x * 0.7
+    })
+  }
+  fn close() {
+    super.close()
+    self.view?.stop()
+    self.view = nil
+  }
+  fn reset() {
+    self.x = 0.0
+    self.speed = 14.0
+    self.far = 0.0
+    self.touch = 0
+    for i, o in self.things { self.place(o, -30 - i * 7) }
+    self.car.at(0, 0, 0)
+  }
+  fn place(o, z) { o.mesh.at(random.choice([-3, 0, 3]), o.ring ? 0.9 : 0.6, z); o.mesh.visible = true }
+  fn step(dt) {
+    let right = "ArrowRight" in held or "d" in held
+    let left = "ArrowLeft" in held or "a" in held
+    let way = self.touch != 0 ? self.touch : (right ? 1 : 0) - (left ? 1 : 0)
+    self.speed += 0.35 * dt
+    self.x = clamp(self.x + way * 8.5 * dt, -3.7, 3.7)
+    self.car.position.x = self.x
+    self.car.rotation.y += (-way * 0.25 - self.car.rotation.y) * min(1, 10 * dt)
+    self.car.rotation.z += (-way * 0.06 - self.car.rotation.z) * min(1, 10 * dt)
+    let go = self.speed * dt
+    self.far += go
+    if self.far >= 10 {
+      self.gain(1)
+      self.far -= 10
+    }
+    for l in self.lines { l.position.z += l.position.z + go > 10 ? go - 112 : go }
+    for o in self.things {
+      let p = o.mesh.position
+      p.z += go
+      if o.ring { o.mesh.rotation.y += 3 * dt }
+      if p.z > 8 { self.place(o, p.z - 112) }
+      if o.mesh.visible and abs(p.z) < 1.6 and abs(p.x - self.x) < (o.ring ? 1.1 : 1.4) {
+        if not o.ring { return self.end(t("over")) }
+        o.mesh.visible = false
+        play("good")
+        self.gain(10)
+      }
+    }
+    note("{round(self.speed * 3.6)} km/h")
+  }
+}
+
+# ---------- 11. The page ----------
+let games = [Snake(), Bricks(), Four(), Join(), Mines(), Road()]
+var current = nil
+let held = set()                                              # the keys that are down now
+
+fn icon(name) = "<svg class='icon' aria-hidden='true'><use href='#i-{name}'/></svg>"
+fn note(s) { dom.text("#note", s) }
+fn hide(where, yes) { dom.get(where).hidden = yes }
+
+# the texts of the page have data-t with their names
+fn translate() {
+  document.documentElement.lang = lang
+  # dom.all would only look inside #stage, the place of this program (data-target)
+  for el in document.querySelectorAll("[data-t]") { dom.text(el, t(dom.attr(el, "data-t"))) }
+  dom.attr("#sound", "aria-label", t("sound"))
+  dom.html("#cards", "")
+  for g in games {
+    let cover = dom.create("canvas", {class: "cover", "aria-hidden": "true"})
+    draw_cover(cover, g.cover, g.color)
+    let card = dom.create("a", {class: "vl-card vl-lift vl-stack game-card no-underline", href: "#" + g.id}, cover, dom.create("strong", {class: "text-xl"}, g.words.name))
+    dom.add("#cards", card)
+  }
+  if current != nil { show_panel() }
+}
+
+fn show_panel() {
+  let g = current
+  if g == nil { return }
+  dom.text("#name", g.words.name)
+  dom.text("#how", g.words.how)
+  dom.html("#inside", "")
+  for line in g.words.inside { dom.add("#inside", dom.create("li", {}, line)) }
+  dom.text("#score", str(g.score))
+  let name = g.id + (len(g.levels) > 0 ? "-" + str(g.level) : "")
+  dom.text("#best", str(records[name] ?? 0))
+  show_pause()
+  let box = dom.html("#levels", "")
+  hide("#levels", len(g.levels) == 0)
+  for i, name in g.levels {
+    let option = dom.create("input", {type: "radio", name: "level", value: str(i)})
+    option.checked = i == g.level
+    dom.on(option, "change", fn(e) {
+      g.level = i
+      hide("#over", true)
+      g.start()
+    })
+    dom.add(box, dom.create("label", {}, option, " " + name))
+  }
+  # 2048 can undo, and the minefield changes between opening and marking
+  hide("#extra", not (g is Join or g is Mines))
+  show_extra()
+  if not (g is Bricks or g is Mines) { note("") }
+}
+fn show_extra() {
+  let mines = current is Mines
+  dom.html("#extra", icon(mines ? "flag" : "undo"))
+  dom.add("#extra", " " + t(mines ? "flag" : "undo"))
+  dom.attr("#extra", "aria-pressed", str(mines and current.planting))
+  dom.get("#extra").className = "vl-btn" + (mines and current.planting ? " vl-danger" : " vl-soft")
+}
+fn show_pause() {
+  let stopped = current.paused
+  dom.html("#pause", icon(stopped ? "play_arrow" : "pause"))
+  dom.add("#pause", " " + t(stopped ? "go_on" : "pause"))
+  dom.get("#pause").disabled = not current.alive
+}
+fn show_over(title, text) {
+  dom.text("#over-title", title)
+  dom.text("#over-text", text)
+  dom.text("#again", t("again"))
+  hide("#over", false)
+  dom.text("#best", str(max(int(dom.text("#best")), current.score)))
+  show_pause()
+}
+
+fn pause(yes) {
+  let g = current
+  if g == nil or not g.alive or g.paused == yes { return }
+  g.paused = yes
+  if yes {
+    show_over(t("paused"), "")
+    dom.text("#again", t("go_on"))
+  } else { hide("#over", true) }
+  show_pause()
+}
+# the button over the game: goes on after a pause, or starts a new match
+fn again() {
+  if current.paused { return pause(false) }
+  hide("#over", true)
+  current.start()
+}
+fn press(k) {
+  if k == "p" or k == "Escape" { return pause(not current.paused) }
+  if current.alive and not current.paused { current.key(k) }
+}
+
+# the address says which game is open: index.html#snake
+fn go() {
+  current?.close()
+  vg.quit()
+  held.clear()
+  dom.html("#stage", "")
+  current = games.find(g => "#" + g.id == location.hash) ?? nil
+  hide("#home", current != nil)
+  hide("#game", current == nil)
+  hide("#over", true)
+  window.scrollTo(0, 0)
+  if current == nil { return dom.title("Vello Arcade") }
+  dom.title(current.words.name + " - Vello Arcade")
+  current.open()
+  current.start()
+}
+
+dom.on("window", "hashchange", fn(e) { go() })
+dom.on("#restart", "click", fn(e) {
+  hide("#over", true)
+  current.start()
+  e.currentTarget.blur()                                       # so that the space key goes to the game, not to the button
+})
+dom.on("#pause", "click", fn(e) {
+  pause(not current.paused)
+  e.currentTarget.blur()
+})
+dom.on("#again", "click", fn(e) { again() })
+dom.on("#extra", "click", fn(e) {
+  if current is Join { return current.undo() }
+  current.planting = not current.planting
+  show_extra()
+})
+dom.on("window", "keydown", fn(e) {
+  if current == nil or e.ctrlKey or e.metaKey or e.altKey or e.target.tagName in ["SELECT", "INPUT"] { return }
+  let k = len(e.key) == 1 ? e.key.toLowerCase() : e.key
+  held.add(k)
+  if k.startsWith("Arrow") { e.preventDefault() }
+  if not (current is CanvasGame) and not e.repeat { press(k) }   # vellogame sends its own keys
+})
+dom.on("window", "keyup", fn(e) { held.delete(len(e.key) == 1 ? e.key.toLowerCase() : e.key) })
+dom.on("window", "blur", fn(e) {
+  held.clear()
+  if current is Road { pause(true) }
+})
+dom.on("#sound", "click", fn(e) {
+  muted = not muted
+  save("muted", muted)
+  dom.html("#sound", icon(muted ? "volume_off" : "volume_up"))
+  play("good")
+})
+dom.on("#lang", "change", fn(e) {
+  lang = dom.value("#lang")
+  save("lang", lang)
+  translate()
+})
+
+lang = load("lang", navigator.language.slice(0, 2))
+if not (lang in TEXTS) { lang = "en" }
+dom.value("#lang", lang)
+if muted { dom.html("#sound", icon("volume_off")) }
+translate()
+go()
+</script>
+</body>
+</html>

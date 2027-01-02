@@ -258,6 +258,23 @@ Save it as `index.html` and open it with two clicks:
 - The reading stops the page for a moment: in a computer, about 2 seconds for this example. That is why the message comes first, followed by `await sleep(0.05)`.
 - `ocr` reads printed letters, not handwriting, and makes mistakes in small or blurred ones. Turn off "Find the sheet" for screenshots. The page [Computer vision and OCR](vision.html) has the other functions.
 
+## A page to download: six games
+
+[vello-arcade.zip](../downloads/vello-arcade.zip) (1.3 MB) is a whole page written in VelloScript, with six games. Unzip it and open `index.html` with two clicks: it needs no installation and no internet. You can also [play it here](../examples/arcade.html).
+
+| Game | What its code shows |
+|---|---|
+| Snake | `enum`, `match`, a generator with `yield`, sets |
+| Bricks | classes that inherit, vectors with operators, groups of sprites from `vellogame` |
+| Four in a row | the computer thinks ahead, with `@native` in WebAssembly |
+| 2048 | lists of lists, comprehensions, undo, only `dom` and CSS |
+| Minefield | sets, a queue, buttons that screen readers understand |
+| Road 3D | objects, lights, fog and camera with `g3d` |
+
+The page also has records that stay for the next visit, sounds, pause, three languages, light and dark colors, and works with fingers, mouse and keyboard. The program is in one place, `index.html`, in numbered parts with comments: change a color, a speed or a stage of Bricks, save and reload.
+
+To put it on the internet, send the folder to any web host.
+
 ## Get it
 
 - **Ready example:** download [velo-web-example.zip](../downloads/velo-web-example.zip), unzip it and double-click `index.html`. It has a clock and a savings calculator written in VelloScript.
