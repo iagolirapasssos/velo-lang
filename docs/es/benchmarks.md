@@ -6,7 +6,7 @@ Qué hace rápido a VelloScript, cuánto gana cada programa, dónde todavía pie
 
 ## Resumen
 
-- Un bucle sobre números, escrito de la manera común, tardó de media 1,45 veces el tiempo de C++ compilado con `-O2`, en 9 programas. En la 1.11.0 tardaba 5 veces. Desde la 1.13.0 el compilador hace una versión en WebAssembly de esos bucles [sin que nadie lo pida](native.html#bucles-que-no-necesitan-marca).
+- Un bucle sobre números, escrito de la manera común, tardó de media 1,45 veces el tiempo de C++ compilado con `-O2`, en 9 programas. En la 1.11.0 tardaba 5 veces. Desde la 1.13.0 el compilador hace una versión en WebAssembly de esos bucles [sin que nadie lo pida](native.html#loops-that-need-no-mark).
 - Una función marcada con [`@native`](native.html) tardó 1,24 veces, y el JavaScript escrito a mano, 2,3 veces.
 - Entre programas cambia mucho: desde un tiempo igual al de C++, o menor, en los que usan listas y números enteros, hasta 3 a 5 veces el tiempo en el recursivo y en el modelo de Ising.
 - C++ con la orden de usar todo lo que tiene el procesador (`-O3 -march=native -ffast-math`) sigue siendo más rápido en la mayoría, hasta 6 veces.

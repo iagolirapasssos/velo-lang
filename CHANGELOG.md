@@ -1,6 +1,6 @@
 # Changes
 
-## Next version
+## 1.13.0
 
 - **Loops over numbers go to WebAssembly by themselves.** `for` and `while` over numbers and lists of numbers, anywhere in the program, with no types and no `@native`. In the 9 programs measured against C++ `-O2`, ordinary VelloScript went from 5 times the time to 1.45 times; [the page](docs/benchmarks.md) has each one, also the ones that gain nothing. The results, the errors and the order of the sums are the same. `VELO_AUTO=0` turns it off.
 - **Faster ordinary code**: lists of lists, comparisons, `==`, `%`, conditions, `len`, `min` and `max` of two values, `for i, x in xs`, `for k, v in map` and queues.
