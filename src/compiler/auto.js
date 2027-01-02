@@ -180,7 +180,7 @@ class Auto extends Native {
       if (n > 12) no();
       again = false;
       for (const f of fns) if (!f.annRet) f.ret = null;
-      for (let k = 0; k < 20; k++) {
+      if (fns.length > 1) for (let k = 0; k < 20; k++) {
         const before = JSON.stringify(fns.map((f) => f.ret));
         for (const f of fns) this.loose(f);
         for (const f of fns) if (f !== this.region && !f.annRet) {
@@ -286,7 +286,7 @@ class Auto extends Native {
  * Gives null, or { bytes, imports, spec, args: [JavaScript], outs: [[JavaScript, type]], cost: JavaScript, simd }
  */
 export function compileLoop(loop, host) {
-  // quick look first: most loops have something that is not a number
+  // quick look first: most loops have something that is not a number, or are only one pass over a list
   if (!maybe(loop)) return null;
   const a = new Auto(null, loop, host);
   try {

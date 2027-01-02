@@ -31,7 +31,14 @@ const OWN = { sqrt: 0x9f, abs: 0x99, floor: 0x9c, ceil: 0x9b, trunc: 0x9d };
 const OWNV = { sqrt: [0xef, 1], abs: [0xec, 1], floor: [0x75], ceil: [0x74], trunc: [0x7a] };
 
 export const isNum = (x) => x === "int" || x === "float";
-export const walk = (n, f) => { if (!n || typeof n !== "object") return; if (Array.isArray(n)) { for (const x of n) walk(x, f); return; } if (n.k) f(n); for (const key in n) if (key !== "at" && key !== "v" && key !== "fn" && typeof n[key] === "object") walk(n[key], f); };
+// every part of a tree that can have other parts inside
+const PARTS = ["a", "b", "c", "e", "rhs", "arr", "i", "x", "n", "args", "body"];
+export const walk = (n, f) => {
+  if (!n || typeof n !== "object") return;
+  if (Array.isArray(n)) { for (let i = 0; i < n.length; i++) walk(n[i], f); return; }
+  if (n.k) { f(n); if (n.k === "var" || n.k === "num") return; }
+  for (let i = 0; i < PARTS.length; i++) { const x = n[PARTS[i]]; if (x !== null && typeof x === "object") walk(x, f); }
+};
 
 export class Native {
   constructor(program, decls, opts) {
@@ -291,13 +298,16 @@ export class Native {
       if (isNum(v.ty) && isNum(ty)) { if (v.ty !== "float") { v.ty = "float"; changed = true; } return; }
       this.err(at, "nativeMix", v.name);
     };
-    const visit = (list) => walk(list, (n) => {
+    // only these say something about the type of a variable
+    const tell = [];
+    walk(f.body, (n) => { if (n.k === "decl" || n.k === "set" || n.k === "for" || n.k === "each" || (n.k === "make" && n.v)) tell.push(n); });
+    const visit = () => tell.forEach((n) => {
       if (n.k === "decl" || n.k === "set") join(n.v, this.ty(n.e), n.at);
       else if (n.k === "for") { const ty = this.ty(n.a); join(n.v, ty === "int" && !Number.isInteger(n.step) ? "float" : ty, n.at); }
       else if (n.k === "make" && n.v) join(n.v, this.ty(n.a), n.at);
       else if (n.k === "each") { if (n.ix) join(n.ix, "int", n.at); const a = this.ty(n.arr); if (a) join(n.v, a.arr ? a.arr : a.mat ? { arr: a.mat } : this.err(n.at, "nativeList"), n.at); }
     });
-    for (let round = 0; changed && round < 50; round++) { changed = false; visit(f.body); }
+    for (let round = 0; changed && round < 50; round++) { changed = false; visit(); }
     for (const v of f.vars) {
       if (!v.ty) this.err(f.decl, "nativeMix", v.name);
       if (typeof v.ty === "object" && v.assigned) this.err(f.decl, "nativeAlias", v.name);

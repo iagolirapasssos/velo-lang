@@ -94,6 +94,8 @@ function annType(ann) {
   if (ann.name === "bool") return "bool";
   return null;
 }
+// nodes with nothing inside: a walk over the tree does not need to look at them
+const LEAF = { __proto__: null, Name: true, Num: true, Str: true, Bool: true, Nil: true, Self: true, Break: true, Continue: true };
 function collectAssigns(program) {
   const m = new Map();
   // m.decls: the values of `let` and `var` declarations of each plain name; m.bound: names that something else
@@ -104,8 +106,8 @@ function collectAssigns(program) {
   const add = (name, rec) => { if (!m.has(name)) m.set(name, []); m.get(name).push(rec); };
   const bindNames = (x) => { if (!x) return; if (typeof x === "string") { m.bound.add(x); return; } if (Array.isArray(x)) { x.forEach(bindNames); return; } if (typeof x === "object") { if (x.type === "Name") m.bound.add(x.name); else if (x.name && typeof x.name === "string" && !x.type) m.bound.add(x.name); for (const k in x) if (k !== "line" && k !== "col" && typeof x[k] === "object") bindNames(x[k]); } };
   const walk = (n) => {
-    if (!n || typeof n !== "object") return;
-    if (Array.isArray(n)) { n.forEach(walk); return; }
+    if (!n || typeof n !== "object" || LEAF[n.type]) return;
+    if (Array.isArray(n)) { for (let i = 0; i < n.length; i++) walk(n[i]); return; }
     if (n.type === "VarDecl") {
       if (n.target.type === "Name") { if (!m.decls.has(n.target.name)) m.decls.set(n.target.name, []); m.decls.get(n.target.name).push(n); }
       else bindNames(n.target);
@@ -133,8 +135,8 @@ function collectFieldTypes(program) {
   const types = new Map(), bad = new Set();
   const litT = (v) => (!v ? null : v.type === "Num" || (v.type === "Unary" && v.op === "-" && v.arg.type === "Num") ? "num" : v.type === "Str" || v.type === "Template" ? "str" : v.type === "Bool" ? "bool" : null);
   const walk = (n) => {
-    if (!n || typeof n !== "object") return;
-    if (Array.isArray(n)) { n.forEach(walk); return; }
+    if (!n || typeof n !== "object" || LEAF[n.type]) return;
+    if (Array.isArray(n)) { for (let i = 0; i < n.length; i++) walk(n[i]); return; }
     if (n.type === "ClassDecl") {
       for (const f of n.fields) {
         const t = annType(f.ann);
@@ -894,7 +896,7 @@ export class CodeGen {
   }
   // one walk before the code is written: misplaced ...xs, and the types of the fields of each class
   preWalk(x, allowed = false) {
-    if (!x || typeof x !== "object") return;
+    if (!x || typeof x !== "object" || LEAF[x.type]) return;
     if (Array.isArray(x)) { for (const y of x) this.preWalk(y, allowed); return; }
     if (x.type === "Spread" && !allowed) this.err(t("spreadPlace"), x);
     if (x.type === "ClassDecl") for (const f of x.fields) if (f.ann && !f.isStatic && f.ann.kind === "name" && !f.ann.optional) this.fieldSpecs.set(f.name, f.ann.name);
@@ -1431,7 +1433,7 @@ export class CodeGen {
     let found = false;
     const walk = (n) => {
       if (!n || found || typeof n !== "object") return;
-      if (Array.isArray(n)) { n.forEach(walk); return; }
+      if (Array.isArray(n)) { for (let i = 0; i < n.length; i++) walk(n[i]); return; }
       if (n.type === "Await" || n.type === "Extern" || (n.type === "Use")) { found = true; return; }
       if (n.type === "Lambda" || n.type === "FnDecl") return;
       for (const k in n) if (k !== "line" && k !== "col") walk(n[k]);

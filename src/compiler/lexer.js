@@ -69,6 +69,9 @@ function endOfText(src, i) {
   }
   return k;
 }
+const PLAIN = /[A-Za-z0-9_]+/y; // the letters of most names, read at once
+const FIRST = {}; // the operators that begin with each character, the longest first
+for (const o of OPERATORS) (FIRST[o[0]] ||= []).push(o);
 export function tokenize(src, file = "<input>") {
   const toks = [];
   let i = 0, line = 1, col = 1;
@@ -92,7 +95,7 @@ export function tokenize(src, file = "<input>") {
   while (i < src.length) {
     const ch = src[i];
     // whitespace
-    if (ch === " " || ch === "\t" || ch === "\r") { adv(); continue; }
+    if (ch === " " || ch === "\t" || ch === "\r") { do { i++; col++; } while (src[i] === " "); continue; }
     // line continuation with backslash
     if (ch === "\\" && (src[i + 1] === "\n" || (src[i + 1] === "\r" && src[i + 2] === "\n"))) { adv(src[i + 1] === "\r" ? 3 : 2); continue; }
     if (ch === "\n") {
@@ -124,7 +127,8 @@ export function tokenize(src, file = "<input>") {
         if (nest > 0) err(t("unterminatedComment"), l0, c0);
         continue;
       }
-      while (i < src.length && src[i] !== "\n") adv();
+      const end = src.indexOf("\n", i), stop = end < 0 ? src.length : end;
+      col += stop - i; i = stop;
       continue;
     }
     const l0 = line, c0 = col;
@@ -159,7 +163,9 @@ export function tokenize(src, file = "<input>") {
     // but not emoji or symbols, which would make the generated JavaScript invalid
     if (/[\p{ID_Start}_]/u.test(ch)) {
       let s = "";
-      while (i < src.length && /[\p{ID_Continue}]/u.test(src[i])) { s += src[i]; adv(); }
+      PLAIN.lastIndex = i;
+      if (PLAIN.test(src)) { s = src.slice(i, PLAIN.lastIndex); col += s.length; i += s.length; }
+      while (i < src.length && src.charCodeAt(i) > 127 && /[\p{ID_Continue}]/u.test(src[i])) { s += src[i]; adv(); PLAIN.lastIndex = i; if (PLAIN.test(src)) { const more = src.slice(i, PLAIN.lastIndex); s += more; col += more.length; i += more.length; } }
       // raw string r"..."
       if (s === "r" && (src[i] === '"' || src[i] === "'")) {
         const q = src.slice(i, i + 3) === src[i].repeat(3) ? src[i].repeat(3) : src[i];
@@ -316,7 +322,7 @@ export function tokenize(src, file = "<input>") {
     }
     // operators
     let op = null;
-    for (const o of OPERATORS) if (src.startsWith(o, i)) { op = o; break; }
+    for (const o of FIRST[ch] || []) if (src.startsWith(o, i)) { op = o; break; }
     if (!op) err(t("unexpectedChar", String.fromCodePoint(src.codePointAt(i))) + (/[\uD800-\uDBFF]/.test(ch) ? t("emojiName") : ""));
     if (op === "(" || op === "[" || op === "{") depth.push(op);
     if (op === ")" || op === "]" || op === "}") depth.pop();
